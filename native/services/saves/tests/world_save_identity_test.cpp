@@ -18,6 +18,7 @@ struct { uintptr_t inst_slot_valid = 2; } O;
 std::atomic<bool> g_loaded{};
 std::atomic<uintptr_t> g_inst{}, g_save2{};
 std::mutex g_mu;
+struct LoadSeen {} g_load_seen;
 KilnSavesStatus g_st{};
 bool g_can_buffer = true;   // the size line reads the file too: a header without a body has no size
 ksaves::WorldSize g_fit{};

@@ -37,7 +37,7 @@ namespace DocSnippets.docs_services_combat_10
     }
     public sealed partial class Snippet : Mod
     {
-#line 463 "docs/kiln/services/combat.md"
+#line 469 "docs/kiln/services/combat.md"
 [Subscribe]
 private void OnHurt(EntityHurtEvent e)
 {
@@ -61,7 +61,7 @@ namespace DocSnippets.docs_services_combat_12
     {
         public async Task Run()
         {
-#line 607 "docs/kiln/services/combat.md"
+#line 613 "docs/kiln/services/combat.md"
 Events.On<EntityHurtEvent>(e =>
 {
     if (e.Target != rider) return;
@@ -69,6 +69,28 @@ Events.On<EntityHurtEvent>(e =>
     if (e.IsRepeat) return;
     Log.Info($"one bite of {e.Amount} on the rider");   // once for the blow
 });
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_combat_21
+{
+    using static DocSnippets.docs_services_combat_21.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 1099 "docs/kiln/services/combat.md"
+var greatsword = new WeaponCategory("GreatSword");
+ComboHandover.Set(player, 0.75);                                  // 25% earlier Primary & Heavy combo hand-overs
+ComboHandover.SetCategory(player, greatsword, 0.85, ComboHandoverTrigger.Primary);
+double effective = ComboHandover.GetEffective(player, greatsword, ComboHandoverTrigger.Primary);
+ComboHandover.Clear(player);                                      // restores this mod's values for that player
 #line default
         }
     }

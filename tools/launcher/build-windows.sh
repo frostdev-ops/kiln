@@ -8,7 +8,9 @@
 # --bundle-only: compiles nothing: packs PROGRAM, a kiln-launcher.exe as it was compiled with the same options (as build-linux.sh).
 # --version: the launcher's version (a release: tools/release/version.sh). --config: more Tauri config to merge, in order
 #   (a release passes bundle.windows.signCommand when it signs with Authenticode).
-# --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree; --selftest ships none.
+# --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree; --selftest ships none. A
+#   release's direct launcher ships none: KILN_LAUNCHER_RUNTIME_PIN names the kiln-runtime-pin.json of the one it
+#   downloads (src-tauri/build.rs).
 # --python: the Python to ship as python/ for the cook tools (kiln_manage::cooktools; a player's own Python is never
 #   used). Default: the pinned embeddable package (tools/package/fetch-python.sh: cached, else downloaded and checked
 #   by sha256). DIR: an unpacked one. none: no Python (--selftest's default; a release build refuses it): cooking in
@@ -74,6 +76,8 @@ if ((nexus)); then
 fi
 resources=$(shipped_runtime_resources "$runtime")
 resources=$(shipped_python_resources "$python" "$resources")
+# the front end of the Nexus Mods build leaves the installing of mod updates out (launcher/vite.config.ts)
+export KILN_NEXUS_BUILD=$nexus
 cd "$repo/launcher"
 [[ -d node_modules ]] || bun install --frozen-lockfile
 [[ -z $webview ]] && { ((selftest)) && webview=skip || webview=bootstrapper; }
@@ -85,6 +89,8 @@ esac
 echo "WebView2 install mode: $webview"
 kind=release; ((${#profile[@]})) && kind=debug
 rm -rf "$CARGO_TARGET_DIR/$target/$kind/bundle"
+# tauri-build also puts the resources beside the exe: a build without a runtime leaves no earlier one there
+if [[ $runtime == none ]]; then rm -rf "$CARGO_TARGET_DIR/$target/$kind/runtime"; fi
 # A signed build (bundle.windows.signCommand) makes Tauri copy the system NSIS plugins into its own folder, from
 # $NSIS_PATH or else /usr/share/nsis/Plugins/x86-unicode (tauri-bundler nsis/mod.rs). A makensis that is not the
 # distribution's package (NSIS's own build on PATH) keeps them beside it: point NSIS_PATH there, or the signed

@@ -37,13 +37,14 @@ public static unsafe partial class ActorAnimations
     /// written as a graph file writes a blend's <c>input</c>: the calling mod's own (<c>"turn"</c>), another mod's
     /// (<c>"other-mod:turn"</c>), one of the game's (<c>moveDirection</c>, <c>hitDirection</c>, <c>leanYaw</c>,
     /// <c>leanPitch</c>, <c>lookYaw</c>, <c>lookPitch</c>, <c>targetLookYaw</c>, <c>targetLookPitch</c>, <c>headYaw</c>,
-    /// <c>headPitch</c>, <c>groundSpeed</c>) or a literal id (<c>"0x1A2B3C4D"</c>). Any thread. Since 0.2.0-dev.33.28.</summary>
+    /// <c>headPitch</c>, <c>groundSpeed</c>) or a literal id (<c>"0x1A2B3C4D"</c>). Any thread. A late call of a mod's own name (code of a mod
+    /// that already unloaded) answers 0, which no hold takes. Since 0.2.0-dev.33.28.</summary>
     /// <param name="name">The input's name.</param>
     /// <exception cref="ArgumentException"><paramref name="name"/> is null or empty, half of <c>mod:name</c>, or a literal
     /// that is no 32-bit id above 0.</exception>
     /// <exception cref="InvalidOperationException">A mod's own name from code no mod owns.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static uint GraphInputId(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -55,8 +56,7 @@ public static unsafe partial class ActorAnimations
         if (colon == 0 || colon == name.Length - 1)
             throw new ArgumentException($"\"{name}\": write \"name\" or \"mod-id:name\"", nameof(name));
         if (colon > 0) return InputId(name[..colon], name[(colon + 1)..]);
-        // the mod whose code asks; else the one whose callback or started work this is
-        var caller = ModContext.OwnerOfAssembly(Assembly.GetCallingAssembly()) ?? ModContext.CurrentMod ?? ModAttribution.FlowedMod;
+        if (!ModContext.TryReader("ActorAnimations.GraphInputId", Assembly.GetCallingAssembly(), out var caller)) return 0;
         return caller is not null ? InputId(caller.Info.Id, name)
             : throw new InvalidOperationException($"\"{name}\" is a mod's own number, and no mod is calling: write \"mod-id:{name}\"");
     }
@@ -75,7 +75,9 @@ public static unsafe partial class ActorAnimations
     /// <c>creatures.animation</c>). The lease's <see cref="AnimationLease.Status"/> is Playing once the number was written,
     /// Waiting before that, while another hold of it wins and while the graph has no place for it, and Unavailable once the
     /// creature is gone; <see cref="AnimationLease.Reason"/> says which. A number of the game's never gives way to a held one of
-    /// another id: with no place left, the hold waits. Since 0.2.0-dev.33.28.</summary>
+    /// another id: with no place left, the hold waits. A late call (code of a mod
+    /// that already unloaded: its own thread, a timer or an await that resumed after it) holds nothing and is refused (the mod
+    /// has unloaded). Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     /// <param name="input">The number's id (<see cref="GraphInputId"/>).</param>
     /// <param name="value">A finite number.</param>
@@ -84,7 +86,7 @@ public static unsafe partial class ActorAnimations
     [TickThreadOnly]
     public static AnimationRequest HoldGraphInput(EntityId actor, uint input, float value, int priority = 0)
     {
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.HoldGraphInput") is not { } owner) return new(null, LateReason);
         if (input == 0) return new(null, "0 is no number's id");
         if (!float.IsFinite(value)) return new(null, "the value must be a finite number");
         var table = GraphNumbersNative.Get();
@@ -102,14 +104,15 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>A new value for a held number, from the next server step on. Cheap enough to call every step. False, with
     /// the number as it was: the lease is not the calling mod's live graph number (released, or its creature is gone), or
-    /// <paramref name="value"/> is not finite. Since 0.2.0-dev.33.28.</summary>
+    /// <paramref name="value"/> is not finite. A late call (code of a mod that already unloaded: its own thread, a timer or
+    /// an await that resumed after it) changes nothing and returns false. Since 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease <see cref="HoldGraphInput"/> gave.</param>
     /// <param name="value">A finite number.</param>
     [ServerOnly]
     [TickThreadOnly]
     public static bool SetGraphInput(AnimationLease lease, float value)
     {
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.SetGraphInput") is not { } owner) return false;
         ArgumentNullException.ThrowIfNull(lease);
         if (!float.IsFinite(value) || !GraphHolds.TryGetValue(lease, out var hold) || hold.Owner != owner) return false;
         var table = GraphNumbersNative.Get();
@@ -118,13 +121,15 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>What the creature's graph was given as <paramref name="input"/> in the last server step, whoever wrote it:
     /// the game or a mod's hold. Null when nothing gave it that number (the graph then reads 0), or there is no such creature
-    /// or graph here. A held number shows from the step after the hold. Since 0.2.0-dev.33.28.</summary>
+    /// or graph here. A held number shows from the step after the hold. A late call (code of a mod that already unloaded)
+    /// reads null. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     /// <param name="input">The number's id (<see cref="GraphInputId"/>).</param>
     [ServerOnly]
     [TickThreadOnly]
     public static float? GraphInputOf(EntityId actor, uint input)
     {
+        if (!ModContext.TryCaller("ActorAnimations.GraphInputOf", out _)) return null;
         Game.AssertTickThread();
         var table = GraphNumbersNative.Get();
         float value;
@@ -133,12 +138,13 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>The id of the state the creature's graph was asked for in the last server step: the game's choice, or what a
     /// hold made of it (a state's id: <see cref="PlayerAnimStates.IdOf"/> of its GUID). Null when there is no such creature
-    /// or graph here. Since 0.2.0-dev.33.28.</summary>
+    /// or graph here. A late call (code of a mod that already unloaded) reads null. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     [ServerOnly]
     [TickThreadOnly]
     public static uint? GraphStateOf(EntityId actor)
     {
+        if (!ModContext.TryCaller("ActorAnimations.GraphStateOf", out _)) return null;
         Game.AssertTickThread();
         var table = GraphNumbersNative.Get();
         uint state;

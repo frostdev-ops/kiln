@@ -85,3 +85,6 @@ python3 -I "$here/summon_room_sigdb_test.py"
 # client build at hand (skips an absent exe)
 "$here/local_journal_test.sh"
 python3 -I "$here/local_journal_sigdb_test.py"
+# read-only client per-NPC dialogue snapshot (1.0, kiln#435): data index + store + sigdb across client builds
+"$here/local_npc_dialogue_test.sh"
+python3 -I "$here/local_npc_dialogue_sigdb_test.py"

@@ -2,6 +2,7 @@
 // A set of mods -> everything to serve. One mod's mistakes stay its own: a wrong block is dropped by name, a mod over the budget is refused
 // whole and says which limit, and none of it can reach the game's fatal paths.
 #include <algorithm>
+#include <cstring>
 #include <cctype>
 #include <deque>
 #include <filesystem>
@@ -83,7 +84,8 @@ struct ModWork {
     Diagnostics diag;
     std::vector<Block> blocks;
     std::vector<MaterialBlock> material_blocks;
-    size_t first_material = 0;  // where its materials are among all that are built
+    std::set<Guid> material_ids;
+    size_t first_material = 0;  // where its materials with maps are among all that are built
 };
 
 // A manifest rule (lint KL208 says it first): a new VFX or material has to be on every client that may see it.
@@ -95,6 +97,8 @@ struct Shared {
     std::set<Guid> resources;
     bool modules = false;
     bool model_module = false;  // kiln_model: served with the first VFX that has a model particle, never for quads alone
+    bool decal_module = false;  // kiln_decal: the same, with the first VFX that has a decal
+    bool grass_module = false;  // kiln_decal_grass: the same, with the first decal that flattens grass
 };
 
 void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what,
@@ -166,19 +170,37 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
 
     // A bad module is a fatal compile in the game: refuse everything before it can get there. The modules are those of the game's binding
     // layout (opt.modules, cook/bindings.cpp), else the committed ones.
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model}) {
+    // A bad decal module costs the decals alone, a bad grass one only the grass under them.
+    std::string skip_decals = opt.skip_decals;
+    std::string skip_grass = !opt.skip_grass.empty() || !opt.modules ? opt.skip_grass : opt.modules->grass_off;
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
+        if (m == Module::DecalGrass && !skip_grass.empty()) continue;   // not served, and not moved for this layout
         const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
-        if (!bad.empty()) {
+        if (!bad.empty() && m == Module::Decal) {
+            if (skip_decals.empty()) skip_decals = std::string("starter module ") + info.name + ": " + bad;
+        } else if (!bad.empty() && m == Module::DecalGrass) {
+            skip_grass = std::string("starter module ") + info.name + ": " + bad;
+        } else if (!bad.empty()) {
             out.errors.push_back(std::string("starter module ") + info.name + ": " + bad + ": no Kiln VFX this session");
             return out;
         }
     }
 
+    const auto supported_format = [](const ojson& doc) {
+        return !doc.contains("format") || (doc["format"].is_number_integer() && doc["format"] == 1);
+    };
+    const auto valid_target = [&](const MaterialDef& m) { return !m.replaces || !opt.game_has_material || opt.game_has_material(*m.replaces); };
     Shared shared;
     std::map<std::string, BuiltMesh> meshes;  // built-ins used so far
     std::set<std::string> seen_mods;
+    // Transparent surfaces get their tags in the order they are built (the load order, then each mod's blocks): one per material this start, never 0,
+    // never reused. A mod refused afterwards leaves a gap, which costs nothing.
+    uint32_t next_surface_tag = std::max<uint32_t>(1, opt.first_surface_tag);
+    std::vector<SurfaceCase> surface_cases;  // served transparent materials whose hooks passed, linked into one module at the end
+    std::vector<size_t> surface_case_of;     // each case's index in out.materials
     std::set<Guid> counted_meshes;
+    bool said_no_grass = false;
 
     std::deque<ModWork> parsed;
     for (const ModInput& mod : mods) {
@@ -194,7 +216,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         std::set<std::string> names;
         std::set<Guid> ids;
         std::vector<MaterialBlock>& material_blocks = w.material_blocks;
-        std::set<Guid> material_ids;
+        std::set<Guid>& material_ids = w.material_ids;
         for (const auto& [file, text] : mod.documents) {
             const ojson doc = parse_relaxed(text);
             if (doc.is_discarded() || !doc.is_object()) {
@@ -203,9 +225,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
             const auto mat = doc.find("materials");
             if (mat != doc.end() && !opt.skip_materials) {
-                const auto mfmt = doc.find("format");
-                if (mfmt != doc.end() && (!mfmt->is_number_integer() || mfmt->get<int>() != 1)) {
-                    diag.errors.push_back(mod.id + ": " + file + ": format " + mfmt->dump() + ": this Kiln reads format 1");
+                if (!supported_format(doc)) {
+                    diag.errors.push_back(mod.id + ": " + file + ": format " + doc["format"].dump() + ": this Kiln reads format 1");
                 } else if (!mat->is_object()) {
                     diag.errors.push_back(mod.id + ": " + file + ": materials: expected an object of blocks by name");
                 } else {
@@ -213,7 +234,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         const std::string where = mod.id + ": " + file + ": materials." + it.key();
                         MaterialBlock b;
                         if (!parse_material(it.value(), it.key(), where, &b.def, &diag)) continue;
-                        if (b.def.replaces && opt.game_has_material && !opt.game_has_material(*b.def.replaces)) {
+                        if (!valid_target(b.def)) {
                             diag.errors.push_back(where + ".replaces: not a material of this game build (mod-defined materials cannot be replaced)");
                             continue;
                         }
@@ -225,7 +246,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                             diag.errors.push_back(where + (b.def.replaces ? ": another block of this mod replaces the same game material" : ": \"was\" names the id of another block"));
                             continue;
                         }
-                        b.definition_text = it.value().dump();
+                        // Compare a surface defined from code with the parsed values at boot. JSON field order, a comment
+                        // or equivalent numeric/colour spelling must not make a served tag pending. Pbr carry keys use the file.
+                        const auto& m = b.def;
+                        b.definition_text = is_surface(m)
+                            ? ojson::array({m.kind, m.name, m.id_name, m.shader, m.tint[0], m.tint[1], m.tint[2], m.shader_constants}).dump()
+                            : it.value().dump();
                         b.definition = fnv64(b.definition_text);
                         material_blocks.push_back(std::move(b));
                     }
@@ -233,9 +259,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
             const auto sec = doc.find("vfx");
             if (sec == doc.end() || opt.skip_vfx) continue;
-            const auto fmt = doc.find("format");
-            if (fmt != doc.end() && (!fmt->is_number_integer() || fmt->get<int>() != 1)) {
-                diag.errors.push_back(mod.id + ": " + file + ": format " + fmt->dump() + ": this Kiln reads format 1");
+            if (!supported_format(doc)) {
+                diag.errors.push_back(mod.id + ": " + file + ": format " + doc["format"].dump() + ": this Kiln reads format 1");
                 continue;
             }
             if (!sec->is_object()) {
@@ -262,12 +287,14 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         if (!blocks.empty() || !material_blocks.empty() || !diag.errors.empty()) ++out.mods_with_vfx;
     }
 
-    // Every material that will be built, checked and built here, on several threads; the loop below takes them in this order.
+    // Every material that will be built, checked and built here, on several threads; the loop below takes them in this order. Not a
+    // transparent surface: it has no maps to make, and its tag follows from the order of that loop.
     std::vector<MaterialWork> work;
     for (ModWork& w : parsed) {
         if (w.twice || server_only(*w.mod) || missing_clients(*w.mod)) continue;
         w.first_material = work.size();
-        for (const MaterialBlock& b : w.material_blocks) work.push_back({w.mod, w.nth, &b});
+        for (const MaterialBlock& b : w.material_blocks)
+            if (!is_surface(b.def)) work.push_back({w.mod, w.nth, &b});
     }
     std::vector<PreparedMaterial> prepared = prepare_materials(work, mods.size(), opt, read);
 
@@ -280,22 +307,21 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         Diagnostics& diag = w.diag;
         std::vector<Block>& blocks = w.blocks;
         const std::vector<MaterialBlock>& material_blocks = w.material_blocks;
+        std::set<Guid>& material_ids = w.material_ids;
         std::map<std::string, const MaterialDef*> material_named;
         for (const MaterialBlock& m : material_blocks) material_named[m.def.name] = &m.def;
-        // Materials that aren't built here but that a particle may name: what a definition from code came without, or all of them when new materials are off.
-        // What is wrong in them is said where they are built.
+        // Particle lookup for code or disabled materials follows boot admission. The normal build reports the errors.
         std::deque<MaterialDef> looked_up;
         if (!blocks.empty()) {
             Diagnostics ignored;
             const auto look_in = [&](const std::string& text) {
                 const ojson doc = parse_relaxed(text);
-                if (doc.is_discarded() || !doc.is_object() || !doc.contains("materials") || !doc["materials"].is_object()) return;
+                if (!doc.is_object() || !supported_format(doc) || !doc.contains("materials") || !doc["materials"].is_object()) return;
                 for (auto it = doc["materials"].begin(); it != doc["materials"].end(); ++it) {
                     MaterialDef def;
-                    if (!material_named.count(it.key()) && parse_material(it.value(), it.key(), "", &def, &ignored)) {
-                        looked_up.push_back(std::move(def));
-                        material_named[it.key()] = &looked_up.back();
-                    }
+                    if (material_named.count(it.key()) || !parse_material(it.value(), it.key(), "", &def, &ignored)) continue;
+                    if (!valid_target(def) || !material_ids.insert(material_guid(def, mod.id)).second) continue;
+                    material_named[it.key()] = &looked_up.emplace_back(std::move(def));
                 }
             };
             for (const std::string& text : mod.lookup_documents) look_in(text);
@@ -335,6 +361,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     continue;
                 }
                 const MaterialDef& m = *found->second;
+                if (is_surface(m)) {
+                    diag.errors.push_back(b.def.where + ".particles[" + std::to_string(i) + "].material: \"" + p.material +
+                                          "\" is a transparent surface: it has no texture or light for a particle to take. Give the particle its own texture and color");
+                    continue;
+                }
                 if (!p.texture_set) {
                     p.texture = m.albedo;
                     p.texture_linear = false;
@@ -429,6 +460,29 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                                             ": using the fallback sprite. A model learned in a world draws from the next start");
             }
 
+        // PNGs that decals name, decoded once per mod. A material's own are read in prepare.cpp.
+        std::map<std::string, RawImage> decoded;
+        const ImageLoader load_image = [&](const std::string& rel, RawImage* image, std::string* why) {
+            const auto got = decoded.find(rel);
+            if (got != decoded.end()) {
+                *image = got->second;
+                return true;
+            }
+            Bytes png;
+            if (!safe_rel(rel)) {
+                *why = "must be relative, inside the mod's folder";
+                return false;
+            }
+            if (!read(mod.dir + "/" + rel, &png, why)) {
+                *why = "can't read it (" + *why + ")";
+                return false;
+            }
+            std::string tex_warn;
+            if (!decode_png(png, kMaxMaterialTextureHardSide, image, why, kMaxMaterialTextureSide, &tex_warn)) return false;
+            if (!tex_warn.empty()) diag.warnings.push_back(mod.id + ": " + rel + ": " + tex_warn);
+            decoded[rel] = *image;
+            return true;
+        };
         // Textures, meshes and the VFX of this mod, kept aside until the budget says yes.
         std::map<std::string, BuiltTexture> textures;
         std::vector<BuiltBlock> built_blocks;
@@ -436,14 +490,30 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         std::vector<std::string> vfx_names;
         BudgetNeed need;
         std::vector<std::string> used_meshes, used_textures;
-        bool uses_model_module = false;
+        bool uses_model_module = false, uses_decal_module = false, uses_grass_module = false;
+        struct DecalBuilt {
+            BuiltDecal built;
+            std::vector<MaterialMap> maps;
+            std::string what;
+        };
+        std::vector<DecalBuilt> built_decals;
         size_t built_n = 0;
-        for (Block& b : blocks) {
-            if (opt.progress) opt.progress(mod.id, w.nth, mods.size(), "VFX", b.def.name, built_n, blocks.size());
+        const size_t built_total =  // the materials with maps have been counted while they were made
+            blocks.size() + static_cast<size_t>(std::count_if(material_blocks.begin(), material_blocks.end(), [](const MaterialBlock& m) { return is_surface(m.def); }));
+        const auto say = [&](const char* kind, const std::string& name) {
+            if (opt.progress) opt.progress(mod.id, w.nth, mods.size(), kind, name, built_n, built_total);
             ++built_n;
+        };
+        for (Block& b : blocks) {
+            say("VFX", b.def.name);
             bool bad = false;
-            // It has said which material isn't there.
-            if (std::any_of(b.def.particles.begin(), b.def.particles.end(), [&](const ParticleDef& p) { return !p.material.empty() && !material_named.count(p.material); })) continue;
+            // It has said which material isn't there, or can't be a particle's.
+            if (std::any_of(b.def.particles.begin(), b.def.particles.end(), [&](const ParticleDef& p) {
+                    if (p.material.empty()) return false;
+                    const auto found = material_named.find(p.material);
+                    return found == material_named.end() || is_surface(*found->second);
+                }))
+                continue;
             if (b.def.game_sprite) {
                 const auto has = [&](const ContentHash& h) { return opt.game_has_blob && opt.game_has_blob(h); };
                 const auto found = std::find_if(std::begin(kGameSpriteModules), std::end(kGameSpriteModules), has);
@@ -525,14 +595,55 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     BuiltMesh m;
                     if (builtin_mesh(p.mesh, &m)) meshes[p.mesh] = std::move(m);
                 }
+            // Its decals: left out when they are off this start, so the rest of the effect still plays.
+            if (!b.def.decals.empty() && !skip_decals.empty()) {
+                if (b.def.particles.empty() && !b.def.light) {
+                    diag.errors.push_back(b.def.where + ": not built: it is only ground decals, and they are off this start (" + skip_decals + ")");
+                    continue;
+                }
+                diag.warnings.push_back(b.def.where + ".decals: ground decals are off this start (" + skip_decals + "): the rest of the effect plays");
+                b.def.decals.clear();
+            }
+            // Flattening grass off this start: those decals are built as with flattenGrass 0. Said once.
+            if (!skip_grass.empty())
+                for (DecalDef& d : b.def.decals) {
+                    if (d.flatten_grass <= 0) continue;
+                    d.flatten_grass = 0;
+                    if (!said_no_grass)
+                        out.warnings.push_back("ground decals don't flatten grass this start (" + skip_grass + "): they draw as always");
+                    said_no_grass = true;
+                }
+            std::vector<DecalBuilt> decals;
+            std::vector<Guid> decal_guids;
+            for (size_t i = 0; i < b.def.decals.size() && !bad; ++i) {
+                DecalBuilt d;
+                std::string field, why;
+                if (!decal_maps(b.def.decals[i], load_image, opt.cache, &d.maps, &field, &why)) {
+                    diag.errors.push_back(b.def.where + ".decals[" + std::to_string(i) + "]." + field + ": " + why);
+                    bad = true;
+                    break;
+                }
+                d.built = build_decal(b.def, i, mod.id, d.maps);
+                d.what = mod.id + " decal " + b.def.name + " " + std::to_string(i);
+                decal_guids.push_back(d.built.guid);
+                decals.push_back(std::move(d));
+            }
+            if (bad) continue;
             BuiltVfx v;
             std::string why;
             const auto mesh_of = [&](const ParticleDef& p) { return meshes.at(p.mesh).guid; };
             const auto tex_of = [&](const ParticleDef& p) { return textures.at(p.texture + (p.texture_linear ? "#linear" : "")).guid; };
-            if (!build_vfx(b.def, mod.id, mesh_of, tex_of, &v, &why, opt.modules)) {
+            if (!build_vfx(b.def, mod.id, mesh_of, tex_of, &v, &why, opt.modules, decal_guids)) {
                 diag.errors.push_back(b.def.where + ": " + why);
                 continue;
             }
+            need.decals += static_cast<uint32_t>(decals.size());
+            for (DecalBuilt& d : decals) {
+                for (const MaterialMap& map : d.maps)
+                    need.streamed_textures.insert(content_hash_text(content_hash(map.chain.data.data(), map.chain.data.size())));
+                built_decals.push_back(std::move(d));
+            }
+            for (const DecalDef& d : b.def.decals) (d.flatten_grass > 0 ? uses_grass_module : uses_decal_module) = true;
             ++need.vfx;
             for (const ParticleDef& p : b.def.particles) {
                 if (p.is_model()) continue;  // the game's own model: no Kiln mesh
@@ -547,7 +658,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             info.entries = v.entries;
             info.emitters = v.emitters;
             info.kill_time = v.kill_time;
+            info.decals = static_cast<uint32_t>(b.def.decals.size());
+            info.flattens = std::any_of(b.def.decals.begin(), b.def.decals.end(), [](const DecalDef& d) { return d.flatten_grass > 0; });
             info.stop_after = v.stop_after;
+            info.length = v.length;
             info.loops = v.loops;
             info.definition = b.definition;
             built_blocks.push_back(info);
@@ -562,12 +676,79 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             BuiltMaterialBlock info;
             std::vector<ContentHash> reused_chains;  // taken from a MaterialRecord: no maps, these hashes
             bool reused = false;
+            std::optional<SurfaceCase> surface;      // a transparent surface whose hook passed: linked once the mod is served
         };
         std::vector<MaterialBuilt> built_materials;
         std::set<std::string> large;  // textures already warned about
+        size_t next_prepared = w.first_material;
         for (size_t n = 0; n < material_blocks.size(); ++n) {
             const MaterialBlock& b = material_blocks[n];
-            PreparedMaterial& p = prepared[w.first_material + n];
+            MaterialBuilt m;
+            if (is_surface(b.def)) {
+                std::string why;
+                // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. A shader that is off (mods' shaders turned
+                // off), missing, unreadable, outside the mod's folder, not SPIR-V or failing its checks leaves the material with the stock pattern in its
+                // tint, with a warning, as a particle falls back to Kiln's sprite (the owner's choice, 2026-12-20: "use the tinted grid and warn"). A path
+                // outside the mod's folder is never read. Whether the linked hooks run is kiln.ui's to find out when the game creates the pass (the row
+                // vfx.surface_transparent); until then, and wherever it can't, the pass draws the stock pattern.
+                say("material", b.def.name);
+                const std::string at = b.def.where + ".shader: " + b.def.shader + ": ";
+                Bytes code;
+                if (!opt.skip_surfaces.empty()) {
+                    diag.errors.push_back(b.def.where + ": transparent materials are off this start (" + opt.skip_surfaces + ")");
+                    continue;
+                }
+                std::string hook_why;
+                HookLinkInfo hook_info;
+                const auto spirv = [](const Bytes& c) {
+                    uint32_t magic = 0;
+                    if (c.size() >= 4) std::memcpy(&magic, c.data(), 4);
+                    return c.size() >= 20 && c.size() % 4 == 0 && magic == 0x07230203u;
+                };
+                if (opt.skip_shaders) hook_why = "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false)";
+                else if (opt.skip_shader_mods.count(mod.id)) hook_why = "this mod's shaders are off (kiln/config/vfx.json \"skipShaderMods\")";
+                else if (!safe_rel(b.def.shader)) hook_why = "must be relative, inside the mod's folder (not read)";
+                else if (!read_mod_module(mod.dir + "/" + b.def.shader, &code, &why)) hook_why = "can't read it (" + why + ")";
+                else if (!spirv(code)) hook_why = "not SPIR-V (a compiled surface hook)";
+                else hook_why = check_surface_hook(code.data(), code.size(), &hook_info);
+                if (!hook_why.empty()) {
+                    diag.warnings.push_back(at + hook_why + ": the material draws the game's grid in its tint instead");
+                } else {
+                    diag.notes.push_back(mod.id + ": " + b.def.shader + ": surface hook verified (" + std::to_string(hook_info.cost) + " instructions" +
+                                         (hook_info.loop_cap ? ", loops capped at " + std::to_string(hook_info.loop_cap) + " passes" : "") + ")");
+                    SurfaceCase c;
+                    std::copy(b.def.tint, b.def.tint + 3, c.tint);
+                    std::copy_n(b.def.shader_constants.begin(), std::min<size_t>(b.def.shader_constants.size(), kSurfaceMaxConstants), c.constants);
+                    c.hook = std::move(code);
+                    c.owner = mod.id + ": material " + b.def.name;
+                    m.surface = std::move(c);
+                }
+                const uint32_t known = opt.known_surface_tag ? opt.known_surface_tag(mod.id, b.def.name, b.definition) : 0;
+                const uint32_t tag = known ? known : next_surface_tag;
+                if (!build_surface_material(b.def, mod.id, tag, &m.built, &why)) {
+                    diag.errors.push_back(b.def.where + ": " + why);
+                    continue;
+                }
+                if (!known) ++next_surface_tag;
+                ++need.grid_materials;
+                m.info.mod = mod.id;
+                m.info.name = b.def.name;
+                m.info.guid = m.built.guid;
+                m.info.definition = b.definition;
+                m.info.effect = kEffectGrid;
+                m.info.tag = tag;
+                m.info.shader = b.def.shader;
+                m.info.constants = b.def.shader_constants;
+                const Bytes block = grid_block(b.def, m.info.tag);
+                for (uint32_t w = 0; w < kGridWords; ++w) std::memcpy(&m.info.record[w], block.data() + 4 * w, 4);
+                if (m.surface) {
+                    m.surface->tag = tag;
+                    std::copy(m.info.record.begin(), m.info.record.end(), m.surface->record);
+                }
+                built_materials.push_back(std::move(m));
+                continue;
+            }
+            PreparedMaterial& p = prepared[next_prepared++];
             if (!p.carried && opt.carried_material && !p.note.empty()) try {  // a note for the debug log: losing it costs nothing else
                 out.carry_notes.push_back(mod.id + ": material " + b.def.name + ": " + p.note);
             } catch (...) {
@@ -580,7 +761,6 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 diag.errors.push_back(p.error);
                 continue;
             }
-            MaterialBuilt m;
             m.built = std::move(p.built);
             m.maps = std::move(p.maps);
             m.reused_chains = std::move(p.chains);
@@ -610,15 +790,15 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             const BuiltMesh& m = meshes.at(name);
             if (!counted_meshes.count(m.guid)) need.mesh_bytes += m.blob.size();
         }
-        std::string over, budget_warn;
-        if (!budget.try_add(need, &over, &budget_warn)) {
+        std::string over;
+        std::vector<std::string> budget_warns;
+        if (!budget.try_add(need, &over, &budget_warns)) {
             refuse_mod(mod.id, mod.id + ": over the game's limits, none of its " + std::to_string(built_vfx.size()) + " VFX and " + std::to_string(built_materials.size()) +
                                        " material(s) are registered (" + over + ")");
             finish();
             continue;
         }
-        if (!budget_warn.empty())
-            diag.warnings.push_back(mod.id + ": over the game's live material pool (" + budget_warn + ")");
+        for (const std::string& w : budget_warns) diag.warnings.push_back(mod.id + ": " + w);
         for (const std::string& name : used_meshes) counted_meshes.insert(meshes.at(name).guid);
 
         // Yes: serve it, blobs before the resources that name them.
@@ -635,6 +815,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                                         " already: that one draws (this one stands by, and draws if that mod unloads)");
             if (m.reused) shared.resources.insert(m.built.guid);  // nothing to serve: the build it was taken from served it
             else add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
+            if (m.surface) {
+                surface_cases.push_back(std::move(*m.surface));
+                surface_case_of.push_back(out.materials.size());
+            }
             out.materials.push_back(std::move(m.info));
         }
         if (built_vfx.empty()) {
@@ -652,6 +836,25 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             shared.model_module = true;
             const ModuleInfo info = opt.modules ? opt.modules->starter(Module::Model) : starter_module(Module::Model);
             add_blob(out, shared, info.hash, info.data, info.size, info.name);
+        }
+        if (uses_decal_module && !shared.decal_module) {
+            shared.decal_module = true;
+            const ModuleInfo info = opt.modules ? opt.modules->starter(Module::Decal) : starter_module(Module::Decal);
+            add_blob(out, shared, info.hash, info.data, info.size, info.name);
+        }
+        if (uses_grass_module && !shared.grass_module) {
+            shared.grass_module = true;
+            const ModuleInfo info = opt.modules ? opt.modules->starter(Module::DecalGrass) : starter_module(Module::DecalGrass);
+            add_blob(out, shared, info.hash, info.data, info.size, info.name);
+        }
+        for (DecalBuilt& d : built_decals) {
+            for (const MaterialMap& map : d.maps) {
+                add_blob(out, shared, content_hash(map.chain.data.data(), map.chain.data.size()), map.chain.data.data(), map.chain.data.size(), d.what + " " + map.what, mod.id);
+                const size_t tail_size = map.chain.data.size() - map.chain.tail_start;
+                const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
+                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, d.what + " " + map.what + " mip tail", mod.id);
+            }
+            add_resource(out, shared, d.built.guid, kTypeDecal, std::move(d.built.resource), d.what, false, mod.id);
         }
         for (const auto& [path, code] : mod_modules) {
             add_blob(out, shared, content_hash(code.data(), code.size()), code.data(), code.size(), mod.id + " particle shader " + path, mod.id);
@@ -679,6 +882,21 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (BuiltBlock& b : built_blocks) out.blocks.push_back(std::move(b));
         finish();
     }
+    // Every served transparent material whose hook passed, in one surface module. A failure here (hooks that pass alone but not together, the
+    // module's size) leaves them all with the stock pattern in their tints, and says why.
+    if (!surface_cases.empty()) {
+        if (std::string why = link_surface_module(surface_cases, &out.surface_module, &out.surface); !why.empty()) {
+            out.warnings.push_back("transparent materials' hooks: " + why + ": every transparent material draws the game's grid in its tint instead");
+            out.surface_module.clear();
+            out.surface = SurfaceLinkInfo{};
+        } else {
+            for (size_t k = 0; k < surface_case_of.size(); ++k) {
+                BuiltMaterialBlock& m = out.materials[surface_case_of[k]];
+                m.hook = true;
+                m.hook_hash = content_hash(surface_cases[k].hook.data(), surface_cases[k].hook.size());
+            }
+        }
+    }
     out.used_vfx = budget.used_vfx();
     out.used_meshes = budget.used_meshes();
     out.used_sounds = budget.used_sounds();
@@ -686,6 +904,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     out.used_mesh_bytes = budget.used_mesh_bytes();
     out.used_materials = budget.used_materials();
     out.used_streamed_textures = budget.used_streamed_textures();
+    out.used_grid_materials = budget.used_grid_materials();
+    out.used_decals = budget.used_decals();
     return out;
 }
 
@@ -702,6 +922,7 @@ ojson report_json(const CookResult& r) {
         o["emitters"] = b.emitters;
         o["killTime"] = b.kill_time;
         o["loops"] = b.loops;
+        if (b.decals) o["decals"] = b.decals;
         if (b.stop_after >= 0) o["stopAfterSeconds"] = b.stop_after;
         blocks.push_back(std::move(o));
     }
@@ -715,11 +936,30 @@ ojson report_json(const CookResult& r) {
         o["renderFlags"] = m.render_flags;
         o["blockFlags"] = m.block_flags;
         o["textures"] = m.textures;
-        o["pipelines"] = material_pipelines(m.render_flags);
+        o["pipelines"] = material_pipelines(m.render_flags, m.effect);
         if (m.replaces) o["replaces"] = true;
+        if (m.effect == kEffectGrid) {
+            o["effect"] = "Grid";
+            o["tag"] = m.tag;
+            o["shader"] = m.shader;
+            o["shaderConstants"] = m.constants;
+            ojson words = ojson::array();
+            for (uint32_t w : m.record) words.push_back(w);
+            o["record"] = std::move(words);
+            o["hook"] = m.hook;  // linked into surfaceModule; false: the stock grid in its tint
+        }
         materials.push_back(std::move(o));
     }
     j["materials"] = std::move(materials);
+    if (!r.surface_module.empty()) {
+        ojson hooks = ojson::array();
+        for (const HookLinkInfo& h : r.surface.per_hook)
+            hooks.push_back({{"abi", h.abi}, {"instructions", h.instructions}, {"cost", h.cost}, {"loops", h.loops}, {"loopCap", h.loop_cap}, {"clampedIndices", h.clamped}});
+        j["surfaceModule"] = {{"bytes", r.surface_module.size()},
+                              {"hash", content_hash_text(content_hash(r.surface_module.data(), r.surface_module.size()))},
+                              {"cases", r.surface.cases},
+                              {"hooks", std::move(hooks)}};
+    }
     j["errors"] = r.errors;
     j["warnings"] = r.warnings;
     j["notes"] = r.notes;
@@ -732,7 +972,10 @@ ojson report_json(const CookResult& r) {
     b["sounds"] = {{"game", r.game.sounds}, {"mods", r.used_sounds}, {"capacity", r.capacity.sounds}};
     b["curves"] = {{"game", r.game.curves}, {"mods", r.used_curves}, {"capacity", r.capacity.curves}};
     b["materials"] = {{"game", r.game.materials}, {"mods", r.used_materials}, {"capacity", r.capacity.materials}};
+    // roomKnown false: the game's building grid takes records from the same pool while a world runs, how many was not measured
+    b["gridMaterials"] = {{"game", r.game.grid_materials}, {"mods", r.used_grid_materials}, {"capacity", r.capacity.grid_materials}, {"roomKnown", Budget::grid_room_known}};
     b["streamedTextures"] = {{"game", r.game.streamed_textures}, {"mods", r.used_streamed_textures}, {"capacity", r.capacity.streamed_textures}};
+    b["decalMaterials"] = {{"game", r.game.decals}, {"mods", r.used_decals}, {"capacity", r.capacity.decals}};
     // What the effects' textures take in the game's texture pool at full size, which Kiln enlarges by this much (and a reserve)
     // as far as the graphics memory allows.
     uint64_t texture_bytes = 0;

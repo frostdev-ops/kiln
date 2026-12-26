@@ -117,13 +117,88 @@ public sealed class AltarSettings
 - Code that reads `ConfigEntry` sees the unit as `ConfigEntry.Unit` (trimmed; null when there is none or it was not
   valid). The option tags are not on `ConfigEntry`: a mod drawing its own settings reads its enum's attributes itself.
   The old config page (`Ui.AddConfigPage` screens) and the launcher's offline editor ignore them.
-- They are `[Experimental("KILNX033")]` with the rest of the in-game UI rebuild: opt in with
-  `<NoWarn>$(NoWarn);KILNX033</NoWarn>` ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
+- They are normal API since 1.0.0; an older SDK asks for `<NoWarn>$(NoWarn);KILNX033</NoWarn>`
+  ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
   API 0.2.35 or later. The 0.2.0-dev.32.9 SDK writes its own mod API, 0.2.37, into `kiln.mod.json` as `apiVersion` by
   default: an older Kiln then refuses the mod at load ("needs Kiln API 0.2.37"). A mod that sets a lower `KilnApiVersion`
   to run on older Kilns too must leave `Unit` out: an older Kiln cannot read a `[Range]` that sets it, so `Config.Register` throws
   there and the mod fails to load. `[Swatch]` and `[ItemIcon]` are only ignored there (a drop-down). Without the tags
   nothing changes for your mod.
+
+## Settings that hold items (`[ItemPicker]`)
+Since 1.0.0 a setting that holds one of the game's items, or a list of them, can be picked in Kiln's Settings form
+instead of typed as a debug name:
+
+```csharp
+public sealed class LootSettings
+{
+    [Comment("Never picked up."), ItemPicker]
+    public List<string> Skip { get; set; } = ["Material_T1_Twigs"];
+
+    [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+    public uint Bait { get; set; }                          // 0: none
+}
+```
+- It goes on a `string` or `uint` entry (one item) or a list or array of them (any number). A text holds the item's debug
+  name (an item a mod adds, or one newer than Kiln's list: its id, `"0x5b9329b8"`), a number its id (`ItemId.Value`).
+  On an entry of another type, or a `uint` with a `[Range]`, it is ignored and a warning in the log names the entry.
+- The setting's row shows the chosen items' icons and a button with how many there are (one item: its name). The button
+  opens a page in the form. A list opens on **what is chosen**, not on every item of the game; a search looks through every
+  item by its name in the player's language, its English name, its debug name or its id, and a drop-down lists one
+  category at a time, so a controller never has to type. Items that share a name (the game has many a weapon once per
+  level) show their debug name under it. A press adds or removes an item of a list; for one item it is the
+  choice and the form comes back. Each press applies at once and can be undone, **Remove all** empties a list, and Esc / B
+  goes back to the setting. The side panel goes on explaining the setting and names its items.
+- `[ItemPicker("Materials")]` offers only the items of the named categories (the names of `ItemCategory`, in any case). A name
+  that is none is left out with a warning in the log. It narrows what the player is shown; it checks nothing.
+- One item can be set back to none (an empty text, 0) when that is the entry's default.
+- A text no item has (a mod that is not installed, a typing error in the file) stays in the list, marked "Not in this game",
+  until the player removes it. Your mod still has to expect one.
+- It is display only: the file, its comments, the schema snapshot and every value are as without it. The launcher's editor
+  shows the entry as it does any text, number or list. A mod built with it needs Kiln 1.0.
+
+A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
+
+## Settings in the player's language
+Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
+[locale files](modding/lifecycle.md#mod-texts-locales) have texts for them. The class and its `Config.Register` stay as they are:
+
+```json
+// locales/de.json
+{ "config": {
+    "enabled": { "name": "Automatisch aufheben", "description": "Hebt auf, was in deiner Nähe liegt." },
+    "mode": { "name": "Verhalten", "options": { "TakeAll": "Alles nehmen", "LeaveRest": "Rest liegen lassen" } },
+    "limits": {
+      "name": "Grenzen",
+      "yourLimit": { "name": "Deine Grenze", "description": "So viele von jedem Gegenstand behältst du." } } } }
+```
+
+| Key | What it is | Without it |
+|---|---|---|
+| `config.<path>.name` | a setting's name (`limits.yourLimit`: the path as in the config file, same case) | the key in words ("Your limit") |
+| `config.<path>.description` | what it does | its `[Comment]` |
+| `config.<path>.options.<Option>` | an enum's option, by its name in the code | the name in words ("Take all") |
+| `config.<section>.name` | the caption over a section's settings | the section's key in words |
+| `config.<file>/name` | the caption of one config of a mod that has several | the file's name in words |
+
+- **Which text:** the language of Kiln's menu (`KilnLanguage.Current`), then its main variety, then English, as for `Mod.Text`; then
+  the last column. A text left blank counts as missing. Every text is optional, so a half-done translation still works. While the
+  overlay cannot draw a language yet (`KilnLanguage.OverlayInEnglish`) the settings are English, as the rest of the menu.
+- **English too:** `en.json` is optional for `config.*` keys: English already falls back to the code's words and `[Comment]`,
+  and `kiln lint` ([KL212](modding/lint.md#kl212-locale-key)) does not warn on `config.*` keys absent from `en.json`. Put them in
+  `en.json` as well when you want translators to see every setting key and have `kiln lint` flag missing translations, or to name
+  a setting better than its key does.
+- **Several configs:** `config.<path>` counts for each config of the mod that has the path. Where two share a path and mean
+  different things, put the file before it: `config.server/enabled.name`, `config.menus-client/enabled.name` (the file's name in
+  `kiln/config` without the mod's id and `.json`). In each language that one is asked first.
+- A setting called `name` inside a section that has a caption: write its keys with dots
+  (`"config.shop.name.name": "Name of the shop"`), because in the nested form the caption has that place.
+- An option with an `[ItemIcon]` item keeps the item's name in the player's language.
+- The form's search finds a setting by the words the player sees and, as before, by its key in the file.
+- **Unmatched keys:** if a `config.*` key in `locales/` matches no registered setting of the mod (a typo in the path, case, config
+  file prefix or option name), Kiln logs one info line in the mod's log naming it.
+- Display only: the config file and its comments, the schema snapshot, the launcher's offline editor, the old config page and a
+  mod's own `Ui.AddConfigPage` screens stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
 
 ## Hints for server admins (`[Personal]`)
 Since 0.2.0-dev.32.37 (mod API 0.2.56) `[Personal("why")]` on an entry, a section or the config class says the setting
@@ -251,7 +326,7 @@ public sealed class MapPreviewSettings
   mismatched sheet bounds log one warning in the mod's log and leave the normal inspector layout unchanged.
 - **API.** Code inspecting config metadata reads `ConfigEntry.Preview` (`ConfigPreview?`) and
   `ConfigEntry.PreviewFor(option)`. `[PreviewImage]`, `ConfigPreview`, `ConfigEntry.Preview` and `ConfigEntry.PreviewFor`
-  are `[Experimental("KILNX033")]` ([analyzers.md](modding/analyzers.md#kilnx033)).
+  are normal API since 1.0.0 ([analyzers.md](modding/analyzers.md#kilnx033)).
 
 ## The file
 Commented JSONC, written from the schema: each entry has its comment and a meta line (`Default`, `Range`, options,

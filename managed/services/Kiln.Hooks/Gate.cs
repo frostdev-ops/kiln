@@ -34,10 +34,48 @@ internal static class HooksGate
         // the mod's collectible load context is torn down, so the runtime never has to suspend a game thread that is
         // executing code in the context being unloaded.
         public readonly StrongBox<long> InFlight = new(0);
+
+        // The mod's patch groups (native handles) whose bytes may be on: one leaves when it is removed and its places hold
+        // the game's own bytes again. Under its own lock.
+        private readonly HashSet<ulong> _groups = [];
+
+        public void AddGroup(ulong group) { lock (_groups) _groups.Add(group); }
+
+        /// <summary>The group was removed: it is forgotten unless a thread still keeps its bytes on.</summary>
+        public unsafe void GroupRemoved(HooksNative.GroupsTable* t, ulong group)
+        {
+            if (t != null && t->GroupState(group) != (uint)PatchGroupState.Removed) return;
+            lock (_groups) _groups.Remove(group);
+        }
+
+        /// <summary>Turns every patch group of the mod off; how many still wait for a thread to leave one of their places.
+        /// A place may hold a jump into the mod's own code, so that code stays loaded until none waits.</summary>
+        public unsafe int TurnGroupsOff()
+        {
+            var t = HooksNative.Groups;
+            ulong[] groups;
+            lock (_groups) groups = [.. _groups];
+            if (t == null) return 0;
+            var waiting = 0;
+            foreach (var group in groups)
+            {
+                t->GroupSet(group, 0);  // off already, on its way or removed: nothing changes
+                if (t->GroupState(group) == (uint)PatchGroupState.WaitingOff) waiting++;
+            }
+            return waiting;
+        }
     }
 
-    public static ModContext RequireMod(string api) =>
-        ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod (on the tick thread or in OnLoad)");
+    /// <summary>The calling mod. A late call (code of a mod that already unloaded: its thread, a timer, an await; logged once)
+    /// whose thread names the gone mod gets it, and the member's own refusal of an unloaded mod answers (an install throws
+    /// <see cref="Retired"/>); with no mod on its thread it is refused, saying that the mod has unloaded (it threw "must be
+    /// called from a mod" before 1.0).</summary>
+    public static ModContext RequireMod(string api)
+    {
+        if (!ModContext.TryCaller(api, out var mod))
+            return mod ?? throw new InvalidOperationException($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+        return mod ?? throw new InvalidOperationException($"{api} must be called from a mod (on the tick thread or in OnLoad)");
+    }
 
     /// <summary>Ensures the mod's hooks are torn down on unload; returns its tracker.</summary>
     public static ModHooks Track(ModContext mod)
@@ -45,7 +83,9 @@ internal static class HooksGate
         {
             var mh = new ModHooks();
             m.UnloadStarting += () => CloseAdmission(m, mh);
-            m.Retiring += () => Retire(m, mh);
+            // refused for a gone mod (a retired one never runs it; a boot author whose OnBoot ended is never retired): nothing is
+            // subscribed on it
+            _ = m.TryOnRetiring(() => Retire(m, mh));
             return mh;
         });
 
@@ -55,8 +95,11 @@ internal static class HooksGate
         // share Forget's lifecycle lock and refuse ModContext.Unloading, even for a mod's first hook.
         Hooks.Forget(mod);
         GameFunctions.Forget(mod);
+        var waiting = mh.TurnGroupsOff();
         var left = Interlocked.Read(ref mh.InFlight.Value);
-        return left == 0 ? null : $"{left} call(s) still inside hook handlers (kiln.hooks)";
+        var calls = left == 0 ? null : $"{left} call(s) still inside hook handlers (kiln.hooks)";
+        var groups = waiting == 0 ? null : $"{waiting} patch group(s) with a thread still in one of their places (kiln.hooks)";
+        return calls == null ? groups : groups == null ? calls : $"{calls}, {groups}";
     }
 
     private static void Retire(ModContext mod, ModHooks mh)

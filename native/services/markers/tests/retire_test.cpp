@@ -16,6 +16,7 @@
 
 #include "../../owner_retire.h"
 #include "check.h"
+#include "compass_control.h"
 #include "events.h"
 #include "store.h"
 
@@ -111,6 +112,25 @@ int main() {
         CHECK_EQ(g_subs.unsubscribe(b), KILN_OK);
     }
     kmk_test::end("a retired owner's callbacks start no more; its subscribe and bind_owner are refused under their locks");
+
+    kmk_test::begin();
+    {
+        kmk::compass_control().reset_for_tests();
+        KilnMarkerCompassLimit lim{sizeof(KilnMarkerCompassLimit), KILN_MARKER_COMPASS_MAX_COUNT, 4, 0.0f, 0, 0};
+        CHECK_EQ(kmk::compass_control().set_scale(30, 1.25), KILN_OK);
+        CHECK_EQ(kmk::compass_control().set_scale(31, 1.75), KILN_OK);
+        CHECK_EQ(kmk::compass_control().set_limit(31, &lim), KILN_OK);
+        CHECK(kmk::compass_control().scale() == 1.75 && kmk::compass_control().scale_holder() == 31u);
+        owner_retiring(31, nullptr);
+        CHECK(kmk::compass_control().scale() == 1.25 && kmk::compass_control().scale_holder() == 30u);
+        CHECK(!kmk::compass_control().limit().active);
+        CHECK_EQ(kmk::compass_control().set_scale(31, 2.0), KILN_ERR_REVOKED);
+        CHECK_EQ(kmk::compass_control().set_limit(31, &lim), KILN_ERR_REVOKED);
+        CHECK_EQ(t_release_owner(30), KILN_OK);
+        CHECK(kmk::compass_control().scale() == 1.0 && kmk::compass_control().scale_holder() == 0u);
+        kmk::compass_control().reset_for_tests();
+    }
+    kmk_test::end("retiring or releasing an owner drops its compass strip holds and restores prior holds");
 
     kmk_test::begin();
     {

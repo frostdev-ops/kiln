@@ -97,9 +97,12 @@ struct PackOut {
     std::string shared_failure;  // missing shared inputs stop startup; one mod's template/build failure does not
     std::vector<KnowledgeDef> knowledge;
     std::vector<JournalQuestDef> quests;
+    std::vector<JournalCollectionDef> collections;
+    std::vector<UiLoreCategoryDef> lore_categories;
     std::vector<NpcDef> npcs;
     Bytes res_knowledge, res_journal, res_npcs;
-    Bytes res_items;  // ItemKnowledgeResource with the tracked items' rows (auto_item_rows; empty: not changed)
+    Bytes res_items;      // ItemKnowledgeResource with the tracked items' rows (auto_item_rows; empty: not changed)
+    Bytes res_ui_bundle;  // FbUiBundle with custom lore categories (client only; empty on server or when none added)
     size_t knowledge_source_size = 0;  // input length before this compile appended tables; private compaction provenance
     std::vector<TemplateOut> templates;
     std::vector<ResourceOut> resources;  // new keys only, published with the templates
@@ -122,6 +125,7 @@ constexpr const char* kGuidKnowledge = "cb1eeb8b-f58a-4785-bf0f-6dd5437e9a5b";
 constexpr const char* kGuidJournal = "33701b26-ec1d-423f-8e06-49f023b91b7f";
 constexpr const char* kGuidNpcs = "377f61dc-c7b8-4e4f-830f-7d2c3e8b7fd8";
 constexpr const char* kGuidItemKnowledge = "3064d35d-7342-40ca-bdc9-aad58f83bf45";  // keen::ItemKnowledgeResource
+constexpr const char* kGuidUiBundle = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";       // keen::FbUiBundle (client only)
 
 // The deterministic id of a mod's named thing (knowledge object, line, tag, ...).
 Guid derive_guid(const std::string& mod, const std::string& kind, const std::string& name);

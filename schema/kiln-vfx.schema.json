@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "kiln-vfx.schema.json",
   "title": "Kiln VFX blocks: the \"vfx\" section of blocks/*.json",
-  "description": "Effects written from nothing: particles, a light. The same shape as the C# records. No compiler, no game data.",
+  "description": "Effects written from nothing: particles, a light, decals. The same shape as the C# records. No compiler, no game data.",
   "x-kiln-docs": "docs/kiln/services/vfx-cook.md",
   "$ref": "#/$defs/section",
   "$defs": {
@@ -15,10 +15,11 @@
     "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The block's name. Ids come from your mod id and this: keep it. A rename says \"was\"." },
     "block": {
       "type": "object",
-      "description": "One effect. It needs particles, a light, or both.",
+      "description": "One effect. It needs particles, a light or decals.",
       "properties": {
-        "particles": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB." },
+        "particles": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light or each decal takes one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB." },
         "light": { "$ref": "#/$defs/light" },
+        "decals": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/decal" }, "description": "Flat images on the ground, or on whatever lies under them. Each takes one of the 64 entries (warns above 55)." },
         "sound": { "type": "string", "minLength": 1, "description": "A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX." },
         "cullDistance": {
           "description": "Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75].",
@@ -29,7 +30,7 @@
         "comment": {}
       },
       "additionalProperties": false,
-      "anyOf": [ { "required": ["particles"] }, { "required": ["light"] } ]
+      "anyOf": [ { "required": ["particles"] }, { "required": ["light"] }, { "required": ["decals"] } ]
     },
     "particle": {
       "type": "object",
@@ -40,6 +41,7 @@
         "duration": { "type": "number", "minimum": 0, "description": "Seconds of emission. Without it a rate runs until the effect is stopped; a burst alone needs none." },
         "delay": { "type": "number", "minimum": 0, "description": "Seconds before the first spawn." },
         "loop": { "type": "boolean", "description": "Start again after the duration, which must be above 0." },
+        "time": { "enum": ["real", "speed"], "description": "What the emitter's clock follows. real: the game's time. speed: the play's speed parameter too, so delay, duration, rate, bursts and loops run at half pace at speed 0.5; how long a particle lives doesn't change. Default real. Since 1.0." },
         "maxCount": { "type": "integer", "minimum": 1, "maximum": 798914, "description": "Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round." },
         "lifetime": { "$ref": "#/$defs/positiveValue", "description": "Seconds a particle lives: a number or [min, max]. Default 1." },
         "speed": { "$ref": "#/$defs/value", "description": "Metres per second at spawn: a number or [min, max]. Default 1." },
@@ -156,13 +158,13 @@
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/material" }
     },
-    "materialPng": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png", "description": "Relative to your mod's folder. A power of two on both sides, 4 to 16384 (warns above 4096)." },
+    "materialPng": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png", "description": "Relative to your mod's folder. A power of two on both sides, 4 to 16384 (tested up to 4096; larger warns)." },
     "unit": { "type": "number", "minimum": 0, "maximum": 1 },
     "material": {
       "type": "object",
-      "description": "A surface on the game's own shaders. Everything has a default: a material with no maps at all is a flat colour.",
+      "description": "A surface on the game's own shaders, or (kind transparent) one drawn by a surface shader of the mod's. Everything has a default: a material with no maps at all is a flat colour.",
       "properties": {
-        "kind": { "enum": ["opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered"], "description": "What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern." },
+        "kind": { "enum": ["opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered", "transparent"], "description": "What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern. transparent: drawn by its own surface shader in the game's transparent pass, unlit, on rigid models only; it takes tint, shader and shaderConstants and nothing else." },
         "albedo": { "$ref": "#/$defs/materialPng", "description": "Colour, sRGB. Its alpha is what a cutout cuts by." },
         "tint": { "$ref": "#/$defs/colour", "description": "sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own." },
         "normal": {
@@ -242,13 +244,21 @@
           "description": "Repeats of every map: a number, or [u, v]. Default 1.",
           "oneOf": [ { "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 } ]
         },
-        "shader": { "type": "string", "minLength": 1, "description": "Reserved for surface shaders, which aren't built yet: Kiln refuses a material that names one." },
+        "shader": { "type": "string", "pattern": "\\.[sS][pP][vV]$", "x-kiln-file": "mod", "description": "Kind transparent only, and required there: the compiled surface hook (SPIR-V) relative to your mod's folder. Every other kind draws with the game's own shaders and refuses it." },
+        "shaderConstants": { "type": "array", "items": { "type": "number" }, "maxItems": 16, "description": "Kind transparent only: numbers the surface hook reads, in order. Default none." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so a model that names it doesn't notice the rename." },
         "replaces": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws." },
         "comment": {}
       },
       "additionalProperties": false,
-      "not": { "anyOf": [ { "required": ["params", "metallicRoughness"] }, { "required": ["params", "occlusion"] } ] }
+      "not": { "anyOf": [ { "required": ["params", "metallicRoughness"] }, { "required": ["params", "occlusion"] } ] },
+      "allOf": [
+        { "not": { "required": ["replaces", "was"] }, "x-kiln-message": "a material that replaces one of the game's has that one's id: \"was\" has no meaning here" },
+        { "if": { "properties": { "reflectance": { "const": "params" } }, "required": ["reflectance"] }, "then": { "required": ["params"] } }
+      ],
+      "if": { "properties": { "kind": { "const": "transparent" } }, "required": ["kind"] },
+      "then": { "required": ["shader"], "propertyNames": { "enum": ["kind", "tint", "shader", "shaderConstants", "was", "comment"] } },
+      "else": { "not": { "anyOf": [ { "required": ["shader"] }, { "required": ["shaderConstants"] } ] } }
     },
     "light": {
       "type": "object",
@@ -265,6 +275,32 @@
         "offset": { "$ref": "#/$defs/vec3", "description": "Metres, in the effect's space." },
         "comment": {}
       },
+      "additionalProperties": false
+    },
+    "decal": {
+      "type": "object",
+      "description": "One flat image on what lies under the effect. Its top is along the effect's forward (+z), its right along +x, not mirrored.",
+      "properties": {
+        "texture": { "description": "A PNG with alpha in your mod, power of two on both sides, 4 to 16384 (tested up to 4096; larger warns).", "oneOf": [ { "$ref": "#/$defs/png" }, { "type": "object", "properties": { "file": { "$ref": "#/$defs/png" }, "linear": { "type": "boolean" } }, "required": ["file"], "additionalProperties": false } ] },
+        "normal": { "description": "A normal map in your mod: red points right, green to the image's top. Default flat.", "oneOf": [ { "$ref": "#/$defs/png" }, { "type": "object", "properties": { "file": { "$ref": "#/$defs/png" }, "linear": { "type": "boolean" } }, "required": ["file"], "additionalProperties": false } ] },
+        "color": { "$ref": "#/$defs/colour", "description": "sRGB, multiplied with the image. Default white." },
+        "alpha": { "type": "number", "minimum": 0, "maximum": 1, "description": "Multiplied with the image's alpha. Default 1." },
+        "size": { "type": "number", "exclusiveMinimum": 0, "description": "Metres across. Default 1." },
+        "length": { "type": "number", "exclusiveMinimum": 0, "description": "Metres from bottom to top. Default: size." },
+        "depth": { "type": "number", "exclusiveMinimum": 0, "description": "Metres it reaches above and below its plane. Default: half its longer side, at least 0.25." },
+        "lifetime": { "type": "number", "minimum": 0, "description": "Seconds, fadeOut included. 0, the default: as long as the effect. Tested up to 86400 s; larger warns." },
+        "fadeIn": { "type": "number", "minimum": 0, "description": "Seconds. Default 0. Tested up to 86400 s; larger warns." },
+        "fadeOut": { "type": "number", "minimum": 0, "description": "Seconds, at the end of the lifetime or after the effect stops. Default 0. Tested up to 86400 s; larger warns." },
+        "rotation": { "$ref": "#/$defs/value", "description": "Degrees about the surface's normal: a number, or [min, max] picked from the place the decal starts at. Every player sees the same angle for a PlayAt; a PlayOn decal can differ between players." },
+        "offset": { "$ref": "#/$defs/vec3", "description": "Metres, in the effect's space." },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0.7; blood is about 0.2." },
+        "metallic": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0." },
+        "maxSlope": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees: how steep a surface may be before nothing is painted on it. Default 66; 180: every side. Tested 5 to 180; below 5 warns." },
+        "flattenGrass": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far the grass under the painted part of the image goes down: 0 leaves it, 1, the default, clears it, as under the game's own boss decals. The default is 0 when `surfaces` leaves out `terrain`." },
+        "surfaces": { "description": "What it may paint. Default everything but characters.", "oneOf": [ { "enum": ["terrain", "buildings", "roofs", "props", "characters", "buildingDecorations", "scatterDecorations", "all"] }, { "type": "array", "items": { "enum": ["terrain", "buildings", "roofs", "props", "characters", "buildingDecorations", "scatterDecorations", "all"] }, "minItems": 1 } ] },
+        "comment": {}
+      },
+      "required": ["texture"],
       "additionalProperties": false
     },
     "png": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png", "description": "Relative to your mod's folder." },

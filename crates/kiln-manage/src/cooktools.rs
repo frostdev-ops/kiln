@@ -394,6 +394,58 @@ impl CookTools {
         crate::semver::SemVersion::try_parse(&v).map(|_| v)
     }
 
+    /// Fingerprint of the cook tools' sources (first 16 hex chars of SHA-256): [`copy_id`] for a shipped build, or
+    /// the same length-prefixed hash over the checkout's Python cook tools (`tools/{animcook,impact,kfc,modelcook,soundcook}`).
+    /// Passed to tools via `KILN_COOK_TOOL_ID` so `kiln cook` re-cooks when the tool code itself changes.
+    pub fn tool_id(&self) -> Option<String> {
+        if self.source == Source::Shipped {
+            return Some(copy_id().to_owned());
+        }
+        const DIRS: [&str; 5] = ["tools/animcook", "tools/impact", "tools/kfc", "tools/modelcook", "tools/soundcook"];
+        const SKIP: [&str; 6] = ["tests", "lab", "samples", "native", "__pycache__", "node_modules"];
+        let mut files = Vec::new();
+        for rel in DIRS {
+            let root = self.root.join(rel);
+            if !root.is_dir() {
+                continue;
+            }
+            let mut stack = vec![root];
+            while let Some(dir) = stack.pop() {
+                let rd = std::fs::read_dir(&dir).ok()?;
+                for entry in rd {
+                    let entry = entry.ok()?;
+                    let name = entry.file_name();
+                    let name_str = name.to_string_lossy();
+                    if name_str.starts_with('.') {
+                        continue;
+                    }
+                    let ft = entry.file_type().ok()?;
+                    if ft.is_dir() {
+                        if !SKIP.contains(&name_str.as_ref()) {
+                            stack.push(entry.path());
+                        }
+                    } else if ft.is_file() && name_str.ends_with(".py") {
+                        files.push(entry.path());
+                    }
+                }
+            }
+        }
+        if files.is_empty() {
+            return None;
+        }
+        files.sort();
+        let mut h = Sha256::new();
+        for f in files {
+            let rel = f.strip_prefix(&self.root).ok()?.to_string_lossy().replace('\\', "/");
+            let data = std::fs::read(&f).ok()?;
+            h.update((rel.len() as u64).to_le_bytes());
+            h.update(rel.as_bytes());
+            h.update((data.len() as u64).to_le_bytes());
+            h.update(&data);
+        }
+        Some(h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect())
+    }
+
     /// The script and the recipe verb of a recipe's `"tool"`; None for a name that is no cook tool.
     pub fn script(&self, tool: &str) -> Option<(PathBuf, &'static str)> {
         let (_, rel, verb) = TOOLS.iter().find(|(n, _, _)| *n == tool)?;
@@ -431,6 +483,16 @@ impl CookTools {
             cmd.env("KILN_COOK_CLIPS", h);
         } else if crate::cookclips::helper().is_some() || self.source == Source::Shipped {
             cmd.env_remove("KILN_COOK_CLIPS");
+        }
+        if let Some(v) = self.version() {
+            cmd.env("KILN_COOK_VERSION", v);
+        } else {
+            cmd.env_remove("KILN_COOK_VERSION");
+        }
+        if let Some(tid) = self.tool_id() {
+            cmd.env("KILN_COOK_TOOL_ID", tid);
+        } else {
+            cmd.env_remove("KILN_COOK_TOOL_ID");
         }
         quiet(&mut cmd);
         cmd
@@ -608,17 +670,25 @@ mod tests {
         assert_eq!(unusable(p, (3, 14), &Some("stdlib".into())), None);
     }
 
+    /// Writes a script that can be started at once. Another program writes it: with the file open for writing in this
+    /// process, a test starting a program at that moment would pass the open file on, and the script would be "busy"
+    /// (ETXTBSY) for as long as that program needs to start.
+    #[cfg(unix)]
+    fn script(p: &Path, text: &str) {
+        let mut sh = Command::new("sh").arg("-c").arg("cat > \"$0\" && chmod 755 \"$0\"").arg(p).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        std::io::Write::write_all(&mut sh.stdin.take().unwrap(), text.as_bytes()).unwrap();
+        assert!(sh.wait().unwrap().success());
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_first_python_that_is_good_enough_is_taken_and_the_error_says_why_none_was() {
-        use std::os::unix::fs::PermissionsExt;
         let cache = tmp("python");
         let root = unpack(&cache).unwrap();
         let bin = tmp("python-bin");
         let fake = |name: &str, answer: &str| {
             let p = bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            script(&p, &format!("#!/bin/sh\necho '{answer}'\n"));
             p
         };
         // too old on the path: the error names it and the version that is needed
@@ -650,18 +720,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_python_that_hangs_is_stopped_at_the_probes_limit() {
-        use std::os::unix::fs::PermissionsExt;
         let bin = tmp("python-hang");
         let p = bin.join("python3");
-        std::fs::write(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n");
         let t = std::time::Instant::now();
         assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(1)), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
         // one that answers as a Python does and then never ends is none either
-        std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n").unwrap();
+        script(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n");
         assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(1)), None);
-        std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n").unwrap();
+        script(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n");
         assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(30)), Some(((3, 14), Some("stdlib".into()))));
         let _ = std::fs::remove_dir_all(&bin);
     }

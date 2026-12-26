@@ -47,6 +47,7 @@ internal static unsafe class FakeUiValues
     public static UiValuesNative.TooltipDetails? Details;
     public static Action? AfterRegistration;
     public static Action? AfterOpen;
+    public static readonly HashSet<ulong> RevokedOwners = [];  // owners native refuses (KILN_ERR_REVOKED), as a retired mod's
     public static nint Caps;
 
     public static void Install()
@@ -105,6 +106,7 @@ internal static unsafe class FakeUiValues
 
     public static void Free()
     {
+        RevokedOwners.Clear();
         if (Table != null) NativeMemory.Free(Table);
         if (Ops != null) NativeMemory.Free(Ops);
         Table = null;
@@ -159,6 +161,7 @@ internal static unsafe class FakeUiValues
     private static int CopySlots(ulong owner, ulong session, ulong frame, UiValuesNative.SlotsFrame* f, UiValuesNative.VisibleSlot* s,
         uint capacity, uint* required)
     {
+        if (RevokedOwners.Contains(owner)) return UiValuesNative.Revoked;
         lock (Copies) Copies.Add((session, frame, capacity));
         var size = f->Size;
         *f = SlotsMeta;
@@ -252,6 +255,7 @@ internal static unsafe class FakeUiValues
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int OpenDetails(ulong owner, UiValuesNative.TooltipOpen* o)
     {
+        if (RevokedOwners.Contains(owner)) return UiValuesNative.Revoked;
         Opens++;
         o->Ok = OpenOk;
         o->Reason = OpenOk != 0 ? 0 : UiValuesNative.ReasonNoTooltip;
@@ -319,7 +323,9 @@ internal static unsafe class FakeUiValues
         public bool HasFeature(string name) => features.Contains(name);
         public void Log(ulong owner, LogLevel level, string text) { lock (Logs) Logs.Add($"{level}: {text}"); }
         public bool TableHidden;
+        public nint ItemDetail;  // kiln.ui.item_detail's table, when a test gives one
         public nint Service(string name, uint minVersion) => name == UiValuesNative.Service && !TableHidden ? (nint)Table :
+            name == UiItemDetailNative.Service ? ItemDetail :
             name == "kiln.ui" ? (nint)FakeUiTable.Table : name == "kiln.caps" ? Caps : name == "kiln.types" ? FakeHudTypes.DefaultTable : 0;
         public ulong OwnerCreate(string id) => 99;
     }
@@ -459,6 +465,7 @@ public sealed unsafe class UiValuesTests : IDisposable
     private static int CopyGemForge(ulong owner, ulong session, ulong frame, UiValuesNative.GemForgeFrame* m,
         UiValuesNative.GemForgeCandidate* rows, uint capacity, uint* required)
     {
+        if (FakeUiValues.RevokedOwners.Contains(owner)) return UiValuesNative.Revoked;
         GemCopies++; GemPins.Add((session, frame)); *m = GemMeta; *required = GemMeta.Count;
         if (capacity < GemMeta.Count) return UiValuesNative.BufferTooSmall;
         for (var i = 0; i < GemMeta.Count; i++) rows[i] = GemRows[i];
@@ -1265,6 +1272,52 @@ public sealed unsafe class UiValuesTests : IDisposable
         Assert.Equal("ui.values.tooltip_lines", Assert.Throws<KilnUnavailableException>(() => Ui.Values.OpenTooltipDetails()).Capability);
     }
 
+    [Fact]
+    public void A_retired_mods_own_read_keeps_the_throw_it_had_before_1_0()
+    {
+        // Kiln running code for a mod that retired (its instance on the thread, as a dispatcher does while it unloads): native
+        // refuses its owner, and each read throws what it threw before 1.0. Only a late call with no mod on its thread (the
+        // mod's own thread, a timer, an await) answers "the mod has unloaded" instead (UiLateCallTests).
+        Frame(3);
+        PrimeGemForge();
+        var detail = (UiItemDetailNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiItemDetailNative.Table));
+        detail->Header = new ServiceHeader { Size = (uint)sizeof(UiItemDetailNative.Table), Version = 1 };
+        detail->Copy = &RevokedDetail;
+        Backend.Current = new FakeUiValues.Backend([.. AllRows, Ui.Values.ItemDetailCapability]) { ItemDetail = (nint)detail };
+        var mod = HostAccess.CreateContext(new ModInfo("values-retired", "Retired", "1.0.0", Path.GetTempPath()), 74, Path.GetTempPath());
+        mod.Retire();
+        FakeUiValues.RevokedOwners.Add(74);
+        var answers = new List<string>();
+        void Read(string member, Func<object> read)
+        {
+            try { answers.Add($"{member}: answered {read()}"); }
+            catch (InvalidOperationException e) { answers.Add($"{member}: {e.Message}"); }
+        }
+        var previous = HostAccess.Current;
+        HostAccess.Current = mod;
+        try
+        {
+            Read("Slots", () => Ui.Values.Slots());
+            Read("GemForgeCandidates", () => Ui.Values.GemForgeCandidates());
+            Read("ItemDetail", () => Ui.Values.ItemDetail(new ItemId(5)));
+            Read("OpenTooltipDetails", () => Ui.Values.OpenTooltipDetails());
+        }
+        finally
+        {
+            HostAccess.Current = previous;
+            Backend.Current = _backend;
+            NativeMemory.Free(detail);
+        }
+        string[] kept = ["Slots: the mod is unloading", "GemForgeCandidates: the mod is unloading", "ItemDetail: the mod is unloading",
+            $"OpenTooltipDetails: kiln.ui.values: open_tooltip_details failed ({UiValuesNative.Revoked})"];
+        Assert.True(kept.SequenceEqual(answers), string.Join("\n", answers));
+        Assert.Equal(0, FakeUiValues.Opens);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RevokedDetail(ulong owner, UiItemDetailNative.Query* q, UiItemDetailNative.Snapshot* s, UiItemDetailNative.Line* lines,
+        uint capacity) => FakeUiValues.RevokedOwners.Contains(owner) ? UiValuesNative.Revoked : UiValuesNative.Unavailable;
+
     private static float Measure(string s) => new System.Globalization.StringInfo(s).LengthInTextElements * 7f;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -1275,6 +1328,43 @@ public sealed unsafe class UiValuesTests : IDisposable
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void WindowBounds(float* x, float* y, float* w, float* h) { *x = *y = 0; *w = 700; *h = 500; }
+
+    // The details window and the watch that sees its X are Kiln's. The watch was filed under the mod that opened the window: its
+    // unload took the watch and left the window, and a close by the X ended nothing any more.
+    [Fact]
+    public void The_details_window_is_still_watched_once_the_mod_that_opened_it_unloaded()
+    {
+        FakeUiTable.Install();
+        UiNative.ResetForTests();
+        var mod = HostAccess.CreateContext(new ModInfo("opens-details", "opens-details", "1.0.0", Path.GetTempPath()), 0x7e77ul, Path.GetTempPath());
+        var panels = new List<(bool Open, string? Reason)>();
+        UiWindow? window = null;
+        try
+        {
+            Events.On<UiTooltipPanelChangedEvent>(e => panels.Add((e.Open, e.Reason)));
+            ModContext.CurrentMod = mod;
+            try { Assert.True(Ui.Values.OpenTooltipDetails().Ok); }
+            finally { ModContext.CurrentMod = null; }
+            window = (UiWindow?)typeof(UiTooltipBridge).GetField("_window", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
+            Assert.True(window!.Open);
+            mod.Retire();
+            Assert.False(window.Disposed);
+            var watch = Assert.Single(UiEngine.FrameHandlers.Snapshot(), h => h.Fn.Method.DeclaringType == typeof(UiTooltipBridge));
+            Assert.Null(watch.Owner);
+            window.Open = false;  // its X
+            watch.Fn(new UiDraw());
+            Assert.Equal(1, FakeUiValues.Closes);
+            Events.DrainQueued();
+            Assert.Equal([(true, null), (false, "closed by its window's X")], panels);
+        }
+        finally
+        {
+            UiTooltipBridge.Close("test ended");
+            window?.Dispose();
+            UiNative.ResetForTests();
+            FakeUiTable.Free();
+        }
+    }
 
     [Fact]
     public void The_details_viewer_wraps_to_the_childs_content_width()

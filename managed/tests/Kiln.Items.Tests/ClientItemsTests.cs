@@ -166,6 +166,49 @@ public sealed unsafe class ClientItemsTests : IDisposable
         Assert.Equal(80, (int)Marshal.OffsetOf<ClientItemsNative.TableV2>(nameof(ClientItemsNative.TableV2.SubmitEquip)));
     }
 
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) queued a move or an equip under the gone mod's owner
+    // where kiln.items.client had not revoked it, and with no mod on its thread threw "must be called from mod code".
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_queues_nothing_and_answers_ModUnloaded()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("mod-late", "mod-late", "1", ""), 12, "");
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<(bool, ClientMoveRefusal)>();
+        var calls = () => (_calls, _equipCalls);
+        LateCalls.LateCall(old, () => { var r = ClientItems.Move(From, To); answers.Enqueue((r.Ok, r.Refusal)); }, calls);
+        LateCalls.LateCall(old, () => { var r = ClientItems.Transfer(new ClientTransfer { SourceSlot = From, TargetSlot = To }); answers.Enqueue((r.Ok, r.Refusal)); }, calls);
+        LateCalls.LateCall(old, () => { var r = ClientItems.Equip(From, EquipmentSlot.Spell); answers.Enqueue((r.Ok, r.Refusal)); }, calls);
+        Assert.Equal(9, answers.Count);
+        Assert.All(answers, a => Assert.Equal((false, ClientMoveRefusal.ModUnloaded), a));
+        Assert.Equal((0, 0), (_calls, _equipCalls));
+    }
+
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 C25): code Kiln runs for a mod as it unloads (the retired instance on
+    // the thread) gets Move's, Transfer's and Equip's 0.2.0-dev.33.23 capability check and its throw, then queues nothing,
+    // logged once: ModUnloaded (before R6 it skipped the check). Code of the gone mod with no mod on the thread (its own
+    // thread, a timer, an await) makes no check: ModUnloaded.
+    [Fact]
+    public void The_retired_instance_gets_33_23s_capability_throw_and_then_queues_nothing()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("mod-retired", "mod-retired", "1", ""), 13, "");
+        Kiln.Backend.Current = new Backend(ClientItems.ReadCapability);  // the client's moves and equips are off here
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void Answer(Func<ClientMoveRefusal> call)
+        {
+            try { answers.Enqueue(call().ToString()); }
+            catch (KilnUnavailableException e) { answers.Enqueue(e.Capability); }
+        }
+        LateCalls.LateCall(old, () =>
+        {
+            Answer(() => ClientItems.Move(From, To).Refusal);
+            Answer(() => ClientItems.Transfer(new ClientTransfer { SourceSlot = From, TargetSlot = To }).Refusal);
+            Answer(() => ClientItems.Equip(From, EquipmentSlot.Spell).Refusal);
+        }, () => (_calls, _equipCalls));
+        string[] off = [ClientItems.MoveCapability, ClientItems.MoveCapability, ClientItems.EquipCapability];
+        string[] late = [.. Enumerable.Repeat(nameof(ClientMoveRefusal.ModUnloaded), 3)];
+        Assert.Equal([.. off, .. off, .. late], answers);  // on the tick, on a worker, no mod on the thread
+        Assert.Equal((0, 0), (_calls, _equipCalls));
+    }
+
     [Fact]
     public void Move_sends_the_slots_and_the_amount()
     {

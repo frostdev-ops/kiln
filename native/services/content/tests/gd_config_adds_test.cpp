@@ -13,6 +13,8 @@
 //  - the registry reader's walk reads every owner's added configs, and the content sync sends them all;
 //  - the content sync's "match the server" ({"mul": 1} on an added config): the game's list with the sync's own adds, in either order;
 //  - code resetting a config it set on another owner's add: its add comes off, the other owner's stays;
+//  - Conflicts on a list: only where an owner's added config is not the one the game binds (another layer's copy of its id after
+//    it, or a list put back above it); two owners' adds of different configs, the registry's among them, are none (R2);
 //  - on the real near allocator (near_real.h), with Kiln's pieces 3.5 GB apart: a new config list lands where it reaches its
 //    header and every element, and rows written whole where the record's header and the one in Kiln's copy of the record both
 //    reach them; an item clone's own lists reach the base's strings, a sequence's sorted events list every event, and an order
@@ -153,8 +155,9 @@ void check(bool ok, const std::string& why) {
 uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
 template <class T> void put_at(std::vector<uint8_t>& b, size_t at, T v) { std::memcpy(b.data() + at, &v, sizeof v); }
 
-constexpr uint32_t MANA = 0xaf236eceu, STAMINA = 0x727d7f78u, SPECIAL = 0x2de5f1f5u, THIRD = 0x5ac0a11fu, FOURTH = 0x6b1d0c2au, FIFTH = 0x7c2e1d3bu;
-TType scalar, time_type, variant, array, configs, event, part, parts, sequence, u32, s32, whole, thing, thing_config;
+constexpr uint32_t MANA = 0xaf236eceu, STAMINA = 0x727d7f78u, SPECIAL = 0x2de5f1f5u, THIRD = 0x5ac0a11fu, FOURTH = 0x6b1d0c2au,
+                   FIFTH = 0x7c2e9d31u, SIXTH = 0x7c2e1d3bu;
+TType scalar, time_type, variant, array, configs, event, part, parts, sequence, u32, s32, whole, factor, thing, thing_config;
 std::vector<uint8_t> arena;
 GEntry ge;     // the event, as kiln.gamedata's sequences section names it here
 uintptr_t header = 0;  // the event's simple configs header (what the game reads)
@@ -178,16 +181,19 @@ void setup() {
     s32 = {.name = "keen::sint32", .size = 4, .kind = K_S32};
     whole = {.name = "keen::impact::Sint32ImpactConfig", .brief = "Sint32ImpactConfig", .hash = 11, .size = 8, .kind = K_STRUCT};
     whole.fields = {{"configId", rec(u32), 0}, {"value", rec(s32), 4}};
-    thing = {.name = "keen::ObjectReference<keen::Thing>", .hash = 12, .size = 16, .kind = K_REF};
-    thing_config = {.name = "keen::impact::ThingImpactConfig", .brief = "ThingImpactConfig", .hash = 13, .size = 20, .kind = K_STRUCT};
+    // a config with a field besides its value (a scaled config's scaleFactor)
+    factor = {.name = "keen::impact::ScaledSint32ImpactConfig", .brief = "ScaledSint32ImpactConfig", .hash = 12, .size = 12, .kind = K_STRUCT};
+    factor.fields = {{"configId", rec(u32), 0}, {"value", rec(s32), 4}, {"scaleFactor", rec(s32), 8}};
+    thing = {.name = "keen::ObjectReference<keen::Thing>", .hash = 14, .size = 16, .kind = K_REF};
+    thing_config = {.name = "keen::impact::ThingImpactConfig", .brief = "ThingImpactConfig", .hash = 15, .size = 20, .kind = K_STRUCT};
     thing_config.fields = {{"configId", rec(u32), 0}, {"value", rec(thing), 4}};
-    types = {{1, &event}, {2, &sequence}, {3, &configs}, {11, &whole}, {12, &thing}, {13, &thing_config}};
+    types = {{1, &event}, {2, &sequence}, {3, &configs}, {11, &whole}, {12, &factor}, {14, &thing}, {15, &thing_config}};
     fixture_registry.type = &part, fixture_registry.available = true;
     entry_type = &event;
     // the resource (80 bytes): parts header +0, the part's events header +8, one PayUsageCost variant +16 with its payload at
     // +32 (time +32, impactValues +40: simple +40 with one variant at +56, scaled +48 none), the event's mana config at +72
     // (100). Kiln's near memory: the arena from +256 on.
-    arena.assign(1 << 16, 0);
+    arena.assign(1 << 18, 0);  // room for join_sync_flushes' items and their lists
     resource = reinterpret_cast<uintptr_t>(arena.data()), resource_size = 80;
     near_next = arena.data() + 256, near_end = arena.data() + arena.size();
     put_at<int32_t>(arena, 0, 8), put_at<uint32_t>(arena, 4, 1);
@@ -209,10 +215,16 @@ void setup() {
         std::memcpy(ex.bytes.data(), &id, 4), std::memcpy(ex.bytes.data() + 4, &v, 4);
         g_ex[id] = ex;
     }
+    Exemplar fx;  // FIFTH: 9, its scaleFactor 1
+    fx.hash = 12, fx.size = 12, fx.bytes.assign(12, 0);
+    const uint32_t fid = FIFTH;
+    const int32_t fv = 9, ff = 1;
+    std::memcpy(fx.bytes.data(), &fid, 4), std::memcpy(fx.bytes.data() + 4, &fv, 4), std::memcpy(fx.bytes.data() + 8, &ff, 4);
+    g_ex[FIFTH] = fx;
     Exemplar ex;  // a config whose value is a reference
-    ex.hash = 13, ex.size = 20, ex.bytes.assign(20, 0x22);
-    std::memcpy(ex.bytes.data(), &FIFTH, 4);
-    g_ex[FIFTH] = ex;
+    ex.hash = 15, ex.size = 20, ex.bytes.assign(20, 0x22);
+    std::memcpy(ex.bytes.data(), &SIXTH, 4);
+    g_ex[SIXTH] = ex;
 }
 
 // What the game reads: the configs the event's header points at, (config id, value) in the list's order.
@@ -228,7 +240,7 @@ List game_list() {
         uint32_t hash = 0;
         int32_t r = 0;
         std::memcpy(&hash, reinterpret_cast<const void*>(el), 4), std::memcpy(&r, reinterpret_cast<const void*>(el + 4), 4);
-        if (hash != 11) {
+        if (hash != 11 && hash != 12) {
             out.push_back({0, 0});
             continue;
         }
@@ -538,19 +550,13 @@ void values_of_added_configs_are_leaves() {
     drop_owner(K);
 }
 
-// R1. The registry adds its own copy of a config to an item (registry_live.cpp cfg_list_eval, after the list below). A mod's add of the
-// same config is set aside there: the game binds the last copy of an id. The list stays a conflict under the registry's layer, as in
-// 33.22; under other owners' config adds it is none (two mods: one element, both kept).
-void registry_copy_of_a_config() {
-    apply_packs({with(A, {{path(STAMINA), 11}}), with(B, {{path(SPECIAL), 7}})});
-    check(list_conflicts() == 0, "two mods' adds: no conflict on the list");
+// R2. The registry's own copy of config `id` with value `v` after the list below (registry_live.cpp cfg_list_eval), as one layer.
+LayerEval registry_copy(uint32_t id, int32_t v) {
     auto* el = static_cast<uint8_t*>(near_alloc(header, 8));
-    const uint32_t id = STAMINA;
-    const int32_t v = 50;
     std::memcpy(el, &id, 4), std::memcpy(el + 4, &v, 4);
     const uintptr_t data = reinterpret_cast<uintptr_t>(el);
     std::map<uint64_t, uintptr_t> made;  // the registry's lists, by the list below
-    LayerEval reg = [data, made](const uint8_t* below, uint8_t, uint8_t* out, std::string*) mutable {
+    return [data, made](const uint8_t* below, uint8_t, uint8_t* out, std::string*) mutable {
         uint64_t b8 = 0;
         std::memcpy(&b8, below, 8);
         int32_t rel = 0;
@@ -573,6 +579,15 @@ void registry_copy_of_a_config() {
         std::memcpy(out, &h32, 4), std::memcpy(out + 4, &total, 4);
         return true;
     };
+}
+
+// R1. The registry adds its own copy of a config to an item (registry_live.cpp cfg_list_eval, after the list below). A mod's add of the
+// same config is set aside there: the game binds the last copy of an id. The list stays a conflict under the registry's copy of the same
+// config, as in 33.22; under other owners' config adds it is none (two mods: one element, both kept).
+void registry_copy_of_a_config() {
+    apply_packs({with(A, {{path(STAMINA), 11}}), with(B, {{path(SPECIAL), 7}})});
+    check(list_conflicts() == 0, "two mods' adds: no conflict on the list");
+    LayerEval reg = registry_copy(STAMINA, 50);
     const KilnOwner R = 47;
     set_owner_label(R, "registry");
     {
@@ -587,6 +602,105 @@ void registry_copy_of_a_config() {
     check(list_conflicts() >= 1, "a's add under the registry's copy of the same config (set aside: the game reads the last) is a conflict");
     drop_owner(R);
     check(list_conflicts() == 0, "the registry's layer off: no conflict on the list");
+}
+
+// R2. Conflicts on a configs list (1.0): a list is listed only where an owner's added config has no effect there. The registry adding a
+// config of its own next to two mods' adds of others: all three reach the game, no conflict (before, both mods' lists were listed under
+// the registry's layer). The registry's copy of a config a mod adds: that mod's add is set aside (the game binds the last copy), a
+// conflict; the other mod's is not. The content sync's "match the server" over both mods' adds: both set aside, both listed.
+void conflicts_only_where_an_add_is_lost() {
+    apply_packs({with(A, {{path(STAMINA), 11}}), with(B, {{path(SPECIAL), 7}})});
+    const KilnOwner R = 49;
+    set_owner_label(R, "registry");
+    auto registry = [&](uint32_t id) {
+        std::lock_guard lock(store_mutex());
+        check(store_put_eval(R, registry_seq(1), GD_KIND_BASE + KILN_GD_SEQUENCES, ge.id, path_index("impactValues.simple"), kGdSubAdd, header, 8,
+                             registry_copy(id, 50), "registry: " + config_name(id)),
+              "the registry's layer on the list");
+        std::string err;
+        store_flush(&err);
+    };
+    registry(FOURTH);
+    expect({{MANA, 100}, {STAMINA, 11}, {SPECIAL, 7}, {FOURTH, 50}}, "the registry adds a config of its own after both mods' adds");
+    check(list_conflicts() == 0, "the registry's add of another config: every add reaches the game, no conflict on the list (" +
+                                     std::to_string(list_conflicts()) + ")");
+    registry(STAMINA);
+    expect({{MANA, 100}, {STAMINA, 11}, {SPECIAL, 7}, {STAMINA, 50}}, "the registry's copy of a's config after the list below");
+    std::vector<Conflict> cs;
+    for (const Conflict& c : store_conflicts())
+        if (c.what.find("(added configs)") != std::string::npos) cs.push_back(c);
+    check(cs.size() == 1 && cs[0].loser == source(A), "a's add under the registry's copy of it is the one conflict (b's add is kept): " +
+                                                         std::to_string(cs.size()) + (cs.empty() ? "" : ", " + cs[0].loser));
+    drop_owner(R);
+    check(list_conflicts() == 0, "the registry's layer off: no conflict on the list");
+    const KilnOwner Z = 50;
+    set_owner_label(Z, "sync");
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(Z, STAMINA, gjson{{"mul", 1}}, &err), "the sync matches the server: " + err);
+        store_flush(&err);
+    }
+    expect({{MANA, 100}}, "the sync puts the game's list back over both mods' adds");
+    check(list_conflicts() == 2, "both mods' adds set aside by the sync's list: both listed (" + std::to_string(list_conflicts()) + ")");
+    drop_owner(Z);
+    // Batch 2A. Two mods add the same config (one element: c's list has it from a's already) and the registry then adds its own copy
+    // of it (code set the item's staminaCost after the packs applied): both mods' adds are set aside, so both are listed, c's too
+    apply_packs({with(A, {{path(STAMINA), 11}}), with(C, {{path(STAMINA), 20}})});
+    registry(STAMINA);
+    expect({{MANA, 100}, {STAMINA, 20}, {STAMINA, 50}}, "the registry's copy after the one config both mods add");
+    std::set<std::string> losers;
+    for (const Conflict& c : store_conflicts())
+        if (c.what.find("(added configs)") != std::string::npos) losers.insert(c.loser);
+    check(losers == std::set<std::string>{source(A), source(C)}, "both mods' adds of the config the registry copies are listed, not a's alone (" +
+                                                                     std::to_string(losers.size()) + " listed)");
+    drop_owner(R);
+    check(list_conflicts() == 0, "the registry's layer off: the two mods' adds of one config are no conflict on the list");
+}
+
+// R2. {"reset": true} on a field of an added config (not its value): that value comes off, and when the owner sets nothing else of the
+// config, its add of it too, so the config does not stay in the list for an owner that sets none of it (after a flush: another owner's
+// config; before one: its own add). With its value still set, the add stays.
+void reset_of_a_field() {
+    const std::string factor_path = path(FIFTH) + ".scaleFactor";
+    apply_packs({with(A, {{path(FIFTH), 4}})});
+    expect({{MANA, 100}, {FIFTH, 4}}, "a adds a config with a scaleFactor");
+    const KilnOwner K = 51;
+    set_owner_label(K, "mod k");
+    auto code = [&](const std::string& at, const gjson& v) {
+        std::vector<std::string> errs;
+        check(apply_value(K, next_code_seq(), KILN_GD_SEQUENCES, ge, at, v, "k: code", &errs) == 1 && errs.empty(),
+              "code applies " + at + (errs.empty() ? "" : ": " + errs[0]));
+    };
+    {
+        std::lock_guard lock(store_mutex());
+        code(factor_path, 2);
+        std::string err;
+        store_flush(&err);
+        code(factor_path, gjson{{"reset", true}});
+        store_flush(&err);
+    }
+    apply_packs({});
+    expect({{MANA, 100}}, "code set a's scaleFactor and reset it: once a unloads the config is gone (code sets none of it)");
+    {
+        std::lock_guard lock(store_mutex());
+        code(factor_path, 2);
+        code(factor_path, gjson{{"reset", true}});
+        std::string err;
+        store_flush(&err);
+    }
+    expect({{MANA, 100}}, "code adds a config by its scaleFactor and resets that before a flush: no add stays");
+    {
+        std::lock_guard lock(store_mutex());
+        code(path(FIFTH), 6);
+        code(factor_path, 2);
+        std::string err;
+        store_flush(&err);
+        code(factor_path, gjson{{"reset", true}});
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {FIFTH, 6}}, "code resets the scaleFactor of a config whose value it sets: the add stays");
+    drop_owner(K);
 }
 
 // sync-over-edits: matchServer's put-back is the content sync's code layer, what the server sent its layer in the sync band above every
@@ -637,7 +751,9 @@ void reset_before_a_flush() {
     {
         std::lock_guard lock(store_mutex());
         std::string err;
+        const uint8_t* near_was = near_next;
         check(code_value(K, SPECIAL, gjson{{"reset", true}}, &err), "code resets a config nobody added: " + err);
+        check(near_next == near_was && !g_shared.count({header, SPECIAL}), "a reset of a config nobody added makes no element for it (R2)");
         store_flush(&err);
     }
     expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 3}}, "a reset of a config code never added takes none of its adds");
@@ -672,6 +788,163 @@ void transaction_rollback() {
     expect({{MANA, 100}, {SPECIAL, 7}, {FOURTH, 3}}, "after the rollback: code's add after b's");
     drop_owner(K);
 }
+// Batch 2A. The documented limit (gamedata.md, "Limit (1.0): content transactions"): a rollback puts the owner's list and values back,
+// not Kiln's note of its adds. A config taken off inside the transaction is in the list again after the rollback; a reset of it then
+// takes the owner's value off but leaves the config, with its default value, until the owner's next add to the list takes it off.
+void transaction_rollback_limit() {
+    apply_packs({with(A, {{path(STAMINA), 11}})});
+    const KilnOwner K = 53;
+    set_owner_label(K, "mod k");
+    uint64_t txn = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, FOURTH, 8, &err), "code adds a config: " + err);
+        store_flush(&err);
+        check(store_txn_begin(K, &txn), "code's transaction begins");
+        check(code_value(K, FOURTH, gjson{{"reset", true}}, &err), "code takes its add off inside the transaction: " + err);
+        store_flush(&err);
+        check(game_list() == List{{MANA, 100}, {STAMINA, 11}}, "inside the transaction the add is off: " + text(game_list()));
+        KilnOwner o = 0;
+        uint32_t n = 0;
+        std::string why;
+        check(store_txn_rollback(txn, [] { after_changes(); }, &o, &n, &why) == TxnOutcome::Restored, "the rollback reads back as restored: " + why);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 8}}, "the rollback puts code's list and its value back");
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, FOURTH, gjson{{"reset", true}}, &err), "code resets the config again: " + err);
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 3}}, "the limit: the reset takes code's value off, the config stays with its default value");
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, THIRD, 5, &err), "code adds another config to the list: " + err);
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {THIRD, 5}}, "code's next add to the list takes the config off");
+    drop_owner(K);
+    // the same through a reset of a path above the config (the entry's configs)
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, FOURTH, 8, &err), "code adds the config again: " + err);
+        store_flush(&err);
+        check(store_txn_begin(K, &txn), "a second transaction begins");
+        check(code_value(K, FOURTH, gjson{{"reset", true}}, &err), "code takes its add off inside it: " + err);
+        store_flush(&err);
+        KilnOwner o = 0;
+        uint32_t n = 0;
+        std::string why;
+        check(store_txn_rollback(txn, [] { after_changes(); }, &o, &n, &why) == TxnOutcome::Restored, "the second rollback: " + why);
+        check(reset_path(K, KILN_GD_SEQUENCES, ge, "impactValues"), "code resets the event's configs");
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 3}}, "the limit, by a path above it: code's value off, the config stays with its default value");
+    drop_owner(K);
+    expect({{MANA, 100}, {STAMINA, 11}}, "code goes: its list goes with it");
+}
+
+// Batch 2A. A joining game on a modded server: two mods add a config each to many items (their packs, one item path at a time as
+// packs.cpp applies an "items" section through gd_item_path), then the content sync applies the server's state, a value for every
+// config the mods added to every item. Each of those configs is in the item's list already, so the sync's values move no path: the
+// whole state is one flush at its end, not one per item (EMBER #3; R1's F1). Every item's list keeps both mods' configs.
+void join_sync_flushes() {
+    constexpr int kItems = 48;
+    struct Guard {  // gd_item_path resolves an item path from the items registry's type: the event's layout here
+        const TType* was = fixture_registry.type;
+        Guard() { fixture_registry.type = &event; }
+        ~Guard() { fixture_registry.type = was; }
+    } guard;
+    // each item: the event's layout (time +0, simple configs header +8, scaled +16), one variant at +24, its mana config at +40
+    std::vector<Entry> items(kItems);
+    for (int i = 0; i < kItems; ++i) {
+        auto* p = static_cast<uint8_t*>(near_alloc(0, 48));
+        check(p != nullptr, "room for the items");
+        const int32_t list_rel = 16, el_rel = 12, mana = 100 + i;
+        const uint32_t one = 1, hash = 11, size = 8, id = MANA;
+        std::memcpy(p + 8, &list_rel, 4), std::memcpy(p + 12, &one, 4);
+        std::memcpy(p + 24, &hash, 4), std::memcpy(p + 28, &el_rel, 4), std::memcpy(p + 32, &size, 4);
+        std::memcpy(p + 40, &id, 4), std::memcpy(p + 44, &mana, 4);
+        items[i].id = 1000u + static_cast<uint32_t>(i), items[i].name = "Item_" + std::to_string(i), items[i].addr = reinterpret_cast<uintptr_t>(p);
+    }
+    auto item_list = [](const Entry& it) {
+        List out;
+        int32_t rel = 0;
+        uint32_t n = 0;
+        const uintptr_t h = it.addr + 8;
+        std::memcpy(&rel, reinterpret_cast<const void*>(h), 4), std::memcpy(&n, reinterpret_cast<const void*>(h + 4), 4);
+        for (uint32_t k = 0; rel && k < n; ++k) {
+            uint32_t hh = 0, sz = 0;
+            uintptr_t d = 0;
+            if (!blob_variant(h + rel + k * 12, &hh, &d, &sz)) return List{{0, 0}};
+            uint32_t id = 0;
+            int32_t v = 0;
+            std::memcpy(&id, reinterpret_cast<const void*>(d), 4), std::memcpy(&v, reinterpret_cast<const void*>(d + 4), 4);
+            out.push_back({id, v});
+        }
+        return out;
+    };
+    auto item_paths = [&](KilnOwner o, uint64_t seq, const std::vector<std::pair<uint32_t, int32_t>>& values, const std::string& src) {
+        for (const Entry& it : items)
+            for (const auto& [id, v] : values) {
+                std::string err;
+                check(gd_item_path(o, seq, it, path(id), v, src, &err) == 1, it.name + ": " + path(id) + ": " + err);
+            }
+    };
+    // the mods' packs (as content.cpp applies them: every pack owner's layers off, each pack in load order, a flush per document)
+    gd_packs_begin();
+    {
+        std::lock_guard lock(store_mutex());
+        for (KilnOwner o : kPackOwners) store_drop_owner(o);
+        std::string err;
+        store_flush(&err);
+        item_paths(A.owner, pack_seq(0, 1) + (++g_n), {{STAMINA, 11}}, source(A));
+        store_flush(&err);
+        item_paths(B.owner, pack_seq(1, 1) + (++g_n), {{SPECIAL, 7}}, source(B));
+    }
+    gd_packs_end();
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}, {STAMINA, 11}, {SPECIAL, 7}}, items[i].name + ": both mods' adds: " + text(item_list(items[i])));
+    // the content sync: the server's state, a value of both mods' configs on every item (the same values: both run the mods)
+    const KilnOwner Z = 52;
+    set_owner_label(Z, "sync");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!store_layout_pending(), "after the packs nothing waits for a flush");
+        const uint64_t before = store_flush_count();
+        item_paths(Z, next_code_seq(), {{STAMINA, 11}, {SPECIAL, 7}}, "sync");
+        check(store_flush_count() == before, "the sync's " + std::to_string(2 * kItems) + " values of configs the mods added flush nothing per item (" +
+                                                 std::to_string(store_flush_count() - before) + " flushes)");
+        check(!store_layout_pending(), "nothing waits for a flush that moves a path");
+        std::string err;
+        store_flush(&err);
+        check(store_flush_count() == before + 1 && err.empty(), "the whole state is one flush at its end: " + err);
+    }
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}, {STAMINA, 11}, {SPECIAL, 7}}, items[i].name + ": after the sync: " + text(item_list(items[i])));
+    check(list_conflicts() == 0, "the sync's values over both mods' adds are no conflict on any list");
+    // b unloads (the server's state still holds b's config): the sync's add keeps it on every item, after a's
+    gd_packs_begin();
+    {
+        std::lock_guard lock(store_mutex());
+        for (KilnOwner o : kPackOwners) store_drop_owner(o);
+        std::string err;
+        store_flush(&err);
+        item_paths(A.owner, pack_seq(0, 1) + (++g_n), {{STAMINA, 11}}, source(A));
+    }
+    gd_packs_end();
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}, {STAMINA, 11}, {SPECIAL, 7}}, items[i].name + ": b gone, the sync's add of b's config stays: " +
+                                                                                       text(item_list(items[i])));
+    drop_owner(Z);
+    apply_packs({});
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}}, items[i].name + ": every owner gone: the item's own list: " + text(item_list(items[i])));
+}
+
 // Kiln's pieces can lie 3.5 GB apart: a new list goes where it reaches its header (for a buff record the header in Kiln's
 // copy too) and every config it lists, not where it is merely near the header.
 uintptr_t g_copy_header = 0;
@@ -950,8 +1223,8 @@ void an_order_out_of_reach_is_tried_once() {
 // struct already has (refused before dev.33.33).
 void an_added_reference_is_written_and_said() {
     g_test_log.clear();
-    apply_packs({with(A, {{path(FIFTH), "01010101-0101-0101-0101-010101010101"}})});  // apply_packs: applied, no error
-    apply_packs({with(A, {{path(FIFTH), "01010101-0101-0101-0101-010101010101"}})});
+    apply_packs({with(A, {{path(SIXTH), "01010101-0101-0101-0101-010101010101"}})});  // apply_packs: applied, no error
+    apply_packs({with(A, {{path(SIXTH), "01010101-0101-0101-0101-010101010101"}})});
     const auto said = std::count_if(g_test_log.begin(), g_test_log.end(),
                                     [](const std::string& l) { return l.find("nothing in the game or the mods has a") != std::string::npos; });
     check(said == 1, "one warning for the added reference, over two applications: " + std::to_string(said));
@@ -964,7 +1237,7 @@ void an_added_reference_is_written_and_said() {
         uint32_t hash = 0;
         int32_t r = 0;
         std::memcpy(&hash, reinterpret_cast<const void*>(el), 4), std::memcpy(&r, reinterpret_cast<const void*>(el + 4), 4);
-        if (hash != 13) continue;
+        if (hash != 15) continue;
         uint8_t got[16], want[16];
         std::memcpy(got, reinterpret_cast<const void*>(el + 4 + r + 4), 16), std::memset(want, 1, 16);
         found += std::memcmp(got, want, 16) == 0;
@@ -981,6 +1254,8 @@ int main() {
              {"match the server under what it sent", match_the_server_under_what_it_sent}, {"code reset", code_reset},
              {"values of added configs are leaves", values_of_added_configs_are_leaves}, {"registry copy of a config", registry_copy_of_a_config},
              {"reset before a flush", reset_before_a_flush}, {"transaction rollback", transaction_rollback},
+             {"conflicts only where an add is lost", conflicts_only_where_an_add_is_lost}, {"reset of a field", reset_of_a_field},
+             {"join sync flushes", join_sync_flushes}, {"transaction rollback limit", transaction_rollback_limit},
              {"a list reaches what it points at", a_list_reaches_what_it_points_at},
              {"an added config lies where a buff's list can reach it", an_added_config_lies_where_a_buffs_list_can_reach_it},
              {"written rows reach both headers", written_rows_reach_both_headers},

@@ -2241,6 +2241,50 @@
         "**/blocks/*.json"
       ],
       "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/category/title/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/text/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/title/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/title/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
         "item:"
       ],
       "pointer": "/hair/*/look/female",
@@ -2782,6 +2826,50 @@
       "forms": [
         "name"
       ],
+      "pointer": "/guides/*/category/title/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/text/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/title/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/title/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
       "pointer": "/npcs/*/description/*~",
       "schema": "kiln-quests.schema.json",
       "section": "languages"
@@ -2805,6 +2893,17 @@
         "name"
       ],
       "pointer": "/npcs/*/names/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/npcs/*/roster/workshopLabel/*~",
       "schema": "kiln-quests.schema.json",
       "section": "languages"
     },
@@ -3462,6 +3561,17 @@
         "**/skills/*.json"
       ],
       "forms": [
+        "guid"
+      ],
+      "pointer": "/gameTree/*/iconInactive",
+      "schema": "skills.schema.json",
+      "section": "resources"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
         "name"
       ],
       "pointer": "/gameTree/*/like",
@@ -3696,6 +3806,17 @@
         "guid"
       ],
       "pointer": "/gameTree/edits/*/icon",
+      "schema": "skills.schema.json",
+      "section": "resources"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
+        "guid"
+      ],
+      "pointer": "/gameTree/edits/*/iconInactive",
       "schema": "skills.schema.json",
       "section": "resources"
     },
@@ -3960,6 +4081,17 @@
         "guid"
       ],
       "pointer": "/gameTree/nodes/*/icon",
+      "schema": "skills.schema.json",
+      "section": "resources"
+    },
+    {
+      "files": [
+        "**/skills/*.json"
+      ],
+      "forms": [
+        "guid"
+      ],
+      "pointer": "/gameTree/nodes/*/iconInactive",
       "schema": "skills.schema.json",
       "section": "resources"
     },

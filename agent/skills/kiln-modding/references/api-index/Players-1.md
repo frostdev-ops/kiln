@@ -77,6 +77,9 @@ enum: Overview, Basics, Damage, Protection, Other
 - `static Find(ulong steamOrAccountId) -> BanEntry?` — The entry that holds now for this Steam id or account id, or null.
 - `static Remove(ulong steamOrAccountId) -> bool` — Removes every entry that names this Steam id or account id.
 
+## BodyFooting `1.0.0` — What carries a body right now, by the game's own actor flags: a creature, an NPC or a player (`Creatures.FootingOf`).
+enum: Unknown, Standing, InAir, Swimming
+
 ## ExperienceSource — Where experience came from (the game's ExperienceSourceType; the client's "+XP" line may show it).
 enum: None, Exploration, Lore, Quest, Combat, Mining, ItemSetCompleted
 
@@ -111,6 +114,7 @@ enum: Server, Prediction
 - `CharacterId { get; } -> Guid` — The game's id of the character this player plays (`keen::CharacterId`: a GUID in the header of `character<N>.ksd`...
 - `Check(PlayerStateId state) -> bool?` — True or false, or null when this state cannot be read here.
 - `CurrentAction { get; } -> PlayerAction?` — The action the player runs now: null when none.
+- `EndUpdraft() -> bool` `1.0.0` — Ends the updraft lifting this player (`PlayerStates.EndUpdraft`).
 - `Entity { get; init; } -> EntityId` — The player's entity (1..16 on this build: slot + 1).
 - `Equipment { get; } -> PlayerEquipment?` — What the player wears and holds.
 - `static explicit operator PlayerRef(Player player) -> PlayerRef` — This player as a `PlayerRef`: the Steam id, the character id and, while the player is in game, the session entity...
@@ -121,8 +125,10 @@ enum: Server, Prediction
 - `HealthMax { get; } -> int?` — The player's maximum health; null when it cannot be read.
 - `HeldItem { get; } -> PlayerItem` — The item in hand.
 - `HideGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Hides all gear slots in `slots` for this live player session.
-- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them.
+- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them, letting already-running actions finish.
+- `HoldActionsWith(PlayerActions actions, PlayerActionHoldOptions? options = null) -> PlayerActionHold` `1.0.0` — Holds all requested actions with options controlling already-running actions (`PlayerActionHoldInProgress.LetFinish`...
 - `InGame { get; } -> bool` — The player is logged in: `Player.State` is `PlayerState.InGame`.
+- `InUpdraft { get; } -> bool` `1.0.0` — `PlayerStates.InUpdraft` of this player.
 - `Is(PlayerStateId state) -> bool` — True when the player is in this state; false when not, or when it cannot be read (see `Player.Check`).
 - `IsAdmin { get; init; } -> bool` — The game's own admin bit (it gates the admin client's actions).
 - `IsAdminKnown { get; init; } -> bool` — True when `Player.IsAdmin` was read from the game.
@@ -206,7 +212,9 @@ enum: Server, Prediction
 - `Trigger { get; } -> PlayerStateId` — What started it: `PlayerStateId.ActionPrimary`, `PlayerStateId.ActionEvade`, `PlayerStateId.ActionGlider`, ...
 
 ## PlayerActionHold `0.2.58` — A hold owned by the mod that acquired it.
+- `Actions { get; } -> PlayerActions` `1.0.0` — The actions this handle holds.
 - `Dispose() -> void` — Releases this hold once.
+- `InProgress { get; } -> PlayerActionHoldInProgress` `1.0.0` — Whether this handle lets already-running held actions finish or cuts them right away.
 - `IsInstalled { get; } -> bool` — Whether this live hold is installed on the local game or confirmed by its current joined client.
 
 ## PlayerActionHoldAvailability `0.2.58` — The action gates available to a player and the actions held by any mod.
@@ -216,8 +224,14 @@ enum: Server, Prediction
 - `Held { get; init; } -> PlayerActions` — The aggregate of actions currently held for this connection by any mod.
 - `Reason { get; init; } -> string` — Why a requested gate is unavailable, or an empty string when every requested gate is available.
 
+## PlayerActionHoldInProgress `1.0.0` — What a player action hold does when the player is already running one of the held actions.
+enum: LetFinish, Cut
+
+## PlayerActionHoldOptions `1.0.0` — Options for `Player.HoldActionsWith`.
+- `InProgress { get; init; } -> PlayerActionHoldInProgress` — What to do when a held action is already running at acquisition.
+
 ## PlayerActions `0.2.58` — Player actions that Kiln can hold independently when their game gates are qualified.
-enum: None, Movement, Glider, Dodge, Building
+enum: None, Movement, Glider, Dodge, Building, Attack `1.0.0`, Cast `1.0.0`, Block `1.0.0`, UseItem `1.0.0`, All `1.0.0`
 
 ## PlayerAim `0.2.2` — Where a player's camera is and where it looks, as the player's client last sent it.
 - `PlayerAim(WorldPosition Origin, Vector3 Direction, Quaternion Rotation, float Distance, float FieldOfView, PlayerStateOrigin Source)`
@@ -356,6 +370,13 @@ enum: None, Movement, Glider, Dodge, Building
 - `UnarmedDamage { get; } -> AttributeRow` — Unarmed damage, a factor.
 - `WandDamage { get; } -> AttributeRow` — Wand damage, a factor.
 - `WetDurationReduction { get; } -> AttributeRow` — Wet duration reduction, in seconds.
+
+## PlayerAutoCollect `1.0.0` — A player's "auto-collect loose loot" option as the server applies it (`PlayerStates.AutoCollectOf`).
+- `PlayerAutoCollect()`
+- `PlayerAutoCollect(bool On, bool Held)`
+- `DisplayName { get; } -> string` — A short English text: "Auto-collect: on", "Auto-collect: off (set by a mod)".
+- `Held { get; init; } -> bool` — A mod decides it (`PlayerStates.SetAutoCollect`): the player's own menu option is not in effect.
+- `On { get; init; } -> bool` — The server collects loose loot for this player.
 
 ## PlayerBannedEvent `0.2.2` — An entry was added to Kiln's ban list (`Bans.Add`).
 - `Ban { get; } -> BanEntry` — The new entry.
@@ -502,10 +523,10 @@ enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulte
 - `Player { get; } -> Player` — The player whose action bar or held item changed.
 
 ## PlayerInputButtons `0.2.58` — Typed action bits.
-enum: None, Jump, Sprint, Sneak
+enum: None, Jump, Sprint, Sneak, SecondaryButton `1.0.0`
 
 ## PlayerInputFields `0.2.58` — Fields supported by the build or present on one server input sample.
-enum: None, Move, Look, Jump, Sprint, Sneak
+enum: None, Move, Look, Jump, Sprint, Sneak, SecondaryButton `1.0.0`
 
 ## PlayerInputSample `0.2.58` — An immutable server input snapshot.
 - `PlayerInputSample()`

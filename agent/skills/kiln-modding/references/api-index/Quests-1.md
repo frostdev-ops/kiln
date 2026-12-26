@@ -82,7 +82,7 @@ enum: Start, Stop
 - `Greetings { get; set; } -> List<DialogueGreeting>` — The game's menu: more greetings, shown before the plain one while their condition holds.
 - `Hint { get; set; } -> string?` — The game's menu: the marker over the NPC's head on the greeting (Hint, Attention, MainQuest).
 - `Id { get; init; } -> string` — The dialogue's id.
-- `ModId { get; } -> string` — The mod that defined it ("" for code outside a mod).
+- `ModId { get; } -> string` — The mod that defined it.
 - `Native { get; set; } -> bool` — The default: its lines are in the game's own NPC menu, with the game's voice playback.
 - `Nodes { get; set; } -> Dictionary<string, DialogueNode>` — The conversation's nodes by id.
 - `Start { get; set; } -> string` — The id of the node the conversation opens at (default `start`).
@@ -216,6 +216,99 @@ enum: Start, Stop
 - `Stored { get; init; } -> int?` — The `Level` attribute of the progress entity: the store the game writes when the flame levels up (and its admin...
 - `SystemLevel { get; init; } -> int?` — What the game's own altar, water-source and fog rules read (`ServerProgressSystem.progressLevel`).
 - `WaterSources { get; init; } -> int` — The number of water sources that exist now (not the permitted maximum).
+
+## GuideCategoryDefinition `1.0.0` — The lore category a `GuideKind.Lore` guide belongs to: a vanilla game category tag id (`"0x..."`), a reference to a custom category (`"catId"` or...
+- `Art { get; set; } -> string?` — Optional client tile art for a custom lore category (`FbUiTileArtConfig`): a custom `UiTexture` GUID, or a vanilla...
+- `static Custom(string id, UiText title, string? art = null, (float X, float Y)? pivot = null, float? scale = null) -> GuideCategoryDefinition` — Defines a new custom lore category with a localized title and optional tile art.
+- `static FromGame(uint tagId) -> GuideCategoryDefinition` — References a vanilla game lore category by its 32-bit loca tag id.
+- `Id { get; init; } -> string?` — The category id: a local id (letters, digits, '_' and '-') for a custom category of this mod, `"<mod>:<id>"` for...
+- `IsCustom { get; } -> bool` — True when this defines a new custom category with a localized `GuideCategoryDefinition.Title`.
+- `Pivot { get; set; } -> (float X, float Y)?` — Tile art pivot (`FbUiTileArtConfig.pivot`).
+- `static Reference(string id) -> GuideCategoryDefinition` — References a category by id (`"0x..."`, a GUID, a local custom category id, or `"mod:id"`).
+- `Scale { get; set; } -> float?` — Tile art scale tweak (`FbUiTileArtConfig.scaleTweak`).
+- `Title { get; set; } -> UiText?` — Localized label for a new custom lore category defined by this mod.
+
+## GuideDefinition `1.0.0` — A guide entry in the game's native journal (`JournalCollectionResource`): tutorial-style or lore-style, with one or more pages, optional custom lore category, and...
+- `Category { get; set; } -> GuideCategoryDefinition?` — Lore category for `GuideKind.Lore` guides; ignored on `GuideKind.Tutorial`.
+- `DisplayName { get; } -> string` — The guide's display name (its title, else `GuideDefinition.FullId`); never null or empty.
+- `EntryId { get; } -> uint` — The stable deterministic `JournalCollectionResource.entryId` (`NativeIds.Guide`); 0 when `GuideDefinition.ModId` is...
+- `FullId { get; } -> string` — `<modId>:<id>`, or just `GuideDefinition.Id` outside a mod.
+- `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
+- `Kind { get; set; } -> GuideKind` — Tutorial tab or Lore tab (default `GuideKind.Tutorial`).
+- `Knowledge { get; set; } -> string?` — Knowledge name, `"0x..."`, or `"query:0x..."` when `GuideDefinition.Unlock` is `GuideUnlock.Knowledge`.
+- `ModId { get; } -> string` — The mod that defined it.
+- `Page(string id) -> GuidePageDefinition?` — The page with this id (case-sensitive); null when there is none.
+- `Pages { get; set; } -> List<GuidePageDefinition>` — The guide's pages, in display order.
+- `Priority { get; set; } -> int` — Sort priority in the journal list.
+- `Scope { get; set; } -> GuideScope` — Who owns `GuideUnlock.Code` unlock state (default `GuideScope.Player`).
+- `Title { get; set; } -> UiText` — Localized guide title shown in the journal list and Document Reader header.
+- `Unlock { get; set; } -> GuideUnlock` — How the guide becomes visible (default `GuideUnlock.Start`).
+
+## GuideKind `1.0.0` — Which section of the game's journal shows a guide (`JournalCollectionResource.isTutorial`).
+enum: Tutorial, Lore
+
+## GuidePageDefinition `1.0.0` — One page of a journal guide (`JournalEntryResource`).
+- `DisplayName { get; } -> string` — The page's display name (its title, else text, else id); never null or empty.
+- `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
+- `ItemIcon { get; set; } -> string?` — Optional item thumbnail drawn in the Document Reader's item box (`JournalEntryResource.itemIconId`): an item...
+- `Knowledge { get; set; } -> string?` — Knowledge name, `"0x..."`, or `"query:0x..."` when `GuidePageDefinition.Unlock` is `GuidePageUnlock.Knowledge`.
+- `Text { get; set; } -> UiText` — Localized page body text.
+- `Title { get; set; } -> UiText?` — Localized page header.
+- `Unlock { get; set; } -> GuidePageUnlock` — How this page becomes visible (default `GuidePageUnlock.Inherit`).
+- `Voice { get; set; } -> string?` — Optional voice-over line: a name in the mod's cooked audio, or a GUID.
+
+## GuidePageState `1.0.0` — Unlock status of one page of a journal guide for a holder (`Guides.State`).
+- `GuidePageState(string Id, string DisplayName, uint EntryId, GuidePageUnlock Unlock, bool Unlocked, bool NativeBuilt)`
+- `DisplayName { get; init; } -> string` — The page's display name; never null or empty.
+- `EntryId { get; init; } -> uint` — The deterministic `JournalEntryResource.entryId`.
+- `Id { get; init; } -> string` — The page's id.
+- `NativeBuilt { get; init; } -> bool` — True when this page was compiled into the game's boot journal.
+- `Unlock { get; init; } -> GuidePageUnlock` — The page's unlock mode.
+- `Unlocked { get; init; } -> bool` — True when the page is currently unlocked for the holder.
+
+## GuidePageUnlock `1.0.0` — How an individual page of a guide becomes visible in the game's journal.
+enum: Inherit, Start, Code, Knowledge
+
+## GuideResult `1.0.0` — The answer to a guide unlock or lock request (`Guides.Unlock`, `Guides.Lock`).
+- `GuideResult(bool Ok, string Reason, bool Changed = false)`
+- `Changed { get; init; } -> bool` — True when the persisted unlock state actually changed.
+- `Ok { get; init; } -> bool` — True when the request succeeded (including when the guide or page was already in that state).
+- `Reason { get; init; } -> string` — Why it was refused; empty when `Ok`.
+
+## Guides `1.0.0` — Native journal guides: tutorial-style and lore-style multi-page entries built into Enshrouded's journal at boot, with server-side unlock/lock control and persistence...
+- `static Define(GuideDefinition guide) -> GuideDefinition` — Registers a journal guide as the calling mod's (it goes away when the mod unloads; unlock state stays in the world's...
+- `static Definitions { get; } -> IReadOnlyList<GuideDefinition>` — Every guide defined now, ordered by full id.
+- `static Find(string id, string? modId = null) -> GuideDefinition?` — A guide by full id (`<mod>:<id>`), or by its local id when `modId` is given or only one mod defines it.
+- `static IsUnlocked(Player player, string guide, string? page = null) -> bool` — True when `guide` (or its `page`) is currently unlocked for a player in game.
+- `static IsUnlocked(QuestHolder holder, string guide, string? page = null) -> bool` — True when `guide` (or its `page`) is currently unlocked for `holder`.
+- `static Lock(Player player, string guide, string? page = null) -> GuideResult` — Locks a `GuideUnlock.Code` guide (or page) for a player in game.
+- `static Lock(QuestHolder holder, string guide, string? page = null) -> GuideResult` — Locks a previously unlocked `GuideUnlock.Code` guide (or `GuidePageUnlock.Code` page) for `holder`, updates...
+- `static State(Player player, string guide) -> GuideState?` — The current unlock state of `guide` and its pages for a player in game; null when not defined.
+- `static State(QuestHolder holder, string guide) -> GuideState?` — The current unlock state of `guide` and all of its pages for `holder`; null when no such guide is defined.
+- `static States(Player player) -> IReadOnlyList<GuideState>` — The current unlock state of every defined guide for a player in game.
+- `static States(QuestHolder holder) -> IReadOnlyList<GuideState>` — The current unlock state of every defined guide for `holder`, ordered by full id.
+- `static Unlock(Player player, string guide, string? page = null) -> GuideResult` — Unlocks a `GuideUnlock.Code` guide (or page) for a player in game.
+- `static Unlock(QuestHolder holder, string guide, string? page = null) -> GuideResult` — Unlocks a `GuideUnlock.Code` guide (or a `GuidePageUnlock.Code` page of it) for `holder`, persists the unlock, and...
+
+## GuideScope `1.0.0` — Who owns the unlock state of a `GuideUnlock.Code` guide or page.
+enum: Player, World
+
+## GuideState `1.0.0` — Unlock status of a journal guide and its pages for a holder (`Guides.State`).
+- `GuideState(string FullId, string DisplayName, GuideKind Kind, GuideScope Scope, uint EntryId, uint CategoryId, GuideUnlock Unlock, bool Unlocked, bool NativeBuilt, IReadOnlyList<GuidePageState> Pages)`
+- `CategoryId { get; init; } -> uint` — The resolved lore category tag id (0 for tutorials or uncategorized lore).
+- `DisplayName { get; init; } -> string` — The guide's display name; never null or empty.
+- `EntryId { get; init; } -> uint` — The deterministic `JournalCollectionResource.entryId`.
+- `FullId { get; init; } -> string` — The guide's full id (`<mod>:<id>`).
+- `Kind { get; init; } -> GuideKind` — Tutorial or Lore.
+- `NativeBuilt { get; init; } -> bool` — True when this guide was compiled into the game's boot journal.
+- `Page(string id) -> GuidePageState?` — The state of one page by id (case-sensitive); null when there is none.
+- `Pages { get; init; } -> IReadOnlyList<GuidePageState>` — Each page's state, in order.
+- `Scope { get; init; } -> GuideScope` — Player or World.
+- `Unlock { get; init; } -> GuideUnlock` — The guide's unlock mode.
+- `Unlocked { get; init; } -> bool` — True when the guide itself is currently unlocked for the holder.
+
+## GuideUnlock `1.0.0` — How a guide becomes visible in the game's journal.
+enum: Start, Code, Knowledge
 
 ## Journal — The game's journal of vanilla quests (server side; the client builds its quest log from its own copy and the replicated knowledge, so granting a step's visibility...
 - `static Find(string name) -> JournalQuest?` — A quest by "quest:0x...", "0x..." or its entry id; null when there is none.
@@ -442,6 +535,10 @@ enum: Shared, Player, Personal
 - `Unlock { get; init; } -> KnowledgeQuery` — The requirement that unlocks the NPC.
 - `Unlocked { get; init; } -> bool?` — Whether the game's NPC registry says the NPC is unlocked; null when it is not known.
 - `Workshop { get; init; } -> uint` — The NPC's workshop id; 0 for none.
+- `WorkshopLabel { get; } -> string?` `1.0.0` — The NPC's profession / workshop label players see (such as `"Blacksmith"` or `"Baker"`), never empty when...
+- `WorkshopLabelIn(string? language) -> string?` `1.0.0` — The profession / workshop label in `language` (`"de-de"`; null or `""` for the game's text language), as...
+- `WorkshopLabelSource { get; } -> DisplayNameSource` `1.0.0` — Where `KnowledgeNpc.WorkshopLabel` comes from; `DisplayNameSource.Derived` when `KnowledgeNpc.WorkshopLabelTag` is 0...
+- `WorkshopLabelTag { get; init; } -> uint` `1.0.0` — The loca tag of the NPC's profession / workshop label (`NpcResource.workshopLabel`); 0 for none (or on an older...
 
 ## KnowledgeObjectFlags — What GameKnowledgeResource says about an id.
 enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
@@ -463,3 +560,9 @@ enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
 - `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
 - `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
 - `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.
+
+## KnowledgeObjectKind `0.2.41` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
+enum: World, Player
+
+## KnowledgeOp — A change to the game's knowledge.
+enum: Grant, Revoke, Set

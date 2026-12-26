@@ -73,7 +73,8 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 | `configs` / `scales` | `{"0x<configId>": number}`: number configs (Float, Sint32, Uint32, Bool) of the like node, or scale factors of its scaled configs. The tooltip value paired with a config follows |
 | `tooltipValues` | Replace `%k` in the node's own description and per-level line. [Show a level total](#showing-a-level-total-without-adding-an-effect) without a donor or program. |
 | `texts` | per language `{name, description, perLevel}`; also `displayName` / `description` for every language. Kiln hands them to the game's loca through kiln.content (`kc_nc_set_texts`); without it, the like node's texts show |
-| `icon` / `iconFile` | a UiTexture GUID (e.g. an icon your `assets/assets.json` registers), or a PNG relative to the mod folder (kiln.assets serves it on clients). An icon that the UI cache doesn't serve when the tree is built falls back to the like node's: the cache stops the game on an unknown key |
+| `icon` / `iconFile` | The learned picture, also shown before learning unless you give a second picture. Use a UiTexture GUID or a PNG relative to the mod folder. |
+| `iconInactive` / `iconInactiveFile` | Since 1.0, a separate UiTexture GUID or PNG to show before learning the node. Supply a grey picture if you want it grey. |
 | `unlocksAbility` | the `Ability_*` item GUID the node unlocks (`activeSkillUnlockRef`; its ItemId follows) |
 | `refs` | `{"0x<configId>": "<GUID>"}`: GUID configs of the effect (since 0.2.0-dev.32.37): an attribute node's AttributeReference `0x36f0ee47` (which attribute it raises), a BuffType or template reference (`0x893d42c6` kinds) |
 | `attribute` / `amount` | shorthands (since 0.2.0-dev.32.37): `attribute` is `refs` `0x36f0ee47` (Strength, Constitution, Intelligence, Spirit, Dexterity, Endurance by name, any other attribute by its GUID); `amount` is `configs` `0x0a0c87e7`. Without `like` or `program`, `attribute` makes the node an attribute node: the game's attribute-node program `937e39f4` (its effect copied from a game node that has both configs) |
@@ -81,6 +82,22 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 
 Kiln's code way is `GameTree.Define(new GameNodeDefinition { ... })` (same fields: `References`, `Attribute`, `Amount`,
 `Entry`, `TooltipValues`), or `GameTree.DefineJson(json)`.
+
+Set `IconInactive` or `IconInactiveFile` on a `GameNodeDefinition` or `GameNodeEdit`. For example, pair
+`"iconFile": "icons/ember.png"` with `"iconInactiveFile": "icons/ember-grey.png"`. In a boot block or data pack
+both paths start at the mod folder. In a direct call to `GameTree.Define` or `GameTree.Edit`, use absolute paths
+or paths from the Kiln folder. Supply a valid game or registered texture when using a GUID.
+
+If the client cache cannot serve a PNG or a registered GUID when the tree is built, that slot keeps the corresponding
+picture from `like` (or the original node for an edit). With no donor that slot stays empty. Kiln passes through game
+textures. It cannot tell a mistyped, unregistered GUID from a game's own texture. `GameTree.ReadBase()` reports the
+original `Icon` and `IconInactive` GUIDs. On a server, `GameTree.Dump()` includes both GUIDs in the loaded tree.
+PNGs are served locally on clients, so the server's pictures can differ. The two slots have been tested on a
+sample tree. Their appearance on the game's SKILLS page still needs a client check.
+
+The client chooses the picture locally. With a 33.x server a 1.0 client can show both pictures. A 33.x client
+uses the one picture on an added node and refuses an edit containing an unknown key, even with a 1.0 server.
+Keep edits that change the tree layout separate when supporting older installs. The usual layout checks still apply.
 
 New config values that the like node doesn't have (e.g. a `BuffType` pointing at a kiln.gamedata buff clone) go
 through kiln.gamedata's `skills` section on the new node's `0x` id. Its registry reads the expanded resource.
@@ -154,6 +171,7 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
 | `attribute` / `amount` (`Attribute`, `Amount`, `SetAttribute(Guid, amount)`) | as in a definition above: which attribute it raises and by how much. A node without the attribute configs gets the attribute program |
 | `texts` / `displayName` / `description` / `perLevel` (`Texts`) | its own texts, through kiln.content as for added nodes (tags derived from the node id). An edit that gives no name (a `description` alone) keeps the node's name |
 | `icon` / `iconFile` (`Icon`, `IconFile`) | a UiTexture GUID or a PNG (a data file's: relative to the mod folder) |
+| `iconInactive` / `iconInactiveFile` (`IconInactive`, `IconInactiveFile`) | Since 1.0, change just the unlearned picture. The learned picture stays as it was. Mods can set the two slots independently. |
 | `unlocksAbility` (`UnlocksAbility`) | the ability item it unlocks; `null` (`Guid.Empty`): none |
 | `links` (`Links`) | its links in the game's tree become exactly these, each linked to the node (`[]`: all cut). A Kiln node that names it in its own `from` / `to` stays linked |
 | `addLinks` / `removeLinks` (`AddLinks`, `RemoveLinks`) | links to add (a pair linked already, either way, stays as it is) or to take away (either way). A link may name a Kiln node, shadow nodes too: a link that touches a shadow node goes only into that node's own lists, as for added nodes |
@@ -191,8 +209,8 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
   taken away) is taken out; their points come back and the rest of the tree stays. The login guard repairs against whatever
   tree the worlds load, edited or the game's own, so **removing the mod** is the same case the other way: a level above the
   game's maxLevel is cut back, a node that only the mod's links reached is taken out, the rest stays (not the game's free reset
-  of the whole tree). A **cost raise** stays the game's own case: a character whose nodes now cost more than their points gets
-  the game's free reset of the whole tree at the next join (their points come back), as with the skills registry's `cost`.
+  of the whole tree). A **cost raise**, as with the skills registry's `cost`, can leave a character over their points: at the
+  next join the guard gives back levels until the tree fits ([below](#a-tree-over-its-skill-points-since-100)).
   Kiln does not grant the difference: a save keeps no price, so a level taken before the raise and one taken after it look the
   same, and only a record of what each level was paid (Kiln.Rules' skill-cost record, per character) could tell them apart; see
   ["Open"](#kiln236-open) below.
@@ -335,11 +353,11 @@ What the issue asked that this release does not do, and what each would take:
   it can be proven without a real client (labs have no UI). Ascension's "Paragon" tab patches the UI bundle of one game build.
 - **A cost raise over a character's points.** Kiln does not grant the difference: points are derived (spent = today's prices
   of what is taken) and a save keeps `(id, level)` only, so a level taken before the raise and one taken after it look the same.
-  It takes a per-character record of what each level was paid (Kiln.Rules' skill-cost record, `cost_ledger.h`, does this for
+  The login guard gives back only as many levels as the new prices need ([below](#a-tree-over-its-skill-points-since-100)).
+  Keeping the old price takes a per-character record of what each level was paid (Kiln.Rules' skill-cost record, `cost_ledger.h`, does this for
   `PlayerRules.SkillCost`): a row for every level of a raised node taken while the raise applies, the levels without one
   taken at the old price at the first join after it (the difference as a discount), rows clamped to the price when the raise
   ends; and the join check's total (`SkillPointsTotal`), which only the game's check and kiln.progression's program read today.
-  Until then the game's free reset of the whole tree (the points come back).
 - **`TalentEffect.GameNode` of a node that only unlocks an ability** (the double jump `0xffd5f940`: no program). The ability is
   gated by the item sequence's `requiredSkill`, the game's IsUnlocked of that node, on the server and in the client's own
   prediction, so it needs an IsUnlocked answer per player for a game node, sent to the player's client like the shadow table.
@@ -593,7 +611,7 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   `cost_discount` tells a client the same count.
 - **The join check waits for the record.** The game judges a joining player's tree once (S `0xd4780` calls `0xe00b0`):
   if it ran before Kiln.Rules gave the player's record, levels taken under a factor would count at the game's price,
-  and a tree over budget is reset whole. With `cost_wait` on (Kiln.Rules turns it on at its start; any factor or saved
+  and a tree over budget would lose levels it had paid for. With `cost_wait` on (Kiln.Rules turns it on at its start; any factor or saved
   record does too), the login guard answers the game's own "not ready yet" (`out[0] = 1`, as while the player's knowledge
   loads, S `0xe01e8`) until `cost_paid_set` gave the player's record, for up to 10 s (a joined player only: an entity of
   the players' records; a lab's player-template entity is judged at once, as before); the caller (S `0xd4886`, C
@@ -656,7 +674,31 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   what no root reaches (without it the game resets the whole tree)"). Since 0.2.0-dev.32.37 the repair takes out only the
   forced nodes no root reaches (before, the game reset the whole tree, as vanilla does). A forced path has to include every link
   to stay (one such tree left out the double jump node `0xffd5f940`, and `0x4475e8dd` hangs on it). A forced tree over its points
-  is still the game's whole reset.
+  gives back levels the same way as any other ([below](#a-tree-over-its-skill-points-since-100)).
+
+#### A tree over its skill points (since 1.0.0)
+A mod that made skills cheaper is gone, or a node's cost went up: the character's tree now costs more than their skill points.
+The game would reset the whole tree for free. The login guard gives back **one level at a time** instead, and the game's own
+join check judges the tree again each step, until it passes. The rest of the tree stays.
+
+- **What goes first:** the node farthest from a root, then the last one learned. A node with several levels loses its top one.
+  A node leaves the tree only when nothing learned hangs on it. A node that would give no points back (a free one, or one paid
+  from a mod's [point pool](#named-point-pools-gametreedefinepool-pool)) stays, unless it hangs on a node that has to go. When
+  only such nodes are left to choose from, the one with the least hanging on it goes.
+- **Nodes past the game's caps:** a game node that holds one of a mod's own shadow nodes goes last of all. The shadow node then
+  goes with it (`GameNodesRefundedEvent` names both).
+- **How long it takes:** one level a server step, about 30 a second, while the player is still joining. A tree 60 levels over
+  its points waits about two seconds.
+- **A copy first:** before anything changes, the tree as it was is written to `kiln.log` and to
+  `kiln/data/kiln.skills/trees/<date>-<time>-<n>.txt` (node id and level per line). The line "player entity N joined with a
+  skill tree over its points" says which file is whose.
+- **What is reported:** `GameNodesRefundedEvent` and `strips()` say which nodes and how many levels, and the player reads "Your
+  skills now cost more than your skill points, so N skill levels were given back" (in their own language on a Kiln 1.0 client;
+  a vanilla or older client gets it in chat, in the server's language).
+- **A mod that wants the whole reset** can do it from that event (`Progression.Respec`, [recipe](#respec-and-loadout-mods-a-recipe)).
+- Only the server needs this Kiln. A vanilla server, or an older Kiln, resets the whole tree as before. If Kiln can't take a
+  step (the game's sum can't be read), the game's own reset happens and `kiln.log` says why.
+- Host-tested (`tests/test_trim_afford.cpp`, `trim_afford.h`); **not confirmed in a real game**.
 
 ### What vanilla clients see
 They draw from their own 243-node tree. The screen ignores mask bits past its own count (its loop is bounded by
@@ -1004,7 +1046,8 @@ SkillTreeCanvasResult Show(string name)
 **Refusals.** Every call that acts returns a `SkillTreeCanvasResult` (`Ok`, `Refusal`, `Reason`; an `IKilnResult`); none throws for a state of
 the game: `NotOnClient` (a dedicated server), `Unavailable` (the row is off; `Reason` says why), `NotOpen` (the page is
 closed, or was not drawn since the first read: try again on the next frame), `UnknownNode` (an id or a name that is not
-on the open page), `InvalidArgument` (no nodes, an empty name, a point that is not finite). A name matches a node's
+on the open page), `InvalidArgument` (no nodes, an empty name, a point that is not finite), `ModUnloaded` (a late call:
+code of a mod that already unloaded, from its own thread, a timer or an await; it does nothing; since 1.0). A name matches a node's
 `DisplayName` exactly, case ignored; attribute nodes share names, so one name can be many nodes. `View` and `Nodes` throw
 `KilnUnavailableException` naming `skills.canvas` when it is off; `Available` and `IsOpen` never throw.
 
@@ -1232,6 +1275,8 @@ Skills.Register(new TalentTree
 var h = Skills.HolderOf(player);                                  // TalentHolder(SteamId, Entity) { Character }; HolderOf(characterKey) offline
 Skills.Unlock("mymod:talents", "a", h);                           // TalentResult(Ok, Reason, Level, Points)
 Skills.Lock / Respec / Grant(tree, h, points) / Points(tree, h) / State(tree, h) / LevelOf / Has(player, tree, node)
+var s = Skills.State("mymod:talents", h);                         // a copy: s.Levels, s.Granted, s.Revision; writing it changes nothing
+int level = Skills.LevelOf("mymod:talents", "a", h);              // one node: no copy, fine in every step (State copies all levels: keep it, ask again on TalentChangedEvent)
 [Subscribe] void OnUnlocking(TalentUnlockingEvent e) { if (...) { e.Reason = "not yet"; e.Cancel(); } }
 [Subscribe] void OnChanged(TalentChangedEvent e) { ... }
 ```
@@ -1482,4 +1527,100 @@ Kiln.Skills follows [the API contract](../modding/contract.md).
 - **Results.** `TalentResult` implements `IKilnResult`: through the interface `Reason` is null when `Ok`; the record's
   own `Reason` keeps its text (empty when ok), as before.
 - **Threads.** `[TickThreadOnly]` on the calls that read or change a holder's state.
-- **Events.** `TalentUnlockingEvent` (cancelable) and `TalentChangedEvent` cover every write.
+- **Events.** `TalentUnlockingEvent` (cancelable) and `TalentChangedEvent` cover every write on Kiln talent trees;
+  `GameNodeUnlockingEvent` (cancelable, `[AnyThread]`, since 1.0) covers every unlock of a game-tree or shadow node.
+
+## Start-time game-tree layout and cross-loader mod conditions (since 1.0, kiln#389)
+
+Mods that place game-tree nodes alongside another tree overhaul (ShroudForge, EML, EMF, native, or another Kiln mod) have
+four composable tools evaluated per process before the first world loads:
+
+1. **Cross-loader mod inventory (`Mods.Known`, `Mods.FindKnown`, `Mods.IsInstalled`, `Mods.IsEnabled`, `Mods.VersionOf`).**
+   Reads every mod Kiln knows across all loaders (`Kiln`, `Native`, `Plugin`, `Emf`, `Eml`, `ShroudForge`, `Set`,
+   `Greeneye`, `Flame`, `Shroudtopia`, `Enshwick`, `ShroudLink`, `Ember`, `DllMod`), distinguishing installed vs enabled
+   and exposing the version when known (ShroudForge mods are discovered from ShroudForge's own files and Kiln's
+   `state/shroudforge.json` / `state/sfi.json` without changing ShroudForge). Backed by `KilnProfileApi.known_mods`
+   (`kiln.profile` v1 appended member).
+2. **Per-file `"when"` / `"unless"` conditions in `skills/*.json` and `kiln.log` reporting.**
+   Any `skills/*.json` file may declare top-level `"when"` and/or `"unless"` conditions (a condition object or an array of
+   condition objects) over any known mod (`mod`, `shroudforgeMod` / `kilnMod` / `emlMod` / `emfMod` / `nativeMod`,
+   optional `loader` / `engine`, optional semver `version` range, `installed` vs enabled, optional `side`). Evaluated
+   identically in native `kiln.skills` (`file_conditions.h`) and managed `Kiln.Skills` (`SkillsFileConditions`).
+   `kiln.log` names every file each mod used or skipped with its reason (`skills: mod <id>: using skills/<file> (...)` /
+   `skipped skills/<file> (...)`). Each process evaluates conditions against its own mod list: if server and client
+   disagree on a file that changes tree node indices or level slots, `GameTreeGate` refuses the join with the layout
+   mismatch message unless `modSync` is off; pure position/label layout edits keep the same layout digest.
+3. **`OnBoot` `gameTree` staging (`GameTreeBlock`).**
+   `BootDefinitions.For(boot).Define("layout", new GameTreeBlock { Nodes = [...], Edits = [...], Labels = [...] })`
+   stages game-tree nodes, edits, and SKILLS page labels in `OnBoot` alongside `skills/*.json` (files win on conflicts).
+4. **Pre-world base tree read and code layout (`Mod.OnGameTree`, `GameTree.ReadBase`, `GameTree.For`).**
+   `GameTree.ReadBase()` reads a typed `GameTreeSnapshot` (`Nodes`, `Links`, `Roots`, `Labels`) of the base
+   `SkillTreeResource` as ShroudForge / EML / other loaders left it, before the first world loads (works in client menu
+   `OnLoad` and before the first world on dedicated servers, in both kiln-backend and standard starts). Override
+   `Mod.OnGameTree(GameTreeContext context)` to inspect `GameTree.For(context).Base` and submit computed node positions
+   and SKILLS page labels (`SetPosition`, `Move`, `Edit`, `SetLabels`) before the first world builds its tree and before a
+   joining client computes its layout digest. A node already edited by the mod's own `skills/*.json` keeps the file's edit.
+   If `OnGameTree` throws, Kiln rolls back any partial edits/labels that mod already submitted, revokes its owner, closes
+   its context, and continues running the remaining mods.
+
+## Cancelable game-tree pre-unlock event and named point pools (since 1.0, kiln#393)
+
+### Pre-unlock veto (`GameNodeUnlockingEvent`)
+Subscribe to `Events.On<GameNodeUnlockingEvent>(ev => ...)` (server / hosting client; `[AnyThread]`, requires
+`skills.shadow`) to inspect or veto any unlock of a game-tree or shadow node right before it commits (after reachability
+and point checks pass; never fires for unlearns, respecs, login migration, unlearn-undo, or forced `Progression.Unlock`).
+Handlers run synchronously on the game's skill-tree thread or the server tick thread, so keep them fast and non-blocking
+(avoid disk/network I/O or locks held by the tick thread; read cached `GameTree.PoolPoints` instead of calling
+tick-thread-only APIs). Throwing handlers are isolated and logged by the event bus without crashing the unlock thread.
+Set `ev.Reason` and call `ev.Cancel()` to refuse an unlock:
+- Kiln 1.0 clients (and the hosting player) receive `GameNodeRefusedMessage` on `kiln:skills` v1 and display `ev.Reason`
+  as a warning `Hud.Toast`.
+- Vanilla clients and Kiln 33.x clients receive `ev.Reason` via `Chat.Tell`.
+- Remote clients are immediately resynced with the server's authoritative shadow levels (`GameShadowMessage`, covering
+  both 1.0 and 33.x clients) and pool state (`GamePoolsStateMessage` on 1.0 clients) so a locally predicted shadow unlock
+  never stays stuck on screen.
+- `Progression.Unlock(..., force: false)` surfaces `ev.Reason` in `ProgressionResult.Reason`.
+
+### Named point pools (`GameTree.DefinePool`, `"pool"`)
+Mods can define independent point pools for game-tree and shadow nodes:
+- Define a pool with `GameTree.DefinePool(new GameSkillPool { Id = "utility", DisplayName = "Utility", Color = ..., TotalFor = player => ... })`
+  (inspect with `GameTree.Pools`, `GameTree.GetPool`, `GameTree.PoolPoints`, `GameTree.AllPoolPoints`; remove with
+  `GameTree.RemovePool`; recompute immediately with `GameTree.RefreshPools`).
+- Assign nodes to a pool via `"pool": "utility"` in `skills/*.json` (`gameTree.nodes` or `gameTree.edits`),
+  `GameNodeDefinition.Pool`, `GameNodeEdit.Pool`, or `GameTree.SetNodePool(nodeId, "utility")` (`GameTree.PoolOf` reads it).
+- Built on the cost-ledger machinery (`cost_ledger.h` `PoolLedger`, `shadow.cpp`): each unlocked level records its
+  game-point discount, pool id, and pool cost. Unlock, `Progression.Unlock`, unlearn, `Progression.Lock`, Flame Altar
+  respec, and `Progression.Respec` each count and refund the exact pool independently from vanilla skill points. Worlds
+  that do not use pools arm no hooks, track no tooltip hovers, and send no `GamePoolsStateMessage` packets.
+- **SKILLS page UI:** on Kiln 1.0 clients, the open SKILLS page displays a Point Pools summary panel (`Spent / Total` and
+  available points per pool, flagging over-budget pools) and a pool-cost callout badge when hovering a node paid from a
+  named pool (hovered node observed by `look.cpp` `hk_tooltip`).
+- **Save safety (never lose a player's skills):** per-character pool payments are saved in `Kiln.Saves`
+  (`skillPoolPaid:<characterId>`, owner `kiln-skills`). Whenever pools are defined or a world/install has previously
+  saved pool records, `Kiln.Skills` holds `LoginCheck` via `pool_wait` until the saved record loads — even after the pool
+  mod is removed. Pool-paid levels discount against each node's **current tree price** during `PointsSpent` and
+  `LoginCheck`, while unlearning refunds the exact pool points charged at unlock, so updating a node's cost (up or down)
+  or removing and later re-adding the pool mod never resets a tree and never creates phantom vanilla points. If a
+  character's `skillPoolPaid` record is missing or stale (crash between unlock and save, or a character arriving from
+  another server running the same pool mod), `LoginCheck` backfills unlocked pool-assigned nodes into `PoolLedger` once
+  before judging instead of resetting the tree. If a pool's budget shrinks below spent points, existing skills stay
+  learned and further unlocks in that pool are refused until under budget or respecced. On a server without the pool mod
+  (or older Kiln / vanilla), nodes keep their real `SkillTreeResource` costs (never zeroed); if a character's tree
+  exceeds vanilla points there, a 1.0 server gives back levels until it fits and tells the player
+  ([below the login guard](#a-tree-over-its-skill-points-since-100)); an older Kiln or a vanilla server resets the whole
+  tree.
+- **Vanilla and Kiln 33.x clients on a 1.0 server:** `"pool"` does not change `SkillTreeResource` node indices, so
+  vanilla and 33.x clients can join normally (unless other edits move indices). They see only vanilla skill points on the
+  SKILLS page (no pool panel or hover badge; 33.x clients silently ignore `GamePoolsStateMessage` and
+  `GameNodeRefusedMessage` on `kiln:skills` v1). The server's check is authoritative for every unlock and refuses
+  short-of-points unlocks with a `Chat.Tell` message; a vanilla/33.x client with 0 vanilla skill points cannot predict
+  clicking a pool node locally unless it has spare vanilla points (hosting or Kiln 1.0 clients predict pool discounts
+  normally, including for code-assigned `GameTree.SetNodePool` nodes).
+- **Kiln 1.0 client on a 33.x server:** the client advertises `kiln.skilltree.pools=1` in the handshake (ignored by a
+  33.x server), receives no pool state messages, and draws the normal SKILLS page with no pool overlay or hover badge.
+
+> **Verification status:** The 1.0 additions above (`Mods.Known`, `when`/`unless` conditions, `GameTreeBlock`,
+> `Mod.OnGameTree` / `GameTree.ReadBase`, `GameNodeUnlockingEvent`, and named point pools) are covered by native and
+> managed unit tests; end-to-end behaviour in a live game/dedicated server session (real `SkillTreeResource`, live
+> SKILLS page overlay/hover badge, live ShroudForge `shroudforge.json` / `sfi.json`, and mixed 1.0/33.x/vanilla client
+> joins) has not yet been verified against a running game process.

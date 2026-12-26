@@ -67,7 +67,8 @@ bool bundle_field_offset(const KilnTypesApi* tp, const KilnType* type, const cha
 uint32_t style_game_faces();
 
 // ---- render.cpp (addition): a kiln.render text style drawn on `d` (null: measured only); w, h may be null ----
+// `strike`: a bar through each line (struck-through text, text_strike.h); the text calls pass striking(), widgets don't.
 KilnResult styled_text(ImDrawList* d, uint32_t style, float x, float y, const char* text, size_t len, float size_units,
-                       uint32_t flags, float* w, float* h);
+                       uint32_t flags, float* w, float* h, bool strike = false);
 
 }  // namespace kui

@@ -2,7 +2,6 @@
 // Compile the real helpers and owner lifecycle against a fake engine; no game or Windows runtime needed.
 #include "services/game_functions_core.h"
 #include "../programs.cpp"
-#include "../kiln_world_slots_internal.h"
 #include "../writer_slots.h"
 #include "../../items/world_program.h"
 #include <cstdarg>
@@ -262,16 +261,13 @@ int main() {
     // The write program is registered without the names the world does not know; every other program is refused whole.
     check((program_capabilities()&KILN_WORLD_CAP_TRACKED_WRITES)!=0,"the capability word carries tracked writes");
     check((program_capabilities()&KILN_WORLD_CAP_NAMED_READ)!=0,"the capability word carries the named services");
-    check((program_capabilities()&KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X)!=0,"the capability word carries the world-slots bit");
-    // 33.x: Kiln-internal (kiln_world_slots_internal.h); 1.0 makes them public as KILN_PROGRAM_WORLD_SLOTS and
-    // KILN_WORLD_CAP_WORLD_SLOTS with these very values
-    static_assert(KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X==0x10000u && KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X==(1u<<8),
-                  "1.0's public values: never renumber them");
-    static_assert((KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X&0x5e1du)==0,
-                  "no bit the game's own program descriptors use (sigdb/programs: 0x5e1d)");
-    static_assert((KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X&(KILN_WORLD_CAP_WRITE_OTHER|KILN_WORLD_CAP_MULTI_EVENTS|
+    check((program_capabilities()&KILN_WORLD_CAP_WORLD_SLOTS)!=0,"the capability word carries KILN_PROGRAM_WORLD_SLOTS");
+    static_assert(KILN_PROGRAM_WORLD_SLOTS==0x10000u && KILN_WORLD_CAP_WORLD_SLOTS==(1u<<8),
+                  "frozen at 1.0, and the 33.x port carries the same values: never renumber them");
+    static_assert((KILN_PROGRAM_WORLD_SLOTS&0x5e1du)==0,"no bit the game's own program descriptors use (sigdb/programs: 0x5e1d)");
+    static_assert((KILN_WORLD_CAP_WORLD_SLOTS&(KILN_WORLD_CAP_WRITE_OTHER|KILN_WORLD_CAP_MULTI_EVENTS|
                     KILN_WORLD_CAP_BIND_PROGRAM|KILN_WORLD_CAP_TRACKED_WRITES|KILN_WORLD_CAP_ECS_READ|KILN_WORLD_CAP_ECS_WRITE|
-                    KILN_WORLD_CAP_NAMED_READ|KILN_WORLD_CAP_NAMED_WRITE))==0,"no public capability's bit");
+                    KILN_WORLD_CAP_NAMED_READ|KILN_WORLD_CAP_NAMED_WRITE))==0,"no other capability's bit");
     static uintptr_t fake_world[4]{};
     static uintptr_t fake_registry[64]{};
     fake_world[0]=reinterpret_cast<uintptr_t>(fake_registry);
@@ -551,7 +547,7 @@ int main() {
             return d;
         };
         KilnProgramDesc raw=writer_desc("raw_consumer"),own=writer_desc("kiln_world_writes");
-        own.flags|=KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X;
+        own.flags|=KILN_PROGRAM_WORLD_SLOTS;
         KilnHandle hraw=0,hown=0;
         check(register_program(g_owner,&raw,&hraw,false)==KILN_OK && register_program(g_owner,&own,&hown,false)==KILN_OK,
               "a raw consumer and the write program, same lists");
@@ -643,7 +639,7 @@ int main() {
         KilnProgramDesc amb=writer_desc("kiln_world_writes");
         amb.other_write=KilnNames{ow2,2,0};
         KilnHandle hamb=0;
-        amb.flags|=KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X;
+        amb.flags|=KILN_PROGRAM_WORLD_SLOTS;
         check(register_program(g_owner,&amb,&hamb,false)==KILN_OK,"a write program with an alias");
         const int calls=engine_calls;
         last_error.clear();
@@ -658,8 +654,8 @@ int main() {
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
     }
-    // The world-slots bit (kiln#367/#376; Kiln-internal on 33.x): a program laid out by each world's own type order. A
-    // game build that orders its event types differently costs it nothing, where a program of provisional slots is refused.
+    // KILN_PROGRAM_WORLD_SLOTS (kiln#367): any native plugin's program laid out by each world's own type order. A game build
+    // that orders its event types differently costs it nothing, where a program of provisional slots is refused.
     {
         static std::vector<uint8_t> tables[3];
         static uintptr_t registry[64]{};
@@ -705,22 +701,22 @@ int main() {
             d.events_in=KilnNames{events,n,0};
             return d;
         };
-        const KilnProgramDesc plain=desc("plain",in,3,0),ordered=desc("ordered",in,3,KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X),
-                              unknown=desc("unknown",odd,2,KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X);
+        const KilnProgramDesc plain=desc("plain",in,3,0),ordered=desc("ordered",in,3,KILN_PROGRAM_WORLD_SLOTS),
+                              unknown=desc("unknown",odd,2,KILN_PROGRAM_WORLD_SLOTS);
         KilnHandle hp=0,ho=0,hu=0;
         check(register_program(5,&plain,&hp,false)==KILN_OK && register_program(5,&ordered,&ho,false)==KILN_OK &&
               register_program(5,&unknown,&hu,false)==KILN_OK,"a program of each kind, for any owner");
         const KilnProgramDesc declared_events=desc("mod_declaration",in,3,0);
         check(reserve_program("some-mod","events",&declared_events)==KILN_OK,"and a mod's own declaration");
-        // A mod's declaration (kiln.programs.json; Kiln.Api's EcsPrograms binds it and asks its slots in the update), laid
-        // out by each server world's type order with the Kiln-internal bit, and one whose names follow the world's order
+        // A mod's declaration (kiln.programs.json; Kiln.Api's EcsPrograms binds it and asks its slots in the update), since
+        // 1.0 laid out by each server world's type order, and one whose names follow the world's order
         const KilnStr agree_mod[]={kstr("HitEvent"),kstr("PickupEvent")};
         const KilnProgramDesc declared_same=desc("mod_same_order",agree_mod,2,0);
         check(reserve_program("some-mod","same",&declared_same)==KILN_OK,"and a mod's declaration in the world's order");
         // Who binds decides: only a binding Kiln.Api makes, with an owner Kiln.Host made (kiln.internal.owners v3
         // managed_host; owner 7 here), follows each world's order. A native plugin's binding (owner 8) gets name order and
-        // the raw-layout guard, exactly as in 33.23, whether it ever asks program_slot or computes the name-order slots
-        // itself, as the 33.23 header describes (F7 of the world-slots fresh review).
+        // the raw-layout guard, exactly as before 1.0, whether it ever asks program_slot or computes the name-order slots
+        // itself, as the 33.23 header described (F7 of the world-slots fresh review).
         static KilnOwnersInternalApi owners{};
         owners.header={sizeof owners,3};
         owners.managed_host=[](KilnOwner o) -> uint32_t { return o==7 ? 1u : 0u; };
@@ -762,8 +758,8 @@ int main() {
               "a mod's declaration for one world is laid out per world; its engine descriptor and boot snapshot hold no new bit");
         check(hbd && g_programs[hbd-1]->engine_slots && g_programs[hbd-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
               snapshot("both_dedicated").find("eventsIn=HitEvent,PickupEvent\neventsOut=\nflags=00000014\ninterval=1\nworld=both\n")!=std::string::npos,
-              "a both declaration on a dedicated server: per world, its snapshot as in 33.23 (\"both\", no new bit)");
-        // without the flag, in an order the world shares (HitEvent #10, PickupEvent #20): as in 33.23, name-order slots
+              "a both declaration on a dedicated server: per world, its snapshot as before 1.0 (\"both\", no new bit)");
+        // without the flag, in an order the world shares (HitEvent #10, PickupEvent #20): as before 1.0, name-order slots
         // before, in and after every world, and the engine's descriptor as it was
         const KilnStr agree[]={kstr("HitEvent"),kstr("PickupEvent")};
         const KilnProgramDesc same=desc("plain_same_order",agree,2,0);
@@ -790,7 +786,7 @@ int main() {
               "a native plugin's binding: name order and the raw-layout guard from the bind on, before it asks anything");
         check(slot(hn,"HitEvent")==2 && slot(hn,"DiedEvent")==1 && slot(hn,"PickupEvent")==3 && slot(hns,"HitEvent")==1 &&
               slot(hns,"PickupEvent")==2 && in_call(hn,"HitEvent")==2,
-              "and its program_slot answers the name-order slots, before a world, in or out of a call, as in 33.23");
+              "and its program_slot answers the name-order slots, before a world, in or out of a call, as before 1.0");
         // an ask holds nothing: only the binder decides
         check(slot(hq,"HitEvent")==-1 && g_programs[hq-1]->engine_slots && !g_programs[hq-1]->native_bound,
               "a declaration no native plugin bound, asked outside its calls before a world: no layout yet (-1), nothing held");
@@ -805,41 +801,35 @@ int main() {
         last_error.clear();last_info.clear();
         const uintptr_t first=world(0);
         register_into(first);
-        // 33.x: the reason is 33.23's own and names no flag (33.x documents none; 1.0's names its public one)
-        check(st(hp)==KILN_PROGRAM_REFUSED &&
-              last_error.find("program plain refused: the engine's type order differs from name order for these components (name "
-                              "order, engine type index; * moves in the engine's order): events_in: DiedEvent #30*, HitEvent #10*, "
-                              "PickupEvent #20*\n")!=std::string::npos &&
-              last_error.find("WORLD_SLOTS")==std::string::npos && last_error.find("flag")==std::string::npos &&
-              last_error.find("native plugin")==std::string::npos,
-              "the plain one is refused, as before, and no reason names a flag or a binder");
+        check(st(hp)==KILN_PROGRAM_REFUSED && last_error.find("events_in: DiedEvent #30*, HitEvent #10*, PickupEvent #20*")!=std::string::npos &&
+              count(last_error,"registered without KILN_PROGRAM_WORLD_SLOTS")==1,"the plain one is refused, and the reason names the flag that helps");
         check(st(hm)==KILN_PROGRAM_ACTIVE && last_error.find("program some-mod/events refused")==std::string::npos &&
               slot(hm,"HitEvent")==1 && slot(hm,"PickupEvent")==2 && slot(hm,"DiedEvent")==3,
-              "a mod's declaration out of the world's order registers, with this world's slots (RED before: refused)");
-        // 33.23's reason, word for word (33.x names no flag and no binder)
+              "a mod's declaration out of the world's order registers, with this world's slots (RED before 1.0: refused)");
         check(st(hn)==KILN_PROGRAM_REFUSED &&
-              last_error.find("program some-mod/native refused: the engine's type order differs from name order for these components "
-                              "(name order, engine type index; * moves in the engine's order): events_in: DiedEvent #30*, "
-                              "HitEvent #10*, PickupEvent #20*\n")!=std::string::npos &&
+              last_error.find("program some-mod/native refused: the engine's type order differs from name order for these components, "
+                              "and a native plugin bound the declaration")!=std::string::npos &&
+              last_error.find("registers itself with KILN_PROGRAM_WORLD_SLOTS (name order, engine type index; * moves in the "
+                              "engine's order): events_in: DiedEvent #30*, HitEvent #10*, PickupEvent #20*")!=std::string::npos &&
               slot(hn,"HitEvent")==2 && slot(hn,"DiedEvent")==1,
-              "F7: a native plugin's binding that never asks program_slot is refused where the order differs, exactly as in "
-              "33.23, and keeps its name-order slots (RED before the marker: it ran in this world's type order)");
+              "F7: a native plugin's binding that never asks program_slot is refused where the order differs, exactly as before "
+              "1.0, and keeps its name-order slots (RED before the marker: it ran in this world's type order)");
         check(st(hns)==KILN_PROGRAM_ACTIVE && slot(hns,"HitEvent")==1 && slot(hns,"PickupEvent")==2,
               "and one whose names follow the world's order runs with its name-order slots");
         check(st(hq)==KILN_PROGRAM_ACTIVE && g_programs[hq-1]->engine_slots && slot(hq,"HitEvent")==1 && slot(hq,"PickupEvent")==2 &&
               slot(hq,"DiedEvent")==3,
               "the one asked from outside its calls before the world: this world's slots (the ask held nothing)");
-        // a native plugin that binds once the world runs gets what it got in 33.23, where the world had already decided
+        // a native plugin that binds once the world runs gets what it got before 1.0, where the world had already decided
         check(st(hl)==KILN_PROGRAM_ACTIVE && bind(8,"late")==KILN_ERR_UNAVAILABLE && g_programs[hl-1]->engine_slots &&
               !g_programs[hl-1]->native_bound && g_programs[hl-1]->owner==g_owner && slot(hl,"HitEvent")==1,
-              "a native plugin binding a declaration this world runs in another order: KILN_ERR_UNAVAILABLE, as in 33.23 "
+              "a native plugin binding a declaration this world runs in another order: KILN_ERR_UNAVAILABLE, as before 1.0 "
               "(refused there), and nothing changes");
         check(bind(8,"late_same")==KILN_OK && st(hls)==KILN_PROGRAM_ACTIVE && !g_programs[hls-1]->engine_slots &&
               g_programs[hls-1]->native_bound && slot(hls,"HitEvent")==1 && slot(hls,"PickupEvent")==2,
               "and one this world runs in name order: bound, with its name-order slots, which are this world's");
         check(st(hms)==KILN_PROGRAM_ACTIVE && slot(hms,"HitEvent")==slot(hs,"HitEvent") && slot(hms,"PickupEvent")==slot(hs,"PickupEvent") &&
               slot(hms,"HitEvent")==1 && slot(hms,"PickupEvent")==2,
-              "a mod's declaration in the world's order: the slots name order gives, as in 33.23");
+              "a mod's declaration in the world's order: the slots name order gives, as before 1.0");
         check(st(hbd)==KILN_PROGRAM_ACTIVE && slot(hbd,"HitEvent")==slot(hs,"HitEvent") && slot(hbd,"PickupEvent")==slot(hs,"PickupEvent"),
               "and so does a both declaration on a dedicated server");
         check(st(ho)==KILN_PROGRAM_ACTIVE,"the flagged one is registered in the same world");
@@ -864,9 +854,9 @@ int main() {
         check(slot(hns,"HitEvent")==1 && slot(hns,"PickupEvent")==2 && slot(hls,"HitEvent")==1 && slot(hls,"PickupEvent")==2,
               "a native binding keeps its name-order slots after the stop");
         check(slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 && slot(hp,"HitEvent")==2,
-              "without the flag a program keeps answering its name-order slots after the stop, as in 33.23");
+              "without the flag a program keeps answering its name-order slots after the stop, as before 1.0");
         check(bind(8,"late")==KILN_ERR_UNAVAILABLE && g_programs[hl-1]->engine_slots,
-              "the declaration a world ran in another order stays refused to a native plugin after the stop, as in 33.23");
+              "the declaration a world ran in another order stays refused to a native plugin after the stop, as before 1.0");
         check(bind(7,"late")==KILN_OK && g_programs[hl-1]->engine_slots && !g_programs[hl-1]->native_bound,
               "while Kiln.Api binds it and it keeps following each world's order");
         // the same order again: nothing new to say; then an order by name: other slots, nothing moved
@@ -875,7 +865,7 @@ int main() {
         register_into(second);
         check(slot(ho,"HitEvent")==1 && last_info.find("0123456789ab")==std::string::npos,"the next world of the same build: said once only");
         check(st(hn)==KILN_PROGRAM_REFUSED && st(hl)==KILN_PROGRAM_ACTIVE && slot(hl,"HitEvent")==1,
-              "the native binding refused before stays refused (as in 33.23); Kiln.Api's late binding runs in this world's order");
+              "the native binding refused before stays refused (as before 1.0); Kiln.Api's late binding runs in this world's order");
         stops(second);
         known_components[t("DiedEvent")]=1;
         const uintptr_t third=world(2);
@@ -893,12 +883,10 @@ int main() {
         known_components[t("PickupEvent")]=2;  // Died #1, Pickup #2, Hit #10: PickupEvent now before HitEvent
         last_error.clear();
         register_into(world(0));
-        check(st(hns)==KILN_PROGRAM_REFUSED &&
-              last_error.find("program some-mod/native_same refused: the engine's type order differs from name order for these "
-                              "components (name order, engine type index; * moves in the engine's order): ")!=std::string::npos &&
-              st(hls)==KILN_PROGRAM_REFUSED && last_error.find("program some-mod/late_same refused")!=std::string::npos &&
-              last_error.find("native plugin")==std::string::npos,
-              "for good: a later world whose type order differs from its names refuses a native binding, as in 33.23");
+        check(st(hns)==KILN_PROGRAM_REFUSED && last_error.find("program some-mod/native_same refused")!=std::string::npos &&
+              last_error.find("a native plugin bound the declaration")!=std::string::npos &&
+              st(hls)==KILN_PROGRAM_REFUSED && last_error.find("program some-mod/late_same refused")!=std::string::npos,
+              "for good: a later world whose type order differs from its names refuses a native binding, as before 1.0");
         check(st(hms)==KILN_PROGRAM_ACTIVE && in_call(hms,"PickupEvent")==1 && in_call(hms,"HitEvent")==2 &&
               g_programs[hms-1]->engine_slots && !g_programs[hms-1]->native_bound,
               "while a declaration of the same names that no native plugin bound follows that world's order");
@@ -909,7 +897,7 @@ int main() {
         known_components.clear();engine_on=false;F.singletons=F.events=false;g_world=0;api.build_info=nullptr;
     }
     // kiln#376 (Maskinen's order_probe_server on 33.23): an EMF mod's program that reads DynamicAggro and CurrentTransform,
-    // registered as kiln-emf registers it (SYSTEM|HOST_ONLY, plus the Kiln-internal world-slots bit where kiln.world
+    // registered as kiln-emf registers it (SYSTEM|HOST_ONLY, plus KILN_PROGRAM_WORLD_SLOTS where kiln.world
     // reports its capability: api_events.cpp, world_slots_flag). The game sorts a component's Dynamic... half under the
     // component's own name (DynamicAggro #7, CurrentTransform #129), so in name order the world refused the program at its
     // start and it never ran; laid out by the world's own order it runs.
@@ -930,8 +918,8 @@ int main() {
         auto t=[](const char* n) {return fnv1a(n,fnv1a("keen::ecs::"));};
         known_components={{t("CurrentTransform"),129},{t("Durability"),159},{t("DynamicAggro"),7},{t("Health"),239}};
         const KilnStr other[]={kstr("CurrentTransform"),kstr("Durability"),kstr("DynamicAggro"),kstr("Health")};
-        const uint32_t emf_bit=(program_capabilities()&KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X)!=0
-            ? uint32_t{KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X} : 0u;
+        const uint32_t emf_bit=(program_capabilities()&KILN_WORLD_CAP_WORLD_SLOTS)!=0
+            ? uint32_t{KILN_PROGRAM_WORLD_SLOTS} : 0u;
         KilnProgramDesc d{};
         d.size=sizeof d;d.flags=KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY|emf_bit;d.name=kstr("order_probe_server");
         d.each=[](KilnProgramCtx*,uint64_t*,KilnEntity,void*) {};

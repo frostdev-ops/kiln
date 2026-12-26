@@ -4,7 +4,7 @@
 
 The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.
 
-Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.SkillNodeEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.SkillNodeEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -20,7 +20,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
-| `cost` | int 0..65535 | now | number | 0.1.0 | mapped | now | The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole tree at their next join. |
+| `cost` | int 0..65535 | now | number | 0.1.0 | mapped | now | The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gives back levels, one at a time, until the rest is paid for at their next join (the points come back; before Kiln 1.0.0 the game reset the whole tree). |
 | `maxLevel` | int 0..7 | now | read-only | 0.1.0 | mapped | serverOnly | How many levels the node has: 0 is one unlock, 1 to 7 are levels. Read-only: a character's saved level above it would reset the whole tree at the next join, and a node without levels has no level slot. |
 | `kind` | enum (root, attribute, active, passive) | now | read-only | 0.1.0 | mapped | serverOnly | The node's kind: a root of the tree, an attribute, an active skill (it unlocks an ability) or a passive skill. |
 | `class` | enum (warrior, mage, ranger, neutral) | now | read-only | 0.1.0 | mapped | serverOnly | The class the node belongs to (its colour on the skill screen). |
@@ -124,8 +124,9 @@ fields are `serverOnly` and read-only.
 
 ## Known limits
 
-- A character in a save whose unlocked nodes now cost more than their skill points gets the game's **free reset** of the whole
-  tree at their next join (the points come back; the nodes have to be unlocked again). Raising a cost warns
+- A character in a save whose unlocked nodes now cost more than their skill points **gives back levels** at their next join, one
+  at a time, until the rest is paid for ([how](../../services/skills.md#a-tree-over-its-skill-points-since-100); before Kiln
+  1.0.0 the game reset the whole tree). Raising a cost warns
   ([edits that change existing saves](README.md#edits-that-change-existing-saves)); lowering is safe.
 - `maxLevel` is read-only: a saved level above it would reset the tree at the next join.
 - An effect that is already running keeps the amount it started with until the next unlock or join; the skill screen's text does

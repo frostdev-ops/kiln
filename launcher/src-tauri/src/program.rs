@@ -35,6 +35,9 @@ pub struct Program {
     /// The words the release check looks for in the program file (tools/release/lib/release.py `BUILD_MARKERS`). They
     /// are written in the program, never here: a launcher holds exactly one.
     pub distribution_marker: &'static str,
+    /// The text of the pin of the runtime this launcher downloads (`KILN_LAUNCHER_RUNTIME_PIN`, the program's build.rs);
+    /// empty: it has none (a developer's build, or one that carries its runtime).
+    pub runtime_pin: &'static str,
     /// The self-update; None: this launcher never updates itself (Nexus Mods).
     pub self_update: Option<&'static dyn SelfUpdate>,
     /// The app as tauri.conf.json makes it: `tauri::generate_context!()`, with the pages and a release build's version.
@@ -70,6 +73,7 @@ pub fn get() -> &'static Program {
     return PROGRAM.get_or_init(|| Program {
         version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "",
         distribution_marker: "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0",
+        runtime_pin: "",
         self_update: None,
         context: no_context,
     });
@@ -90,6 +94,15 @@ impl UpdateStatus {
     }
 }
 
+/// The Kiln a newer launcher brings: what a mod update that needs a newer Kiln can be told about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    /// Its runtime's version, else its own.
+    pub version: String,
+    /// Its mod API, when its release says it.
+    pub api: Option<String>,
+}
+
 /// The self-update of the direct builds (crate kiln-launcher-update; docs/kiln/launcher/releasing.md, "The two builds").
 /// The commands of commands/update.rs, the start-up steps and the status feed reach it through this.
 pub trait SelfUpdate: Sync {
@@ -100,6 +113,8 @@ pub trait SelfUpdate: Sync {
     /// Waits up to `max` for [`start`](Self::start) (blocks the thread); true once it ran.
     fn wait_started(&self, max: Duration) -> bool;
     fn status(&self) -> Result<UpdateStatus, Error>;
+    /// The Kiln the newer launcher of the last check brings; None: no newer one is known. No request.
+    fn offered(&self) -> Option<Offered>;
     /// Asks the update sources now; `manual`: the player asked.
     fn check<'a>(&'a self, app: &'a AppHandle, manual: bool) -> Pin<Box<dyn Future<Output = Result<UpdateStatus, Error>> + Send + 'a>>;
     /// Downloads, verifies and installs the update as a task; its id.
@@ -132,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_beta_number_is_a_number_above_zero() {
-        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", self_update: None, context: no_context }.beta();
+        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, context: no_context }.beta();
         assert_eq!([beta("3"), beta("12"), beta(""), beta("0"), beta("x")], [Some(3), Some(12), None, None, None]);
     }
 
@@ -140,7 +155,7 @@ mod tests {
     #[should_panic(expected = "said twice")]
     fn a_second_program_is_refused() {
         get();
-        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: None, context: no_context });
+        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, context: no_context });
     }
 
     #[test]

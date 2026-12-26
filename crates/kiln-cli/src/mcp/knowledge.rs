@@ -5,7 +5,7 @@
 use super::bundle::{ApiMember, ApiType, Bundle, CapRow, REPO, SITE, page_url};
 use super::explain;
 use super::text::{self, cut};
-use kiln_manage::semver::{SemVersion, VersionRange};
+use kiln_manage::semver::{self, ApiRequirement, SemVersion, VersionRange};
 use serde_json::Value;
 use std::fmt::Write as _;
 
@@ -713,56 +713,96 @@ pub fn validate(b: &Bundle, a: &Value) -> Out {
 
 // ------------------------------------------------------------------------------------------------ versions ----
 
+/// Kiln identifies a beta with +beta.N in the updater and -beta.N on its release tag.
+/// This is a product label only. SemVer still ignores build metadata in API requirements.
+fn release_tag(v: &str) -> String {
+    if let Some((base, n)) = v.rsplit_once("+beta.").or_else(|| v.strip_suffix(')')?.rsplit_once(" (beta "))
+        // Same beta number syntax as selfupdate/feed.rs Build::parse.
+        && !n.is_empty() && !n.starts_with('0') && n.len() <= 9 && n.bytes().all(|c| c.is_ascii_digit())
+    {
+        return format!("{base}-beta.{n}");
+    }
+    v.to_string()
+}
+
 /// `0.2.0-dev.31.30` -> `dev.31.30`; `v0.2.0` -> `0.2.0`.
 pub fn short_version(v: &str) -> String {
     let v = v.trim().trim_start_matches('v');
     match v.split_once('-') {
-        Some((_, pre)) if pre.starts_with("dev") => pre.to_string(),
-        _ => v.to_string(),
+        // Only the 0.2.0 train uses the abbreviated build names in versions.md. A later
+        // product may reuse the same dev number with a different API and MDK.
+        Some(("0.2.0", pre)) if pre.starts_with("dev.") => release_tag(pre),
+        _ => release_tag(v),
     }
 }
 
-fn nums(v: &str) -> Vec<u64> {
-    v.trim_start_matches("dev.").split('.').map(|x| x.parse().unwrap_or(0)).collect()
+fn dev_parts(v: &str) -> Option<Vec<u64>> {
+    v.strip_prefix("dev.")?.split('.').map(|x| x.parse().ok()).collect()
 }
 
 /// Whether versions.md's build cell (`dev.29.1 to dev.29.10`, `dev.29.12, dev.29.13`, `dev.27`) covers a short version.
 fn cell_covers(cell: &str, short: &str) -> bool {
-    let me = nums(short);
     for part in cell.split(',') {
         let part = part.trim();
         if let Some((lo, hi)) = part.split_once(" to ") {
-            let (lo, hi) = (nums(lo.trim()), nums(hi.trim()));
-            if me >= lo && me <= hi {
+            let (lo, hi) = (short_version(lo), short_version(hi));
+            if let (Some(lo), Some(hi), Some(me)) = (dev_parts(&lo), dev_parts(&hi), dev_parts(short)) {
+                if me >= lo && me <= hi {
+                    return true;
+                }
+            } else if let (Some(lo), Some(hi), Some(me)) = (SemVersion::try_parse(&lo), SemVersion::try_parse(&hi), SemVersion::try_parse(short))
+                // A range of stable patches does not name the betas between them.
+                && (!me.is_prerelease() || lo.is_prerelease() || hi.is_prerelease())
+                && me.compare(&lo).is_ge() && me.compare(&hi).is_le() {
                 return true;
             }
-        } else if part == short {
+        } else if short_version(part) == short {
             return true;
         }
     }
     false
 }
 
-/// The mod API of a release (versions.md's table, else the newest the API record names up to it).
+/// The table includes MDKs and individual test builds. Earlier releases use the API record.
 pub fn mod_api_of(b: &Bundle, version: &str) -> Option<String> {
     let short = short_version(version);
     if let Some(r) = b.versions.iter().find(|r| cell_covers(&r.builds, &short)) {
         return Some(r.mod_api.clone());
     }
+    if version == b.meta.kiln && SemVersion::try_parse(&b.meta.mod_api).is_some() {
+        return Some(b.meta.mod_api.clone());
+    }
     let me = SemVersion::try_parse(version.trim_start_matches('v'))?;
-    b.history.iter().filter_map(|(_, rel, api)| {
-        let rv = SemVersion::try_parse(rel.trim_start_matches("<="))?;
-        (rv.compare(&me) != std::cmp::Ordering::Greater).then(|| (SemVersion::try_parse(api.trim_start_matches("<=")), api.clone()))
-    }).filter_map(|(v, a)| v.map(|v| (v, a))).max_by(|x, y| x.0.compare(&y.0)).map(|(_, a)| a.trim_start_matches("<=").to_string())
+    // A dev.N-beta.B tag sorts above later dev numbers. Never infer its API from that ordering.
+    let beta = short.contains("-beta.");
+    b.release_apis.iter().filter(|(rel, _)| if beta { rel == &me } else { rel.compare(&me).is_le() })
+        .map(|(_, api)| api).max_by(|x, y| x.compare(y)).map(ToString::to_string)
 }
 
 pub fn channel_of(version: &str) -> &'static str {
     if version.contains("-beta") || version.contains("+beta") {
         "beta (a test build)"
-    } else if version.contains("-dev") {
+    } else if SemVersion::try_parse(version).is_some_and(|v| v.is_prerelease()) {
         "dev"
     } else {
         "stable"
+    }
+}
+
+/// The mod APIs of `apis` that `requirement` admits, as the loader decides (ApiRequirement::admits).
+fn accepted_apis<'a>(requirement: &ApiRequirement, apis: &'a [String], last_zero: Option<&SemVersion>) -> Vec<&'a String> {
+    apis.iter().filter(|x| SemVersion::try_parse(x).is_some_and(|v| requirement.admits(&v, last_zero))).collect()
+}
+
+/// How a bare apiVersion reads; empty for a range. A 0.x one also says how far it carries onto a stable Kiln 1.x.
+fn bare_note(requirement: &ApiRequirement, last_zero: Option<&SemVersion>) -> String {
+    let Some(floor) = &requirement.floor else { return String::new() };
+    let same = "a bare version: this mod API or a later one with the same major";
+    match last_zero {
+        Some(z) if floor.major == 0 && semver::carries_zero_floor(floor, &SemVersion::new(1, 0, 0), Some(z)) =>
+            format!(" ({same}; a stable Kiln 1.x also loads it, as it loads 0.x mods up to mod API {z})"),
+        Some(z) if floor.major == 0 => format!(" ({same}; a stable Kiln 1.x loads 0.x mods only up to mod API {z})"),
+        _ => format!(" ({same})"),
     }
 }
 
@@ -771,36 +811,53 @@ fn resolve_release<'a>(b: &'a Bundle, q: &str) -> Option<&'a str> {
     if q.eq_ignore_ascii_case("latest") || q.eq_ignore_ascii_case("current") {
         return b.released.first().map(|r| r.version.as_str()).or(Some(b.meta.kiln.as_str()));
     }
-    let want = if q.starts_with("dev.") || q.contains('-') || q.matches('.').count() >= 2 && q.starts_with("0.") { short_version(q) } else { format!("dev.{q}") };
-    b.released.iter().map(|r| r.version.as_str()).chain(b.notes.keys().map(String::as_str)).find(|v| short_version(v) == want || *v == q)
+    let want = if q.starts_with("dev.") || q.contains('-') || q.matches('.').count() >= 2 { short_version(q) } else { format!("dev.{q}") };
+    b.released.iter().map(|r| r.version.as_str()).chain(b.notes.keys().map(String::as_str))
+        .chain(std::iter::once(b.meta.kiln.as_str())).find(|v| short_version(v) == want || *v == q)
 }
 
 pub fn versions(b: &Bundle, a: &Value) -> Out {
     let mut out = String::new();
     let current = b.released.first().map(|r| r.version.clone()).unwrap_or_else(|| b.meta.kiln.clone());
-    if let Some(av) = opt(a, "apiVersion")? {
-        let range = match SemVersion::try_parse(av) {
-            Some(v) => VersionRange::at_least_same_major(&v),
-            None => VersionRange::parse(av).map_err(|e| format!("apiVersion \"{av}\": {}", e.message))?,
-        };
+    // An empty manifest range means any version. Keep ignoring blank fields
+    // alongside a nonempty query, as opt does for the other tools.
+    let range_arg = |key: &str| {
+        if a[key].is_string() && ["apiVersion", "kiln", "version"].iter().all(|k| s(a, k).is_none()) {
+            Ok(Some(""))
+        } else {
+            opt(a, key)
+        }
+    };
+    if let Some(av) = range_arg("apiVersion")? {
+        // Use the same cutoff for the explanation, the accepted list and both release answers.
+        let requirement = ApiRequirement::parse(av).map_err(|e| format!("apiVersion \"{av}\": {}", e.message))?;
+        let last_zero = b.meta.versions_cutoff.as_ref();
         let mut apis: Vec<String> = b.versions.iter().map(|r| r.mod_api.clone()).collect();
         apis.push(b.meta.mod_api.clone());
+        // Releases before the table (including dev.26) must count in both answers.
+        let mut first = None;
+        for r in b.released.iter().rev() {
+            let Some(api) = mod_api_of(b, &r.version) else { continue };
+            if first.is_none() && SemVersion::try_parse(&api).is_some_and(|v| requirement.admits(&v, last_zero)) {
+                first = Some((&r.version, api.clone()));
+            }
+            apis.push(api);
+        }
         apis.sort_by(|x, y| match (SemVersion::try_parse(x), SemVersion::try_parse(y)) { (Some(p), Some(q)) => p.compare(&q), _ => x.cmp(y) });
         apis.dedup();
-        let ok: Vec<&String> = apis.iter().filter(|x| SemVersion::try_parse(x).is_some_and(|v| range.satisfies(&v))).collect();
-        let _ = writeln!(out, "apiVersion \"{av}\"{}:", if SemVersion::try_parse(av).is_some() { " (a bare version: this mod API or a later one with the same major)" } else { "" });
+        let ok = accepted_apis(&requirement, &apis, last_zero);
+        let _ = writeln!(out, "apiVersion \"{av}\"{}:", bare_note(&requirement, last_zero));
         let _ = writeln!(out, "- Accepted mod APIs: {}", if ok.is_empty() { "none of the released ones".to_string() } else { ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ") });
-        let first = b.released.iter().rev().find(|r| mod_api_of(b, &r.version).and_then(|x| SemVersion::try_parse(&x)).is_some_and(|v| range.satisfies(&v)));
-        if let Some(r) = first {
-            let _ = writeln!(out, "- The first release that loads it: Kiln {} (mod API {})", r.version, mod_api_of(b, &r.version).unwrap_or_default());
+        if let Some((version, api)) = first {
+            let _ = writeln!(out, "- The first release that loads it: Kiln {version} (mod API {api})");
         }
-        let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| range.satisfies(&v));
-        let _ = writeln!(out, "- Kiln {} (mod API {}): {}", b.meta.kiln, b.meta.mod_api, if cur { "loads it" } else { "refuses it (`apiVersion ... is not provided`)" });
-        let _ = write!(out, "Write the mod API you build against (`\"apiVersion\": \"{}\"`), not a range, unless you mean one. {}", b.meta.mod_api, page_url("docs/modding/manifest.md", "version-ranges"));
+        let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| requirement.admits(&v, last_zero));
+        let _ = writeln!(out, "- Kiln {} (mod API {}): {}", b.meta.kiln, b.meta.mod_api, if cur { "loads it" } else { "refuses it" });
+        let _ = write!(out, "Use the mod API you build against for `apiVersion`. Write a range only when you intend its bounds. {}", page_url("docs/modding/manifest.md", "versions-and-ranges"));
         finish(&mut out, b);
         return Ok(out);
     }
-    if let Some(kr) = opt(a, "kiln")? {
+    if let Some(kr) = range_arg("kiln")? {
         let range = VersionRange::parse(kr).map_err(|e| format!("kiln range \"{kr}\": {}", e.message))?;
         let ok: Vec<&str> = b.released.iter().filter(|r| SemVersion::try_parse(&r.version).is_some_and(|v| range.satisfies_kiln(&v))).map(|r| r.version.as_str()).collect();
         let _ = writeln!(out, "kiln \"{kr}\": {} of {} releases accept it.", ok.len(), b.released.len());
@@ -815,6 +872,16 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
     }
     if let Some(v) = opt(a, "version")? {
         let Some(full) = resolve_release(b, v) else {
+            // Some historical betas are named only in the build table. Report an
+            // explicit entry without inventing a release date or a link to notes.
+            let short = short_version(v);
+            if let Some(row) = b.versions.iter().find(|row| row.builds.split(',').any(|part| short_version(part) == short)) {
+                let _ = writeln!(out, "Kiln {short} (build table)");
+                let _ = writeln!(out, "- Mod API {}; build mods with the MDK of {}", row.mod_api, row.mdk);
+                let _ = writeln!(out, "- New for mod authors: {}", cut(&row.new, 1200));
+                finish(&mut out, b);
+                return Ok(out);
+            }
             return Err(format!("No release \"{v}\" (examples: 0.2.0-dev.31.30, dev.31.30, 31.30, latest). The newest: {current}."));
         };
         let r = b.released.iter().find(|r| r.version == full);
@@ -829,12 +896,12 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
                 let _ = writeln!(out, "- New for mod authors: {}", cut(&x.new, 1200));
             }
         }
-        let _ = write!(out, "Notes: kiln_release_notes \"{full}\"; {REPO}/releases/tag/v{full}");
+        let _ = write!(out, "Notes: kiln_release_notes \"{full}\"; {REPO}/releases/tag/v{}", release_tag(full));
         finish(&mut out, b);
         return Ok(out);
     }
     let _ = writeln!(out, "Kiln {current} is the newest release (mod API {}). This data: Kiln {}.", mod_api_of(b, &current).unwrap_or_else(|| b.meta.mod_api.clone()), b.meta.kiln);
-    let _ = writeln!(out, "Channels: dev (0.2.0-dev.N builds, the launcher's default today), beta (test builds `<next>-beta.N` before a release, open to everyone, plus every release), stable (none yet before 1.0).");
+    let _ = writeln!(out, "Channels: dev (development builds), beta (test builds `<next>-beta.N` plus every release), stable (releases from 1.0 on).");
     let limit = n(a, "limit", 12, 100);
     let _ = writeln!(out, "Releases (newest first):");
     for r in b.released.iter().take(limit) {
@@ -855,12 +922,13 @@ pub fn release_notes(b: &Bundle, a: &Value) -> Out {
     let v = opt(a, "version")?.unwrap_or("latest");
     let max = n(a, "max_chars", 16_000, 60_000);
     let full = resolve_release(b, v).ok_or_else(|| format!("No release notes for \"{v}\". kiln_versions lists the releases."))?;
-    let Some(text) = b.notes.get(full) else {
-        return Err(format!("Kiln {full} has no notes in this data. {REPO}/releases/tag/v{full}"));
+    let tag = release_tag(full);
+    let Some((file, text)) = b.notes.get_key_value(full).or_else(|| b.notes.get_key_value(&tag)) else {
+        return Err(format!("Kiln {full} has no notes in this data. {REPO}/releases/tag/v{tag}"));
     };
     let mut out = String::new();
     let _ = writeln!(out, "{}", cut(text.trim(), max));
-    let _ = write!(out, "\n{REPO}/releases/tag/v{full} · {}", page_url(&format!("docs/release-notes/{full}.md"), ""));
+    let _ = write!(out, "\n{REPO}/releases/tag/v{tag} · {}", page_url(&format!("docs/release-notes/{file}.md"), ""));
     finish(&mut out, b);
     Ok(out)
 }
@@ -1041,12 +1109,19 @@ mod tests {
     #[test]
     fn version_cells() {
         assert!(cell_covers("dev.29.1 to dev.29.10", "dev.29.4"));
+        assert!(!cell_covers("dev.29 to dev.29.10", "dev.29.4-beta.1"));
+        assert!(cell_covers("0.2.0-dev.29.4", "dev.29.4"));
         assert!(!cell_covers("dev.29.1 to dev.29.10", "dev.29.11"));
         assert!(cell_covers("dev.29.12, dev.29.13", "dev.29.13"));
         assert!(cell_covers("dev.27", "dev.27"));
         assert!(!cell_covers("dev.27", "dev.27.1"));
+        assert!(!cell_covers("1.0.0 to 1.0.1", "1.0.0-rc.1"));
+        assert!(!cell_covers("1.0.0 to 1.0.1", "1.0.1-beta.1"));
+        assert!(cell_covers("1.0.1-beta.1 to 1.0.1-beta.3", "1.0.1-beta.2"));
+        assert!(!cell_covers("1.0.0 to 1.0.1", "dev.1.0.1"));
         assert_eq!(short_version("0.2.0-dev.31.30"), "dev.31.30");
         assert_eq!(channel_of("0.2.0-dev.32-beta.1"), "beta (a test build)");
+        assert_eq!(channel_of("1.0.1-rc.1"), "dev");
     }
 
     #[test]
@@ -1057,6 +1132,26 @@ mod tests {
         assert_eq!(validate_name(Some("mods/x/content/pack.json"), None, "").unwrap(), "content/pack.json");
         assert_eq!(validate_name(None, Some("blocks"), "").unwrap(), "blocks/blocks.json");
         assert_eq!(validate_name(None, None, "{\"id\":\"x\",\"apiVersion\":\"0.2\"}").unwrap(), "kiln.mod.json");
+    }
+
+    #[test]
+    fn api_versions_are_read_as_the_loader_reads_them() {
+        let z = kiln_manage::semver::last_zero_api().unwrap();
+        let zs = z.to_string();
+        let apis: Vec<String> = ["0.2.26", "0.2.28", zs.as_str(), "1.0.0", "1.2.0", "1.3.0-beta.1", "2.0.0"].iter().map(|s| s.to_string()).collect();
+        let accepted = |api: &str| accepted_apis(&ApiRequirement::parse(api).unwrap(), &apis, Some(&z)).into_iter().map(|s| s.as_str()).collect::<Vec<_>>();
+        // a bare 0.x floor: its 0.x APIs and the stable 1.x ones, never 2.x or a 1.x pre-release
+        assert_eq!(accepted("0.2.28"), ["0.2.28", zs.as_str(), "1.0.0", "1.2.0"]);
+        // explicit ranges keep their meaning; a bare 1.x floor keeps the same-major reading
+        assert_eq!(accepted("^0.2"), ["0.2.26", "0.2.28", zs.as_str()]);
+        assert_eq!(accepted(">=0.2"), ["0.2.26", "0.2.28", zs.as_str(), "1.0.0", "1.2.0", "1.3.0-beta.1", "2.0.0"]);
+        assert_eq!(accepted("1.0"), ["1.0.0", "1.2.0", "1.3.0-beta.1"]);
+        let past = format!("{}.{}.{}", z.major, z.minor, z.patch + 1);
+        assert!(!accepted(&past).contains(&"1.0.0"));
+        assert!(bare_note(&ApiRequirement::parse("0.2").unwrap(), Some(&z)).contains(&format!("a stable Kiln 1.x also loads it, as it loads 0.x mods up to mod API {z}")));
+        assert!(bare_note(&ApiRequirement::parse(&past).unwrap(), Some(&z)).contains("only up to"));
+        assert_eq!(bare_note(&ApiRequirement::parse("1.0").unwrap(), Some(&z)), " (a bare version: this mod API or a later one with the same major)");
+        assert_eq!(bare_note(&ApiRequirement::parse("^0.2").unwrap(), Some(&z)), "");
     }
 
     #[test]

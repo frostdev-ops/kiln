@@ -31,17 +31,18 @@
  * Kiln does not capture input and the cursor is not over a Kiln panel; their release comes wherever the cursor is then.
  * The other sources come also while Kiln captures input (captured 1) and while a Kiln text field has the keyboard
  * (text_input 1), as key subscribers get them. A controller's buttons are XInput's (an Xbox pad, or any pad Steam Input
- * presents as one); the game reads other pads through DirectInput, which kiln.ui does not see (docs/re/input-ownership.md).
+ * presents as one) and, since 1.0.0, a wired DualSense's; kiln.ui does not see the other pads the game reads through
+ * DirectInput (docs/re/input-ownership.md).
  *
  * Threads: keyboard and mouse callbacks run on the game window's thread inside Kiln's window procedure, controller ones
  * on the thread the game polls the controller from, KILN_UI_OWNED_END for a world change on the game's UI thread. Decide
  * at once: no waiting, no game calls. A structured exception in fn removes the subscription (logged); its presses become
  * nobody's.
  *
- * Controllers (pad_state): what the game's last XInputGetState poll of controller 0..3 returned, before kiln.ui hid a kept
- * or owned button from it, normalized: sticks -1..1 with XInput's dead zones taken out (left 7849, right 8689 of 32767,
- * radially; 0 inside), triggers 0..1, above 0 from XInput's threshold (a pull of 30 of 255, when a trigger counts as
- * pressed). Read only: it never changes what the game reads.
+ * Controllers (pad_state): what the game's last read of controller 0..3 returned (XInput, or a wired DualSense), before
+ * kiln.ui hid a kept or owned button from it, normalized: sticks -1..1 with XInput's dead zones taken out
+ * (left 7849, right 8689 of 32767, radially; 0 inside), triggers 0..1, above 0 from XInput's threshold (a pull of 30 of
+ * 255, when a trigger counts as pressed). Read only: it never changes what the game reads.
  * Any thread.
  *
  * Rumble (rumble_play .. set_game_rumble, since 0.2.0-dev.32.37, mod API 0.2.56; kiln#251): the controllers' two motors,
@@ -61,19 +62,45 @@
  * Wired DualSense (since 0.2.0-dev.33.3: ui.pad_rumble.usb, ui.pad_touch; kiln#271): a Sony DualSense or DualSense Edge on
  * USB, which the game reads through DirectInput (so XInput never sees it), is a controller slot of its own: rumble on that
  * slot goes to it (HID output report 0x02, 48 bytes; nothing else is ever written to it) and its touchpad's samples come
- * through touch_read. Kiln opens it nonexclusively (the game keeps reading it) when the first rumble or touch call needs
- * it, on a game client with its window only, and never opens anything else: a DualSense over Bluetooth is named
- * (KILN_UI_PAD_SLOT_BLUETOOTH) and never opened or written (its report 0x31 would switch the controller's mode and the game
- * would lose it), another Sony controller is KILN_UI_PAD_SLOT_UNSUPPORTED, other devices are never opened. Slots: a slot a
- * connected XInput controller has is XInput's; each DualSense takes the lowest free slot in its device path's order and
- * keeps it while plugged in, unless an XInput controller arrives there (it moves). While Steam's overlay is in the game and
- * an XInput controller is connected, Steam Input may be presenting a DualSense as that controller: Kiln then leaves every
- * DualSense to Steam (KILN_UI_PAD_SLOT_OCCUPIED), so no controller is driven twice. The touchpad: its click and its first
+ * through touch_read. Kiln opens it nonexclusively (the game keeps reading it) at the first rumble or touch call,
+ * or once the game reads one (since 1.0.0), on a game client with its window only, and never opens anything else: a
+ * DualSense over Bluetooth is named (KILN_UI_PAD_SLOT_BLUETOOTH) and never opened or written (its report 0x31 would switch
+ * the controller's mode and the game would lose it), another Sony controller is KILN_UI_PAD_SLOT_UNSUPPORTED, other
+ * devices are never opened. Slots: a slot a connected XInput controller has is XInput's; each DualSense takes the lowest
+ * free slot in its device path's order and keeps it while plugged in, unless an XInput controller arrives there (it
+ * moves). While Steam's overlay is in the game and an XInput controller is connected, Steam Input may be presenting a
+ * DualSense as that controller: Kiln then leaves every DualSense to Steam (KILN_UI_PAD_SLOT_OCCUPIED), so no controller is
+ * driven twice. The touchpad: its click and its first
  * contact's X (0 left .. 1 right) are what the controller's report is known to carry; its Y and a second contact are not
  * confirmed yet, so samples have no Y and one contact (KilnUiTouchStatus.contacts). A sample is published for each change;
  * while the game window is not in front none are, and when it loses the front, at a world change, at an unplug or a
  * failed read Kiln publishes a release (KILN_UI_TOUCH_RESET). A click held through a focus or world change, or down
  * when a reader starts (every open, a replug included), stays up until released.
+ *
+ * Sharing input with the game (share_take .. share_list, since 1.0.0): a subscriber takes some of what the game reads for
+ * itself while a share lives, and gives it back with share_end. It names what (KILN_UI_SHARE_*):
+ *   - filters, each with the share's own value (0: nothing): the left and right stick of a controller, each trigger, the
+ *     mouse's look (a scale of the raw motion the game turns the camera with: 0 holds it, 1 leaves it), and movement
+ *     (KILN_UI_SHARE_MOVEMENT: the input the character moves and a glider steers by, whatever the player moves with,
+ *     keyboard included; 0 0 stands still). Movement is written by kiln.client.game_input at the game's input writer
+ *     (its movement() reads the player's own meanwhile); the game's other actions are that service's holds.
+ *     A filter applies while the game is in play (the in-game HUD, no game screen); a menu or the map suspends it and it
+ *     applies again when that closes. Kiln.Ui's Kiln screens keep all input themselves, as before.
+ *   - panels: the whole controller (KILN_UI_SHARE_PAD: the game sees an idle pad, pad_state and the owners and key
+ *     subscribers still see every button), and the mouse (KILN_UI_SHARE_MOUSE: mouse for the mod, keys for the game). In
+ *     play the mouse panel takes motion, buttons and the wheel from the game and Kiln draws and moves its own cursor, as for
+ *     a Kiln screen; the keyboard stays the game's, except while a text field of the panel is being typed into, and Escape,
+ *     which ends the share. On a game screen that shows the game's own cursor (the map) the panel follows that cursor:
+ *     buttons and the wheel over a Kiln panel are the panel's, and the game does not see the pointer move over it. A panel
+ *     belongs to the screen it was taken on and ends when that changes.
+ * Who wins: per channel the newest share that takes it; when it ends, the next newest decides again. The whole controller
+ * is above every stick and trigger filter. share_list says what each share takes and what it decides now.
+ * Every share ends, with its end function called, when the game window loses the focus, the client world starts or stops,
+ * the player dies, the game's screen changes under a panel, Escape is pressed (the newest mouse panel), or Menu / Start is
+ * held for a second (the newest controller panel: a way out on a pad). A share of a mod that unloads goes without a call.
+ * Nothing is ever restored: take a new share. A share that is not there changes nothing, and with none the game reads
+ * exactly what it read before. Keyboard and mouse, XInput (with Steam Input) and Kiln's wired DualSense go through it; the
+ * other pads the game reads through DirectInput do not. Movement goes through it for every input device.
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_INPUT_H
@@ -253,6 +280,67 @@ typedef struct KilnUiTouchSample {
     uint8_t reserved[12];   /* zero */
 } KilnUiTouchSample;        /* 56 bytes */
 
+/* ---- sharing input with the game (since 1.0.0; above) ---- */
+/* KilnUiShare.what, KilnUiShareInfo.what and deciding */
+enum {
+    KILN_UI_SHARE_LEFT_STICK = 1u,
+    KILN_UI_SHARE_RIGHT_STICK = 2u,
+    KILN_UI_SHARE_LEFT_TRIGGER = 4u,
+    KILN_UI_SHARE_RIGHT_TRIGGER = 8u,
+    KILN_UI_SHARE_MOUSE_LOOK = 16u,
+    KILN_UI_SHARE_PAD = 32u,   /* the whole controller */
+    KILN_UI_SHARE_MOUSE = 64u, /* the mouse, for a panel; keys stay the game's */
+    KILN_UI_SHARE_MOVEMENT = 128u, /* the character's movement input, every device */
+};
+
+/* why a share ended (KilnUiShareEndFn's `end`) */
+enum {
+    KILN_UI_SHARE_END_FOCUS = 1u,     /* the game window lost the focus */
+    KILN_UI_SHARE_END_WORLD = 2u,     /* the client world started or stopped */
+    KILN_UI_SHARE_END_SCREEN = 3u,    /* a panel's screen changed */
+    KILN_UI_SHARE_END_DEATH = 4u,     /* the player died */
+    KILN_UI_SHARE_END_ESCAPE = 5u,    /* Escape, the newest mouse panel */
+    KILN_UI_SHARE_END_MENU_HELD = 6u, /* Menu / Start held for a second, the newest controller panel */
+};
+
+/* KilnUiShareInfo.flags */
+enum {
+    KILN_UI_SHARE_SUSPENDED = 1u, /* a game screen is open: its filters wait */
+};
+
+/* share_take, share_set */
+typedef struct KilnUiShare {
+    uint32_t size;          /* sizeof(KilnUiShare) */
+    uint32_t what;          /* KILN_UI_SHARE_*, at least one */
+    float left_x, left_y;   /* LEFT_STICK: -1..1, right and up positive; 0 0: nothing */
+    float right_x, right_y; /* RIGHT_STICK: the same */
+    float left_trigger;     /* LEFT_TRIGGER: 0..1 */
+    float right_trigger;    /* RIGHT_TRIGGER: 0..1 */
+    float mouse_look;       /* MOUSE_LOOK: 0..4, the scale of the motion that turns the camera */
+    float move_x, move_y;   /* MOVEMENT: -1..1 each, right and forward (from the camera) positive; 0 0: stand still */
+    uint32_t reserved;      /* 0 */
+    KilnStr why;            /* share_take: what the share is for, for share_list (kept: 63 bytes; may be empty) */
+} KilnUiShare;              /* 64 bytes */
+
+/* share_list: one live share */
+typedef struct KilnUiShareInfo {
+    uint32_t size;     /* set by kiln.ui.input: sizeof(KilnUiShareInfo) */
+    uint32_t what;     /* what it takes */
+    uint32_t deciding; /* of those, what it decides now (newer shares and a game screen take the rest) */
+    uint32_t flags;    /* KILN_UI_SHARE_SUSPENDED */
+    KilnHandle handle;
+    KilnOwner owner;
+    float left_x, left_y, right_x, right_y, left_trigger, right_trigger, mouse_look, move_x, move_y;
+    uint32_t reserved;
+    uint64_t age_ms;   /* since share_take */
+    char why[64];      /* UTF-8, terminated */
+} KilnUiShareInfo;     /* 144 bytes */
+
+/* A share ended (not by share_end, not by its mod's unload): `end` is KILN_UI_SHARE_END_*. On the thread that saw the
+ * reason (the game window's, the game's UI thread, a controller poll's): no waiting, no game calls. It may take, set and
+ * end shares. Never called after share_end of that share returned, and none starts once its owner is revoked. */
+typedef void(KILN_CALL* KilnUiShareEndFn)(KilnHandle share, uint32_t end, void* user);
+
 typedef struct KilnUiInputApi {
     KilnServiceHeader header; /* KILN_UI_INPUT_VERSION; append-only */
     /* fn(input) for every new press of `sources` (KILN_UI_OWN_*), and the repeats, release and end of the presses it
@@ -271,8 +359,9 @@ typedef struct KilnUiInputApi {
     uint32_t(KILN_CALL* disown)(KilnHandle subscription, uint32_t vk, uint32_t controller);
     /* The subscription owns the press of `vk` on `controller` now. Any thread. */
     bool(KILN_CALL* owns)(KilnHandle subscription, uint32_t vk, uint32_t controller);
-    /* Controller 0..3 as the game's last poll read it (above; set out->size first). UNAVAILABLE: kiln.ui never saw the
-     * game load XInput (out->connected 0). INVALID_ARGUMENT: NULL, size too small or controller > 3. Any thread. */
+    /* Controller 0..3 as the game's last poll read it (above; set out->size first). UNAVAILABLE: kiln.ui sees neither
+     * the game's XInput polls nor (since 1.0.0) its DirectInput reads (out->connected 0). INVALID_ARGUMENT: NULL, size
+     * too small or controller > 3. Any thread. */
     KilnResult(KILN_CALL* pad_state)(uint32_t controller, KilnUiPadState* out);
 
     /* ---- since 0.2.0-dev.32.37 (mod API 0.2.56): rumble (above); check header.size ---- */
@@ -309,6 +398,29 @@ typedef struct KilnUiInputApi {
      * UNAVAILABLE on backend failure or shutdown (*written 0). Any thread. */
     KilnResult(KILN_CALL* touch_read)(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap,
                                       uint32_t* written);
+
+    /* ---- since 1.0.0: sharing input with the game (above); check header.size ---- */
+    /* Takes *share until share_end, or one of the ends above; end (may be NULL) hears the latter, once. *out its handle.
+     * INVALID_ARGUMENT: NULL, size short, nothing or an unknown bit in what, a value outside its range, reserved not 0.
+     * KILN_ERR_REVOKED: the owner retired. UNAVAILABLE: not a game client with the game's screen state, no world in play
+     * or the window not in front; MOUSE with Kiln's drawing off; MOVEMENT where kiln.client.game_input has no movement
+     * stick on this build. BUFFER_TOO_SMALL: 32 shares already. Any thread. */
+    KilnResult(KILN_CALL* share_take)(KilnOwner owner, const KilnUiShare* share, KilnUiShareEndFn end, void* user,
+                                      KilnHandle* out);
+    /* New channels and values for a live share (why and its place in the order stay). NOT_FOUND: ended. A panel added here
+     * belongs to the screen open now. INVALID_ARGUMENT as share_take. Any thread. */
+    KilnResult(KILN_CALL* share_set)(KilnHandle share, const KilnUiShare* values);
+    /* Gives it back, without a call to its end function. NOT_FOUND: not a live share (it may have ended; an end function of
+     * it that runs on another thread is over when this returns, except from inside a kiln.ui callback, which never
+     * waits). Any thread. */
+    KilnResult(KILN_CALL* share_end)(KilnHandle share);
+    /* The live shares, oldest first, at most `cap` into `out` (an array of `item_size` bytes each, item_size >=
+     * sizeof(KilnUiShareInfo); out NULL with cap 0 only counts); *count how many are live. INVALID_ARGUMENT: count NULL,
+     * out NULL with cap > 0, item_size too small. Any thread. */
+    KilnResult(KILN_CALL* share_list)(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count);
+    /* The movement the newest share gives the game now, into out_xy[0..1]; kiln.client.game_input reads it at each client
+     * world step. NOT_FOUND: no share decides movement now (none, or a game screen is open). INVALID_ARGUMENT: NULL. */
+    KilnResult(KILN_CALL* share_movement)(float* out_xy);
 } KilnUiInputApi;
 
 #ifdef __cplusplus

@@ -823,4 +823,25 @@ public class ProducerTests
         probe = (JsonNode?)Call("Probe", (JsonNode?)JsonValue.Create(0.775), new JsonObject { ["conv"] = "tooltipRow" }, (IReadOnlyList<string>)new List<string>());
         Assert.Equal(0.969, probe!.GetValue<double>());
     }
+
+    // 1.0: creatures.visibilityRange is Kiln-valued (no game member, sampled through kiln.world.relevance); its probe moves
+    // 0 (game's rule) to 250 m and a custom range up by 50 m
+    [Fact]
+    public void Visibility_range_is_kiln_valued_and_probes_in_metres()
+    {
+        Assert.True((bool)Call("IsKilnValued", "visibilityRange")!);
+        var probe0 = (JsonNode?)Call("Probe", (JsonNode?)JsonValue.Create(0.0), new JsonObject { ["conv"] = "visibilityRange" }, (IReadOnlyList<string>)new List<string>());
+        Assert.Equal(250.0, probe0!.GetValue<double>());
+        var probe300 = (JsonNode?)Call("Probe", (JsonNode?)JsonValue.Create(300.0), new JsonObject { ["conv"] = "visibilityRange" }, (IReadOnlyList<string>)new List<string>());
+        Assert.Equal(350.0, probe300!.GetValue<double>());
+    }
+
+    // 1.0: fishing.catchCountFactor is Kiln-valued (kiln.fishing holds it); its probe moves the factor like any other
+    [Fact]
+    public void Catch_count_factor_is_kiln_valued_and_probes_as_a_factor()
+    {
+        Assert.True((bool)Call("IsKilnValued", "fishingCatchCount")!);
+        var probe = (JsonNode?)Call("Probe", (JsonNode?)JsonValue.Create(1.0), new JsonObject { ["conv"] = "fishingCatchCount" }, (IReadOnlyList<string>)new List<string>());
+        Assert.Equal(1.25, probe!.GetValue<double>());
+    }
 }

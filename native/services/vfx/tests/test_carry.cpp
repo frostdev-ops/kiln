@@ -780,6 +780,77 @@ static void threads(const fs::path& root) {
     std::printf("%-58s %zu materials, 1 and 8 threads: the same output and index; the count climbs to %zu of %zu\n", "the number of threads", mats.size(), last, total);
 }
 
+// Transparent surfaces have no maps to prepare: the ordinary materials around them keep their own maps, errors and records, and
+// each surface has its place in the progress. (Without a shader file a surface draws the game's grid in its tint, with a warning: enough for the order.)
+static void surfaces_between(const fs::path& root) {
+    const fs::path dir = root / "glass";
+    ojson ordinary;
+    write_mod(dir, &ordinary);
+    ordinary = ojson::object();
+    ordinary["wall"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "roughness": 0.5})");
+    ordinary["gone"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "normal": "tex/missing.png"})");
+    ordinary["floor"] = kvb::parse_relaxed(R"({"albedo": "tex/b.png", "normal": {"map": "tex/a.png", "strength": 2}})");
+    ordinary["roof"] = kvb::parse_relaxed(R"({"tint": "#336699"})");
+    write_blocks(dir, ordinary);
+    const Start plain = start(read_mod("glass-mod", dir), root / "glass-cache-plain", nullptr);
+
+    ojson mixed = ojson::object();
+    const auto pane = [&](const char* name, const char* tint) {
+        mixed[name] = ojson{{"kind", "transparent"}, {"tint", tint}, {"shader", "shaders/none.spv"}};
+    };
+    pane("pane1", "#112233");
+    mixed["wall"] = ordinary["wall"];
+    pane("pane2", "#445566");
+    mixed["gone"] = ordinary["gone"];
+    mixed["floor"] = ordinary["floor"];
+    pane("pane3", "#778899");
+    mixed["roof"] = ordinary["roof"];
+    write_blocks(dir, mixed);
+    const kvb::ModInput mod = read_mod("glass-mod", dir);
+    const Start one = start(mod, root / "glass-cache-1", nullptr, 1);
+    const Start eight = start(mod, root / "glass-cache-8", nullptr, 8);
+    const Start again = start(mod, root / "glass-cache-8", &eight.index_out, 8);
+    std::string where;
+    CHECK(same_output(one.r, eight.r, &where) && same_output(one.r, again.r, &where));
+    CHECK(one.r.errors == plain.r.errors && one.r.errors.size() == 1);
+    CHECK(one.r.materials_built == 3 && again.r.materials_carried == 3 && again.r.materials_built == 0);
+    CHECK(one.index_out == plain.index_out);  // no record of a surface, and the others' records are the same
+
+    std::vector<std::string> names;
+    uint32_t tag = 0;
+    for (const auto& m : one.r.materials) {
+        names.push_back(m.name);
+        const bool surface = m.name.starts_with("pane");
+        CHECK((m.effect == kvb::kEffectGrid) == surface);
+        if (surface) CHECK(m.tag == ++tag);
+        const auto alone = std::find_if(plain.r.materials.begin(), plain.r.materials.end(), [&](const auto& x) { return x.name == m.name; });
+        CHECK(surface == (alone == plain.r.materials.end()));
+        if (!surface) CHECK(m.guid == alone->guid && m.definition == alone->definition);
+    }
+    CHECK((names == std::vector<std::string>{"pane1", "wall", "pane2", "floor", "pane3", "roof"}) && tag == 3);
+    for (const auto& b : plain.r.blobs)  // the maps of the ordinary ones: the same bytes as without the surfaces
+        CHECK(std::any_of(one.r.blobs.begin(), one.r.blobs.end(), [&](const auto& x) { return x.hash == b.hash && x.data == b.data && x.what == b.what; }));
+
+    // The ordinary ones are counted while they are made; after them the surfaces, each named as it is begun, as effects are.
+    size_t made = 0, of_made = 0;
+    std::vector<std::string> panes;
+    kvb::CookOptions opt;
+    opt.read_file = read_file;
+    opt.threads = 8;
+    opt.progress = [&](const std::string&, size_t, size_t, const char*, const std::string& name, size_t done, size_t of) {
+        if (name.starts_with("pane")) {
+            CHECK(done == panes.size() && of == 3);
+            panes.push_back(name);
+        } else {
+            CHECK(panes.empty());
+            made = done, of_made = of;
+        }
+    };
+    kvb::cook_mods({mod}, opt);
+    CHECK(made == ordinary.size() && of_made == made && panes == (std::vector<std::string>{"pane1", "pane2", "pane3"}));
+    std::printf("%-58s %zu ordinary ones as without the %zu surfaces\n", "transparent surfaces between ordinary materials", made, panes.size());
+}
+
 // cook/tasks.h: what is held at once stays within the budget (one larger than it goes alone), and a throwing task ends the run with its
 // exception, not with a thread left waiting.
 static void tasks() {
@@ -956,6 +1027,7 @@ int main(int argc, char** argv) {
     thread_rule();
     picture_size(root);
     threads(root);
+    surfaces_between(root);
     tasks();
     out_of_memory(root);
     review_cases(root);

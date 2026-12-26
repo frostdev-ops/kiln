@@ -49,9 +49,10 @@ public sealed record RoutineBlock : INpcBlock
 public sealed record RoutineWindow(int StartMinute, int EndMinute, RoutineTask Task, int Priority = 0, bool AllDay = false);
 
 /// <summary>What a villager does in a window: one of the game's own villager tasks. In JSON <c>{ "kind": "idle" }</c> with
-/// <c>vanilla</c>, <c>idle</c>, <c>roam</c>, <c>sleep</c>, <c>sit</c> or <c>inspect</c>. A task takes no values in this
-/// version: how long an idle lasts and how far a roam goes are the villager's own, and JSON that names a duration or a
-/// radius is refused.</summary>
+/// <c>vanilla</c>, <c>idle</c>, <c>roam</c>, <c>sleep</c>, <c>sit</c> or <c>inspect</c>, which take no values: how long an
+/// idle lasts and how far a roam goes are the villager's own, and JSON that names a duration or a radius for them is
+/// refused. Since 1.0 also <c>goTo</c> (<see cref="GoToTask"/>) and <c>job</c> (<see cref="JobTask"/>), which take their
+/// place's name and the arrival's measure.</summary>
 [JsonConverter(typeof(RoutineTaskConverter))]
 public abstract record RoutineTask
 {
@@ -78,6 +79,47 @@ public sealed record SitTask : RoutineTask;
 
 /// <summary>Find something nearby to look at or work on, walk to it and interact (the game's "inspect").</summary>
 public sealed record InspectTask : RoutineTask;
+
+/// <summary>Walk to a place and stay there for the window (capability <c>routines.anchors</c>). Since 1.0.
+/// <para>The place is the one <see cref="Place"/> names for this villager: <see cref="Routines.SetPlace(Villager, string, WorldPosition)"/>
+/// sets it (a position, or an entity it follows); none set refuses the task (<c>PlaceMissing</c>) and the fallback runs once.
+/// He walks the way the game's own GoTo command walks, without a command: a player's or mod's GoTo, Reset, HoldAt or
+/// Follow still suspends the routine. He has arrived when the server has him within <see cref="Radius"/> metres across
+/// and <see cref="Height"/> metres up or down of the place, by no teleport: never by a timeout, never at the walk's
+/// end alone. The game's walk ends 2 to 3 m short of its point (docs/re/creatures.md §18), so a radius under 3 m can end in
+/// <c>ShortOfPlace</c>; a height under a storey keeps a floor above or below out (<c>OtherFloor</c>). Both are your call.</para>
+/// <para>In JSON <c>{ "kind": "goTo", "place": "market", "radius": 3, "height": 1.5 }</c>.</para></summary>
+public sealed record GoToTask : RoutineTask
+{
+    /// <summary>The place's name, a local name (letters, digits, '-', '_', '.').</summary>
+    public required string Place { get; init; }
+    /// <summary>Metres across within which he has arrived (more than 0, at most 2147483.647; kept in whole millimetres).</summary>
+    public required double Radius { get; init; }
+    /// <summary>Metres up or down within which he has arrived (more than 0, at most 2147483.647; kept in whole millimetres).</summary>
+    public required double Height { get; init; }
+    /// <summary>"Go to market". Never null or empty.</summary>
+    public string DisplayName => $"Go to {(string.IsNullOrEmpty(Place) ? "a place" : Place)}";
+}
+
+/// <summary>Walk to a station's place and work there (capability <c>routines.jobs</c>). Since 1.0.
+/// <para>As a <see cref="GoToTask"/>, to the place <see cref="Station"/> names for this villager; once there the job
+/// is <see cref="RoutineTaskState.Working"/> through the game's idle cycles until it is settled: by its station's job
+/// (<see cref="Routines.DefineStation"/>: the reservations, the work time and the one effect) or by
+/// <see cref="Routines.SettleJob"/>. Then the next job of the window starts where he stands.</para>
+/// <para>In JSON <c>{ "kind": "job", "station": "mill", "radius": 2, "height": 1.5, "minutes": 30 }</c>.</para></summary>
+public sealed record JobTask : RoutineTask
+{
+    /// <summary>The station's name, a local name (letters, digits, '-', '_', '.').</summary>
+    public required string Station { get; init; }
+    /// <summary>Metres across within which he stands at it (more than 0, at most 2147483.647; kept in whole millimetres).</summary>
+    public required double Radius { get; init; }
+    /// <summary>Metres up or down within which he stands at it (more than 0, at most 2147483.647; kept in whole millimetres).</summary>
+    public required double Height { get; init; }
+    /// <summary>Game minutes of work before the job's effect (0 or more): the mod's own pace.</summary>
+    public required int Minutes { get; init; }
+    /// <summary>"Work at mill". Never null or empty.</summary>
+    public string DisplayName => $"Work at {(string.IsNullOrEmpty(Station) ? "a station" : Station)}";
+}
 
 /// <summary>The answer to a change of a villager's routine (assign, remove, resume). <see cref="Ok"/> says the assignment
 /// changed (or already was as asked), not that a task has run: what the villager's tasks do comes as task events.</summary>
@@ -118,8 +160,11 @@ public enum RoutineTaskState
     Completed,
     /// <summary>The game refused or failed it (no seat, no bed, no path, sleep not allowed now).</summary>
     Refused,
-    /// <summary>Interrupted: water, a build cursor, a manual command, or the world closing.</summary>
+    /// <summary>Interrupted: water, a build cursor, a manual command, or the world closing; since 1.0 also a teleport, the
+    /// villager leaving the world, a job worker leaving his place, or the place withdrawn.</summary>
     Suspended,
+    /// <summary>A <see cref="JobTask"/> at work: he stands at the station until the job is settled. Since 1.0.</summary>
+    Working,
 }
 
 /// <summary>A villager's routine at one moment.</summary>

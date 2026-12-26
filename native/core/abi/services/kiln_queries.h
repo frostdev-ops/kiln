@@ -47,6 +47,7 @@ extern "C" {
 #define KILN_QUERIES_VERSION 1u
 
 #define KILN_QUERY_RAY_MAX_LENGTH 256.0 /* metres */
+#define KILN_QUERY_COLLIDER_MAX_EXTENT 256.0 /* metres: max radius or box half-extent for colliders_by */
 #define KILN_QUERY_SHAPE_SPHERE 0u
 #define KILN_QUERY_SHAPE_BOX 1u
 
@@ -175,7 +176,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
  * The server's water simulation, read only: whether a point is under the water's surface, and how far the water
  * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
- * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.17). */
+ * last step halved eight times (about 1 mm, lower bound). The water writes are below (since 0.2.0-dev.32.17). */
 #define KILN_QUERY_WATER_MAX_RISE 16.0        /* former rise limit in metres; no longer enforced */
 #define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* no longer a limit: until 0.2.0-dev.32.17 the in-water tests per server
                                                   step, every caller together; Kiln counts none now (kept so code that
@@ -423,8 +424,35 @@ typedef struct KilnQueryWaterLakeSetResult { /* 120 bytes */
     KilnQueryWaterLake lake; /* updated lake record when ok */
 } KilnQueryWaterLakeSetResult;
 
+/* ---- the ray budget's use (since 1.0; ray_usage) ------------------------------------------------------------------
+ * Every ray shares one bucket a published server step (its Pre, its Post and the tasks drained before the next step is
+ * published), first come first served: maxRaysPerStep rays and maxRayMicrosecondsPerStep of the game's ray time
+ * (kiln.json "queries"). ray_usage says what each owner got from the last finished step's bucket. */
+typedef struct KilnQueryRayUse { /* 32 bytes */
+    uint32_t size;        /* sizeof(KilnQueryRayUse), written by the service */
+    uint32_t rays;        /* admitted: the game was asked */
+    uint32_t refused;     /* refused "BudgetExceeded"; not "FrameBudget", which is the mod's own frame-read limit (kiln.gate) */
+    uint32_t reserved;    /* 0 */
+    KilnOwner owner;      /* the asking owner (ray_voxels_by's); 0: rays asked without one (ray_voxels: Kiln's own) */
+    uint64_t nanoseconds; /* the game's ray time of its admitted rays, as the bucket counts it */
+} KilnQueryRayUse;
+
+typedef struct KilnQueryRayUsage { /* 64 bytes */
+    uint32_t size;             /* in: sizeof(KilnQueryRayUsage) */
+    uint32_t ok;               /* 1: the fields below are the answer; 0: see reason */
+    KilnStr reason;            /* "WorldNotReady" when ok = 0; empty when ok */
+    uint64_t step;             /* the finished step read; 0: this server world has none yet (its first step) */
+    uint32_t rays;             /* the bucket's admitted rays */
+    uint32_t refused;          /* the bucket's "BudgetExceeded" refusals (no "FrameBudget": see KilnQueryRayUse) */
+    uint64_t nanoseconds;      /* the bucket's ray time */
+    uint32_t max_rays;         /* the limits in force now */
+    uint32_t max_microseconds;
+    uint32_t owners;           /* owners that asked in that step (admitted or refused) */
+    uint32_t written;          /* of them, copied into `uses`: the first min(owners, capacity), in the order they first asked */
+} KilnQueryRayUsage;
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 216 (200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 240 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -562,6 +590,38 @@ typedef struct KilnQueriesApi {
                                        KilnQueryWaterLakesResult* result);
     KilnResult(KILN_CALL* water_lake_set)(KilnOwner owner, const KilnQueryWaterLakeSetRequest* request,
                                           KilnQueryWaterLakeSetResult* out);
+
+    /* ---- since 1.0 at offset 216 (check header.size). ----
+     * ray_usage: tick thread. The last finished step's ray bucket (the step published before the one now), whether or not
+     * a ray asked in it: its totals, the limits, and per owner what it got, copied into `uses` (up to `capacity`; 0 asks
+     * the count, and `uses` may be NULL then). KILN_OK with ok = 0 and reason "WorldNotReady": no server world, or its
+     * first step has not been published yet. Counts nothing, asks the game nothing, and works with queries.voxel_ray off.
+     * KILN_ERR_INVALID_ARGUMENT: `out` NULL or short, or `uses` NULL with a capacity. KILN_ERR_WRONG_THREAD: not the
+     * tick thread. */
+    KilnResult(KILN_CALL* ray_usage)(KilnQueryRayUsage* out, KilnQueryRayUse* uses, uint32_t capacity);
+
+    /* ---- since 1.0 at offset 224 (check header.size). ----
+     * colliders_by: tick thread. Broad-phase overlap against registered entity colliders in the server world
+     * (ecs::ColliderSystem via qualified/queries.collider_volume), bounded by the overlapping set rather than scanning
+     * every loaded entity. Supports KILN_QUERY_SHAPE_BOX (exact box overlap against registered colliders, each half
+     * extent 0..KILN_QUERY_COLLIDER_MAX_EXTENT) and KILN_QUERY_SHAPE_SPHERE (broad-phase query on the enclosing box
+     * filtered to entities whose origin lies within radius, 0..KILN_QUERY_COLLIDER_MAX_EXTENT). World/terrain contacts
+     * (entity 0) and request->exclude are omitted; multi-collider entities appear once, sorted nearest origin first.
+     * Charges the asking mod's frame-read budget by the overlapping entities examined (minimum 1).
+     * KILN_ERR_INVALID_ARGUMENT: bad pointers/sizes/shape, non-finite numbers, negative extent/radius, or > 256 m.
+     * KILN_ERR_WRONG_THREAD: not on the tick thread, or mid-step inside a program (reason "InsideProgram").
+     * KILN_ERR_UNAVAILABLE: queries.collider_volume or world.entities is off, or the game query faulted.
+     * KILN_OK with ok = 0: "WorldNotReady", "FrameBudget", or an engine query refusal reason. */
+    KilnResult(KILN_CALL* colliders_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
+                                        KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out);
+    /* ---- since 1.0. Check header.size before calling it. ----
+     * As entities_by, of the entities that also have the per-entity component `component`, a name as kiln.world's find
+     * takes it ("X" is "keen::ecs::X"). Kiln starts from kiln.world's find of that component and reads the position of
+     * those entities only, not of every entity with a transform; the answer is entities_by's with the others left out.
+     * A component the world does not know: ok = 1 and nothing. The positions read are charged to `owner`.
+     * KILN_ERR_INVALID_ARGUMENT: also an empty component; else as entities. */
+    KilnResult(KILN_CALL* entities_with_by)(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* request,
+                                            KilnEntity* out, uint32_t capacity, KilnQueryEntityResult* result);
 } KilnQueriesApi;
 
 /* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------
@@ -637,11 +697,36 @@ typedef struct KilnQueryCastResult { /* 72 bytes */
     KilnVec3 stop;   /* the shape's middle after `distance` */
 } KilnQueryCastResult;
 
+#define KILN_QUERY_BOX_MAX_SIDE 128u /* cells along one side of box(): 64 m */
+
+typedef struct KilnQueryBoxRequest { /* 48 bytes */
+    uint32_t size;     /* sizeof(KilnQueryBoxRequest) */
+    uint32_t world;    /* KILN_WORLD_SERVER or KILN_WORLD_CLIENT */
+    KilnVec3 from;     /* metres: any point of the first cell, the box's low corner */
+    uint32_t cells[3]; /* how many cells along x, y, z: 1 to KILN_QUERY_BOX_MAX_SIDE */
+    uint32_t reserved; /* 0 */
+} KilnQueryBoxRequest;
+
+typedef struct KilnQueryBoxResult { /* 56 bytes */
+    uint32_t size; /* set by the caller: sizeof(KilnQueryBoxResult) */
+    uint32_t ok;
+    KilnStr reason;  /* empty when ok */
+    KilnVec3 origin; /* metres: the low corner of the first cell */
+    double cell;     /* metres along one side of a cell */
+} KilnQueryBoxResult;
+
 typedef struct KilnQueriesCellsApi {
     KilnServiceHeader header; /* { sizeof(KilnQueriesCellsApi), KILN_QUERIES_CELLS_VERSION } */
     /* `owner`: the asking mod's KilnOwner, 0: none. Not charged to a budget. */
     KilnResult(KILN_CALL* ground)(KilnOwner owner, const KilnQueryGroundRequest* request, KilnQueryGroundResult* out);
     KilnResult(KILN_CALL* cast)(KilnOwner owner, const KilnQueryCastRequest* request, KilnQueryCastResult* out);
+    /* Since 1.0 (check header.size). The packed cells of a box as they are now, cells[0]*cells[1]*cells[2] of them into
+     * `cells`, x first, then y, then z (material in the low byte, 128 and up a building's block; fill in the high byte).
+     * All or nothing: ok = 0 "NotLoaded" when the game has not loaded one of them, and `cells` is then not to be used.
+     * cells NULL with capacity 0: only whether they are all loaded. KILN_ERR_BUFFER_TOO_SMALL: capacity is less than
+     * the box holds. Not cached; the cost grows with the box. */
+    KilnResult(KILN_CALL* box)(KilnOwner owner, const KilnQueryBoxRequest* request, uint16_t* cells, uint32_t capacity,
+                               KilnQueryBoxResult* out);
 } KilnQueriesCellsApi;
 
 #ifdef __cplusplus

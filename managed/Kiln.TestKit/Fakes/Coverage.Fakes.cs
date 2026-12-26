@@ -53,7 +53,8 @@ public static partial class Coverage
             "(FakePlayer.Say) reaches Chat.Received, ChatMessageEvent and chat commands at the start of the next step, and one nobody " +
             "consumed is shown to every player; Tell, Broadcast, Say and command replies are shown at once from the step the server " +
             "started, per player (FakePlayer.Chat, KilnHarness.Chat). Offline: the game's inbox (Chat.Diagnostics.LastLine), " +
-            "enableTextChat, the account hash and connection state of a chat player",
+            "enableTextChat, the account hash and connection state of a chat player, hidden lines (HiddenLines.Send answers false, " +
+            "On and OnServer throw)",
             ChatAbi.Service, ChatFake.SendFeature, ChatFake.ReceiveFeature, ChatFake.PlayersFeature);
         Row("Items", CoverageKind.RecordingFake,
             "Kiln.Items' own code on the kit's kiln.items (the v1 table, v8's gear functions and v9's container renames): the items are the ones the test adds " +
@@ -96,7 +97,7 @@ public static partial class Coverage
         Row("Time", CoverageKind.RecordingFake,
             "Kiln.Time's own code on the kit's kiln.time: the day/night clock runs on the harness's virtual time from the first step " +
             "(a new world at 06:00; day 06:00 to 18:00 in KilnHarness.Time.DayLength, 30 min by default, night in NightLength, 12 min), " +
-            "times the speed a mod holds (Time.SetSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
+            "times the speed a mod holds (Time.SetSpeed: a hold for each mod, the newest wins, a release or an unload ends its own; OwnSpeed, SpeedHolder, ReleaseAllSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
             "TimeSetEvent and the day and night events as Kiln.Time polls the clock; KilnHarness.Time.Calls records mods' changes. " +
             "Offline: the weather (its table, layers, choice and reset), the wind (`time.wind`), the sync probe, sleeping, saving the time with the world",
             [TimeAbi.Service, .. TimeFake.Features, .. TimeFake.OfflineRows]);
@@ -121,7 +122,8 @@ public static partial class Coverage
             BuildingInput.Capability);
         Row("Game input (Kiln.Client, since 0.2.0-dev.31.30)", CoverageKind.Unavailable,
             "no fake: GameInput reads and writes the local player's resolved actions in a game client's input writer; the kit's " +
-            "harness is a server with no client world, so GameInput.Available is false, IsHeld and WasPressed answer false, HeldItem " +
+            "harness is a server with no client world, so GameInput.Available is false, IsHeld, IsHeldInGame and WasPressed answer " +
+            "false, HeldItem " +
             "is null and OnSample and Repeat throw InvalidOperationException. Kiln.Api.Tests drive the managed side on a fake " +
             "kiln.client.game_input table",
             "kiln.client.game_input", "client.game_input");
@@ -145,6 +147,10 @@ public static partial class Coverage
             "neither, so AltarClasses.UncountedAvailable is false and AltarClasses.Room() answers not Available with the reason, " +
             "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
             "kiln.rules.base_count");
+        Row("Glider turning and diving (Kiln.Rules, since 1.0)", CoverageKind.Unavailable,
+            "PlayerRules presets with GlideTurn round-trip offline. The harness has no glider input hooks, so Rules.Status() " +
+            "returns null. Kiln.Rules.Tests cover merging and client support.",
+            "rules.glide_turn", "rules.glide_dive");
         foreach (var fake in KitFakes.All) fake.AddCoverage(rows);  // dev.28 on: Fakes/<Service>/ (IKitFake)
     }
 }

@@ -299,7 +299,9 @@ public static partial class Ui
     /// game's language (the game tells its entries apart by their text).</param>
     /// <param name="selected">The entry shown selected first.</param>
     /// <param name="cancellationToken">Cancels the task, the open and the session.</param>
-    /// <returns>The session, or why there is none.</returns>
+    /// <returns>The session, or why there is none. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// opens nothing: its task completes at once with no session, refused with <see cref="EntityScreenRefusal.ModUnloaded"/>
+    /// (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>; no entries, more than
     /// 10, or a label refused (empty, too long, a NUL, the same as another).</exception>
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> or an entry is null.</exception>
@@ -425,7 +427,9 @@ internal static unsafe class UiEntityNav
         CheckScreen(screen);
         var copy = Check(entries, selected);
         if (ct.IsCancellationRequested) return Task.FromCanceled<EntityScreenSessionResult>(ct);
-        var mod = UiModCalls.Caller;
+        // a late call opens nothing, not even as Kiln's own: no session, refused with ModUnloaded (an await of it never throws)
+        if (!UiModCalls.TryCaller("Ui.OpenEntityScreenSession", out var mod))
+            return Task.FromResult(new EntityScreenSessionResult(null, UiEntityScreens.Unloaded(target, screen)));
         UiModCalls.RequireAlive(mod);
         var t = UiEntityScreens.T3;
         if (t == null) throw new KilnUnavailableException(Ui.EntityScreenNavCapability, NoService);
@@ -469,7 +473,8 @@ internal static unsafe class UiEntityNav
                 case UiEntityScreens.InvalidArgument:
                     throw new ArgumentException($"kiln.ui.entityscreens refused the session ({target}, {screen})");
                 case UiEntityScreens.Revoked:
-                    throw new InvalidOperationException("the mod is unloading");
+                    UiModCalls.Refuse(mod);
+                    return Task.FromResult(new EntityScreenSessionResult(null, UiEntityScreens.Unloaded(target, screen)));
                 default:
                     throw new InvalidOperationException($"Ui.OpenEntityScreenSession: kiln.ui.entityscreens refused the session ({rc})");
             }

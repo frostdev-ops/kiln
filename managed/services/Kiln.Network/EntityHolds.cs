@@ -69,12 +69,14 @@ public static class NetEntityHolds
 
     /// <summary>Holds <paramref name="entity"/> (and its child entities) back from every player's game except the host's
     /// and those of <paramref name="seenBy"/> (player entities; null or empty: from every other game). Replaces this mod's
-    /// earlier hold of the entity.</summary>
-    /// <returns>Ok, or not with the reason (1024 entities are held already; kiln.net refused it).</returns>
+    /// earlier hold of the entity. <see cref="HoldOf"/> reads the mod's hold back.</summary>
+    /// <returns>Ok, or not with the reason (1024 entities are held already; kiln.net refused it; this mod already unloaded:
+    /// a late call, from its own thread, a timer or an await that resumes after the unload, holds nothing).</returns>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is none, or <paramref name="seenBy"/> names more than
     /// 64 players.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or no server world runs here.</exception>
+    /// <seealso cref="HoldOf"/>
     [TickThreadOnly]
     [RequiresCapability("net.entity_hold")]
     public static NetHoldResult Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null)
@@ -82,17 +84,26 @@ public static class NetEntityHolds
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
         var seen = (seenBy ?? []).Where(p => !p.IsNone).Distinct().ToList();
         if (seen.Count > NetHoldBook.SeenMax) throw new ArgumentException($"a hold names at most {NetHoldBook.SeenMax} players", nameof(seenBy));
-        return NetHolds.Require("NetEntityHolds.Hold").Hold(NetHolds.Caller, entity, seen);
+        var book = NetHolds.Require("NetEntityHolds.Hold");
+        return NetHolds.Caller("NetEntityHolds.Hold") is { } caller
+            ? book.Hold(caller, entity, seen)
+            : new NetHoldResult(entity, "this mod already unloaded: its holds went with it");
     }
 
     /// <summary>Lets this mod's hold of <paramref name="entity"/> go. The players it was kept from get it once no other mod
     /// holds it from them.</summary>
-    /// <returns>True when this mod held it.</returns>
+    /// <returns>True when this mod held it (false for a late call of a mod that already unloaded, from its own thread, a
+    /// timer or an await that resumes after the unload: its holds went with it).</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or no server world runs here.</exception>
+    /// <seealso cref="HoldOf"/>
     [TickThreadOnly]
     [RequiresCapability("net.entity_hold")]
-    public static bool Release(EntityId entity) => NetHolds.Require("NetEntityHolds.Release").Release(NetHolds.Caller, entity);
+    public static bool Release(EntityId entity)
+    {
+        var book = NetHolds.Require("NetEntityHolds.Release");
+        return NetHolds.Caller("NetEntityHolds.Release") is { } caller && book.Release(caller, entity);
+    }
 
     /// <summary>True when some mod holds <paramref name="entity"/> back from some players.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
@@ -100,6 +111,31 @@ public static class NetEntityHolds
     [TickThreadOnly]
     [RequiresCapability("net.entity_hold")]
     public static bool IsHeld(EntityId entity) => NetHolds.Require("NetEntityHolds.IsHeld").IsHeld(entity);
+
+    /// <summary>This mod's hold of <paramref name="entity"/>: the players its last <see cref="Hold"/> that was in place
+    /// names (<c>seenBy</c>), each once, in id order. Empty when the hold names nobody (the entity is kept from every game
+    /// but the host's). Null when this mod does not hold it: it never did, it let it go (<see cref="Release"/>), or the
+    /// server world stopped since. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>The mod's own hold only, as <see cref="Hold"/> and <see cref="Release"/> touch only the mod's own: another
+    /// mod's hold of the same entity is not in it (<see cref="IsHeld"/> says whether any mod holds it). A player sees the
+    /// entity only when every holding mod names them.</para>
+    /// <para>A refused <see cref="Hold"/> changed nothing, so this keeps the hold from before. Player entities are kept as
+    /// given: one who left stays in the list until the mod holds the entity again. A mod's holds go when it unloads; a late
+    /// call of a mod that already unloaded (its own thread, a timer, or an await that resumes after the unload) reads null,
+    /// as the same mod loaded again holds its own.</para>
+    /// </remarks>
+    /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or no server world runs here.</exception>
+    /// <seealso cref="Hold"/>
+    /// <seealso cref="Release"/>
+    [TickThreadOnly]
+    [RequiresCapability("net.entity_hold")]
+    public static IReadOnlyList<EntityId>? HoldOf(EntityId entity)
+    {
+        var book = NetHolds.Require("NetEntityHolds.HoldOf");
+        return NetHolds.Caller("NetEntityHolds.HoldOf") is { } caller ? book.HoldOf(caller, entity) : null;
+    }
 }
 
 /// <summary>Where <see cref="NetHoldBook"/> sends the combined holds (kiln.net.holds; a fake in tests).</summary>
@@ -161,6 +197,11 @@ internal sealed class NetHoldBook(INetHoldTarget target)
     /// <summary>Who sees <paramref name="entity"/> now (the players every holding mod names); null when not held.</summary>
     public IReadOnlyList<EntityId>? SeenBy(EntityId entity) => _holds.TryGetValue(entity, out var b) ? Combined(b) : null;
 
+    /// <summary>The players <paramref name="owner"/>'s own hold of <paramref name="entity"/> names, in id order; null
+    /// when it holds none (NetEntityHolds.HoldOf).</summary>
+    public IReadOnlyList<EntityId>? HoldOf(string owner, EntityId entity) =>
+        _holds.TryGetValue(entity, out var b) && b.TryGetValue(owner, out var seen) ? seen.OrderBy(e => e.Value).ToList() : null;
+
     /// <summary>The server world stopped: its ids mean nothing now (kiln.net let its holds go itself).</summary>
     public void Clear() => _holds.Clear();
 
@@ -201,7 +242,12 @@ internal static unsafe class NetHolds
     private static NetHoldBook? _book;
     private static bool _hooked;
 
-    internal static string Caller => NetModCalls.Caller?.Info.Id ?? "kiln";
+    /// <summary>The calling mod's id for the book ("kiln" for Kiln's own call), or null for a late call: code of a mod that
+    /// already unloaded (its thread, a timer, or an await that resumes after the unload; on the tick, since these members are
+    /// tick-thread only, a callback of the gone instance that still ran). The book keeps holds by the mod's id and the mod's
+    /// went at its unload, so such a call neither holds, lets go nor reads one: nothing would release what it held, and the
+    /// same mod loaded again owns the holds of its id. Logged once per mod and <paramref name="api"/>.</summary>
+    internal static string? Caller(string api) => NetModCalls.TryCaller(api, out var mod) ? mod?.Info.Id ?? "kiln" : null;
 
     /// <summary>The book for an API call: tick thread, the row on, a server world.</summary>
     internal static NetHoldBook Require(string api)

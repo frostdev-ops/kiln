@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <functional>
 #include <iterator>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 
 #include "services/kiln_caps.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -216,6 +218,214 @@ std::string plan_hash_of(json plan) {
 bool has_registry_row(const FieldOutcome& fo) {
     return std::any_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == WriterKind::Registry; });
 }
+// A chain's spec: a raw path's is its member's own (FieldOutcome::raw_spec), any other place's the schema's field.
+const FieldSpec* place_spec(const Schema& schema, const FieldRef& ref, const FieldOutcome& fo) {
+    if (is_raw_field(ref.field)) return fo.raw_spec.get();
+    const RegistrySpec* rs = schema.registry(ref.registry);
+    return rs ? rs->field(ref.field) : nullptr;
+}
+// A raw path the start-time writer writes: its member's registry is read at the start (model.cpp Model::raw), where neither
+// the live back-end nor a row of the registry would write it.
+bool raw_at_start(const FieldRef& ref, const FieldOutcome& fo) {
+    return is_raw_field(ref.field) && fo.raw_spec && fo.raw_spec->applies == Applies::Restart;
+}
+// The row the boot back-end writes a raw path with: the member itself, converted as its own type reflects it.
+std::shared_ptr<const map::Row> raw_row(const FieldRef& ref, const FieldSpec& spec) {
+    auto row = std::make_shared<map::Row>();
+    row->field = ref.field;
+    row->paths = {ref.field.substr(4)};
+    row->backend = map::Backend::Boot;
+    row->conv = spec.type == FieldType::Bool ? "bool" : spec.type == FieldType::Int ? "int" : spec.type == FieldType::Float ? "float" : "enum";
+    for (const std::string& name : spec.enum_values) row->values[name] = name;
+    return row;
+}
+// Resource-relative normalized member paths a boot field touches inside its BootResource (e.g. "presets[3].settings.playerhealthfactor"
+// for difficultyPresets[game:hard].playerHealthFactor, matching a raw edit under difficulty). When every registry row on a list field
+// targets a single index (e.g. mapZoom levels[0].scale), narrows to those indices so unrelated indices do not false-conflict.
+std::vector<std::string> boot_resource_paths(const BootField& bf, const FieldOutcome& fo) {
+    std::vector<std::string> out;
+    if (!bf.reg || !bf.row || bf.row->paths.empty()) return out;
+    auto norm = [](const std::string& p) {
+        std::string k, err;
+        return raw_key(p, &k, &err) ? k : lc(p);
+    };
+    auto add = [&](std::string p) {
+        if (!p.empty() && std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
+    };
+    std::string prefix;
+    if (bf.reg->entries.kind == map::EntryKind::Array && bf.element >= 0 && !bf.reg->entries.array.empty())
+        prefix = bf.reg->entries.array + "[" + std::to_string(bf.element) + "].";
+    bool any_reg = false, all_indexed = true;
+    for (const ChainRow& c : fo.chain) {
+        if (c.kind != WriterKind::Registry) continue;
+        any_reg = true;
+        if (!c.element.on || c.element.all) {
+            all_indexed = false;
+            break;
+        }
+    }
+    if (any_reg && all_indexed) {
+        const std::string base = prefix + bf.row->paths[0];
+        for (const ChainRow& c : fo.chain) {
+            if (c.kind != WriterKind::Registry) continue;
+            const std::string elem = base + "[" + std::to_string(c.element.index) + "]";
+            if (!c.element.leaf.empty()) {
+                const auto leaf = bf.reg->rows.find(c.element.list + "[]." + c.element.leaf);
+                if (leaf != bf.reg->rows.end() && !leaf->second.paths.empty()) {
+                    for (const std::string& lp : leaf->second.paths) add(norm(elem + "." + lp));
+                    continue;
+                }
+            }
+            add(norm(elem));
+        }
+        return out;
+    }
+    for (const std::string& p : bf.row->paths) add(norm(prefix + p));
+    return out;
+}
+
+// Shared-resource conflicts across registries (e.g. a raw edit under difficulty vs a typed edit under difficultyPresets, or
+// across difficultyUi / intro / mapZoom on keen::FbUiBundle): boot_bridge writes plain (typed) fields first and raw fields
+// second onto the same resource copy, so overlapping edits from different mods in different registries must report a conflict
+// naming both mods.
+void cross_registry_boot_conflicts(const std::vector<BootResource>& boot, const std::set<FieldRef>& written, Result* res) {
+    struct Entry {
+        FieldRef field;
+        const FieldOutcome* fo = nullptr;
+        bool raw = false;
+        bool relative = false;
+        std::string winner;
+        std::string raw_display;
+        std::vector<std::string> paths;
+    };
+    for (const BootResource& rb : boot) {
+        // Fast skip: almost every BootResource has a single registry or no raw edits; avoid all path normalization/allocation.
+        bool any_raw = false;
+        bool multi_reg = false;
+        std::string_view first_reg;
+        for (const BootField& bf : rb.fields) {
+            if (bf.family || !bf.reg || !bf.row) continue;
+            if (is_raw_field(bf.field.field)) any_raw = true;
+            if (first_reg.empty()) first_reg = bf.field.registry;
+            else if (first_reg != bf.field.registry) multi_reg = true;
+            if (any_raw && multi_reg) break;
+        }
+        if (!any_raw || !multi_reg) continue;
+
+        std::vector<Entry> active;
+        for (const BootField& bf : rb.fields) {
+            if (bf.family || !bf.reg || !bf.row) continue;
+            const FieldRef outcome_ref = bf.target.registry.empty() ? bf.field : bf.target;
+            if (!written.count(outcome_ref)) continue;
+            const auto fo_it = res->fields.find(bf.field);
+            if (fo_it == res->fields.end() || !has_registry_row(fo_it->second)) continue;
+            const FieldOutcome& fo = fo_it->second;
+            Entry e;
+            e.field = bf.field;
+            e.fo = &fo;
+            e.raw = is_raw_field(bf.field.field);
+            e.winner = fo.winner;
+            bool any_reg_row = false, all_relative = true;
+            for (const ChainRow& c : fo.chain) {
+                if (c.kind != WriterKind::Registry) continue;
+                any_reg_row = true;
+                if (c.list != ListOp::None || c.op.set || c.op.base_game) {
+                    all_relative = false;
+                    break;
+                }
+            }
+            e.relative = any_reg_row && all_relative;
+            if (e.winner.empty())
+                for (auto it = fo.chain.rbegin(); it != fo.chain.rend(); ++it)
+                    if (it->kind == WriterKind::Registry && !it->mod.empty()) {
+                        e.winner = it->mod;
+                        break;
+                    }
+            if (e.raw) e.raw_display = !fo.raw.empty() ? fo.raw : bf.field.field.substr(4);
+            e.paths = boot_resource_paths(bf, fo);
+            if (!e.winner.empty() && !e.paths.empty()) active.push_back(std::move(e));
+        }
+        if (active.size() < 2) continue;
+
+        // Index normalized paths to find exact and '.'/'[' prefix overlaps in O(N * depth) instead of O(N^2).
+        std::unordered_map<std::string_view, std::vector<size_t>> by_path;
+        by_path.reserve(active.size() * 2);
+        for (size_t idx = 0; idx < active.size(); ++idx)
+            for (const std::string& p : active[idx].paths) by_path[p].push_back(idx);
+
+        std::vector<std::pair<size_t, size_t>> pairs;
+        auto consider = [&](size_t idx, const std::vector<size_t>& bucket) {
+            const Entry& a = active[idx];
+            for (size_t other : bucket) {
+                if (other == idx) continue;
+                const Entry& b = active[other];
+                if (a.field.registry == b.field.registry) continue;
+                if (!a.raw && !b.raw) continue;
+                if (a.winner == b.winner) continue;
+                pairs.emplace_back(idx < other ? idx : other, idx < other ? other : idx);
+            }
+        };
+        for (size_t idx = 0; idx < active.size(); ++idx) {
+            for (const std::string& p : active[idx].paths) {
+                if (const auto it = by_path.find(std::string_view(p)); it != by_path.end()) consider(idx, it->second);
+                for (size_t pos = 1; pos < p.size(); ++pos)
+                    if (p[pos] == '.' || p[pos] == '[')
+                        if (const auto it = by_path.find(std::string_view(p.data(), pos)); it != by_path.end()) consider(idx, it->second);
+            }
+        }
+        std::sort(pairs.begin(), pairs.end());
+        pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+
+        for (const auto& [i, j] : pairs) {
+            const Entry& a = active[i];
+            const Entry& b = active[j];
+            Line l;
+            l.certainty = Certainty::Certain;
+            if (a.raw != b.raw) {
+                const Entry& r = a.raw ? a : b;
+                const Entry& p = a.raw ? b : a;
+                l.kind = r.relative ? LineKind::ComposedOn : LineKind::Overridden;
+                l.field = p.field;
+                l.winner = r.winner;
+                l.loser = p.winner;
+                const std::string p_place = p.field.text();
+                const std::string r_entry = r.field.registry + "[" + r.field.id + "]";
+                const std::string p_val = report_value_text(p.fo->result);
+                const std::string r_val = report_value_text(r.fo->result);
+                l.text = l.kind == LineKind::ComposedOn
+                             ? p_place + ": " + r.winner + "'s change (raw path \"" + r.raw_display + "\" on " + r_entry +
+                                   ") composed on " + p.winner + "'s " + p_val + " -> " + r_val +
+                                   " (same resource; raw edits run after typed edits)"
+                             : p_place + ": " + r.winner + " sets " + r_val + " (raw path \"" + r.raw_display + "\" on " + r_entry +
+                                   ") over " + p.winner + "'s " + p_val + " (same resource; raw edits run after typed edits)";
+            } else {
+                l.kind = b.relative ? LineKind::ComposedOn : LineKind::Overridden;
+                l.field = b.field;
+                l.winner = b.winner;
+                l.loser = a.winner;
+                const std::string a_entry = a.field.registry + "[" + a.field.id + "]";
+                const std::string b_entry = b.field.registry + "[" + b.field.id + "]";
+                const std::string a_val = report_value_text(a.fo->result);
+                const std::string b_val = report_value_text(b.fo->result);
+                l.text = l.kind == LineKind::ComposedOn
+                             ? b_entry + ": " + b.winner + "'s change (raw path \"" + b.raw_display + "\") composed on " + a.winner +
+                                   "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry + ") -> " + b_val +
+                                   " (same resource; the later edit wins)"
+                             : b_entry + ": " + b.winner + " sets " + b_val + " (raw path \"" + b.raw_display + "\") over " + a.winner +
+                                   "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry +
+                                   ") (same resource; the later edit wins)";
+            }
+            res->lines.push_back(std::move(l));
+        }
+    }
+}
+
+// A raw path the start-time writer could not write, naming the registry, the entry and the path as the mod wrote it.
+std::string raw_refusal(const FieldRef& ref, const ChainRow& c, const std::string& why) {
+    const std::string path = c.raw.empty() ? ref.field.substr(4) : c.raw;
+    return ref.registry + "[" + ref.id + "]: raw path \"" + path + "\": " + why + "; this edit was not applied. Use one of " + ref.registry +
+           "'s Kiln fields, or a resource patch for a member no field covers";
+}
 // "items[game:plank].maxStack" (FieldRef::text) back into its parts. false: not that shape.
 bool field_ref_of(const std::string& text, FieldRef* out) {
     const size_t open = text.find('['), close = text.find("].");
@@ -273,6 +483,7 @@ class Inventory final : public model::Source {
     bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override { return in_.member(p, path, out, why); }
     bool has_member(const model::Place& p, const std::string& path, std::string* why) override { return in_.has_member(p, path, why); }
     bool list_size(const model::Place& p, const std::string& path, size_t* n, std::string* why) override { return in_.list_size(p, path, n, why); }
+    EnumLookup enum_names(const model::Place& p, const std::string& path, std::vector<std::string>* out) override { return in_.enum_names(p, path, out); }
     std::string digest() override { return in_.digest(); }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in_.keys_read(); }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in_.touch(key, type, why); }
@@ -307,7 +518,16 @@ std::string regmap_digest(const map::RegMap& rm) {
         }
         j["registries"][n] = {{"entries", {static_cast<int>(e.kind), e.resource_type, e.array, e.resource_guid, e.name, e.guid, e.id, e.unnamed, e.name_from, e.key, e.side}},
                               {"rows", rows}};
-        if (!sources.empty()) j["registries"][n]["sources"] = sources;  // kind arrays only: other registries' digests stay as they were
+        // kind resources: what else says which resources are entries and what names them, and each row's source type
+        if (e.kind == map::EntryKind::Resources) {
+            json more = json::array();
+            for (const map::EntrySource& s : e.sources) more.push_back({s.name, s.named_by, s.name_prefix, s.with_component});
+            json types = json::object();
+            for (const auto& [f, row] : r.rows)
+                if (!row.resource_type.empty() || !row.sort_by.empty()) types[f] = {row.resource_type, row.sort_by};
+            j["registries"][n]["resources"] = {more, types};
+        }
+        if (!sources.empty()) j["registries"][n]["sources"] = sources;  // kind arrays and resources: other registries' digests stay as they were
         // review-p3x: the other members the model lists entries by (creatures: the template components that make one; stations:
         // the member naming its item), each only where it is set, as sources
         if (!e.with_component.empty()) j["registries"][n]["withComponent"] = e.with_component;
@@ -857,8 +1077,8 @@ struct Runner::Impl {
     static void apply_game_texts(Result& next, const GameTextsSnap& s, bool keep_live_lore = false) {
         if (keep_live_lore) {
             std::erase_if(next.game_texts, [](const auto& row) { return row.first.registry != "lore"; });
-            for (const auto& [ref, texts] : s.game_texts)
-                if (ref.registry != "lore") next.game_texts[ref] = texts;
+            for (const auto& [ref, gt] : s.game_texts)
+                if (ref.registry != "lore") next.game_texts[ref] = gt;
         } else {
             next.game_texts = s.game_texts;
         }
@@ -979,15 +1199,45 @@ struct Runner::Impl {
     std::vector<saves::SaveNote> stage_notes;
     std::set<std::string> notes_logged;
     json compute_saves_json(const Result& r, std::vector<std::pair<int, std::string>>* out_logs = nullptr) {
+        auto emit = [&](int lvl, const std::string& line) {
+            if (out_logs) out_logs->emplace_back(lvl, line);
+            else log(lvl, line);
+        };
         std::vector<saves::SaveNote> all = stage_notes;
         for (saves::SaveNote& n : saves::notes(r)) all.push_back(std::move(n));
         for (const saves::SaveNote& n : all) {
+            if (n.cls == "rawStart") continue;  // logged once per (mod, registry) below
             const std::string line = "registry: saves: " + n.field.text() + " " + n.text + " [" + n.decision + "]";
-            if (notes_logged.insert(line).second) {
-                const int lvl = n.decision == "report" ? 0 : 1;
-                if (out_logs) out_logs->emplace_back(lvl, line);
-                else log(lvl, line);
+            if (notes_logged.insert(line).second) emit(n.decision == "report" ? 0 : 1, line);
+        }
+        auto clip_path = [](const std::string& s) {
+            if (s.size() <= 64) return s;
+            size_t cut = 64;
+            while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+            return s.substr(0, cut) + "...";
+        };
+        std::map<std::pair<std::string, std::string>, std::vector<std::string>> raw_by_mod_reg;
+        for (const auto& [ref, fo] : r.fields) {
+            if (!is_raw_field(ref.field) || !saves::raw_save_registry(ref.registry)) continue;
+            if (fo.raw_spec && fo.raw_spec->applies != Applies::Restart) continue;
+            if (fo.result == saves::before_registry(fo)) continue;
+            const std::string fallback = !fo.raw.empty() ? fo.raw : ref.field.substr(4);
+            for (const ChainRow& c : fo.chain) {
+                if (c.kind != WriterKind::Registry || c.mod.empty()) continue;
+                const std::string path = clip_path(!c.raw.empty() ? c.raw : fallback);
+                auto& list = raw_by_mod_reg[{c.mod, ref.registry}];
+                if (std::find(list.begin(), list.end(), path) == list.end()) list.push_back(path);
             }
+        }
+        for (const auto& [mr, paths] : raw_by_mod_reg) {
+            if (!notes_logged.insert("rawStart|" + mr.first + "|" + mr.second).second) continue;
+            std::string list;
+            const size_t shown = std::min<size_t>(paths.size(), 4);
+            for (size_t i = 0; i < shown; ++i) list += (i ? ", " : "") + ("\"" + paths[i] + "\"");
+            if (paths.size() > shown) list += " and " + std::to_string(paths.size() - shown) + " more";
+            emit(1, "registry: saves: mod " + mr.first + " wrote raw path" + (paths.size() == 1 ? " " : "s ") + "in " +
+                        mr.second + " (" + list +
+                        "): worlds or characters saved with it can keep what it allowed after the mod is removed; back up saves first [warn]");
         }
         return all.empty() ? json(nullptr) : saves::notes_json(all);
     }
@@ -1361,7 +1611,7 @@ struct Runner::Impl {
         std::set<std::string> element_types;  // resource types some registry's entries are elements of
         for (const auto& [name, rmap] : rm.registries) {
             if (rmap.entries.kind == map::EntryKind::Array) element_types.insert(rmap.entries.resource_type);
-            if (rmap.entries.kind != map::EntryKind::LoreNotes)
+            if (rmap.entries.kind != map::EntryKind::LoreNotes && rmap.entries.kind != map::EntryKind::Resources)
                 for (const map::EntrySource& src : rmap.entries.sources) element_types.insert(src.resource_type);
         }
         for (const auto& [name, rmap] : rm.registries) {
@@ -1377,7 +1627,8 @@ struct Runner::Impl {
                     fields.array[name] = rmap.entries.kind == map::EntryKind::Arrays && !rmap.entries.sources.empty() ? rmap.entries.sources[0].array
                                                                                                                     : rmap.entries.array;
             for (const auto& [field, row] : rmap.rows)  // a template's: any write in its component list (archive_paths_of)
-                if (field.find("[]") == std::string::npos) fields.rows[name][field] = archive_paths_of(rmap.entries.resource_type, row.paths);
+                if (field.find("[]") == std::string::npos)
+                    fields.rows[name][field] = archive_paths_of(rmap.entries.kind == map::EntryKind::Resources ? row.resource_type : rmap.entries.resource_type, row.paths);
         }
         // an array registry's entries by their resource and element, listed only when a journal path names an element
         std::map<std::string, std::map<std::string, std::map<int32_t, std::string>>> elements;
@@ -1731,7 +1982,10 @@ struct Runner::Impl {
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
-        auto publish = [&](const std::string& name, CapCoverage coverage, const std::string& detail) {
+        // refused: a field an edit is refused for, "<registry>.<field>", and its own reason when one is recorded, which stands in
+        // for the general words (both would say the same thing twice)
+        auto publish = [&](const std::string& name, CapCoverage coverage, const std::string& detail, const std::string& refused = {},
+                           const std::string& why = {}) {
             const char* status = "unmapped on this game build";
             uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
             switch (coverage) {
@@ -1750,12 +2004,14 @@ struct Runner::Impl {
                     reason = KILN_CAP_REASON_NONE;
                     break;
                 case CapCoverage::NotRead:
-                    status = "no game code reads it on this game build (an edit would change nothing; edits stay refused)";
+                    status = "no game code reads it on this game build, so an edit would change nothing";
                     reason = KILN_CAP_REASON_NOT_APPLICABLE;
                     break;
             }
             const uint32_t state = reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE;
-            const KilnResult rc = env.report_cap(name, state, reason, std::string(status) + "; " + detail);
+            // kiln.caps cuts a long text at its end: the field and the reason come first
+            const std::string text = refused.empty() ? std::string(status) : refused + ": " + (why.empty() ? std::string(status) : why) + "; edits stay refused";
+            const KilnResult rc = env.report_cap(name, state, reason, text + "; " + detail);
             if (rc != KILN_OK) log(1, "registry: capability " + name + " could not be reported (rc " + std::to_string(rc) + ")");
         };
         for (const auto& reg : gen::kRegistries) {
@@ -1774,6 +2030,7 @@ struct Runner::Impl {
                 // a raw map (dev.32 R2d, the raw tier): its mapping is proven like any field's, never what a key means (review)
                 if (f.raw) detail += "; raw: what a key means is not proven";
                 CapCoverage coverage = CapCoverage::WrongSide;
+                std::string refused, why;
                 const char* side = only_side(f.side);
                 if (side && env.side != side) {
                     detail += std::string("; ") + side + " only";
@@ -1786,7 +2043,8 @@ struct Runner::Impl {
                     if (mapping == map::Mapping::Unproven && rm.side == env.side && rm.exe_sha256 == env.exe_sha256 &&
                         rm.not_read_here(reg.name, f.path, nullptr))
                         coverage = CapCoverage::NotRead;
-                    else if (mapping == map::Mapping::Mapped && rm.field_never_read(reg.name, f.path)) {
+                    if (mapping != map::Mapping::Mapped) refused = std::string(reg.name) + "." + f.path, why = rm.row_reason(reg.name, f.path);
+                    else if (rm.field_never_read(reg.name, f.path)) {
                         if (std::string(reg.name) == "fog" &&
                             (std::string(f.path) == "height.density" || std::string(f.path) == "height.extinction"))
                             detail += "; resource value overwritten each frame by weather (live fog applies WorldLoad and live edits)";
@@ -1798,7 +2056,7 @@ struct Runner::Impl {
                 if (coverage == CapCoverage::Verified) ++verified_fields;
                 if (coverage == CapCoverage::NotRead) ++not_read_fields;
                 else best = std::max(best, coverage);
-                publish(field_cap_name(prefix, f.path), coverage, detail);
+                publish(field_cap_name(prefix, f.path), coverage, detail, refused, why);
             }
             // a mixed registry keeps its other fields' reason: not-applicable only when no field here could be read at all
             if (verified_fields == 0 && not_read_fields > 0 && not_read_fields == here_fields) best = CapCoverage::NotRead;
@@ -1967,6 +2225,11 @@ bool Runner::live_for_read(std::string* why) {
         return false;
     }
     return prepare_live(nullptr, why);
+}
+
+bool Runner::ensure_live_for_read(std::string* why) {
+    if (!d_->env.prepare_live) return true;
+    return live_for_read(why);
 }
 
 KilnResult Runner::set_mode(uint32_t mode) {
@@ -2539,7 +2802,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // since G4 every list boot field (a front-end's element, leaf and list writes: More Flame Altars, the base rules, EMBER)
     for (const auto& [id, type] : d.front_candidates)
         for (const auto& [name, rmap] : d.rm.registries) {
-            if (rmap.entries.resource_type != type) continue;
+            if (!map::holds_type(rmap.entries, type)) continue;
             const RegistrySpec* rs = d.schema.registry(name);
             for (const auto& [fname, row] : rmap.rows)
                 if (rs && rs->field(fname) && row.backend == map::Backend::Boot && fname.find("[]") == std::string::npos &&
@@ -2587,36 +2850,39 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         std::string base_how = "decoded";
         std::string miss_reason;
         const double t_base_start = d.ms();
-        if (need.raw.empty() && !ids_missing && !fronts_only) {
-            LiveData cached_base;
-            hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how, &miss_reason);
-            if (hit) {
-                base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
-                d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
+        {
+            auto decode_guard = d.env.observe_decode ? d.env.observe_decode() : std::shared_ptr<void>{};
+            if (need.raw.empty() && !ids_missing && !fronts_only) {
+                LiveData cached_base;
+                hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how, &miss_reason);
+                if (hit) {
+                    base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
+                    d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
+                }
+            } else {
+                // Discard any prefetched cache so it does not linger in memory or get consumed later when skipped (e.g. need.raw).
+                base_early::global_early_reader().discard();
+                miss_reason = !need.raw.empty() ? "raw member edits active"
+                              : ids_missing     ? "first start on this game build"
+                                                : "front-end only start";
             }
-        } else {
-            // Discard any prefetched cache so it does not linger in memory or get consumed later when skipped (e.g. need.raw).
-            base_early::global_early_reader().discard();
-            miss_reason = !need.raw.empty() ? "raw member edits active"
-                          : ids_missing     ? "first start on this game build"
-                                            : "front-end only start";
-        }
-        d.times.base_how = base_how;
-        if (!hit) {
-            m->fill(need, &base);
-            // the id table of this build for kilnctl update: every R1 registry the first time this build starts with Kiln
-            const bool want_all = ids_missing;
-            if (want_all) m->list_all();
-            m->id_table(&d.ids, &d.nums);
-            d.decoded = m->decoded();
-            // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
-            if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
-            if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, *m, d.rm, need, base, d.ids, d.nums, d.decoded);
-            identity = base_identity(family, src->digest(), inventory->lists());
-            if (data_only) prune_partial_caches(d.env, d.rm, family);
-            d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(src->keys_read().size()) +
-                         " resources, " + ms_text(d.ms() - t_base_start) +
-                         (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
+            d.times.base_how = base_how;
+            if (!hit) {
+                m->fill(need, &base);
+                // the id table of this build for kilnctl update: every R1 registry the first time this build starts with Kiln
+                const bool want_all = ids_missing;
+                if (want_all) m->list_all();
+                m->id_table(&d.ids, &d.nums);
+                d.decoded = m->decoded();
+                // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
+                if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
+                if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, *m, d.rm, need, base, d.ids, d.nums, d.decoded);
+                identity = base_identity(family, src->digest(), inventory->lists());
+                if (data_only) prune_partial_caches(d.env, d.rm, family);
+                d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(src->keys_read().size()) +
+                             " resources, " + ms_text(d.ms() - t_base_start) +
+                             (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
+            }
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);
@@ -3074,9 +3340,17 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         const auto it = elements.find(ref.registry + "|" + ref.id);
         return it == elements.end() ? -1 : it->second;
     };
+    std::vector<FieldRef> unplaced;  // raw paths no boot write can reach: refused below, never dropped
+    std::vector<std::pair<FieldRef, std::string>> unmapped_boot;  // raw paths mapped onto unproven boot fields: refused below
     for (const auto& [ref, fo] : r.fields) {
         const auto reg = d.rm.registries.find(ref.registry);
-        if (reg == d.rm.registries.end() || is_raw_field(ref.field)) continue;
+        if (reg == d.rm.registries.end()) continue;
+        if (is_raw_field(ref.field)) {  // the Advanced tier: written here as the registry's own fields are
+            if (!raw_at_start(ref, fo) || !has_registry_row(fo) || !side_available(reg->second.entries.side, d.env.side)) continue;
+            if (place_of(ref)) boot_refs.insert(ref);
+            else unplaced.push_back(ref);
+            continue;
+        }
         const auto row = reg->second.rows.find(ref.field);
         // a hooks registry's restart fields go the same way: one "resource" of type kHooksType, which kiln.content hands to its
         // hooks (limits.h) instead of a resource copy
@@ -3084,6 +3358,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs ? rs->field(ref.field) : nullptr;
         if (!f || !side_available(f->side, d.env.side) || !side_available(reg->second.entries.side, d.env.side)) continue;
+        if (has_registry_row(fo)) {
+            std::string map_why;
+            if (d.rm.mapping(ref.registry, ref.field, &map_why) != map::Mapping::Mapped) {
+                unmapped_boot.emplace_back(ref, std::move(map_why));
+                continue;
+            }
+        }
         const auto* e = place_of(ref);
         if (e) boot_refs.insert(ref);
     }
@@ -3099,6 +3380,22 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (w.front && (front_kept.count(w.who) || !front_fields.count(w.who))) w.front = false;
     std::vector<FieldRef> refused_families;
     std::vector<Refusal> family_refusals;
+    for (const FieldRef& ref : unplaced) {
+        const FieldOutcome& fo = r.fields.at(ref);
+        refused_families.push_back(ref);
+        for (const ChainRow& c : fo.chain)
+            if (c.kind == WriterKind::Registry)
+                family_refusals.push_back({c.mod, c.source, c.stage, c.n,
+                                           raw_refusal(ref, c, "its entry has no game data the start-time writer can reach"), "",
+                                           ref.registry, ref.id, c.raw, true});
+    }
+    for (const auto& [ref, map_why] : unmapped_boot) {
+        const FieldOutcome& fo = r.fields.at(ref);
+        refused_families.push_back(ref);
+        for (const ChainRow& c : fo.chain)
+            if (c.kind == WriterKind::Registry)
+                family_refusals.push_back({c.mod, c.source, c.stage, c.n, map_why, "", ref.registry, ref.id, ref.field});
+    }
     for (const auto& [ref, fo] : r.fields) {
         if (!boot_refs.count(ref)) continue;
         const auto reg = d.rm.registries.find(ref.registry);
@@ -3111,6 +3408,23 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 if (c.front) carries.insert(c.who);
             }
         if (rows.empty()) continue;
+        auto resource_of = [&](const std::pair<KilnAssetKey, std::string>& at) {
+            auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &at.first, sizeof b.key) == 0; });
+            if (it == boot.end()) {
+                boot.push_back({at.first, at.second, {}, {}});
+                it = boot.end() - 1;
+                it->side = d.env.side;
+            }
+            return it;
+        };
+        if (is_raw_field(ref.field)) {
+            const auto it = resource_of(*place_of(ref));
+            BootField entry{ref, &reg->second, nullptr, *fo.raw_spec, std::move(rows), element_of(ref)};
+            entry.own_row = raw_row(ref, *fo.raw_spec);
+            entry.row = entry.own_row.get();
+            it->fields.push_back(std::move(entry));
+            continue;
+        }
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs->field(ref.field);
         if (row->second.conv == "knowledgeRewards") {
@@ -3171,14 +3485,15 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             resource->fields.insert(resource->fields.end(), std::make_move_iterator(family_fields.begin()), std::make_move_iterator(family_fields.end()));
             continue;
         }
-        const auto& [ekey, etype] = *place_of(ref);
-        auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &ekey, sizeof b.key) == 0; });
-        if (it == boot.end()) {
-            boot.push_back({ekey, etype, {}, {}});
-            it = boot.end() - 1;
-            it->side = d.env.side;
-        }
+        const auto it = resource_of(*place_of(ref));
         BootField entry{ref, &reg->second, &row->second, *f, std::move(rows), element_of(ref)};
+        if (row->second.conv == "list" && f->element == FieldType::Struct &&
+            std::any_of(f->element_fields.begin(), f->element_fields.end(), [](const FieldSpec& leaf) { return leaf.ref == "items"; })) {
+            auto nums = std::make_shared<std::map<std::string, uint32_t>>();
+            for (auto at = d.nums.lower_bound("items|"); at != d.nums.end() && at->first.starts_with("items|"); ++at)
+                nums->emplace(at->first.substr(6), at->second);
+            entry.item_nums = std::move(nums);
+        }
         if (ref.registry == "knowledge" && ref.field == "skillPoints")
             if (const auto id = d.nums.find(ref.registry + "|" + ref.id); id != d.nums.end()) entry.reward_id = id->second;
         it->fields.push_back(std::move(entry));
@@ -3390,15 +3705,24 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
         {
             Inventory inventory(*source);
             model::Model model(inventory, d.rm, d.schema);  // rm and schema do not change after the stage
+            const model::Need named = model::needs_of(d.schema, inputs);
             model::Need need; need.all = true;
             const auto family = cache_family(d.env, d.rm, need);
             std::string miss_reason;
             const double t_base_start = d.ms();
-            if (!read_base_cache(d.env, family, d.rm, d.schema, need, *source, inventory, &data, nullptr, nullptr, &miss_reason)) {
+            bool hit = false;
+            if (named.raw.empty()) {
+                hit = read_base_cache(d.env, family, d.rm, d.schema, need, *source, inventory, &data, nullptr, nullptr, &miss_reason);
+            } else {
+                base_early::global_early_reader().discard();
+                miss_reason = "raw member edits active";
+            }
+            if (!hit) {
                 model.fill(need, &data.base);
                 model.id_table(&data.ids, &data.nums);
                 data.decoded = model.decoded();
-                write_base_cache(d.env, family, *source, inventory, model, d.rm, need, data.base, data.ids, data.nums, data.decoded);
+                if (named.raw.empty())
+                    write_base_cache(d.env, family, *source, inventory, model, d.rm, need, data.base, data.ids, data.nums, data.decoded);
                 d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(source->keys_read().size()) +
                              " resources, " + ms_text(d.ms() - t_base_start) +
                              (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
@@ -3409,7 +3733,6 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             // stage-raw-uaf: so are the raw members they name (a Gate document's raw edit, which the start resolved at the
             // stage), or its first use would refuse what the start applied. The whole base gets a raw resolver either way (a
             // cache-read base has none of its own), so a later raw edit is answered alike after a decode and after the cache.
-            const model::Need named = model::needs_of(d.schema, inputs);
             model::Need more;
             more.components = named.components;
             for (const auto& [reg, kinds] : named.components) more.traits.insert(reg), more.registries.insert(reg);
@@ -3442,29 +3765,33 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             d.log_notes(model);
             model.release();
         }
-        auto reward = [](const FieldRef& ref) {
+        auto is_reward = [](const FieldRef& ref) {
             return (ref.registry == "knowledge" && ref.field == "skillPoints") ||
                    (ref.registry == "balance" && (ref.field == "skillPoints.shroudRoot" || ref.field == "skillPoints.elixirWell"));
         };
         std::shared_ptr<const Impl::GameTextsSnap> gt_snap;
-        std::map<FieldRef, FieldOutcome> reward_boot;
+        std::map<FieldRef, FieldOutcome> boot_snap;
         for (;;) {
             {
                 std::lock_guard lock(d.mu);
                 // a live handoff copies the runner's maps outside its lock: install only once it is done
                 if (!d.installing_live) {
                     gt_snap = d.game_texts_snap;
-                    for (const auto& [ref, fo] : d.boot_fields)
-                        if (reward(ref)) reward_boot.emplace(ref, fo);
+                    boot_snap = d.boot_fields;
                     break;
                 }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         // Deferred composition sees the pre-patch table. Keep the actual restart decisions and values
-        // for rewards, not a second attempt at a field whose write may have been refused at boot.
-        std::erase_if(data.result.fields, [&](const auto& row) { return reward(row.first); });
-        for (auto& [ref, fo] : reward_boot) data.result.fields[ref] = std::move(fo);
+        // from boot, not a second attempt at a restart field whose boot write failed or changed value.
+        std::erase_if(data.result.fields, [&](const auto& row) {
+            if (is_reward(row.first)) return true;
+            const FieldSpec* f = place_spec(d.schema, row.first, row.second);
+            return f && f->applies == Applies::Restart &&
+                   (has_registry_row(row.second) || row.first.registry == "fog" || boot_snap.contains(row.first));
+        });
+        for (auto& [ref, fo] : boot_snap) data.result.fields[ref] = std::move(fo);
         if (gt_snap) Impl::apply_game_texts(data.result, *gt_snap);
         if (out) *out = {data.base, data.old, data.result, data.ids, data.nums, data.decoded};
         auto next_base = std::make_shared<const BaseModel>(std::move(data.base));
@@ -3598,13 +3925,20 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             if (local) return false;
             auto reg = d.rm.registries.find(registry);
             if (reg == d.rm.registries.end()) return false;
+            const RegistrySpec* rs = d.schema.registry(registry);
+            auto compared = [&](const std::string& name, const map::Row& r) {
+                const FieldSpec* f = rs ? rs->field(name) : nullptr;
+                return f && f->joined_client != "localOnly" && (r.backend == map::Backend::Boot || r.backend == map::Backend::Hook) && r.client_needs;
+            };
+            // a raw path has no row: it is compared when its registry allows raw paths and any of its boot fields is
+            if (is_raw_field(field))
+                return rs && rs->raw &&
+                       std::any_of(reg->second.rows.begin(), reg->second.rows.end(),
+                                   [&](const auto& x) { return x.second.backend == map::Backend::Boot && compared(x.first, x.second); });
             std::string g = generic_path(field);
             auto row = reg->second.rows.find(g);
             if (row == reg->second.rows.end() && g.size() > 2 && g.ends_with("[]")) row = reg->second.rows.find(g.substr(0, g.size() - 2));
-            const RegistrySpec* rs = d.schema.registry(registry);
-            const FieldSpec* f = rs ? rs->field(field) : nullptr;
-            return f && f->joined_client != "localOnly" && row != reg->second.rows.end() &&
-                   (row->second.backend == map::Backend::Boot || row->second.backend == map::Backend::Hook) && row->second.client_needs;
+            return row != reg->second.rows.end() && compared(field, row->second);
         };
         auto row_field = [](const FieldRef& ref, const ChainRow& c) {
             return c.element.on && !c.element.leaf.empty() ? c.element.list + "[]." + c.element.leaf : ref.field;
@@ -3632,12 +3966,19 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                            c.n == failed.n && c.generation == failed.generation);
                 });
                 if (it == chain.end()) continue;
-                const Refusal x{it->mod, it->source, it->stage, it->n, o.field.text() + ": " + o.why + "; this edit was not applied", "",
-                                o.field.registry, o.field.id, o.field.field};
-                res.refused.push_back(x);
-                d.outside.push_back(x);
+                if (!o.why.empty()) {
+                    Refusal x{it->mod, it->source, it->stage, it->n, o.field.text() + ": " + o.why + "; this edit was not applied", "",
+                              o.field.registry, o.field.id, o.field.field};
+                    if (is_raw_field(o.field.field)) {
+                        x.reason = o.why == CLIENT_ONLY_SKIP_REASON ? o.why : raw_refusal(o.field, *it, o.why);
+                        x.field = it->raw, x.raw = true;
+                    }
+                    res.refused.push_back(x);
+                    d.outside.push_back(x);
+                }
                 chain.erase(it);
                 if (!has_registry_row(fo->second)) res.fields.erase(fo);
+                else fo->second.winner = chain.back().who;
                 continue;
             }
             if (o.ok) {
@@ -3661,8 +4002,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                     // A personal leaf's failed write must not become a refusal of its shared parent at the join.
                     const std::string path = row_field(o.field, c);
                     const std::string field = joins(o.field.registry, o.field.field) && !joins(o.field.registry, path) ? path : o.field.field;
-                    const Refusal x{c.mod, c.source, c.stage, c.n, o.why == CLIENT_ONLY_SKIP_REASON ? o.why : o.field.registry + " " + o.field.id + ": " + o.field.field + ": " + o.why + "; this edit was not applied", "",
-                                    o.field.registry, o.field.id, field};
+                    Refusal x{c.mod, c.source, c.stage, c.n, o.why == CLIENT_ONLY_SKIP_REASON ? o.why : o.field.registry + " " + o.field.id + ": " + o.field.field + ": " + o.why + "; this edit was not applied", "",
+                              o.field.registry, o.field.id, field};
+                    if (is_raw_field(o.field.field)) {
+                        if (o.why != CLIENT_ONLY_SKIP_REASON) x.reason = raw_refusal(o.field, c, o.why);
+                        x.field = c.raw, x.raw = true;
+                    }
                     res.refused.push_back(x);
                     d.outside.push_back(x);
                 }
@@ -3671,8 +4016,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         d.counts.refused = static_cast<uint32_t>(refusal_count(res.refused));
         d.boot_fields.clear();
         for (const auto& [ref, fo] : res.fields) {
-            const RegistrySpec* rs = d.schema.registry(ref.registry);
-            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            const FieldSpec* f = place_spec(d.schema, ref, fo);
             if (f && f->applies == Applies::Restart) d.boot_fields[ref] = fo;
         }
         // A separate additive fingerprint: never change kiln.boot for old peers. Use only successful boot writes,
@@ -3680,6 +4024,8 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         // before report caps; preserve it across runtime reports (live changes cannot rebuild these boot values).
         std::set<FieldRef> written;
         for (const auto& o : outcomes) if (o.ok) written.insert(o.field);
+        cross_registry_boot_conflicts(d.boot, written, &res);
+        d.counts.conflicts = static_cast<uint32_t>(res.lines.size() + d.meta.hook_lines.size());
         json values = json::array(), order = json::array();
         std::map<std::string, json> contributions;
         // P3x: the same rows grouped by Kiln field ("difficulty.enemyDamageFactor.max": its entries' values), one digest each, so
@@ -3721,7 +4067,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             const bool local = personal(x.mod, std::string(), x.source);
             if (x.registry.empty()) {
                 if (!local) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
-            } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
+            } else if (!x.field.empty() && joins(x.registry, x.raw ? raw_field(x.field) : x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
             // 0.2.0-dev.33.3 F: a shared stock entry text joins as <registry>.game_texts (below). A refusal of it here
             // can be this side's alone (a client's text hooks or language selector, a peer's build proof): the other peer keeps the row.
@@ -3776,7 +4122,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             Value joined = fo.result;
             std::vector<Value> after(fo.chain.size());
             if (std::any_of(fo.chain.begin(), fo.chain.end(), personal_row)) {
-                const FieldSpec& spec = *d.schema.registry(ref.registry)->field(ref.field);  // joins() found it
+                const FieldSpec& spec = *place_spec(d.schema, ref, fo);  // joins() found it
                 Value v = fo.base, game = fo.base;  // game: compose.cpp game_value, the base and the rows below every edit
                 std::optional<Value> below_packs;  // compose.cpp: every old pack/code op uses the value before the first pack
                 bool below = true;
@@ -3819,7 +4165,8 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                     for (const FieldRef& target : family->second) value.push_back({target.id, d.reward_values.at(target).to_json()});
                 }
                 values.push_back({ref.registry, ref.id, ref.field, value});
-                json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
+                // a join names a registry's raw paths together: the names it carries are Kiln's (letters, digits and dots)
+                json& rows = by_field[is_raw_field(ref.field) ? ref.registry + ".raw" : field_cap_name(ref.registry, generic_path(ref.field).c_str())];
                 if (rows.is_null()) rows = json::array();
                 rows.push_back({ref.id, ref.field, value});
             }
@@ -3890,8 +4237,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         }
         json livej = json::array();
         for (const auto& [ref, fo] : res.fields) {
-            const RegistrySpec* rs = d.schema.registry(ref.registry);
-            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            const FieldSpec* f = place_spec(d.schema, ref, fo);
             if (f && f->applies == Applies::Restart) continue;
             livej.push_back({{"field", ref.text()}, {"applies", f ? applies_word(f->applies) : "now"}, {"result", fo.result.to_json()}});
         }
@@ -4055,8 +4401,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     else {
         bool any = false;
         for (const auto& [ref, fo] : start_result->fields) {
-            const RegistrySpec* rs = d.schema.registry(ref.registry);
-            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            const FieldSpec* f = place_spec(d.schema, ref, fo);
             any = any || !f || f->applies != Applies::Restart;
         }
         if (any) d.log(1, "registry: this build of kiln.content has no live back-end: now and worldLoad fields are composed and reported, not applied");
@@ -4349,7 +4694,8 @@ std::string Runner::schema_json() {
             if (!f.ref.empty()) row["ref"] = f.ref;
             fields[fn] = std::move(row);
         }
-        regs[name] = {{"version", reg.version}, {"experimental", "KILNX031"}, {"fields", fields}};
+        regs[name] = {{"version", reg.version}, {"fields", fields}};
+        if (reg.experimental) regs[name]["experimental"] = "KILNX031";  // a stable registry (gameFunctions, all of them in 1.0) says nothing
     }
     json doc = {{"registrySchema", d_->schema.format}, {"registries", regs}};
     if (!d_->meta.boot_sync.is_null()) doc["bootSync"] = d_->meta.boot_sync;
@@ -4388,64 +4734,132 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         *out = v.to_json().dump();
         return KILN_OK;
     };
-    const FieldRef ref{registry, lc(id), field};
+    std::string read_field = field;
+    if (is_raw_field(field)) {
+        std::string norm, err;
+        if (!raw_key(field.substr(4), &norm, &err)) return KILN_ERR_INVALID_ARGUMENT;
+        read_field = raw_field(norm);
+    }
+    const auto resolve_field = [&](const RegistrySpec* rs, ElementRef* elem, bool* indexed) -> bool {
+        *elem = ElementRef{};
+        *indexed = false;
+        if (!rs) return false;
+        if (is_raw_field(field)) return true;
+        if (field.find('[') != std::string::npos || field.find(']') != std::string::npos) {
+            std::string err;
+            if (!indexed_read_of(field, elem, &err)) return false;
+            const FieldSpec* lf = rs->field(elem->list);
+            if (!lf || lf->type != FieldType::List) return false;
+            if (!elem->leaf.empty() && (lf->element != FieldType::Struct || !lf->element_field(elem->leaf))) return false;
+            *indexed = true;
+            return true;
+        }
+        return rs->field(field) != nullptr;
+    };
+    const std::string lid = lc(id);
     if (view == 1) {
         std::lock_guard lk(d_->mu);
         const RegistrySpec* rs = d_->schema.registry(registry);
-        if (!rs || (!rs->field(field) && !is_raw_field(field))) return KILN_ERR_INVALID_ARGUMENT;
+        ElementRef elem;
+        bool indexed = false;
+        if (!resolve_field(rs, &elem, &indexed)) return KILN_ERR_INVALID_ARGUMENT;
         if (!(d_->stage_thread_set && d_->stage_thread == std::this_thread::get_id())) return KILN_ERR_WRONG_THREAD;
         if (!d_->turn || !d_->turn->view) return KILN_ERR_UNAVAILABLE;
-        if (!d_->turn->view->exists(registry, ref.id)) return KILN_ERR_NOT_FOUND;
-        const auto v = d_->turn->view->get(ref);
+        if (!d_->turn->view->exists(registry, lid)) return KILN_ERR_NOT_FOUND;
+        if (indexed) {
+            const auto lv = d_->turn->view->get({registry, lid, elem.list});
+            if (!lv) return KILN_ERR_UNAVAILABLE;
+            Value el;
+            std::string why;
+            if (!extract_element(*lv, elem, &el, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
+            return give(el);
+        }
+        const auto v = d_->turn->view->get({registry, lid, read_field});
         if (v) return give(*v);
         *out = "null";
         return KILN_OK;
     }
-    auto lookup = [&](const RegistrySpec* rs, const BaseModel& base, const Result& res) -> KilnResult {
+    auto lookup = [&](const RegistrySpec* rs, const ElementRef& elem, bool indexed, const BaseModel& base, const Result& res) -> KilnResult {
+        const std::string& lookup_field = indexed ? elem.list : read_field;
+        const FieldRef ref{registry, lid, lookup_field};
+        const auto give_maybe_indexed = [&](const Value& v) -> KilnResult {
+            if (!indexed) return give(v);
+            Value el;
+            std::string why;
+            if (!extract_element(v, elem, &el, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
+            return give(el);
+        };
         // dev.32 R2d: a raw map, or one of its keys: the entry's map as the base holds it (view 0), with the composed keys over it
         // (view 2: a key's own chain, or the named field's whose place the key is); a key the entry does not carry reads null
-        if (const FieldSpec* fs = rs->field(field); fs && fs->type == FieldType::Map) {
-            std::string map_field = field, key;
-            const bool keyed = map_key_of(field, &map_field, &key);
-            if (view == 2)
-                for (const EntryRef& e : res.removed)
-                    if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
-            const auto reg = base.registries.find(registry);
-            if (reg != base.registries.end())
-                for (const BaseModel::Entry& e : reg->second) {
-                    if (e.id != ref.id || !e.removed_in.empty()) continue;
-                    const auto f = e.fields.find(map_field);
-                    if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
-                    const Value m = map_overlay(f->second, map_field, e.covers, [&](const std::string& place) -> const Value* {
-                        if (view != 2) return nullptr;
-                        const auto it = res.fields.find({registry, ref.id, place});
-                        return it == res.fields.end() ? nullptr : &it->second.result;
-                    });
-                    Value v;
-                    if (!keyed) return give(m);
-                    if (map_cell(m, key, nullptr, &v)) return give(v);
-                    return *out = "null", KILN_OK;
-                }
-            return KILN_ERR_NOT_FOUND;
+        if (!indexed) {
+            if (const FieldSpec* fs = rs->field(field); fs && fs->type == FieldType::Map) {
+                std::string map_field = field, key;
+                const bool keyed = map_key_of(field, &map_field, &key);
+                if (view == 2)
+                    for (const EntryRef& e : res.removed)
+                        if (e.registry == registry && e.id == lid) return KILN_ERR_NOT_FOUND;
+                const auto reg = base.registries.find(registry);
+                if (reg != base.registries.end())
+                    for (const BaseModel::Entry& e : reg->second) {
+                        if (e.id != lid || !e.removed_in.empty()) continue;
+                        const auto f = e.fields.find(map_field);
+                        if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
+                        const Value m = map_overlay(f->second, map_field, e.covers, [&](const std::string& place) -> const Value* {
+                            if (view != 2) return nullptr;
+                            const auto it = res.fields.find({registry, lid, place});
+                            return it == res.fields.end() ? nullptr : &it->second.result;
+                        });
+                        Value v;
+                        if (!keyed) return give(m);
+                        if (map_cell(m, key, nullptr, &v)) return give(v);
+                        if (view == 2) {
+                            if (const auto cov = e.covers.find(field); cov != e.covers.end())
+                                if (const auto it = res.fields.find({registry, lid, cov->second}); it != res.fields.end()) return give(it->second.result);
+                            if (fs->adds_keys)
+                                if (const auto it = res.fields.find({registry, lid, field}); it != res.fields.end()) return give(it->second.result);
+                        }
+                        return *out = "null", KILN_OK;
+                    }
+                if (view == 2)
+                    if (const auto entry = res.definitions.find({registry, lid}); entry != res.definitions.end()) {
+                        if (keyed) {
+                            if (const auto it = res.fields.find({registry, lid, field}); it != res.fields.end()) return give(it->second.result);
+                            const auto mv = entry->second.values.find(map_field);
+                            Value v;
+                            if (mv != entry->second.values.end() && map_cell(mv->second, key, nullptr, &v)) return give(v);
+                            return *out = "null", KILN_OK;
+                        }
+                        const auto mv = entry->second.values.find(map_field);
+                        if (mv == entry->second.values.end()) return KILN_ERR_UNAVAILABLE;
+                        return give(mv->second);
+                    }
+                return KILN_ERR_NOT_FOUND;
+            }
         }
         if (view == 2) {
             for (const EntryRef& e : res.removed)
-                if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
-            if (const auto it = d_->reward_values.find(ref); it != d_->reward_values.end()) return give(it->second);
-            if (const auto it = res.fields.find(ref); it != res.fields.end()) return give(it->second.result);
-            if (const auto entry = res.definitions.find({registry, ref.id}); entry != res.definitions.end()) {
-                const auto value = entry->second.values.find(field);
+                if (e.registry == registry && e.id == lid) return KILN_ERR_NOT_FOUND;
+            if (const auto it = d_->reward_values.find(ref); it != d_->reward_values.end()) return give_maybe_indexed(it->second);
+            if (const auto it = res.fields.find(ref); it != res.fields.end()) return give_maybe_indexed(it->second.result);
+            if (const auto entry = res.definitions.find({registry, lid}); entry != res.definitions.end()) {
+                const auto value = entry->second.values.find(lookup_field);
                 if (value == entry->second.values.end()) return KILN_ERR_UNAVAILABLE;
-                return give(value->second);
+                return give_maybe_indexed(value->second);
             }
         }
         const auto reg = base.registries.find(registry);
         if (reg != base.registries.end())
             for (const BaseModel::Entry& e : reg->second) {
-                if (e.id != ref.id || !e.removed_in.empty()) continue;
-                const auto f = e.fields.find(field);
+                if (e.id != lid || !e.removed_in.empty()) continue;
+                if (is_raw_field(lookup_field)) {
+                    std::string why;
+                    if (base.raw)
+                        if (const auto m = base.raw(registry, lid, lookup_field.substr(4), &why)) return give(m->value);
+                    return KILN_ERR_UNAVAILABLE;
+                }
+                const auto f = e.fields.find(lookup_field);
                 if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
-                return give(f->second);
+                return give_maybe_indexed(f->second);
             }
         return KILN_ERR_NOT_FOUND;
     };
@@ -4454,7 +4868,9 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         if (ph >= Phase::Start) {
             // Schema and reward_values are immutable once Phase::Start is reached; snapshot base/result in O(1) under mu.
             const RegistrySpec* rs = d_->schema.registry(registry);
-            if (!rs || view > 2 || (!rs->field(field) && !is_raw_field(field))) return KILN_ERR_INVALID_ARGUMENT;
+            ElementRef elem;
+            bool indexed = false;
+            if (view > 2 || !resolve_field(rs, &elem, &indexed)) return KILN_ERR_INVALID_ARGUMENT;
             if (d_->env.prepare_live) {
                 std::string why;
                 if (!live_for_read(&why)) return KILN_ERR_UNAVAILABLE;
@@ -4468,18 +4884,20 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
             }
             static const BaseModel kEmptyBase;
             static const Result kEmptyResult;
-            return lookup(rs, base ? *base : kEmptyBase, res ? *res : kEmptyResult);
+            return lookup(rs, elem, indexed, base ? *base : kEmptyBase, res ? *res : kEmptyResult);
         }
         std::lock_guard lk(d_->mu);
         if (phase_.load(std::memory_order_acquire) >= Phase::Start) continue;
         const RegistrySpec* rs = d_->schema.registry(registry);
-        if (!rs || view > 2 || (!rs->field(field) && !is_raw_field(field))) return KILN_ERR_INVALID_ARGUMENT;
+        ElementRef elem;
+        bool indexed = false;
+        if (view > 2 || !resolve_field(rs, &elem, &indexed)) return KILN_ERR_INVALID_ARGUMENT;
         const Phase cur = phase_.load(std::memory_order_acquire);
         if (view == 2 && cur != Phase::Start && cur != Phase::WorldLoad) return KILN_ERR_UNAVAILABLE;
         if (view == 0 && cur == Phase::None) return KILN_ERR_UNAVAILABLE;
         static const BaseModel kEmptyBase;
         static const Result kEmptyResult;
-        return lookup(rs, d_->base ? *d_->base : kEmptyBase, d_->result ? *d_->result : kEmptyResult);
+        return lookup(rs, elem, indexed, d_->base ? *d_->base : kEmptyBase, d_->result ? *d_->result : kEmptyResult);
     }
 }
 

@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,6 +40,7 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 }
 
 #include "../newcontent.cpp"
+#include "moved_lists.h"  // the recipe id list moved into near memory, noted for its header
 #include "near_real.h"
 
 // ============================================================================================= the fake game =====
@@ -60,6 +62,26 @@ struct Menu {
     uint32_t original[2] = {902, 901};
     uint32_t copy[64];
 } menu{};
+// The menu's configuration as a view reads it: the resource ends where the near memory the fake hands out (copy) starts
+constexpr size_t kMenuBytes = offsetof(Menu, copy);
+// A tab Kiln copied (kiln.craftmenu, a station's own menu): its subcategory in near memory outside the configuration, and the
+// near memory menu_sync's list for it takes
+decltype(Menu::set) kiln_set{};
+uint32_t kiln_copy[64];
+// kiln.craftmenu's tree (cm_build): a configuration whose collection lists one workshop of two tabs, one subcategory of one recipe
+// each, and the menu's limits after the collection's two headers. The near memory Kiln copies the tree into (cm_arena) lies outside it.
+struct CmConfig {
+    Array workshops, trees;  // the collection (menu_ws 0)
+    uint32_t max_groups = 8, max_sets = 8;
+    uint32_t workshop = 0xbddd74e6;
+    Array tree;  // the workshop's tabs
+    struct Tab { uint8_t fields[0x30]; Array sets; } tabs[2];
+    struct Set { uint8_t fields[0x20]; Array recipes; } sets[2];
+    uint32_t ids[2] = {701, 702};
+} cm{};
+static_assert(sizeof(CmConfig::Tab) == 0x38 && sizeof(CmConfig::Set) == 0x28, "the game's tab and subcategory strides");
+alignas(16) uint8_t cm_arena[4096];
+uint8_t* cm_next = nullptr;  // set: near_alloc hands out cm_arena
 // kiln.craftmenu: a menu laid out as keen::FbUiCraftingRecipeCollection is (the reflection below): the player's own menu (one tab)
 // and an Alchemist's (two tabs: two lists, one list). Kiln's copies go into `arena` (near_alloc) so that every header reaches.
 struct Craft {
@@ -102,6 +124,7 @@ std::vector<std::string> lines;     // kiln.log
 uint8_t recipe_code[768];
 uint32_t recipe_rows = 0;
 uintptr_t active = 0;
+uintptr_t workshop_reg = 0;
 bool store_writes = false;
 KilnHandle next_handle = 1;
 
@@ -200,6 +223,10 @@ void KILN_CALL api_log(KilnOwner owner, int32_t, KilnStr text) {  // a line unde
     lines.push_back("[owner " + std::to_string(owner) + "] " + std::string(text.ptr, text.len));
 }
 
+uintptr_t KILN_CALL singleton(uintptr_t, KilnStr name) {
+    return std::string(name.ptr, name.len) == "workshop::WorkshopRegistry" ? workshop_reg : 0;
+}
+
 KilnApi api = [] {
     KilnApi a{};
     a.size = sizeof a;
@@ -210,6 +237,7 @@ KilnApi api = [] {
     a.constant = &constant;
     a.side = &side;
     a.world = &world;
+    a.singleton = &singleton;
     a.on_world_thread = &on_world_thread;
     a.session = &session;
     return a;
@@ -267,8 +295,15 @@ bool rd(uintptr_t p, void* out, size_t n) {
 fake::RealNear* g_near_real = nullptr;  // set where a test is about where memory lands: the real allocator
 void* near_alloc(uintptr_t anchor, size_t n) {
     if (g_near_real) return g_near_real->alloc(anchor, n);
+    if (fake::cm_next) {
+        uint8_t* p = fake::cm_arena + ((fake::cm_next - fake::cm_arena + 15) & ~size_t(15));
+        if (n > sizeof fake::cm_arena - static_cast<size_t>(p - fake::cm_arena)) return nullptr;
+        fake::cm_next = p + n;
+        return p;
+    }
     if (anchor == reinterpret_cast<uintptr_t>(&fake::menu.set.entries))
         return n <= sizeof fake::menu.copy ? fake::menu.copy : nullptr;
+    if (anchor == reinterpret_cast<uintptr_t>(&fake::kiln_set.entries)) return n <= sizeof fake::kiln_copy ? fake::kiln_copy : nullptr;
     auto& c = fake::craft;
     if (anchor >= reinterpret_cast<uintptr_t>(&c) && anchor < reinterpret_cast<uintptr_t>(&c + 1)) {
         const size_t at = (c.used + 15) & ~size_t(15);
@@ -329,13 +364,27 @@ int64_t field_offset(const char* type, const char* field) {
     if (t == "keen::FbUiCraftingRecipeCollection") return g == "maxRecipeGroupCount" ? 0x10 : g == "maxRecipeSetCount" ? 0x14 : -1;
     if (t == "keen::FbUiCraftingRecipeGroup") return g == "groupId" ? 0 : g == "label" ? 0x20 : -1;
     if (t == "keen::FbUiCraftingRecipeSet") return g == "label" ? 0 : g == "recipeSetId" ? 0x10 : -1;
+    if (t == "keen::WorkshopResource") {
+        if (g == "isNpc") return 0;
+        if (g == "ignoreInJournalUi") return 1;
+        if (g == "workshopGuid") return 4;
+        if (g == "workshopId") return 0x14;
+        if (g == "name") return 0x18;
+        if (g == "item") return 0x1c;
+        if (g == "itemRef") return 0x20;
+        return -1;
+    }
     if (t != "keen::KnowledgeQueryData") return -1;
     const std::string f(field);  // the game's reflection, client 26430625
     return f == "knowledgeOrQueryId" ? 0 : f == "compareValue" ? 4 : f == "compareOperator" ? 8 : f == "type" ? 9 : f == "isExplicitPlayerKnowledgeQuery" ? 10 : -1;
 }
 uint32_t type_size(const char* type) {
     const std::string t(type);
-    return t == "keen::FbUiCraftingRecipeGroup" ? 0x38 : t == "keen::FbUiCraftingRecipeSet" ? 0x28 : 0;
+    return t == "keen::FbUiCraftingRecipeGroup" ? 0x38
+         : t == "keen::FbUiCraftingRecipeSet"   ? 0x28
+         : t == "keen::WorkshopResource"        ? 0x38
+         : t == "keen::ItemReference"           ? 16
+                                                : 0;
 }
 bool enum_values(const char* type, std::vector<std::pair<std::string, int64_t>>* out) {
     const std::string t(type);
@@ -503,7 +552,14 @@ void menu_order() {
             if (own(i) && ws.listed.count(ids[i])) expected.push_back(ids[i]);
         return fake::own_listed == expected;
     };
-    kc::menu_sync(ws);
+    const auto view_reads = [&](const void* header) {
+        return moved_lists::view_reads(cfg, fake::kMenuBytes, reinterpret_cast<uintptr_t>(header), 4);
+    };
+    {
+        const moved_lists::Recording moved;
+        kc::menu_sync(ws);
+        check(view_reads(&menu.set.entries), "the subcategory's new id list is noted for the configuration (a view of it reads the list)");
+    }
     check(vanilla(), "vanilla ids, then pack and code recipes in registration order (station fallbacks in their places), skipping unlisted "
                      "and Ui.Crafting recipes");
     check(own_menu(), "a station's own menu is asked for its recipes in registration order");
@@ -531,6 +587,85 @@ void menu_order() {
     kc::menu_sync(ws);
     check(kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data == reinterpret_cast<uintptr_t>(menu.original),
           "removing all recipes restores the game's original list");
+    // A tab Kiln copied (kiln.craftmenu's subcategories, a station's own menu): the subcategory's header lies in that copy, in near
+    // memory outside the configuration. The id list menu_sync makes there is noted with the menu collection's header, through which a
+    // view of the configuration reaches it (noted with its own header, outside the configuration, a view refused it)
+    {
+        kc::cm_reset_placements();  // as cm_build leaves the placements before it points a tree at its copy
+        fake::kiln_set = menu.set;
+        fake::kiln_set.entries.point_to(menu.original, 2);
+        menu.tab.sets.point_to(&fake::kiln_set, 1);
+        ws.listed[ids[0]] = recipe_info;
+        {
+            const moved_lists::Recording moved;
+            kc::menu_sync(ws);
+            const auto in_copy = kc::blob_at(reinterpret_cast<uintptr_t>(&fake::kiln_set.entries));
+            check(in_copy.count == 3 && in_copy.data == reinterpret_cast<uintptr_t>(fake::kiln_copy), "a recipe placed in Kiln's copy of a tab");
+            check(view_reads(&fake::kiln_set.entries), "... its id list is noted for the configuration (a view of it reads the list)");
+        }
+        kc::cm_reset_placements();
+        menu.tab.sets.point_to(&menu.set, 1);
+        ws.listed.clear();
+    }
+}
+
+// kiln.craftmenu (cm_build): Kiln's copy of a workshop's tabs (a subcategory added to a tab of the game's, a tab of its own) and a
+// station's own menus (own_publish's blocks, through OwnIo) lie in near memory, nested: each list is noted with the menu collection's
+// header, inside the configuration, so a view of the configuration reads every list of the menu the game shows
+void craft_menu_tree() {
+    std::printf("== crafting menu tree (views)\n");
+    auto& cm = fake::cm;
+    cm.workshops.point_to(&cm.workshop, 1);
+    cm.trees.point_to(&cm.tree, 1);
+    cm.tree.point_to(cm.tabs, 2);
+    for (int i = 0; i < 2; ++i) cm.tabs[i].sets.point_to(&cm.sets[i], 1), cm.sets[i].recipes.point_to(&cm.ids[i], 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&cm);
+    const auto view_reads = [&](uintptr_t header, size_t element) { return moved_lists::view_reads(cfg, sizeof cm, header, element); };
+    kc::cm_layout();  // once per process: the reflection's layout, then this configuration's (the fakes have no reflection of it)
+    struct Restore {
+        kc::CmLayout layout = kc::CL;  // the reflection's layout, put back for the tests after this one (craft_tabs reads its tree with it)
+        ~Restore() {
+            kc::CL = layout;
+            fake::cm_next = nullptr;
+            kc::g_cm_adds.clear(), kc::g_cm_trees.clear();
+            kc::g_cm_headers.clear(), kc::g_cm_groups.clear(), kc::g_cm_recipes.clear();
+        }
+    } restore;
+    fake::cm_next = fake::cm_arena;
+    kc::CL.ok = true;
+    kc::CL.max_groups = offsetof(fake::CmConfig, max_groups), kc::CL.max_sets = offsetof(fake::CmConfig, max_sets);
+    kc::CL.g_label = 0, kc::CL.g_id = 0x10, kc::CL.s_label = 0, kc::CL.s_id = 0x10;
+    kc::CL.gsize = sizeof(fake::CmConfig::Tab), kc::CL.ssize = sizeof(fake::CmConfig::Set);
+    kc::CmAdd sub{};
+    sub.workshop = cm.workshop, sub.tab = false, sub.tab_index = 0, sub.recipes = {801, 802};
+    kc::CmAdd tab{};
+    tab.workshop = cm.workshop, tab.tab = true, tab.tab_index = -1, tab.recipes = {901};
+    kc::g_cm_adds = {sub, tab};
+    {
+        const moved_lists::Recording moved;
+        kc::cm_build(cfg);
+        const auto tabs = kc::blob_at(reinterpret_cast<uintptr_t>(&cm.tree));
+        check(tabs.count == 3 && tabs.data >= reinterpret_cast<uintptr_t>(fake::cm_arena), "the workshop's tree points at Kiln's copy of its tabs");
+        check(view_reads(reinterpret_cast<uintptr_t>(&cm.tree), 0x38), "a view of the configuration reads Kiln's copy of the tabs");
+        uint32_t lists = 0, read = 0;
+        for (uint32_t t = 0; t < tabs.count; ++t) {
+            const uintptr_t sets_header = tabs.data + t * 0x38ull + 0x30;
+            const auto sets = kc::blob_at(sets_header);
+            ++lists, read += view_reads(sets_header, 0x28);
+            for (uint32_t k = 0; k < sets.count; ++k) ++lists, read += view_reads(sets.data + k * 0x28ull + 0x20, 4);
+        }
+        // tab 0: the game's subcategory (its list the game's, in the configuration) and Kiln's; tab 1 the game's; tab 2 Kiln's own
+        check(lists == 7 && read == lists, "... and every tab's subcategories and every subcategory's recipes, in Kiln's copies or the game's (" +
+                                               std::to_string(read) + " of " + std::to_string(lists) + ")");
+    }
+    // a station's own menu (own_publish through OwnIo): every block is anchored at the collection and noted with it
+    {
+        const moved_lists::Recording moved;
+        kc::OwnIo io;
+        void* block = io.alloc(cfg, 24);
+        check(block && moved_lists::in_block(cfg, reinterpret_cast<uintptr_t>(block), 24),
+              "a block a station's own menu takes is noted with the collection it is anchored at");
+    }
 }
 
 void crafted() {
@@ -545,6 +680,71 @@ void crafted() {
     // as the game's own recipes have it (Prop_Decoration_T2_Bucket: its id, 2, Equals, SimpleFlag, explicit player)
     check(id == 3289458456u && value == 2 && q[8] == 2 && q[9] == 3 && q[10] == 1, "{recipe id, 2, Equals, SimpleFlag, explicit}");
     check(!kc::crafted_query(q, 8, 1, &why) && !why.empty(), "a smaller KnowledgeQueryData than the reflection says is refused");
+}
+
+// Since 1.0: a recipe's "unlockedBy": what nc_define accepts and refuses, the requirement write_unlock puts into the recipe,
+// and that a pickup of several items stands on the first one's knowledge.
+void unlocked_by() {
+    std::printf("== unlockedBy\n");
+    const bool was_on = kc::N.on;
+    kc::N.on = true;
+    std::string report;
+    const auto recipe = [](const char* guid, const std::string& unlock) {
+        return std::string(R"({"guid":")") + guid + R"(","name":"unlock.)" + guid + R"(","station":"0xc4acc104",)" + unlock +
+               R"("inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    };
+    for (const char* bad : {R"("unlockedBy":"mods",)", R"("unlockedBy":"knowledge:npc:x",)", R"("unlockedBy":"start","unlock":"base",)"}) {
+        check(kc::nc_define(21, KILN_CONTENT_RECIPES, recipe("aaaaaaaa-1111-4222-8333-444444444444", bad), false, "test", &report) ==
+                      KILN_ERR_INVALID_ARGUMENT && report.find("unlockedBy") != std::string::npos,
+              "nc_define refuses " + std::string(bad) + " " + report);
+    }
+    check(kc::nc_define(21, KILN_CONTENT_RECIPES, recipe("bbbbbbbb-1111-4222-8333-444444444444", R"("unlockedBy":"knowledge:0x1234abcd",)"), false,
+                        "test", &report) == KILN_OK,
+          "an id is taken: " + report);
+    check(kc::nc_define(21, KILN_CONTENT_RECIPES, recipe("cccccccc-1111-4222-8333-444444444444", R"("unlockedBy":"pickup:Material_T1_Stone,Material_T1_Wood_Logs",)"),
+                        false, "test", &report) == KILN_OK,
+          "a pickup of one of two items: " + report);
+
+    kc::WorldState ws;
+    ws.names_built = true;
+    const auto item = [&](const char* name, uint32_t id) {
+        kc::NameRec r{};
+        r.id = id;
+        r.info = 1;
+        ws.names.emplace(name, r);
+    };
+    item("material_t1_wood_logs", 0x11110001u);
+    item("material_t1_stone", 0x11110002u);
+    kc::Def d;
+    d.kind = KILN_CONTENT_RECIPES;
+    uint8_t q[12];
+    std::string why;
+    const auto asks = [&](uint32_t id, uint32_t value, uint8_t op, uint8_t type, uint8_t mine) {
+        uint32_t got_id = 0, got_value = 0;
+        std::memcpy(&got_id, q, 4);
+        std::memcpy(&got_value, q + 4, 4);
+        return got_id == id && got_value == value && q[8] == op && q[9] == type && q[10] == mine;
+    };
+    const auto written = [&](kc::recipe_unlock::Spec::Kind kind) {
+        std::memset(q, 0xAA, sizeof q);
+        why.clear();
+        d.unlocked_by.kind = kind;
+        return kc::write_unlock(d, ws, q, sizeof q, &why);
+    };
+    check(written(kc::recipe_unlock::Spec::Kind::None) && q[0] == 0xAA, "no unlockedBy: the requirement as it was");
+    check(written(kc::recipe_unlock::Spec::Kind::Start) && asks(0x11110001u, 0xFFFFFFFFu, 1, 2, 0), "start: a count below the maximum of the wood logs' knowledge: " + why);
+    d.unlock_knowledge = 0x1234abcdu;
+    check(written(kc::recipe_unlock::Spec::Kind::Knowledge) && asks(0x1234abcdu, 0, 0, 2, 0), "knowledge: set");
+    d.unlocked_by.items = {"Material_T1_Stone", "Material_T1_Wood_Logs"};
+    check(written(kc::recipe_unlock::Spec::Kind::Pickup) && asks(0x11110002u, 1, 2, 3, 1) &&
+              d.unlock_items == (std::vector<uint32_t>{0x11110002u, 0x11110001u}),
+          "pickup: the first item's Pickup flag, the others remembered: " + why);
+    d.unlocked_by.items = {"Nope"};
+    check(!written(kc::recipe_unlock::Spec::Kind::Pickup) && why.find("Nope") != std::string::npos, "an item no world has: " + why);
+    std::memset(q, 0, sizeof q);
+    d.unlocked_by.kind = kc::recipe_unlock::Spec::Kind::Start;
+    check(!kc::write_unlock(d, ws, q, 8, &why), "a smaller KnowledgeQueryData than the reflection says is refused");
+    kc::N.on = was_on;
 }
 
 // Since 0.2.0-dev.32.3: the recipes a mod registered are written down for kiln.knowledge's boot build (recipe_knowledge.h), so
@@ -1441,6 +1641,205 @@ void own_trees_far_apart() {
           "a tree's rows reach each other");
 }
 
+// Villager own workshops (1.0): WorkshopResource.isNpc, workshopNameTag, stationItem fallback, two mods, and reload updates.
+void npc_workshop_registry() {
+    std::printf("== npc workshops (wr_add & parse_def)\n");
+    // Reset WR layout cache and set up a synthetic WorkshopRegistry containing Fisher (0xc4acc104).
+    kc::WR = {};
+    constexpr uint32_t kFisher = 0xc4acc104u;
+    constexpr uint64_t kCap = 16;
+    uint8_t reg[0x200] = {};
+    uint64_t bits[1] = {};
+    uint32_t keys[kCap] = {};
+    alignas(8) uint8_t values[kCap * 0x38] = {};
+    const uint64_t fisher_slot = kFisher & (kCap - 1);
+    bits[0] |= 1ull << fisher_slot;
+    keys[fisher_slot] = kFisher;
+    uint8_t* fval = values + fisher_slot * 0x38;
+    fval[0] = 1;  // isNpc
+    fval[1] = 0;  // ignoreInJournalUi
+    std::memcpy(fval + 0x14, &kFisher, 4);
+    const uint32_t fisher_name = 0x11111111u;
+    std::memcpy(fval + 0x18, &fisher_name, 4);
+    map_header(reg + kc::kWrMap, bits, keys, values, kCap, 1);
+
+    const uint32_t was_rows = fake::recipe_rows;
+    fake::recipe_rows = 1;
+    fake::workshop_reg = reinterpret_cast<uintptr_t>(reg);
+
+    kc::WorldState ws{};
+    ws.names_built = true;
+    // Fake summon item for Baker (with ItemInfo.name GUID at offset L.i_name = 0x48 -> FNV-1a).
+    const int64_t was_i_name = kc::L.i_name;
+    kc::L.i_name = 0x48;
+    uint8_t baker_item_info[0x80] = {};
+    const uint8_t baker_name_guid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    std::memcpy(baker_item_info + kc::L.i_name, baker_name_guid, 16);
+    kc::NameRec baker_item{};
+    baker_item.id = 0xaa11bb22u;
+    std::memset(baker_item.guid, 0x5a, 16);
+    baker_item.info = reinterpret_cast<uintptr_t>(baker_item_info);
+    ws.names["bakery.baker.tool"] = baker_item;
+
+    // 1. Mod A villager workshop with npcWorkshop = true and explicit workshopNameTag.
+    kc::Def d1{};
+    d1.station = "workshop:11111111-2222-4333-8444-555555555555";
+    d1.menu_workshop = kFisher;
+    d1.station_item = "bakery.baker.tool";
+    d1.npc_workshop = true;
+    d1.workshop_name_tag = 0x77778888u;
+    uint8_t g1[16];
+    kc::guid_parse("11111111-2222-4333-8444-555555555555", g1);
+    const uint32_t wid1 = kc::fnv1a(g1, 16);
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid1, d1);
+
+    // 2. Mod B villager workshop (second mod) without explicit workshopNameTag -> falls back to station_item's name tag, still isNpc = 1.
+    kc::Def d2{};
+    d2.station = "workshop:22222222-3333-4444-8555-666666666666";
+    d2.menu_workshop = kFisher;
+    d2.station_item = "bakery.baker.tool";
+    d2.npc_workshop = true;
+    uint8_t g2[16];
+    kc::guid_parse("22222222-3333-4444-8555-666666666666", g2);
+    const uint32_t wid2 = kc::fnv1a(g2, 16);
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid2, d2);
+
+    // 3. Plain station workshop: isNpc = 0.
+    kc::Def d3{};
+    d3.station = "workshop:33333333-4444-4555-8666-777777777777";
+    d3.menu_workshop = kFisher;
+    d3.npc_workshop = false;
+    uint8_t g3[16];
+    kc::guid_parse("33333333-4444-4555-8666-777777777777", g3);
+    const uint32_t wid3 = kc::fnv1a(g3, 16);
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid3, d3);
+
+    auto find_rec = [&](uint32_t wid) -> const uint8_t* {
+        for (uint64_t i = 0; i < kCap; ++i)
+            if (((bits[0] >> i) & 1) && keys[i] == wid) return values + i * 0x38;
+        return nullptr;
+    };
+    auto rd32 = [](const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; };
+
+    const uint8_t* r1 = find_rec(wid1);
+    const uint8_t* r2 = find_rec(wid2);
+    const uint8_t* r3 = find_rec(wid3);
+    check(r1 && r1[0] == 1 && r1[1] == 1 && rd32(r1 + 0x14) == wid1 && rd32(r1 + 0x18) == 0x77778888u &&
+              rd32(r1 + 0x1c) == baker_item.id && !std::memcmp(r1 + 0x20, baker_item.guid, 16),
+          "NPC workshop sets isNpc=1, ignoreInJournalUi=1, explicit workshopNameTag, and summon item ref");
+    check(r2 && r2[0] == 1 && r2[1] == 1 && rd32(r2 + 0x18) == kc::fnv1a(baker_name_guid, 16) && rd32(r2 + 0x1c) == baker_item.id,
+          "second mod's NPC workshop gets its own slot and falls back to stationItem name tag");
+    check(r3 && r3[0] == 0 && r3[1] == 1 && rd32(r3 + 0x18) == fisher_name, "station workshop keeps isNpc=0");
+
+    // 4. Reload update: Mod A updates its workshopNameTag in place without adding a duplicate slot.
+    uint32_t count_before = 0;
+    std::memcpy(&count_before, reg + kc::kWrMap + kc::E.hm_count, 4);
+    d1.workshop_name_tag = 0x9999aaaau;
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid1, d1);
+    uint32_t count_after = 0;
+    std::memcpy(&count_after, reg + kc::kWrMap + kc::E.hm_count, 4);
+    check(count_after == count_before && rd32(r1 + 0x18) == 0x9999aaaau && r1[0] == 1,
+          "reload updates mod-owned workshop metadata in place without growing the registry");
+
+    // 4b. Reload changing stationItem updates item, itemRef, and fallback name tag in place (for a workshop without explicit workshopNameTag).
+    uint8_t tool_v2_info[0x80] = {};
+    const uint8_t tool_v2_name[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+    std::memcpy(tool_v2_info + kc::L.i_name, tool_v2_name, 16);
+    kc::NameRec tool_v2{};
+    tool_v2.id = 0xcc33dd44u;
+    std::memset(tool_v2.guid, 0x7c, 16);
+    tool_v2.info = reinterpret_cast<uintptr_t>(tool_v2_info);
+    ws.names["bakery.baker.tool.v2"] = tool_v2;
+    d2.station_item = "bakery.baker.tool.v2";
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid2, d2);
+    std::memcpy(&count_after, reg + kc::kWrMap + kc::E.hm_count, 4);
+    check(count_after == count_before && rd32(r2 + 0x1c) == tool_v2.id && !std::memcmp(r2 + 0x20, tool_v2.guid, 16) &&
+              rd32(r2 + 0x18) == kc::fnv1a(tool_v2_name, 16) && r2[0] == 1,
+          "reload changing stationItem updates item, itemRef, and fallback name in place");
+
+    // 4c. Late WorkshopRegistry load: a call before the registry has entries does not block a later retry.
+    kc::Def d4{};
+    d4.station = "workshop:77777777-8888-4999-8aaa-bbbbbbbbbbbb";
+    d4.menu_workshop = kFisher;
+    d4.station_item = "bakery.baker.tool";
+    d4.npc_workshop = true;
+    d4.workshop_name_tag = 0x42424242u;
+    uint8_t g4[16];
+    kc::guid_parse("77777777-8888-4999-8aaa-bbbbbbbbbbbb", g4);
+    const uint32_t wid4 = kc::fnv1a(g4, 16);
+    fake::workshop_reg = 0;
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid4, d4);
+    check(!ws.wr_slots.count(wid4), "wr_add before WorkshopRegistry is ready does not cache a missing slot");
+    fake::workshop_reg = reinterpret_cast<uintptr_t>(reg);
+    kc::wr_add(ws, KILN_WORLD_CLIENT, 1, wid4, d4);
+    const uint8_t* r4 = find_rec(wid4);
+    check(r4 && r4[0] == 1 && rd32(r4 + 0x18) == 0x42424242u, "wr_add succeeds once WorkshopRegistry is ready");
+
+    // Vanilla Fisher record untouched.
+    check(rd32(fval + 0x18) == fisher_name && fval[0] == 1 && fval[1] == 0, "vanilla Fisher workshop record untouched");
+
+    // 5. parse_def validation of npcWorkshop & workshopNameTag (valid with workshop:<guid>, refused without).
+    const bool was_on = kc::N.on;
+    kc::N.on = true;
+    std::string report;
+    const std::string ok_json = R"({"guid":"44444444-5555-4666-8777-888888888888","name":"test.npc_ws_recipe","station":"workshop:11111111-2222-4333-8444-555555555555","menu":"0xc4acc104","npcWorkshop":true,"workshopNameTag":"0x12345678","inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    check(kc::nc_define(11, KILN_CONTENT_RECIPES, ok_json, false, "test", &report) == KILN_OK,
+          "nc_define accepts npcWorkshop and workshopNameTag with workshop:<guid>: " + report);
+    const std::string ok_json_b = R"({"guid":"88888888-9999-4aaa-8bbb-cccccccccccc","name":"test.npc_ws_recipe_b","station":"workshop:22222222-3333-4444-8555-666666666666","menu":"0xc4acc104","npcWorkshop":true,"inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    check(kc::nc_define(12, KILN_CONTENT_RECIPES, ok_json_b, false, "test", &report) == KILN_OK,
+          "second mod defines its own NPC workshop recipe: " + report);
+    const std::string bad_npc = R"({"guid":"55555555-6666-4777-8888-999999999999","name":"test.bad_npc_ws","station":"0xc4acc104","npcWorkshop":true,"inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    check(kc::nc_define(11, KILN_CONTENT_RECIPES, bad_npc, false, "test", &report) == KILN_ERR_INVALID_ARGUMENT &&
+              report.find("npcWorkshop") != std::string::npos,
+          "nc_define refuses npcWorkshop without workshop:<guid>: " + report);
+    const std::string bad_tag = R"({"guid":"66666666-7777-4888-8999-aaaaaaaaaaaa","name":"test.bad_ws_tag","station":"workshop:11111111-2222-4333-8444-555555555555","workshopNameTag":"0x0","inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    check(kc::nc_define(11, KILN_CONTENT_RECIPES, bad_tag, false, "test", &report) == KILN_ERR_INVALID_ARGUMENT &&
+              report.find("workshopNameTag") != std::string::npos,
+          "nc_define refuses zero workshopNameTag: " + report);
+
+    // 6. Mod A unloaded while its crafting menu is open: shown_workshop must NOT fall back to Fisher (0xc4acc104)
+    // for an orphaned workshop, while Mod B's live workshop stays unaffected; reloading Mod A restores it.
+    fake::Craft c{};
+    c.ws[0] = kFisher;
+    c.workshops.point_to(c.ws, 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&c);
+    uintptr_t app = reinterpret_cast<uintptr_t>(&cfg);
+    const uintptr_t was_ui_app = kc::N.ui_app;
+    const bool was_menu = kc::N.menu;
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    kc::N.menu = true;
+
+    check(static_cast<uint32_t>(kc::shown_workshop(static_cast<int32_t>(wid1), false)) == kFisher,
+          "live Mod A workshop falls back to its menu workshop before own_build publishes it");
+    check(static_cast<uint32_t>(kc::shown_workshop(static_cast<int32_t>(wid2), false)) == kFisher,
+          "live Mod B workshop falls back to its menu workshop before own_build publishes it");
+
+    uint8_t rguid1[16];
+    kc::guid_parse("44444444-5555-4666-8777-888888888888", rguid1);
+    {
+        std::lock_guard lock(kc::store_mutex());
+        if (kc::DefPtr p = kc::find_def(KILN_CONTENT_RECIPES, rguid1)) p->orphan = true;
+    }
+    check(static_cast<uint32_t>(kc::shown_workshop(static_cast<int32_t>(wid1), false)) == wid1,
+          "unloaded Mod A workshop open in UI does not leak Fisher's menu via shown_workshop");
+    check(static_cast<uint32_t>(kc::shown_workshop(static_cast<int32_t>(wid2), false)) == kFisher,
+          "Mod B stays unaffected while Mod A is unloaded");
+
+    // Reload Mod A: re-defining adopts the orphaned definition and restores live lookup.
+    check(kc::nc_define(11, KILN_CONTENT_RECIPES, ok_json, false, "test", &report) == KILN_OK,
+          "Mod A reloads its NPC workshop recipe: " + report);
+    check(static_cast<uint32_t>(kc::shown_workshop(static_cast<int32_t>(wid1), false)) == kFisher,
+          "reloaded Mod A workshop is live again");
+
+    kc::N.ui_app = was_ui_app;
+    kc::N.menu = was_menu;
+    kc::N.on = was_on;
+
+    kc::L.i_name = was_i_name;
+    fake::workshop_reg = 0;
+    fake::recipe_rows = was_rows;
+}
+
 // A mod's own workshop (a recipe's "station": "workshop:<guid>" with "menu"): its open menu shows the lists of the workshop it
 // names, but not any more once its mod is unloaded, while another mod's stays as it is.
 void own_workshop_unloaded() {
@@ -1492,15 +1891,18 @@ void own_workshop_unloaded() {
 int main() {
     menu_groups();
     crafted();
+    unlocked_by();
     recipe_record();
     recipe_record_robust();
     item_record();
     menu_order();
+    craft_menu_tree();
     craft_tabs();
     craft_tabs_station();
     recipe_lists();
     craft_tabs_far_apart();
     own_trees_far_apart();
+    npc_workshop_registry();
     own_workshop_unloaded();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;

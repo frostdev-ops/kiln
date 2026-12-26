@@ -911,6 +911,133 @@ void recipe_records() {
     }
 }
 
+void npc_blocks_own_workshop_and_preview_model() {
+    namespace qb = kiln::qb;
+    std::printf("-- npcs_from_blocks: ownWorkshop, workshop, profession and previewModel\n");
+    const std::string guid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const qb::ojson doc = qb::ojson::parse(R"({
+        "npcs": {
+            "baker": {
+                "name": "Bram",
+                "body": "fisher",
+                "roster": {
+                    "ownWorkshop": true,
+                    "profession": {"en": "Baker", "de": "Bäcker"},
+                    "previewModel": "models/baker_preview.glb"
+                }
+            },
+            "smith": {
+                "name": "Orin",
+                "body": "fisher",
+                "roster": {
+                    "workshop": "0x8dca2c49",
+                    "profession": "Forgehand",
+                    "previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"
+                }
+            },
+            "guided": {
+                "name": "Nora",
+                "body": "fisher",
+                "roster": {
+                    "ownWorkshop": true,
+                    "previewModel": ")" + guid + R"("
+                }
+            },
+            "plain": {
+                "name": "Toby",
+                "body": "fisher",
+                "roster": {
+                    "previewModel": "item:Prop_Crate.iconModel"
+                }
+            }
+        }
+    })");
+    const qb::ojson out = npcs_from_blocks("village", {doc});
+    const std::string want_baker_ws = "workshop:" + qb::guid_text(qb::derive_guid("village", "npc-workshop", "baker"));
+    const std::string want_model_guid = qb::guid_text(qb::derive_guid("village", "model", "models/baker_preview"));
+    CHECK(out["baker"]["roster"]["workshop"] == want_baker_ws);
+    CHECK(out["baker"]["roster"]["workshopLabel"]["en"] == "Baker");
+    CHECK(out["baker"]["roster"]["workshopLabel"]["de"] == "Bäcker");
+    CHECK(out["baker"]["roster"]["summonItem"]["refs"]["equipment.cursorModel"] == want_model_guid);
+    CHECK(out["baker"]["roster"]["summonItem"]["refs"]["equipment.cursorSkinnedModel"] == "none");
+
+    CHECK(out["smith"]["roster"]["workshop"] == "0x8dca2c49");
+    CHECK(out["smith"]["roster"]["workshopLabel"] == "Forgehand");
+    CHECK(out["smith"]["roster"]["summonItem"]["refs"]["equipment.cursorModel"] == "item:NPC_Townsfolk_Male_Villager_01_Blacksmith");
+    CHECK(out["smith"]["roster"]["summonItem"]["refs"]["equipment.cursorSkinnedModel"] == "item:NPC_Townsfolk_Male_Villager_01_Blacksmith");
+
+    CHECK(out["guided"]["roster"]["workshop"] == "workshop:" + qb::guid_text(qb::derive_guid("village", "npc-workshop", "guided")));
+    CHECK(!out["guided"]["roster"].contains("workshopLabel"));
+    CHECK(out["guided"]["roster"]["summonItem"]["refs"]["equipment.cursorModel"] == guid);
+    CHECK(out["guided"]["roster"]["summonItem"]["refs"]["equipment.cursorSkinnedModel"] == "none");
+
+    CHECK(out["plain"]["roster"]["workshop"] == "0xc4acc104");
+    CHECK(out["plain"]["roster"]["summonItem"]["refs"]["equipment.cursorModel"] == "item:Prop_Crate.iconModel");
+    CHECK(out["plain"]["roster"]["summonItem"]["refs"]["equipment.cursorSkinnedModel"] == "none");
+
+    // Parity with Kiln.Blocks ResolvePreviewModel and conflict checks, plus legacy byte-for-byte shape.
+    const qb::ojson edge = qb::ojson::parse(R"({
+        "npcs": {
+            "legacy": { "name": "OldFisher", "body": "fisher", "roster": {} },
+            "upper_guid": { "name": "Upper", "body": "fisher", "roster": { "previewModel": "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE" } },
+            "trimmed_item": { "name": "Trimmed", "body": "fisher", "roster": { "previewModel": "item:  Prop_Crate  " } },
+            "nil_guid": { "name": "Nil", "body": "fisher", "roster": { "previewModel": "00000000-0000-0000-0000-000000000000" } },
+            "blank_item": { "name": "Blank", "body": "fisher", "roster": { "previewModel": "item:   " } },
+            "escape_glb": { "name": "Esc", "body": "fisher", "roster": { "previewModel": "../escape.glb" } },
+            "rooted_glb": { "name": "Root", "body": "fisher", "roster": { "previewModel": "/abs/model.glb" } },
+            "win_abs_glb": { "name": "WinAbs", "body": "fisher", "roster": { "previewModel": "C:\\abs\\model.glb" } },
+            "conflict": { "name": "Bad", "body": "fisher", "roster": { "ownWorkshop": true, "workshop": "0x8dca2c49" } }
+        }
+    })");
+    const qb::ojson eout = npcs_from_blocks("village", {edge});
+    CHECK(eout["legacy"]["roster"]["workshop"] == "0xc4acc104");
+    CHECK(!eout["legacy"]["roster"].contains("workshopLabel"));
+    CHECK(eout["legacy"]["roster"]["summonItem"]["refs"].size() == 1 &&
+          eout["legacy"]["roster"]["summonItem"]["refs"].contains("equipment.placedEntity"));
+
+    CHECK(eout["upper_guid"]["roster"]["summonItem"]["refs"]["equipment.cursorModel"] == guid);
+    CHECK(eout["upper_guid"]["roster"]["summonItem"]["refs"]["equipment.cursorSkinnedModel"] == "none");
+
+    CHECK(eout["trimmed_item"]["roster"]["summonItem"]["refs"]["equipment.cursorModel"] == "item:Prop_Crate");
+    CHECK(eout["trimmed_item"]["roster"]["summonItem"]["refs"]["equipment.cursorSkinnedModel"] == "item:Prop_Crate");
+
+    for (const char* bad_npc : {"nil_guid", "blank_item", "escape_glb", "rooted_glb", "win_abs_glb"}) {
+        const auto& refs = eout[bad_npc]["roster"]["summonItem"]["refs"];
+        CHECK(!refs.contains("equipment.cursorModel") && !refs.contains("equipment.cursorSkinnedModel"));
+    }
+    CHECK(!eout.contains("conflict"));
+}
+
+// A guide page's "itemIcon" by a block's name is the item Kiln.Blocks makes of that block, whichever kind makes one.
+void guide_item_icons_are_the_blocks_items() {
+    namespace qb = kiln::qb;
+    std::printf("-- guide pages: itemIcon by block name\n");
+    const qb::ojson doc = qb::ojson::parse(R"({
+        "items": {"gem": {}, "renamed": {"was": "old"}, "kept": {"identity": {"legacy": "11111111-2222-4333-8444-555555555555"}},
+                  "numbered": {"identity": {"legacyId": 305419896}}, "hexed": {"identity": {"legacyId": "0x1234abcd"}}},
+        "hair": {"braid": {}}, "statuses": {"chill": {}},
+        "guides": {"g": {"title": "G", "pages": [
+            {"id": "0", "itemIcon": "gem"}, {"id": "1", "itemIcon": "renamed"}, {"id": "2", "itemIcon": "kept"}, {"id": "3", "itemIcon": "numbered"},
+            {"id": "4", "itemIcon": "hexed"}, {"id": "5", "itemIcon": "braid"}, {"id": "6", "itemIcon": "my-mod:renamed"}, {"id": "7", "itemIcon": "other:gem"},
+            {"id": "8", "itemIcon": "chill"}, {"id": "9", "itemIcon": "0x11223344"}, {"id": "10"}, 7]}, "odd": 3, "bare": {"title": "B"}}})");
+    std::map<std::string, std::string> items;
+    item_blocks_of(doc, &items);
+    qb::ojson out = doc;
+    guide_item_icons("my-mod", items, &out);
+    const char* want[] = {"item:gem", "item:old", "11111111-2222-4333-8444-555555555555", "0x12345678", "0x1234abcd",
+                          "item:braid", "item:old", "other:gem", "chill", "0x11223344"};
+    const auto& pages = out["guides"]["g"]["pages"];
+    for (size_t i = 0; i < std::size(want); ++i) {
+        if (pages[i]["itemIcon"] != want[i]) std::printf("page %zu: %s\n", i, pages[i]["itemIcon"].dump().c_str());
+        CHECK(pages[i]["itemIcon"] == want[i]);
+    }
+    CHECK(!pages[10].contains("itemIcon") && pages[11] == 7);
+    qb::ojson none = qb::ojson::parse(R"({"format": 1, "quests": {}})");
+    guide_item_icons("my-mod", items, &none);
+    CHECK(none.size() == 2);
+}
+
+
 // A boot generation's log line counts what it names: the mods with quests or NPCs of their own, from their files or their OnBoot
 // (a mod with only Kiln's recipe record is in the plan and has none). With none there is nothing to say.
 void boot_prepared_line() {
@@ -959,6 +1086,8 @@ int main(int argc, char** argv) {
     boot_prepared_line();
     texts();
     recipe_records();
+    npc_blocks_own_workshop_and_preview_model();
+    guide_item_icons_are_the_blocks_items();
     std::error_code ec;
     fs::remove_all(t_root, ec);
     std::printf("NATIVE PACK TESTS %d checks, %d FAIL\n", g_checks, g_failures);

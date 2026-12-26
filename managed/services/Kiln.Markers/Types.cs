@@ -146,6 +146,21 @@ public sealed partial record MarkerSpec(string Id, WorldPosition Position, strin
 
     /// <summary>The world glyph, or null for the legacy diamond. Since mod API 0.2.47.</summary>
     public MarkerShape? Shape { get; init; }
+
+    /// <summary>A multiplier on the drawn size of this marker's glyph and text on Kiln's compass strip and in the world,
+    /// or null for 1 (normal size). Values of 0, negative or NaN log a warning and fall back to 1; values below 0.1 or
+    /// above 8 (including infinity) log a warning and clamp into [0.1, 8]. Multiplies on top of
+    /// <see cref="Markers.Compass.Scale"/> on the compass strip. Does not change native map icons. Since 1.0 (kiln#427).</summary>
+    public float? Scale { get; init; }
+
+    /// <summary>The size of this marker's icon on the game's map, as a multiple of the size the game draws that icon
+    /// (0.5 = half), or null for the game's size. Read each time the marker is set, so setting it again changes it at
+    /// once. Any positive number is used as given (far from 1 logs a warning: untried); 0, negative, NaN and infinity
+    /// log a warning and use 1. The icon's hover and click area keep the game's size. It needs the capability
+    /// <c>markers.map_pin_size</c> on the player who sees the map; without it the icon keeps the game's size. The
+    /// compass and world sizes are <see cref="Scale"/>; the player's own pins are <c>Kiln.Map</c>'s
+    /// <c>MapPinSize</c>. Since 1.0 (kiln#330).</summary>
+    public float? MapScale { get; init; }
 }
 
 /// <summary>What became of a marker request, by Kiln's error rule: a bad argument throws <see cref="ArgumentException"/>, a

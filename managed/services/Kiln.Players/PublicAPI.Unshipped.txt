@@ -1,1 +1,74 @@
 #nullable enable
+[KILNX001]static Kiln.LabBots.JoinKeepingSaves(string! name, bool savedCharacter = false, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int
+Kiln.Player.HoldActionsWith(Kiln.PlayerActions actions, Kiln.PlayerActionHoldOptions? options = null) -> Kiln.PlayerActionHold!
+Kiln.PlayerActionHold.Actions.get -> Kiln.PlayerActions
+Kiln.PlayerActionHold.InProgress.get -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress.Cut = 1 -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress.LetFinish = 0 -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldOptions
+Kiln.PlayerActionHoldOptions.<Clone>$() -> Kiln.PlayerActionHoldOptions!
+Kiln.PlayerActionHoldOptions.Equals(Kiln.PlayerActionHoldOptions? other) -> bool
+Kiln.PlayerActionHoldOptions.InProgress.get -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldOptions.InProgress.init -> void
+Kiln.PlayerActionHoldOptions.PlayerActionHoldOptions() -> void
+Kiln.PlayerActions.All = Kiln.PlayerActions.Movement | Kiln.PlayerActions.Glider | Kiln.PlayerActions.Dodge | Kiln.PlayerActions.Building | Kiln.PlayerActions.Attack | Kiln.PlayerActions.Cast | Kiln.PlayerActions.Block | Kiln.PlayerActions.UseItem -> Kiln.PlayerActions
+Kiln.PlayerActions.Attack = 16 -> Kiln.PlayerActions
+Kiln.PlayerActions.Block = 64 -> Kiln.PlayerActions
+Kiln.PlayerActions.Cast = 32 -> Kiln.PlayerActions
+Kiln.PlayerActions.UseItem = 128 -> Kiln.PlayerActions
+override Kiln.PlayerActionHoldOptions.Equals(object? obj) -> bool
+override Kiln.PlayerActionHoldOptions.GetHashCode() -> int
+override Kiln.PlayerActionHoldOptions.ToString() -> string!
+static Kiln.PlayerActionHoldOptions.operator !=(Kiln.PlayerActionHoldOptions? left, Kiln.PlayerActionHoldOptions? right) -> bool
+static Kiln.PlayerActionHoldOptions.operator ==(Kiln.PlayerActionHoldOptions? left, Kiln.PlayerActionHoldOptions? right) -> bool
+Kiln.PlayerAutoCollect
+Kiln.PlayerAutoCollect.Deconstruct(out bool On, out bool Held) -> void
+Kiln.PlayerAutoCollect.DisplayName.get -> string!
+Kiln.PlayerAutoCollect.Equals(Kiln.PlayerAutoCollect other) -> bool
+Kiln.PlayerAutoCollect.Held.get -> bool
+Kiln.PlayerAutoCollect.Held.init -> void
+Kiln.PlayerAutoCollect.On.get -> bool
+Kiln.PlayerAutoCollect.On.init -> void
+Kiln.PlayerAutoCollect.PlayerAutoCollect() -> void
+Kiln.PlayerAutoCollect.PlayerAutoCollect(bool On, bool Held) -> void
+override Kiln.PlayerAutoCollect.GetHashCode() -> int
+static Kiln.PlayerAutoCollect.operator !=(Kiln.PlayerAutoCollect left, Kiln.PlayerAutoCollect right) -> bool
+static Kiln.PlayerAutoCollect.operator ==(Kiln.PlayerAutoCollect left, Kiln.PlayerAutoCollect right) -> bool
+static Kiln.PlayerStates.AutoCollectOf(Kiln.EntityId player) -> Kiln.PlayerAutoCollect?
+static Kiln.PlayerStates.ReleaseAutoCollect(Kiln.EntityId player) -> bool
+static Kiln.PlayerStates.SetAutoCollect(Kiln.EntityId player, bool on) -> bool
+~override Kiln.PlayerAutoCollect.Equals(object obj) -> bool
+~override Kiln.PlayerAutoCollect.ToString() -> string
+Kiln.BodyFooting
+Kiln.BodyFooting.InAir = 2 -> Kiln.BodyFooting
+Kiln.BodyFooting.Standing = 1 -> Kiln.BodyFooting
+Kiln.BodyFooting.Swimming = 3 -> Kiln.BodyFooting
+Kiln.BodyFooting.Unknown = 0 -> Kiln.BodyFooting
+Kiln.Player.EndUpdraft() -> bool
+Kiln.Player.InUpdraft.get -> bool
+static Kiln.PlayerStates.EndUpdraft(Kiln.EntityId player) -> bool
+static Kiln.PlayerStates.InUpdraft(Kiln.EntityId player) -> bool
+Kiln.SendRange
+Kiln.SendRange.SendRange() -> void
+Kiln.SendRange.SendRange(float Factor, bool Resending, float NearMetres, float FarMetres) -> void
+Kiln.SendRange.Factor.get -> float
+Kiln.SendRange.Factor.init -> void
+Kiln.SendRange.Resending.get -> bool
+Kiln.SendRange.Resending.init -> void
+Kiln.SendRange.Cut.get -> bool
+Kiln.SendRange.NearMetres.get -> float
+Kiln.SendRange.NearMetres.init -> void
+Kiln.SendRange.FarMetres.get -> float
+Kiln.SendRange.FarMetres.init -> void
+Kiln.SendRange.Deconstruct(out float Factor, out bool Resending, out float NearMetres, out float FarMetres) -> void
+Kiln.SendRange.Equals(Kiln.SendRange other) -> bool
+~override Kiln.SendRange.Equals(object obj) -> bool
+override Kiln.SendRange.GetHashCode() -> int
+~override Kiln.SendRange.ToString() -> string
+static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> bool
+static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
+static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool
+static Kiln.Players.SendRangeOf(Kiln.EntityId player) -> Kiln.SendRange?
+Kiln.PlayerInputButtons.SecondaryButton = 32 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputFields.SecondaryButton = 32 -> Kiln.PlayerInputFields

@@ -382,6 +382,12 @@
     "native/services/content/store.cpp#set_field": [
       "KilnResult set_field"
     ],
+    "native/services/content/template_flags.cpp": [
+      "auto& rs = runtime_state"
+    ],
+    "native/services/content/template_flags.h#Manager::sync_world": [
+      "size_t sync_world(uintptr_t"
+    ],
     "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers": [
       "def qualified_consumers"
     ],
@@ -491,6 +497,9 @@
     "sigdb/symbols/client.d/fog-live.json#render.fog_live": [
       "\"render.fog_live\": {"
     ],
+    "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry": [
+      "\"pattern\": \"48 69 4B"
+    ],
     "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1": [
       "\"@gamedata/RegisterTemplateInfo.span1\":"
     ],
@@ -505,6 +514,9 @@
     ],
     "sigdb/symbols/client.d/gamedata.json#gamedata.template_table_layout": [
       "\"gamedata.template_table_layout"
+    ],
+    "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry": [
+      "\"pattern\": \"48 69 4B"
     ],
     "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.span1": [
       "\"@gamedata/RegisterTemplateInfo.span1\":"

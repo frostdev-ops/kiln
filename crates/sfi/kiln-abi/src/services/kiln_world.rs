@@ -104,6 +104,7 @@ pub const KILN_PROGRAM_PINNED: i32 = 1024;
 pub const KILN_PROGRAM_REFUSED: i32 = 2;
 pub const KILN_PROGRAM_SKIPPED: i32 = 4;
 pub const KILN_PROGRAM_SYSTEM: i32 = 4;
+pub const KILN_PROGRAM_WORLD_SLOTS: i32 = 65536;
 pub const KILN_SLOT_EVENT_IN: i32 = 7;
 pub const KILN_SLOT_EVENT_OUT: i32 = 8;
 pub const KILN_SLOT_OTHER_READ: i32 = 5;
@@ -117,10 +118,13 @@ pub const KILN_TELEPORT_CHECKPOINT: i32 = 4;
 pub const KILN_TELEPORT_FACE_YAW: i32 = 2;
 pub const KILN_TELEPORT_FAILED: i32 = 0;
 pub const KILN_TELEPORT_FIND_GROUND: i32 = 1;
+pub const KILN_TELEPORT_LAND_ANYWAY: i32 = 16;
 pub const KILN_TELEPORT_MOVED: i32 = 1;
+pub const KILN_TELEPORT_NOT_LOADED: i32 = 8;
 pub const KILN_TELEPORT_OFF_TARGET: i32 = 1;
 pub const KILN_TELEPORT_RAW_TARGET: i32 = 2;
 pub const KILN_TELEPORT_TIMED_OUT: i32 = 4;
+pub const KILN_TELEPORT_WAIT_FOR_GROUND: i32 = 8;
 pub const KILN_WORLD_CAP_BIND_PROGRAM: i32 = 4;
 pub const KILN_WORLD_CAP_ECS_READ: i32 = 16;
 pub const KILN_WORLD_CAP_ECS_WRITE: i32 = 32;
@@ -128,6 +132,7 @@ pub const KILN_WORLD_CAP_MULTI_EVENTS: i32 = 2;
 pub const KILN_WORLD_CAP_NAMED_READ: i32 = 64;
 pub const KILN_WORLD_CAP_NAMED_WRITE: i32 = 128;
 pub const KILN_WORLD_CAP_TRACKED_WRITES: i32 = 8;
+pub const KILN_WORLD_CAP_WORLD_SLOTS: i32 = 256;
 pub const KILN_WORLD_CAP_WRITE_OTHER: i32 = 1;
 pub const KILN_WORLD_ERR_CHANGED: i32 = 100;
 pub const KILN_WORLD_INFO_NOT_READY: i32 = 128;
@@ -259,7 +264,7 @@ pub struct KilnTeleportRequest {
     pub yaw_deg: f32,
     pub spawn_point: KilnEntity,
     pub flags: u32,
-    pub reserved: u32,
+    pub wait_ms: u32,
     pub callback: KilnTeleportFn,
     pub user: *mut core::ffi::c_void,
 }

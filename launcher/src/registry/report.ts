@@ -57,7 +57,8 @@ export interface RegistryGate {
 }
 export interface RegistryDeclared { text: string; refused: string[] }
 export interface RegistryAsset { text: string; layers: string[] }
-export interface RegistryGameFunctionConflict { id: string; name: string; kind: string; winner: string; losers: string[] }
+// winner "": nobody won, the losers were refused (kind "call": a wrapper on a named call), and reason says why
+export interface RegistryGameFunctionConflict { id: string; name: string; kind: string; winner: string; losers: string[]; reason: string }
 export interface RegistryGameFunctionRow { id: string; name: string; side: string; stability: string; state: string; hooked: boolean; subscribers: number }
 export interface RegistryGameFunctions {
   registered: number; resolved: number; hooked: number; subscribers: number; overrides: number; conflictsCount: number; faults: number;
@@ -398,8 +399,11 @@ function gateSection(r: ObjectRow): RegistryGate {
     return { key: `${place}|${i}`, place, detail: t("registry.gate.liveRow", { keys: num(row.keys), changes: num(row.gameChanges) }),
       writers: array(row.writers).slice(0, REPORT_LIMITS.writers).map(y => {
         const w = object(y);
-        return { who: text(w.who), text: t("registry.gate.writer", { kind: writerKindText(text(w.kind), w.cadence), generation: generationLabel(w.generation), keys: num(w.keys),
-          removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) }) };
+        // a mod that declared its own code writes the field (declare_in_place): no keys, nothing to put back
+        const said = w.kind === "inPlace" ? t("registry.gate.writerInPlace", { generation: generationLabel(w.generation) })
+          : t("registry.gate.writer", { kind: writerKindText(text(w.kind), w.cadence), generation: generationLabel(w.generation), keys: num(w.keys),
+            removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) });
+        return { who: text(w.who), text: said + (w.removed === true ? ` · ${t("registry.gate.writerRemoved")}` : "") };
       }) };
   });
   const outcomes = ["reverted", "kept", "drifted", "parked", "dropped", "released", "pending", "uncertain", "restored", "unpatched", "other"];
@@ -503,11 +507,12 @@ function gameFunctionsSection(x: unknown): RegistryGameFunctions {
       return typeof lo.owner === "string" ? redactRaw(text(lo.owner)).trim() : "";
     }).filter(Boolean);
     return {
-      id: redactRaw(text(row.function)),
+      id: redactRaw(text(row.call === undefined ? row.function : row.call)),
       name: typeof row.displayName === "string" ? redactRaw(text(row.displayName)).trim() : "",
       kind: redactRaw(row.kind === undefined ? "override" : text(row.kind)),
       winner: redactRaw(text(row.winner)),
       losers,
+      reason: redactRaw(optional(row.reason)).trim(),
     };
   });
   const omitted = num(cut.functions) + num(cut.conflicts)

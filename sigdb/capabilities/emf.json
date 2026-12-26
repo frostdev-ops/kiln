@@ -36,15 +36,18 @@
       "class": 3,
       "writes": [
         {
-          "what": "an NPC commanded (go home, reset, follow)",
+          "what": "an NPC commanded (go home, reset, follow) or a NoiseEvent emitted (Creatures.MakeNoise)",
           "at": "native/services/creatures/creatures.cpp#resolve"
         }
+      ],
+      "api": [
+        "Creatures.MakeNoise"
       ],
       "evidence": [
         "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "guess",
-      "note": "NPC commands issued through the game's command functions"
+      "note": "NPC commands and noise events issued through the game's command/event programs"
     },
     "emf.net_client": {
       "kind": "sigdb-feature",
@@ -180,6 +183,25 @@
       ],
       "confidence": "checked",
       "note": "Private service for kiln-emf's hud_set lines: Kiln.Ui draws them in its line boxes and kiln-emf draws none itself while Kiln.Ui holds the claim."
+    },
+    "kiln.emf.window": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "emf",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "tick"
+        ]
+      },
+      "evidence": [
+        "native/plugins/emf/src/plugin.cpp#kiln_plugin_main",
+        "native/plugins/emf/src/api_windows.cpp#window_service"
+      ],
+      "confidence": "checked",
+      "note": "Private service for a mod window that asked for the game's look (emf.window with look = \"game\"): Kiln.Ui draws it as a game screen with a list and a detail pane and sends the player's clicks, confirmed text and close back; kiln-emf draws the window itself, the plain way, while Kiln.Ui holds no claim."
     },
     "log.mirror": {
       "kind": "sigdb-feature",
@@ -319,7 +341,7 @@
       "class": 1,
       "evidence": [
         "native/services/world/world.cpp#resolve",
-        "native/services/queries/queries.cpp#t_entities"
+        "native/services/queries/queries.cpp#entities_listed"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

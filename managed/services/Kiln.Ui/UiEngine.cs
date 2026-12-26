@@ -6,38 +6,204 @@ namespace Kiln;
 internal static class UiModCalls
 {
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+    // The watched mods that called from a thread of their own (no mod on it): it can still be inside a member when they unload.
+    private static readonly HashSet<ModContext> OwnThread = new(ReferenceEqualityComparer.Instance);
     private static readonly object Lock = new();
 
-    public static ModContext? Caller => ModContext.CurrentMod;
+    /// <summary>A late call of <paramref name="api"/> (<see cref="ModContext.LateCall"/>, logged once) that
+    /// <see cref="RequireAlive"/> does not refuse: no mod on the thread and the flow of a mod that unloaded (it would act as
+    /// Kiln's own), or a boot author's code after its OnBoot. The member then adds nothing. A retired mod's own call still
+    /// gets the existing "the mod is unloading".</summary>
+    internal static bool Late(string api, ModContext? mod) => mod is not { Alive: false } && ModContext.LateCall(api, mod);
+
+    /// <summary>The reason a Kiln.Ui member gives a late call where its answer carries one (a refused result, an inert
+    /// handle's Detail).</summary>
+    internal const string Unloaded = "the mod has unloaded";
+
+    /// <summary>The handle a late call gets where the member returns one: disposing it does nothing. One shared instance.</summary>
+    internal static IDisposable Nothing() => NoHandle;
+    private static readonly IDisposable NoHandle = new UiEngine.Handle(static () => { });
+
+    /// <summary>The calling mod of the Kiln.Ui member <paramref name="api"/> (null: Kiln's own call), or false for a late call:
+    /// code of a mod that unloaded with no mod on its thread (its own thread, a timer, or an await that resumes after the
+    /// unload), or of a boot author after its OnBoot. <see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/>
+    /// logs that once per mod and API; the member then returns its "did nothing" value and throws nothing. A retired mod's own
+    /// call (its instance on the thread) passes, logged as well, so a member's existing "the mod is unloading" throw
+    /// (<see cref="RequireAlive"/>) stays as it was. A LIVE mod's call with no mod on the thread (its own thread, a timer, an
+    /// await; off the tick thread) is that mod's (1.0, the late-call plan's decision 3, R6: its flow, through
+    /// <see cref="ModContext.TryCallerOrRetired(string, System.Reflection.Assembly?, out ModContext?, Delegate?, LateCallKind)"/>),
+    /// so what it adds goes when the mod unloads; before, it was kept as Kiln's own. A member without the "is unloading"
+    /// throw asks <see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/> itself, which refuses every late
+    /// shape. Any thread.</summary>
+    internal static bool TryCaller(string api, out ModContext? mod) => TryCaller(api, null, out mod);
+
+    /// <summary><see cref="TryCaller(string, out ModContext?)"/> for a member that, with no mod on the thread, takes the mod
+    /// whose code it was handed first (<see cref="ModContext.OwnerOf"/> of <paramref name="code"/>: a handler, a provider).
+    /// False also when that mod is gone (it unloaded, or a boot author after its OnBoot): code a gone mod hands over from its
+    /// own thread is a late call, never the retired instance's own.</summary>
+    internal static bool TryCaller(string api, Delegate? code, out ModContext? mod)
+    {
+        if (!ModContext.TryCallerOrRetired(api, null, out mod, code)) return false;
+        // the retired instance on the thread: on to the member's "the mod is unloading" (RequireAlive), logged as before
+        if (mod is { Alive: false }) ModContext.LateCall(api, mod);
+        return true;
+    }
+
+    /// <summary>The caller of a member that reads back, changes or takes away what another member added for its caller (a
+    /// hint, a row, a mark, a HUD line): the owner <see cref="TryCaller(string, out ModContext?)"/> gave it, so a live mod's
+    /// own thread finds what it added there (1.0, the late-call plan's decision 3). False for every late shape, the retired
+    /// instance's own call included: such a member has no "is unloading" throw to keep, and the mod's entries went with its
+    /// unload. Any thread.</summary>
+    internal static bool TryOwner(string api, out ModContext? mod) => ModContext.TryCaller(api, null, out mod);
+
+    /// <summary><see cref="TryCaller(string, out ModContext?)"/> by the thread alone: null for a live mod's call off the tick,
+    /// not the mod its flow names. For a member that asks more first, as before 1.0 (the calling code, the mod its callbacks
+    /// are): the flow names only the mod whose thread it is, and comes last.</summary>
+    internal static bool TryThreadsMod(string api, out ModContext? mod)
+    {
+        if (!ModContext.TryCallerOrRetired(api, out mod)) return false;
+        if (mod is { Alive: false }) ModContext.LateCall(api, mod);  // on to its "the mod is unloading", logged as before
+        return true;
+    }
+
+    /// <summary>The file a member's <paramref name="path"/> names: absolute, or relative to the folder of the calling mod
+    /// (<paramref name="mod"/>, right from the member's caller check). With no mod on the thread 33.x looked beside the game
+    /// instead, so a file the mod's folder does not have is looked for there too.</summary>
+    internal static string FileOf(ModContext? mod, string path)
+    {
+        if (Path.IsPathRooted(path)) return path;
+        var full = Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!ModContext.FiledAsKilns(mod) || File.Exists(full)) return full;
+        var before = Path.Combine(ModFiles.ContentDirectory(AppContext.BaseDirectory), path);
+        return File.Exists(before) ? before : full;
+    }
 
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
     public static ulong OwnerId(ModContext? mod) => mod?.Owner ?? 0;
 
+    /// <summary>The refusal a retired mod's own call gets. A mod can also unload while its own thread is inside a member (no
+    /// mod on the thread, still live when <see cref="TryCaller(string, out ModContext?)"/> asked): 33.x filed that call as
+    /// Kiln's and threw nothing, and on such a thread an exception nobody catches ends the game. The member runs on, and what
+    /// it adds is taken away again after (<see cref="RetireAgain"/>; <see cref="Watch"/> sees to a mod that unloads later in
+    /// the member).</summary>
     internal static void RequireAlive(ModContext? mod)
     {
-        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is not { Alive: false }) return;
+        Refuse(mod);
+        RetireAgain(mod);
     }
 
+    /// <summary>Throws the refusal of an unloaded mod's call (<paramref name="why"/>), or returns for one from the mod's own
+    /// thread (<see cref="RequireAlive"/>): the member then gives the answer a late call gets.</summary>
+    internal static void Refuse(ModContext? mod, string why = "the mod is unloading")
+    {
+        if (!ModContext.FiledAsKilns(mod)) throw new InvalidOperationException(why);
+    }
+
+    /// <summary>How long after a mod's unload what its own thread's call still added goes the first time (tests set it).
+    /// </summary>
+    internal static TimeSpan RetireAgainAfter = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often: the wait doubles each time, so the last look comes about two minutes after the unload. The thread
+    /// can stand still in the middle of the member for any time.</summary>
+    internal const int RetireAgainTimes = 7;
+
+    // The gone mods whose own thread may still be inside a member: when what it added goes next, the wait after that and how
+    // many are left. Under Lock. Weak: what the call added holds the instance, so one that was collected left nothing, and
+    // this never keeps a gone mod's code loaded.
+    private static readonly List<(WeakReference<ModContext> Mod, long At, long Wait, int Left)> Again = [];
+    private static IDisposable? _again;
+
+    // On Kiln's own tick, not a timer's thread: that one could still run while the game and kiln.ui go down.
+    private static void RetireAgain(ModContext mod)
+    {
+        var wait = (long)RetireAgainAfter.TotalMilliseconds;
+        lock (Lock)
+        {
+            Again.RemoveAll(a => !a.Mod.TryGetTarget(out var m) || ReferenceEquals(m, mod));  // its waits start again
+            Again.Add((new WeakReference<ModContext>(mod), Environment.TickCount64 + wait, wait * 2, RetireAgainTimes - 1));
+            _again ??= ServiceTick.Add("kiln ui unload race", static (in TickInfo _) => RetireDue());
+        }
+    }
+
+    private static void RetireDue()
+    {
+        List<ModContext>? due = null;
+        lock (Lock)
+        {
+            var now = Environment.TickCount64;
+            for (var i = Again.Count - 1; i >= 0; i--)
+            {
+                var a = Again[i];
+                if (now < a.At) continue;
+                var there = a.Mod.TryGetTarget(out var mod);
+                if (there) (due ??= []).Add(mod!);
+                if (there && a.Left > 0) Again[i] = (a.Mod, now + a.Wait, a.Wait * 2, a.Left - 1);
+                else Again.RemoveAt(i);
+            }
+            if (Again.Count == 0)
+            {
+                _again?.Dispose();
+                _again = null;
+            }
+        }
+        if (due is null) return;
+        foreach (var mod in due)
+        {
+            try { UiEngine.Retire(mod); }
+            catch (Exception e) { UiEngine.Log(LogLevel.Warn, $"{mod.Info.Id}: clearing up after its unload: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Test hook: no gone mod waits for its later clean-ups any more.</summary>
+    internal static void ForgetRetiredForTests()
+    {
+        lock (Lock)
+        {
+            Again.Clear();
+            _again?.Dispose();
+            _again = null;
+        }
+    }
+
+    /// <summary>Retires what <paramref name="mod"/> holds in Kiln.Ui when it unloads (<see cref="UiEngine.Retire"/>). A gone
+    /// mod gets no subscription (<see cref="ModContext.TryOnRetiring"/>): one that retired is retired again at once, for
+    /// what its caller just added. Many members add only after this call: a mod that called from its own thread (it unloads on
+    /// the tick thread, at any point of the member) is retired again a while after its unload too
+    /// (<see cref="RetireAgain"/>).</summary>
     public static void Watch(ModContext? mod)
     {
         if (mod is null) return;
+        var ownThread = ModContext.FiledAsKilns(mod);
         lock (Lock)
         {
-            if (mod.Alive && Watched.Add(mod))
-            {
-                mod.UnloadStarting += () => UiEngine.HudUnloadStarting(mod);
-                mod.Retiring += () =>
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
-                    lock (Lock) Watched.Remove(mod);
+                    bool again;
+                    lock (Lock)
+                    {
+                        Watched.Remove(mod);
+                        again = OwnThread.Remove(mod);
+                    }
                     UiEngine.Retire(mod);
-                };
+                    if (again) RetireAgain(mod);
+                }))
+            {
+                Watched.Add(mod);
+                mod.UnloadStarting += () => UiEngine.HudUnloadStarting(mod);
             }
+            if (ownThread && Watched.Contains(mod)) OwnThread.Add(mod);
         }
         if (!mod.Alive)
         {
-            // Retirement may have taken its callback snapshot before the hook above was installed.
-            lock (Lock) Watched.Remove(mod);
+            // It retired before this call or while it ran: what the caller added is taken away again.
+            lock (Lock)
+            {
+                Watched.Remove(mod);
+                OwnThread.Remove(mod);
+            }
             UiEngine.Retire(mod);
+            if (ownThread) RetireAgain(mod);
         }
     }
 
@@ -48,7 +214,9 @@ internal static class UiModCalls
     /// the result must say whether the callback actually ran.</summary>
     public static bool Invoke<T>(ModContext? mod, Action<T> fn, T arg, string what, bool requireRun = false)
     {
-        if (mod is not null && !mod.Alive) return false;
+        // a gone mod's code never runs: one that unloaded, or a boot author's whose OnBoot returned (its load context is
+        // unloaded then; before 1.0 its callbacks still ran here). Logged once per mod and callback.
+        if (ModContext.Skips(what, mod)) return false;
         using var admission = ModAttribution.Admit(mod);
         if (admission.Refused) return !requireRun;
         var prevMod = ModAttribution.Capture();
@@ -89,7 +257,7 @@ internal static unsafe partial class UiEngine
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
     private static readonly List<ToastItem> Toasts = new();
-    internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new();
+    internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new("Ui.Frame");
     private static readonly Dictionary<object, int> Faults = new(ReferenceEqualityComparer.Instance);
     private static readonly UiDraw Draw = new();
     private static uint _lastDemand = uint.MaxValue, _lastCapture = uint.MaxValue, _lastHover = uint.MaxValue;
@@ -112,6 +280,10 @@ internal static unsafe partial class UiEngine
     public static void EnsureStarted()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        // The first UI call can be a mod's (its OnLoad): what starts here (the look and graphics watchers, the ShroudForge and
+        // sfi watchers, the notices' workers) is Kiln.Ui's own and runs for the session, so it starts without that mod's flow,
+        // as the keys below are registered without the mod (CurrentMod null).
+        using var noModFlow = ModAttribution.WithoutModFlow();
         if (!UiNative.Subscribe())
         {
             Log(LogLevel.Info, "kiln.ui is not available here (dedicated server, or no overlay on this build)");
@@ -141,7 +313,8 @@ internal static unsafe partial class UiEngine
         ModContext.CurrentMod = null;
         try
         {
-            KeyBindings.Register("kiln.commands", "None", CommandBrowser.OpenMenu, KilnText.T("menu.sections.commands"));
+            var commands = KeyBindings.Register("kiln.commands", "None", CommandBrowser.OpenMenu, KilnText.T("menu.sections.commands"));
+            KilnText.Changed += () => commands.Description = KilnText.T("menu.sections.commands");  // the Keys page in Kiln's language
             ChatLogKey.Register();  // #44 S4.2: the chat log panel's key in the chat field (default PageUp)
             HudArrange.RegisterKey();  // the HUD editor's arrange mode in play (kiln.hud, unbound until the player gives it a key)
         }
@@ -205,6 +378,7 @@ internal static unsafe partial class UiEngine
         }
         w.ReleaseId();
         Recount();
+        w.EndShare();
     }
 
     public static UiScreen AddScreen(UiScreen s)
@@ -332,7 +506,9 @@ internal static unsafe partial class UiEngine
 
     public static HudLine AddHud(string id, HudAnchor anchor)
     {
-        var owner = UiModCalls.Caller;
+        // a late call (code of a mod that unloaded): a line that is never listed, so it never shows (and never takes over
+        // the line of that id the next load of the mod holds)
+        if (!UiModCalls.TryCaller("Hud.Show", out var owner)) return new HudLine(id, anchor, null) { Disposed = true };
         HudLine line;
         lock (Lock)
         {
@@ -352,6 +528,12 @@ internal static unsafe partial class UiEngine
     internal static HudLine[] HudLines()
     {
         lock (Lock) return _hud;
+    }
+
+    /// <summary>How many config pages are listed (tests).</summary>
+    internal static int ConfigPageCount
+    {
+        get { lock (Lock) return _configPages.Length; }
     }
 
     public static HudLine? FindHud(string id)
@@ -447,7 +629,7 @@ internal static unsafe partial class UiEngine
     {
         uint n;
         lock (Lock) n = (uint)(_windows.Count(w => w.Open && w.Options.Interactive) + _screens.Count(s => s.IsOpen && !s.Disposed));
-        return n + Ui.Crafting.FocusCapture + EquipmentPanel.Capture;  // a crafting panel given the keyboard and the controller (UiPanelFocus.cs)
+        return n + Ui.Crafting.FocusCapture + EquipmentPanel.Capture + EquipmentBoxes.Capture;  // a crafting panel given the keyboard and the controller (UiPanelFocus.cs)
     }
 
     /// <summary>Drops every toast (the UI preview between its plates).</summary>
@@ -464,7 +646,7 @@ internal static unsafe partial class UiEngine
 
     public static IDisposable AddConfigPage(string modId, Action<UiDraw> draw)
     {
-        var owner = UiModCalls.Caller;
+        if (!UiModCalls.TryCaller("Ui.AddConfigPage", draw, out var owner)) return UiModCalls.Nothing();  // a late call adds nothing
         UiModCalls.Watch(owner);
         Handle? h = null;
         h = new Handle(() =>
@@ -551,6 +733,7 @@ internal static unsafe partial class UiEngine
         EnemyBarsRuntime.RemoveOwnedBy(mod);       // its global/per-entity enemy bar hides clear
         PlayerBarsRuntime.RemoveOwnedBy(mod);      // its player bar tick spacings clear
         ShieldBarsRuntime.RemoveOwnedBy(mod);      // its shields leave the health bars
+        NativeUiRuntime.RemoveOwnedBy(mod);        // its native UI passes and recorded lists leave the game's UI
         KeyBindings.RemoveOwnedBy(mod);
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);
@@ -604,8 +787,9 @@ internal static unsafe partial class UiEngine
         demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
         demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
         if (CommandBrowser.Pending.Active) demand++;
-        demand += EquipmentPanel.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
-        var hover = EquipmentPanel.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
+        var overlay = EquipmentOverlayHost.Demand;
+        demand += overlay + EquipmentPanel.Demand + EquipmentBoxes.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
+        var hover = overlay + EquipmentPanel.Demand + EquipmentBoxes.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
         {
             _lastHover = hover;
@@ -623,8 +807,11 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static bool Fault(object key, ModContext? owner, string what)
+    // True: the caller stops calling it. A callback of a gone mod (a boot author's after its OnBoot, whose registrations stay)
+    // did not throw: UiModCalls.Invoke skipped it and logged that, and it will never run again.
+    internal static bool Fault(object key, ModContext? owner, string what)
     {
+        if (owner is { Gone: true }) return true;
         lock (Lock)
         {
             Faults.TryGetValue(key, out var n);
@@ -695,6 +882,8 @@ internal static unsafe partial class UiEngine
         DrawWindows(ui, windows);
         Ui.Crafting.DrawPanels(ui);
         EquipmentPanel.Draw(ui);
+        EquipmentBoxes.Draw(ui);  // the same slots as boxes on the Character page, while the Equipment Manager is on
+        EquipmentOverlay.Draw(ui);
         UiInventoryScreens.Draw(ui);  // panels beside the game's backpack and chest screens
         try
         {
@@ -744,13 +933,58 @@ internal static unsafe partial class UiEngine
     {
         if (_remapping is not null) ClassicCapture.Cancel();
         _remapping = id;
+        // a question goes with a new rebind; dropped after the rebind is armed, so that a press the old one took on the window
+        // thread just now either sees the new rebind and drops its own question (AskInTab), or has asked already and is dropped here
+        if (id is not null) _tabAsked = null;
+    }
+
+    /// <summary>A key pressed for an action in the Keys tab, until the player answers in its row (the Keys page's question,
+    /// PageKeys, #335): the key the action had on that device then, and the new one.</summary>
+    private sealed record TabKeyChange(string Id, KeyChord Old, KeyChord New);
+
+    private static volatile TabKeyChange? _tabAsked;  // set by the window thread's press, answered and dropped by the render thread
+
+    private static KeyChord KeyOn(KeySlots keys, bool pad) => pad ? keys.Pad : keys.Keyboard;
+
+    // The pressed key as a question (window thread); nothing for the same key again. A key the action can't have is refused now,
+    // with its reason. A rebind armed meanwhile (the player clicked a key in the tab again) asks nothing: the exchange is a full
+    // fence, so either the new rebind is seen here, or SetRemapping's drop of the question comes after (as PageKeys.Ask). One
+    // armed or ended before the press ended its own rebind is Key's (it then never asks).
+    private static void AskInTab(string id, KeyChord chord)
+    {
+        if (KeyBindings.Refuses(id, chord))
+        {
+            RemapTo(id, chord);
+            return;
+        }
+        var old = id == KeyBindings.MenuId ? KeyBindings.MenuKey : KeyBindings.Find(id) is { } b ? KeyOn(b.Keys, chord.IsPad) : chord;
+        if (old == chord) return;
+        var q = new TabKeyChange(id, old, chord);
+        Interlocked.Exchange(ref _tabAsked, q);
+        if (_remapping is not null) Interlocked.CompareExchange(ref _tabAsked, null, q);
+    }
+
+    /// <summary>The player's answer in the action's row: <paramref name="change"/> takes the new key, else the old one stays.</summary>
+    internal static void AnswerInTab(bool change)
+    {
+        if (Interlocked.Exchange(ref _tabAsked, null) is { } q && change) RemapTo(q.Id, q.New);
+    }
+
+    // The answer to the question the row drew (only that one, not one asked since)
+    private static void AnswerInTab(bool change, TabKeyChange shown)
+    {
+        if (ReferenceEquals(Interlocked.CompareExchange(ref _tabAsked, null, shown), shown) && change) RemapTo(shown.Id, shown.New);
     }
 
     /// <summary>A rebind armed in the Keys tab lasts only while the tab is drawn: kiln.ui closes the menu on Escape
     /// before Kiln.Ui sees the key, and another section or a closed menu must not take the next key.</summary>
     internal static void EndMenuFrame()
     {
-        if (!_keysDrawn) SetRemapping(null);
+        if (!_keysDrawn)
+        {
+            SetRemapping(null);
+            _tabAsked = null;
+        }
         _keysDrawn = false;
         if (!_boxDrawn) _box = null;
         _boxDrawn = false;
@@ -796,11 +1030,20 @@ internal static unsafe partial class UiEngine
     internal static void ResetCaptureForTests()
     {
         SetRemapping(null);
+        _tabAsked = null;
         _keysDrawn = false;  // a test that drew the Keys page without the frame's end (KeyRemapTests reads the next frame)
         _box = null;
         _boxDrawn = false;
         _boxEnded = null;
+        TabStepForTests = null;
     }
+
+    /// <summary>Tests: runs on the window thread's press in the Keys tab after its capture took the key and before the press
+    /// ends its rebind, so a test can put the render thread's click on a key exactly there.</summary>
+    internal static Action? TabStepForTests;
+
+    /// <summary>Tests: the press that ended a box is long ago (CaptureJustEnded's 300 ms).</summary>
+    internal static void ForgetCaptureEndForTests() => _boxEnded = null;
 
     /// <summary>A "press a key" waits (the Keys tab's rebind or a capture box): its key, Escape and B are its own (the Kiln
     /// shell's pages hold the keys meanwhile, so the press that ends it is not also Back).</summary>
@@ -833,6 +1076,15 @@ internal static unsafe partial class UiEngine
     {
         foreach (var w in Windows)
             if (!w.Disposed && w.Options.AcceptDock && w.DockKey == id && w.OwnerId == mod) return w;
+        return null;
+    }
+
+    /// <summary>The window 33.x would have found under ("kiln", <paramref name="id"/>): the first one a live mod made with no mod
+    /// on the thread (<see cref="UiWindow.FiledAsKilns"/>) that accepts docks, not removed; else null.</summary>
+    internal static UiWindow? FindDockableFiledAsKilns(string id)
+    {
+        foreach (var w in Windows)
+            if (!w.Disposed && w.FiledAsKilns && w.Options.AcceptDock && w.DockKey == id) return w;
         return null;
     }
 
@@ -889,7 +1141,8 @@ internal static unsafe partial class UiEngine
         // these stop the player only: Kiln's own placing (MoveTo, Resize, docking) is not held by them
         if (!o.Movable) flags |= ImGuiFlags.NoMove;
         if (!o.Resizable) flags |= ImGuiFlags.NoResize;
-        if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
+        // no mouse, no keyboard or pad focus: unless something captures, or the window holds a panel share (GameInput.Share)
+        if (!o.Interactive && !ui.Capturing && w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
         var open = true;
         bool shown;
         var titles = w.Titles;  // one title for the whole frame (UiWindow.Title / TitleNote may change it on any thread)
@@ -948,7 +1201,7 @@ internal static unsafe partial class UiEngine
             // a full-screen, input-less window behind the screens, in the player's look (lighter when it is translucent)
             ui.NextWindowPos(0, 0, 1);
             ui.NextWindowSize(ui.Width, ui.Height, 1);
-            ui.NextWindowAlpha(0.45f * GameColors.Backdrop);
+            ui.NextWindowAlpha((open.Length == 1 && EquipmentManager.Owns(open[0]) ? .14f : .45f) * GameColors.Backdrop);
             const uint dim = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar | ImGuiFlags.NoCollapse |
                              ImGuiFlags.NoInputs | ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoBringToFrontOnFocus;
             ui.PushStyleRaw(UiStyle.Player);
@@ -984,6 +1237,7 @@ internal static unsafe partial class UiEngine
             if (!o.Resizable) flags |= ImGuiFlags.NoResize;
             if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
             if (o.FullScreen) flags |= ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoSavedSettings;
+            if (EquipmentManager.Owns(s)) flags |= ImGuiFlags.NoBackground;
             var keep = true;
             ui.CurrentScreen = s;
             var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner, classic);  // the game look's frame (UiWindowChrome.cs)
@@ -1043,15 +1297,26 @@ internal static unsafe partial class UiEngine
         if (playHudOnly && screen == null && Ui.Screens.TryRead(out var current)) screen = current;
         var arranging = HudPanels.Arranging;
         if (!arranging && playHudOnly) hud = HudShown(hud, screen);
+        // Standalone Equipment covers play while the native screen still says InGame.
+        // Suspend only lines that opted into play-only visibility, including their providers.
+        var equipment = playHudOnly && !arranging && EquipmentManager.Capturing;
         var gameLook = UiHudLook.Active;  // the game look's boxes (UiHudLook.cs)
-        foreach (var group in hud.GroupBy(h => h.Anchor))
+        // Outside arrangement, line boxes avoid registered panels and earlier drawn line boxes in deterministic anchor order.
+        var groups = hud.GroupBy(h => h.Anchor).OrderBy(g => g.Key).ToArray();
+        List<UiRect>? obstacles = null;
+        if (!arranging)
+        {
+            var panels = HudPanels.Boxes(includeLines: false);
+            if (panels.Count > 0) obstacles = new List<UiRect>(panels);
+        }
+        foreach (var group in groups)
         {
             var lines = new List<(string Text, Color Color, float W, float H)>();
             var rows = gameLook ? new List<HudRow>() : null;
             foreach (var h in group)
             {
                 if (h.Disposed || h.Owner is { Alive: false } or { Unloading: true } ||
-                    h.PlayHudOnly && screen is { CoversWorld: true }) continue;
+                    h.PlayHudOnly && (equipment || screen is { CoversWorld: true })) continue;
                 var text = h.Text;
 #pragma warning disable KILNX033 // the redesign's line parts
                 var value = h.Value;
@@ -1098,10 +1363,16 @@ internal static unsafe partial class UiEngine
                 }
                 layout = (layout ?? new HudPanelLayout(group.Key, 0, 0)) with { Hidden = true };
             }
-            var drawn = rows != null ? UiHudLook.Draw(group.Key, rows, layout)
-                : UiHudLook.DrawFallback(ui, group.Key, lines, layout);
+            var avoid = !arranging && !measuredOnly && obstacles is { Count: > 0 } ? obstacles : null;
+            var drawn = rows != null ? UiHudLook.Draw(group.Key, rows, layout, avoid)
+                : UiHudLook.DrawFallback(ui, group.Key, lines, layout, avoid);
             if (drawn is { } box)
+            {
                 HudPanels.LineDrawn(group.Key, original ? new(box.Original, box.Original, box.BaseScale, box.BaseScale) : box, measuredOnly);
+                if (!arranging && !measuredOnly && layout is not { Hidden: true } && box.Rect.Width > 0 && box.Rect.Height > 0 &&
+                    (obstacles != null || groups.Length > 1))
+                    (obstacles ??= new List<UiRect>()).Add(box.Rect);
+            }
         }
     }
 
@@ -1176,9 +1447,13 @@ internal static unsafe partial class UiEngine
                 var step = ClassicCapture.Take(k.Vk, k.Scan, mods, out var chord, down, controller, disconnected, classic: true);
                 if (step is CaptureStep.Bind or CaptureStep.Cancel)
                 {
-                    SetRemapping(null);
+                    TabStepForTests?.Invoke();
+                    // this rebind ends (its capture has: nothing to cancel), unless the render thread armed another key or
+                    // ended this one meanwhile: that stays as the player left it, and the press asks nothing (a rebind armed
+                    // after this exchange is AskInTab's fence)
+                    var ours = ReferenceEquals(Interlocked.CompareExchange(ref _remapping, null, id), id);
                     _boxEnded = Tuple.Create(RemapBox + id, Environment.TickCount64);
-                    if (step == CaptureStep.Bind) RemapTo(id, chord);
+                    if (step == CaptureStep.Bind && ours) AskInTab(id, chord);
                     return true;
                 }
                 if (down) return step != CaptureStep.Pass;
@@ -1205,6 +1480,18 @@ internal static unsafe partial class UiEngine
         var backKey = down && k.Repeat == 0 && (k.Vk == 0x1B || (k.Vk == 0x05 && mods == KeyMods.None));
         if (backKey && ConfirmPanel.KeyBack()) return true;  // a confirmation over a screen first
         if (backKey && UiLetterBoard.KeyBack()) return true;  // an open letter board before its screen
+        if (backKey || (down && k.Repeat == 0 && k.Vk is PadKeys.B or PadKeys.Back))
+        {
+            if (EquipmentOverlayVisit.Active)
+            {
+                EquipmentOverlayVisit.Back(pad ? "controller back" : "keyboard or mouse back");
+                return true;
+            }
+            var owned = EquipmentManager.Capturing;
+            if (owned && EquipmentManager.BlockBack()) return true;
+            EquipmentManager.CancelPending();
+            if (owned) return true;
+        }
         // Escape or plain Mouse4 closes the top Kiln screen (the game does not see it: Kiln has the keyboard while a screen is open)
         if (backKey && !Ui.MenuOpen)
         {
@@ -1215,6 +1502,11 @@ internal static unsafe partial class UiEngine
                 return true;
             }
         }
+        // A Lua mod's close_key while its game-look screen is the top open screen and no modal covers it
+        if (down && k.Repeat == 0 && !Ui.MenuOpen && !ConfirmPanel.ActiveOnScreens && !UiLetterBoard.IsLive &&
+            EmfWindows.TryCloseKey(k.Vk, mods, OpenScreens().LastOrDefault()))
+            return true;
+        if (down && EquipmentManager.Capturing) return false;
         // A published table does not prove the game's UI frame hook started. Never take a pad action that has no
         // main-thread delivery path (including a binding with only an OnRelease handler).
         if (pad && !UiKeyDispatch.EnsureStarted()) return false;
@@ -1243,6 +1535,13 @@ internal static unsafe partial class UiEngine
                 continue;
             }
             if (!b.Enabled || !b.Matches(k.Vk, k.Scan, mods, pad)) continue;
+            if (EquipmentOverlayInput.TryPress(b, k.Vk, k.Scan, mods, pad, k.Captured != 0 || consumed,
+                k.Repeat != 0, physical) is bool handled)
+            {
+                consumed |= handled;
+                continue;
+            }
+            if (!EquipmentLauncher.AllowPress(b, k.Vk, k.Scan, mods, k.Captured != 0 || consumed)) continue;
             if (b.WindowOnly && !WindowKeyFires(b.Owner, k.Captured != 0)) continue;  // a mod's window key: in its window only
             // bindings keep working while a mod's own window has the input (its toggle key must close it); only the
             // Kiln menu takes the keys for itself
@@ -1253,7 +1552,7 @@ internal static unsafe partial class UiEngine
                 // One selector value per press, even if the first callback changes it.
                 contexts ??= [];
                 if (!contexts.TryGetValue(scope.Context, out var active))
-                    contexts[scope.Context] = active = scope.Context.Active;
+                    contexts[scope.Context] = active = scope.Context.AtPress();
                 if (active != scope.Value)
                 {
                     if (b.ClickModifier && k.Repeat == 0) b.Hold(physical, active: false);
@@ -1271,7 +1570,8 @@ internal static unsafe partial class UiEngine
             {
                 if (pad)
                 {
-                    if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), p, $"key {b.Id}"); }))
+                    var press = EquipmentLauncher.IsBinding(b) ? EquipmentManager.GuardPad(p) : p;
+                    if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), press, $"key {b.Id}"); }))
                     {
                         b.LetGo(physical);
                         Interlocked.Decrement(ref b._presses);
@@ -1585,7 +1885,11 @@ internal static unsafe partial class UiEngine
         // Escape and the menu key close the menu inside kiln.ui, and no frame is built while it is closed: a gap since the tab
         // was last drawn means the menu was closed in between, and a rebind armed before that is gone
         var now = Environment.TickCount64;
-        if (now - _keysDrawnAtMs > 250) SetRemapping(null);
+        if (now - _keysDrawnAtMs > 250)
+        {
+            SetRemapping(null);
+            _tabAsked = null;
+        }
         _keysDrawnAtMs = now;
         // wrapped: a single line was cut off at the menu's width in the game (inbox 40)
         ui.TextWrapped(UiNative.MouseKeysAvailable ? KilnText.T("keys.help_mouse") : KilnText.T("keys.help"));
@@ -1599,7 +1903,8 @@ internal static unsafe partial class UiEngine
     }
 
     /// <summary>One row of the Keys page: the action, its key (click to rebind), the default, Reset when it differs and
-    /// Unbind (the key becomes None) for every binding but the menu's own key, which would lock the menu away.</summary>
+    /// Unbind (the key becomes None) for every binding but the menu's own key, which would lock the menu away. While a pressed
+    /// key waits for the player's answer: the question under the action, with Cancel and Confirm.</summary>
     internal static void KeyLine(UiDraw ui, string id, string what, KeyChord key, KeyChord def) => KeyLine(ui, id, what, KeySlots.Of(key), def);
 
     /// <summary><see cref="KeyLine(UiDraw, string, string, KeyChord, KeyChord)"/> for a binding's two keys: both show ("F8 /
@@ -1613,6 +1918,25 @@ internal static unsafe partial class UiEngine
         ui.NextColumn();
         ui.Text(what);
         ui.Tooltip(id);
+        // a pressed key waits for the player's answer; another key from elsewhere meanwhile (a mod's code) ends the question
+        var asked = _tabAsked is { } q && q.Id == id ? q : null;
+        if (asked is not null && KeyOn(keys, asked.New.IsPad) != asked.Old)
+        {
+            Interlocked.CompareExchange(ref _tabAsked, null, asked);
+            asked = null;
+        }
+        if (asked is not null)
+        {
+            ui.TextWrapped(asked.Old.IsNone
+                ? KilnText.T("keyspage.info.bind", ("to", KeyLayout.Show(asked.New)))
+                : KilnText.T("keyspage.info.change", ("from", KeyLayout.Show(asked.Old)), ("to", KeyLayout.Show(asked.New))));
+            // here, not in the last column: once answered, Reset and Unbind stand there, and a double-click pressed them too
+            var cancel = ui.SmallButton(KilnText.T("keyspage.keep_key"));
+            ui.SameLine();
+            var confirm = ui.SmallButton(KilnText.T("keyspage.confirm"));
+            // the press that was captured is no answer, Cancel or Confirm (ImGui gets that Enter or Space too)
+            if ((cancel || confirm) && !CaptureJustEnded(RemapBox + id)) AnswerInTab(confirm, asked);
+        }
         ui.NextColumn();
         // the names in the player's keyboard layout (KeyLayout: "Ü" where Kiln stores LeftBracket); the stored form stays.
         // One id while the label changes, so ImGui's navigation may press it with the Enter or Space that just ended the
@@ -1623,6 +1947,7 @@ internal static unsafe partial class UiEngine
         ui.NextColumn();
         ui.TextDisabled(KeyLayout.Show(def));
         ui.NextColumn();
+        if (asked is not null) return;  // one question at a time
         var reset = keys.Items.Count != 0 ? keys.Items.Any(s => s.IsOverridden) : keys != KeySlots.Of(def);
         if (reset && ui.SmallButton(KilnText.T("keys.reset"))) KeyBindings.Reset(id);
         if (id == KeyBindings.MenuId || key.IsNone) return;
@@ -1663,17 +1988,19 @@ internal static unsafe partial class UiEngine
 }
 
 /// <summary>Delegates owned by mods, for the render thread (snapshot iteration).</summary>
-internal sealed class OwnedList<T> where T : Delegate
+/// <param name="api">The member that adds to it, as a late call's log line names it (<c>Ui.Frame</c>).</param>
+internal sealed class OwnedList<T>(string api) where T : Delegate
 {
     private readonly object _lock = new();
     private (T Fn, ModContext? Owner)[] _items = [];
 
     public int Count => _items.Length;
 
+    /// <summary>Adds <paramref name="fn"/> for the calling mod; a late call (code of a mod that unloaded) adds nothing.</summary>
     public void Add(T? fn)
     {
         if (fn is null) return;
-        var owner = UiModCalls.Caller;
+        if (!UiModCalls.TryCaller(api, fn, out var owner)) return;
         UiModCalls.Watch(owner);
         lock (_lock)
         {

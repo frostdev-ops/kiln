@@ -16,7 +16,7 @@ internal static class BlockJson
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
         AllowOutOfOrderMetadataProperties = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new Vec3Converter(), new NativeRefJsonConverter() },
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new Vec3Converter(), new QuatConverter(), new NativeRefJsonConverter() },
     };
 
     /// <summary>The strict options every block is read with (Kinds/KindJson.cs clones them per registered kind).</summary>
@@ -59,19 +59,24 @@ internal static class BlockJson
     internal static BlockHandle Make<T>(ModBlocks mod, string name, JsonElement e) where T : class, IBlock =>
         Compiler.Define(mod, name, e.Deserialize<T>(Options) ?? throw new JsonException("null"));
 
-    // kiln.vfx read this section at boot, as the game lists VFX once before mod code runs. Here it becomes a block for others to name, and the builder is told the same text.
-    private static BlockHandle MakeVfx(ModBlocks mod, string name, JsonElement e)
+    private static BlockHandle MakeVfx(ModBlocks mod, string name, JsonElement e) => MakeBuilderBlock<VfxBlock>(mod, name, e);
+    private static BlockHandle MakeMaterial(ModBlocks mod, string name, JsonElement e) => MakeBuilderBlock<MaterialBlock>(mod, name, e);
+
+    // kiln.vfx read these sections at boot. Give the builder the same text, only for this
+    // definition. A failed parse or validation must not pass it to a retry from code.
+    private static BlockHandle MakeBuilderBlock<T>(ModBlocks mod, string name, JsonElement e) where T : class, IBlock
     {
         mod.VfxRaw[name] = e.GetRawText();
-        return Make<VfxBlock>(mod, name, e);
+        try { return Make<T>(mod, name, e); }
+        finally { mod.VfxRaw.Remove(name); }
     }
 
-    // The same for a material: kiln.vfx read the section at boot, as the game lists every material's textures once before mod code runs.
-    private static BlockHandle MakeMaterial(ModBlocks mod, string name, JsonElement e)
-    {
-        mod.VfxRaw[name] = e.GetRawText();
-        return Make<MaterialBlock>(mod, name, e);
-    }
+    // Read binds each pending data name to DataEntry.Compile. Inspect the selected entry
+    // without running it. A forward reference in a particle must not register a material.
+    internal static bool IsTransparentMaterial(ModBlocks mod, string name) =>
+        mod.Authored.Pending.TryGetValue(name, out var pending) && pending.Target is DataEntry { Section: "materials" } entry
+            ? entry.IsSurface
+            : mod.TryHandle(name, out var handle) && handle is MaterialBlockHandle { Block.Kind: MaterialKind.Transparent };
 
     private static IEnumerable<string> BlockNames(string directory, bool followLinks)
     {
@@ -96,6 +101,7 @@ internal static class BlockJson
         if (!Directory.Exists(dir)) return;
         var docs = data.Docs;
         var entries = data.Entries;
+        var unsupportedFormat = new HashSet<string>();
         // A mod's folder is input from the internet. The bounds are the ones kiln.vfx's boot reader has for the same
         // files (native/services/vfx/generated.h), so both sides refuse the same folders: the listing stops at
         // MaxEntries (never the whole listing of a folder with millions of names), at most MaxFiles JSON files of
@@ -148,8 +154,29 @@ internal static class BlockJson
                 foreach (var p in doc.RootElement.EnumerateObject())
                 {
                     if (p.Name is "format" or "comment" or "$schema") continue;
-                    // resource patches are not blocks: kiln.content reads this section itself, in a boot generation (docs/kiln/modding/resource-patches.md)
+                    // resource patches and copies are not blocks: kiln.content reads these sections itself, in a boot generation (docs/kiln/modding/resource-patches.md)
                     if (p.Name is "resourcePatches" or "baseRules" or "villagerCombat") continue;  // baseRules (0.2.0-dev.31), villagerCombat (0.2.0-dev.31.33): kiln.content's too
+                    if (p.Name == "resourceCopies")
+                    {
+                        if (p.Value.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (var entry in p.Value.EnumerateObject())
+                            {
+                                if (entry.Value.ValueKind != JsonValueKind.Object) continue;
+                                if (!entry.Value.TryGetProperty("resource", out var resEl) || resEl.ValueKind != JsonValueKind.String || !Guid.TryParse(resEl.GetString(), out var baseGuid)) continue;
+                                if (!entry.Value.TryGetProperty("type", out var typeEl) || typeEl.ValueKind != JsonValueKind.String || typeEl.GetString() is not { Length: > 0 } copyType) continue;
+                                Guid copyGuid;
+                                if (entry.Value.TryGetProperty("guid", out var gEl))
+                                {
+                                    if (gEl.ValueKind != JsonValueKind.String || !Guid.TryParse(gEl.GetString(), out copyGuid)) continue;
+                                }
+                                else
+                                    copyGuid = ResourceCopies.DeriveGuid(mod.Id, entry.Name, copyType);
+                                mod.ResourceCopies[entry.Name] = (copyGuid, baseGuid, copyType);
+                            }
+                        }
+                        continue;
+                    }
                     // other mods' stats this mod's UI blocks show (dossier 09 §4.3): a declared type, not a permission
                     if (p.Name == "statImports")
                     {
@@ -202,10 +229,16 @@ internal static class BlockJson
                         Fail(mod, $"{rel}: \"{p.Name}\" is {shape}, not an object of block name -> block: none of its blocks are read");
                         continue;
                     }
+                    if (p.Name == "materials" && doc.RootElement.TryGetProperty("format", out var format) &&
+                        (format.ValueKind != JsonValueKind.Number || !format.TryGetInt32(out var version) || version != 1))
+                        unsupportedFormat.Add(rel);
+                    // Boot sees only the last materials object in a file. Keep the
+                    // earlier entries for progress, without reserving names or ids.
+                    var shadowed = p.Name == "materials" && !p.Value.Equals(doc.RootElement.GetProperty("materials"));
                     foreach (var b in p.Value.EnumerateObject())
                     {
-                        var entry = new DataEntry(mod, rel, p.Name, b.Name, b.Value, kind.Make);
-                        mod.Pending[entry.Name] = entry.Compile;
+                        var entry = new DataEntry(mod, rel, p.Name, b.Name, b.Value, kind.Make) { ShadowedMaterial = shadowed };
+                        if (!shadowed) mod.Pending[entry.Name] = entry.Compile;
                         entries.Add(entry);
                     }
                 }
@@ -217,6 +250,33 @@ internal static class BlockJson
             {
                 Fail(mod, $"{rel}: {e.Message}");
             }
+        }
+
+        // Boot reads one JSON object per file (last value of a repeated key), then takes
+        // the first valid definition across files. A particle can precede even the first
+        // rejected definition. Select its pending material without registering anything.
+        var materials = entries.Where(e => e.Section == "materials" && !e.ShadowedMaterial).ToArray();
+        if (materials.Length == 0) return;
+        // A duplicate ordinary name may switch ids via "was", taking a Grid's
+        // id or hiding its real owner. Include every name that asks for such an
+        // id. Unrelated ordinary redefinitions retain their existing order.
+        var gridIds = materials.Where(e => e.IsSurface).Select(e => e.MaterialIdName).ToHashSet();
+        var conflicts = materials.Where(e => gridIds.Contains(e.MaterialIdName)).Select(e => e.Name).ToHashSet();
+        foreach (var name in conflicts) mod.Pending.TryRemove(name, out _);
+        // An OnLoad definition may itself be the first Grid. Keep the same
+        // admitted ids for it until the data pass takes over.
+        var claimed = data.MaterialOwners;
+        var chosen = new HashSet<string>();
+        // Ordered JSON replaces a repeated value at the key's first position.
+        foreach (var group in materials.GroupBy(e => (e.File, e.Name)))
+        {
+            var entry = group.Last();
+            entry.KeepFirstMaterial = conflicts.Contains(entry.Name);
+            if (entry.KeepFirstMaterial)
+                foreach (var previous in group) previous.ShadowedMaterial = previous != entry;
+            if (chosen.Contains(entry.Name) || !entry.CanSelectMaterial(unsupportedFormat.Contains(entry.File), claimed)) continue;
+            chosen.Add(entry.Name);
+            if (entry.KeepFirstMaterial) mod.Pending[entry.Name] = entry.Compile;
         }
     }
 
@@ -278,6 +338,7 @@ internal static class BlockJson
         mod.Data = null;
         mod.DataLoaded = true;
         var n = 0;
+        var selected = new HashSet<string>();
         var failed = new List<(string Name, string Message)>();
         foreach (var entry in data.Entries)
         {
@@ -290,10 +351,12 @@ internal static class BlockJson
                 failed.Add((name, message));
             }
             each?.Invoke(section, name);
+            if (entry.ShadowedMaterial || entry.KeepFirstMaterial && selected.Contains(name)) continue;
             try
             {
                 mod.Compiling.Add(name);
                 Compiler.AffixDataPass(mod, name, entry.Compile(), file);
+                if (entry.KeepFirstMaterial) selected.Add(name);
                 n++;
             }
             catch (JsonException e)
@@ -317,7 +380,10 @@ internal static class BlockJson
             finally
             {
                 mod.Compiling.Remove(name);
-                mod.Pending.TryRemove(name, out _);
+                // A rejected earlier file must not remove the later pending winner.
+                if (!entry.KeepFirstMaterial || selected.Contains(name) ||
+                    (mod.Pending.TryGetValue(name, out var pending) && pending.Target == entry))
+                    mod.Pending.TryRemove(name, out _);
             }
         }
         LeftOutBlocks.Say(mod, failed);
@@ -381,9 +447,96 @@ internal static class BlockJson
         Func<ModBlocks, string, JsonElement, BlockHandle> make)
     {
         internal readonly string File = file, Section = section, Name = name;
-        internal readonly JsonElement Value = value;
+        internal JsonElement Value { get; private set; } = value;
+        internal bool KeepFirstMaterial, ShadowedMaterial;
+        internal bool IsSurface
+        {
+            get
+            {
+                if (Section != "materials" || Value.ValueKind != JsonValueKind.Object || !Value.TryGetProperty("kind", out var kind)) return false;
+                // Catch every spelling the record would turn into a Grid. CanSelectMaterial
+                // checks the canonical spelling before an entry can become pending.
+                try { return kind.Deserialize<MaterialKind>(Options) == MaterialKind.Transparent; }
+                catch (Exception e) when (e is JsonException or InvalidOperationException) { return false; }
+            }
+        }
+        internal string MaterialIdName
+        {
+            get
+            {
+                if (Value.ValueKind != JsonValueKind.Object || !Value.TryGetProperty("was", out var was) || was.ValueKind != JsonValueKind.String) return Name;
+                try { return was.GetString() is { Length: > 0 } id ? id : Name; }
+                catch (InvalidOperationException) { return Name; } // invalid escaped text, reported when the block is read
+            }
+        }
         internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
         private BlockHandle? _done;
+
+        internal bool CanSelectMaterial(bool unsupportedFormat, Dictionary<Guid, DataEntry> claimed)
+        {
+            // Keep the ordinary data pass responsible for reporting errors. Preserve
+            // boot's JSON distinctions that the C# record and converters would lose.
+            bool Reject(string problem)
+            {
+                if (KeepFirstMaterial) Make = (_, _, _) => throw new JsonException(problem);
+                return false;
+            }
+            if (unsupportedFormat) return Reject("this Kiln reads format 1");
+            if (!Compiler.ValidName(Name)) return false;
+            try
+            {
+                // A typed converter can reject a superseded field before seeing
+                // its replacement. Collapse repeated fields before both the
+                // preflight and the ordinary compile, retaining key order.
+                Value = LastValues(Value);
+                var block = Value.Deserialize<MaterialBlock>(Options) ?? throw new JsonException("null");
+                if (NullField(Value) is { } missing) return Reject($"{missing}: omit the field instead of writing null");
+                if (block.Kind is { } kind && Value.TryGetProperty("kind", out var raw) &&
+                    (raw.ValueKind != JsonValueKind.String || !Enum.IsDefined(kind) || !raw.ValueEquals(JsonNamingPolicy.CamelCase.ConvertName(kind.ToString()))))
+                    return Reject("kind: expected the material's lower-case name");
+                if (block.Was == "") return Reject("was: expected the block's old name");
+                if (block.Replaces != null && !Guid.TryParseExact(block.Replaces, "D", out _))
+                    return Reject("replaces: expected a game material GUID with dashes");
+                // define.cpp uses kHuge for scales and checks the raw number before converting constants to floats.
+                if (block.UvScale is { U: > 1e6f } or { V: > 1e6f } || block.Emissive?.Strength > 1e6f || block.Dissolve?.NoiseTiling > 1e6f)
+                    return Reject("uvScale, emissive.strength and dissolve.noiseTiling must be at most 1000000");
+                if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => !float.IsFinite((float)x.GetDouble())))
+                    return Reject("shaderConstants: expected finite float32 numbers");
+                Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
+                return claimed.TryAdd(Compiler.MaterialId(mod.Id, Name, block), this) || Reject("another material already uses this id");
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                return false; // the ordinary data pass reports the original block and field
+            }
+        }
+
+        // Boot's parser keeps the last value of a repeated member, in the first one's place, inside normal, emissive and dissolve too.
+        private static JsonElement LastValues(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.Object) return value;
+            var fields = new Dictionary<string, JsonElement>();
+            var changed = false;
+            foreach (var field in value.EnumerateObject())
+            {
+                var last = LastValues(field.Value);
+                changed |= fields.ContainsKey(field.Name) || !last.Equals(field.Value);
+                fields[field.Name] = last;
+            }
+            return changed ? JsonSerializer.SerializeToElement(fields) : value;
+        }
+
+        private static string? NullField(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.Object) return null;
+            foreach (var field in value.EnumerateObject())
+            {
+                if (field.Name == "comment") continue;
+                if (field.Value.ValueKind == JsonValueKind.Null) return field.Name;
+                if (NullField(field.Value) is { } inner) return $"{field.Name}.{inner}";
+            }
+            return null;
+        }
 
         internal BlockHandle Compile()
         {
@@ -399,9 +552,11 @@ internal static class BlockJson
     {
         public readonly List<JsonDocument> Docs = new();
         public readonly List<DataEntry> Entries = new();
+        public readonly Dictionary<Guid, DataEntry> MaterialOwners = new();
 
         public void Dispose()
         {
+            MaterialOwners.Clear();
             foreach (var d in Docs) d.Dispose();
             Docs.Clear();
         }
@@ -537,9 +692,15 @@ internal static class BlocksStartup
         }
     }
 
+    // ticks since every mod's OnLoad ran, until the first data pass
+    private static int _ticksLoaded;
+
     private static void OnTick(ulong step)
     {
-        if (step % 10 != 3) return;
+        // The first data pass runs on the third tick after Mods.LoadAll instead of waiting up to 10 steps for `step % 10 == 3`,
+        // so a client reaches "ready" right when the main menu draws; two ticks stay for a mod that defines what its data
+        // names in its own first tick, as a server's start always left them (step 3). Afterwards only % 10 == 3.
+        if (step % 10 != 3 && (_finished || !Lifecycle.ModsLoaded || ++_ticksLoaded < 3)) return;
         ToolFamilyRegistry.Retry();
         BodyPlaceRegistry.Retry();
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
@@ -552,6 +713,7 @@ internal static class BlocksStartup
         BoneClipStates.Subscribe();
         RoutineRuntime.Start(fromTick: true);
         RoutineSaves.Tick();
+        RoutineTravelDriver.Tick();
         FollowMods();
         CompileLoaded();
         NpcBodies.Kick();  // the boot build's body rows, and what changed since: NpcBodyBuildChangedEvent
@@ -618,11 +780,16 @@ internal static class BlocksStartup
     {
         if (!Mods.All.Any(m => Due(m) && m.Id != except))
         {
-            // a compile from inside a mod's OnLoad may have left this pass nothing to do, and it ends no step: end it here
-            if (except == null && !_finished && Lifecycle.ModsLoaded && !Mods.All.Any(Due)) FinishStartStep();
+            // Mods.LoadAll may have entered step "content" for a mod that is no longer due by the first pass
+            // (e.g. retired or unloaded before the first tick): still finish "content" -> "game" once.
+            if (except == null && !_finished && Lifecycle.ModsLoaded && !Mods.All.Any(Due))
+            {
+                _finished = true;
+                if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
+                    StartProgress.Step("game", StartProgress.GameLabel(BlocksBridge.IsClient));
+            }
             return;
         }
-        // From inside a mod's OnLoad (except) the mods are still loading: compile, and leave the start's steps alone
         var reportStart = except == null;
         if (reportStart && !_counted)
         {
@@ -659,15 +826,13 @@ internal static class BlocksStartup
         finally
         {
             // every mod of the start attempted (none due any more): the content step is over, "game" begins
-            if (reportStart && !_finished && !Mods.All.Any(Due)) FinishStartStep();
+            if (reportStart && !_finished && !Mods.All.Any(Due))
+            {
+                _finished = true;
+                if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
+                    StartProgress.Step("game", StartProgress.GameLabel(BlocksBridge.IsClient));
+            }
         }
-    }
-
-    private static void FinishStartStep()
-    {
-        _finished = true;
-        if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
-            StartProgress.Step("game", StartProgress.GameLabel(BlocksBridge.IsClient));
     }
 
     private static void Report(string detail)
@@ -689,6 +854,9 @@ internal static class BlocksStartup
         }
     }
 
+    /// <summary>A test drives the service tick directly.</summary>
+    internal static void TickForTests(ulong step) => OnTick(step);
+
     /// <summary>A test starts the process's start again.</summary>
-    internal static void ResetStartForTests() => (_counted, _finished, _done, _total) = (false, false, 0, 0);
+    internal static void ResetStartForTests() => (_counted, _finished, _done, _total, _ticksLoaded) = (false, false, 0, 0, 0);
 }

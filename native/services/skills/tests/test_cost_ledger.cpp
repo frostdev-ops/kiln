@@ -101,6 +101,61 @@ int main() {
     check(!(spent(game_spent, 0, 0, discount(price, 1.0f)) + price <= total), "the game's price: refused as before");
     check(!(spent(game_spent, 0, 0, discount(price, 0.5f)) + price <= total), "half: 1 point more than the player has");
 
+    // kiln#393: named point pool ledger
+    {
+        PoolLedger pl;
+        pl.taken(0x101, 2, "utility", 2, 1);
+        pl.taken(0x102, 3, "utility", 3, 1);
+        pl.taken(0x102, 3, "craft", 3, 2);  // level 2 paid from a second pool
+        check(pl.total_discount() == 8, "pool ledger sums game discounts across pools");
+        check(pl.total_pool_spent("utility") == 5, "pool ledger tracks utility pool independently");
+        check(pl.total_pool_spent("craft") == 3, "pool ledger tracks craft pool independently");
+        check(pl.counted_pool_spent("utility", [](uint32_t n) { return n == 0x102 ? 1 : 1; }) == 5,
+              "counted_pool_spent respects live levels");
+        check(pl.counted_pool_spent("craft", [](uint32_t n) { return n == 0x102 ? 1 : 1; }) == 0,
+              "level 2 not taken excludes craft payment");
+        // unlearning level 2 refunds craft, keeping utility untouched
+        const PoolPayment refunded = pl.given_back(0x102, 1);
+        check(refunded.pool_id == "craft" && refunded.pool_paid == 3 && refunded.discount == 3,
+              "unlearn refunds exact pool and game discount");
+        check(pl.total_pool_spent("craft") == 0 && pl.total_pool_spent("utility") == 5,
+              "remaining pool spent is exact after unlearn");
+        // undo restores the exact pool payment
+        pl.taken(0x102, refunded.discount, refunded.pool_id, refunded.pool_paid, 2);
+        check(pl.total_pool_spent("craft") == 3 && pl.total_discount() == 8, "unlearn-undo restores pool row");
+        // flat rows round-trip (saved & reloaded even after a pool mod is removed)
+        const auto prows = pl.rows();
+        PoolLedger pl2;
+        pl2.assign(prows.data(), prows.size());
+        check(pl2.total_discount() == 8 && pl2.total_pool_spent("utility") == 5 && pl2.total_pool_spent("craft") == 3,
+              "pool ledger rows round-trip");
+        // respec clears every pool
+        pl2.clear();
+        check(pl2.empty() && pl2.total_discount() == 0 && pl2.total_pool_spent("utility") == 0, "pool clear");
+
+        // live current-price discounting: pool-paid levels discount by current tree price (never stale unlock-time
+        // discount), preventing LoginCheck resets on price increases and phantom free vanilla points on price drops.
+        PoolLedger live;
+        live.taken(0x201, 2, "utility", 2, 1);  // level 1 paid from utility when price was 2
+        live.taken(0x202, 4, "utility", 4, 2);  // level 1 vanilla filler (0, 0, ""), level 2 paid from utility at price 4
+        auto all_lv = [](uint32_t) { return 2; };
+        // price increased: 0x201 2->5, 0x202 4->6 -> discounts follow current prices (5 + 6 = 11), vanilla filler stays 0
+        check(live.counted_discount(all_lv, [](uint32_t n) { return n == 0x201 ? 5 : 6; }) == 11,
+              "pool counted_discount tracks price increases without losing vanilla filler 0");
+        // price decreased: 0x201 2->1, 0x202 4->2 -> discounts shrink to 1 + 2 = 3 (no phantom free vanilla points!)
+        check(live.counted_discount(all_lv, [](uint32_t n) { return n == 0x201 ? 1 : 2; }) == 3,
+              "pool counted_discount tracks price decreases (no phantom vanilla points)");
+        // price dropped to 0 -> discount is 0
+        check(live.counted_discount(all_lv, [](uint32_t) { return 0; }) == 0,
+              "pool counted_discount handles 0-cost nodes");
+        // unreadable price (< 0) -> falls back to stored discount (2 + 4 = 6)
+        check(live.counted_discount(all_lv, [](uint32_t) { return -1; }) == 6,
+              "pool counted_discount falls back to stored discount when price unreadable");
+        // pool spent always stays exact (what was actually charged to the pool: 2 + 4 = 6)
+        check(live.counted_pool_spent("utility", all_lv) == 6,
+              "pool spent stays exact across tree price changes");
+    }
+
     if (g_fail) {
         std::printf("test_cost_ledger: %d failure(s)\n", g_fail);
         return 1;

@@ -43,11 +43,14 @@ internal static class TalentNet
             _channel = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: 16 * 1024)
                 .RegisterJson<TalentRequest>(OnRequest, NetDirection.ToServer)
                 .RegisterJson<TalentStateMessage>(OnState, NetDirection.ToClient)
-                .RegisterJson<GameShadowMessage>((m, _) => GameShadow.OnMessage(m), NetDirection.ToClient);
+                .RegisterJson<GameShadowMessage>((m, _) => GameShadow.OnMessage(m), NetDirection.ToClient)
+                .RegisterJson<GameNodeRefusedMessage>((m, _) => GameNodeUnlockingHost.OnRefusedMessage(m), NetDirection.ToClient)
+                .RegisterJson<GamePoolsStateMessage>((m, _) => GameSkillPoolsRuntime.OnClientMessage(m), NetDirection.ToClient);
             Network.Disconnected += _ =>
             {
                 // a session's state doesn't outlive it: a stale table reads as unlocked on the next server's screen
                 GameShadow.ForgetClientSide();
+                GameSkillPoolsRuntime.ForgetClientSide();
                 Client.Clear();
             };
             if (Kiln.Client.Available && Kiln.Client.IsClient) Kiln.Client.Tick += static (in TickInfo _) => GameShadow.ClientTick();
@@ -135,6 +138,36 @@ internal static class TalentNet
             return false;
         }
     }
+
+    internal static bool SendRefusal(EntityId player, GameNodeRefusedMessage m)
+    {
+        try
+        {
+            return _channel?.SendTo(player, m) == true;
+        }
+        catch (Exception ex)
+        {
+            SkillsInternals.Warn($"unlock refusal to {player}: {ex.Message}");
+            return false;
+        }
+    }
+
+    internal static bool SendPools(EntityId player, GamePoolsStateMessage m)
+    {
+        try
+        {
+            return _channel?.SendTo(player, m) == true;
+        }
+        catch (Exception ex)
+        {
+            SkillsInternals.Warn($"pool state to {player}: {ex.Message}");
+            return false;
+        }
+    }
+
+    internal static bool IsHostEntity(EntityId entity) => !entity.IsNone && HostPlayer() == entity;
+
+    internal static EntityId HostEntity() => HostPlayer();
 
     // ---- client ----
     private static void OnState(TalentStateMessage m, NetContext ctx)
@@ -328,7 +361,7 @@ internal static class TalentCommands
             c.Reply($"{tree.Name}: {r}");
             return;
         }
-        var s = Skills.State(tree.Id, h);
+        var s = Skills.StateOf(Skills.Need(tree.Id), h);  // only read here: no copy needed
         c.Reply($"{tree.Name}: {Skills.Points(tree.Id, h)}");
         foreach (var n in tree.Nodes)
             c.Reply($"  {n.Id}: {n.Name} {s.Levels.GetValueOrDefault(n.Id)}/{n.MaxLevel}, cost {n.Cost}" +

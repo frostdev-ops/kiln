@@ -407,8 +407,7 @@ internal sealed unsafe class SaveWriter
             _runner = task;
             _graceLogged = false;
             DisarmStartCheck();
-            _startCheck = new Timer(static s => ((SaveWriter)((object[])s!)[0]).StartCheck((int)((object[])s!)[1]), new object[] { this, gen },
-                                    StartGrace, Timeout.InfiniteTimeSpan);
+            ArmStartCheck(gen);
             return null;
         }
         catch (Exception e)
@@ -443,7 +442,9 @@ internal sealed unsafe class SaveWriter
         var gen = ++_runnerGen;
         try
         {
-            new Thread(() => RunnerBody(static () => false, gen, ownThread: true)) { IsBackground = true, Name = OwnThreadName }.Start();
+            // a save a mod's call started can make it: the thread stays (Kiln's, for every mod), so not with that mod's flow
+            var thread = new Thread(() => RunnerBody(static () => false, gen, ownThread: true)) { IsBackground = true, Name = OwnThreadName };
+            ModAttribution.WithoutModFlow(thread.Start);
         }
         catch (Exception e) when (e is OutOfMemoryException or ThreadStartException)
         {
@@ -456,8 +457,7 @@ internal sealed unsafe class SaveWriter
         _runner = null;
         _graceLogged = false;
         DisarmStartCheck();
-        _startCheck = new Timer(static s => ((SaveWriter)((object[])s!)[0]).StartCheck((int)((object[])s!)[1]), new object[] { this, gen },
-                                StartGrace, Timeout.InfiniteTimeSpan);
+        ArmStartCheck(gen);
         if (_fallbacks.Count < 16 && _fallbacks.Add("own thread: " + why))
             note = (LogLevel.Warn, $"Kiln.Saves: Kiln's task pool is off here ({why}); the writer runs on a thread of its own instead, " +
                                    "off the tick, as before 0.2.0-dev.30 (logged once)");
@@ -472,6 +472,14 @@ internal sealed unsafe class SaveWriter
             : null;
         return $"Kiln's task pool cannot run the writer: {why}";
     }
+
+    // The start check re-arms itself every 250 ms until the runner is in its loop and meanwhile writes every mod's queued jobs.
+    // The save that arms it can be a mod's call: the timer is Kiln's, so it starts without that mod's flow (a mod that unloads
+    // meanwhile must not make the writes read as its late calls).
+    private void ArmStartCheck(int gen) =>
+        _startCheck = ModAttribution.WithoutModFlow(() =>
+            new Timer(static s => ((SaveWriter)((object[])s!)[0]).StartCheck((int)((object[])s!)[1]), new object[] { this, gen },
+                      StartGrace, Timeout.InfiniteTimeSpan));
 
     private void DisarmStartCheck()
     {
@@ -685,6 +693,16 @@ internal sealed unsafe class SaveWriter
         get
         {
             lock (_lock) return _running == null && _stages.Count == 0 && _others.Count == 0;
+        }
+    }
+
+    /// <summary>Tests: someone waits for the writer now (a drain, a reader, a stop or a synchronous job), so a test that
+    /// holds the writer can let it go once the waiting it checks has begun.</summary>
+    internal bool Awaited
+    {
+        get
+        {
+            lock (_lock) return _hurry > 0;
         }
     }
 
@@ -1019,6 +1037,9 @@ internal struct DiskTime
     /// <summary>A single file operation slower than this is named in the line.</summary>
     internal static double SlowOpMs = 250;
 
+    /// <summary>The clock the file operations are timed with (tests turn it: which operation was the slowest).</summary>
+    internal static Func<long> Clock = Stopwatch.GetTimestamp;
+
     /// <summary>One operation's time: kept when it is the slowest so far. A blob is named by the start of its hash, a
     /// manifest or a save file by its file name (never a folder).</summary>
     public void Note(string what, string path, double ms)
@@ -1067,8 +1088,8 @@ internal struct DiskTime
         return sb.ToString();
     }
 
-    private static long Now() => Stopwatch.GetTimestamp();
-    private static double Since(long t) => Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    private static long Now() => Clock();
+    private static double Since(long t) => Stopwatch.GetElapsedTime(t, Clock()).TotalMilliseconds;
 
     public bool Exists(string path)
     {

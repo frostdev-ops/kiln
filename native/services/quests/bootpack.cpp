@@ -44,7 +44,8 @@ std::vector<Resource> resources(const PackOut& pack) {
              std::tuple{kGuidKnowledge, kTypeKnowledge, &pack.res_knowledge, "GameKnowledgeResource"},
              std::tuple{kGuidJournal, kTypeJournal, &pack.res_journal, "JournalRegistryResource"},
              std::tuple{kGuidNpcs, kTypeNpcs, &pack.res_npcs, "NpcCollection"},
-             std::tuple{kGuidItemKnowledge, kTypeItemKnowledge, &pack.res_items, "ItemKnowledgeResource"}}) {
+             std::tuple{kGuidItemKnowledge, kTypeItemKnowledge, &pack.res_items, "ItemKnowledgeResource"},
+             std::tuple{kGuidUiBundle, kTypeUiBundle, &pack.res_ui_bundle, "FbUiBundle"}}) {
         if (bytes->empty()) continue;
         Guid key{};
         if (!parse_guid(guid, &key)) throw std::logic_error("invalid shared-table key");
@@ -333,7 +334,8 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                 for (const auto& entry : pack.manifest.value("mods", ojson::array())) manifest_mods.push_back(entry);
                 if (!pack.roster_kiln_ids.empty() && out.roster_kiln_ids.empty()) out.roster_boot_ids = pack.roster_boot_ids;
                 out.roster_kiln_ids.insert(out.roster_kiln_ids.end(), pack.roster_kiln_ids.begin(), pack.roster_kiln_ids.end());
-                out.knowledge += pack.knowledge.size(); out.quests += pack.quests.size(); out.npcs += pack.npcs.size();
+                out.knowledge += pack.knowledge.size(); out.quests += pack.quests.size(); out.guides += pack.collections.size();
+                out.npcs += pack.npcs.size();
                 out.templates += pack.templates.size(); out.texts += pack.texts.size();
                 break;
             }

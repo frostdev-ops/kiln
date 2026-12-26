@@ -105,6 +105,8 @@ does not stop a lock.
      (step 2 aside), and leaving brings its own values back. An item's perks are one value: where the server changed them, its
      whole list, whatever the client's mods made of it. Texts of game entries are the one exception to "on top": a
      translation this game has for an entry stays, language by language, and the server's fills in the rest.
+     A mod's field edit of a resource (`ReflectedResource.Set`) is no layer: made before the world starts it gives way to the
+     server's value, made while joined it stays on top, as over a data rule (`services/gamedata.md`).
   4. It logs the result, posts `ContentSyncedEvent` and acknowledges to the server. The server logs the ack:
      `<player>: content state … applied: N change(s), … in X ms`. That ack also releases the Kiln-only entities the server was
      holding back from this client, so an entity never arrives before its template (docs/kiln/network.md, "A Kiln client that
@@ -473,7 +475,13 @@ another machine or over the internet.
   Real-client runs of that are still open (launches on hold).
 - New items and recipes of mods with `"clients": "kiln"` (and placeholders) travel as `@definitions`; the client
   defines them as the "server sync" owner and sets them aside on leave (kiln.content A5). Their names and texts travel
-  with the definitions; PNG icons do not (the mod must be on the client for those).
+  with the definitions. A PNG icon does not: the item goes out with the icon it has without the PNG, and a client that has
+  the mod too keeps its own definition, with the picture. An icon taken from another mod item goes out as the game
+  item at the end of that line, because a Kiln before 0.2.0-dev.33.22 looks one item further and no more. That holds for items that
+  aren't sent too, and past their PNGs: a player may have that item's mod, but the server can't know that their game
+  serves the picture (on a start where the game keeps its own file loading, none is). An icon kiln.content doesn't take
+  (`none`, or anything but `item:<name>` and an item's GUID) leaves the base's, so the line goes on through the base.
+  Changing only a PNG is no new content state. Code: `managed/services/Kiln.Content/SharedIcons.cs`.
 - References the server wrote without finding their target ([gamedata.md](services/gamedata.md), since 0.2.0-dev.33.33) travel
   apart, as `@unchecked` (section, entry, path, value). The client puts them back in their place and checks each against its own
   game: one it cannot confirm either keeps the client's own value, with one warning, and the rest of the state applies. A

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // From how much of its sight a foe that hasn't noticed a player or creature yet sees it (kiln.npcai's sight_set and sight_get,
 // native/services/npcai/sight.h; docs/re/npc-internals.md 3.8). Server side, beside Factions, which says who fights whom.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>What <see cref="FoeSight.Of"/> says about one player or creature: from how much of their sight foes that haven't noticed it yet see it.
@@ -52,6 +55,7 @@ public static unsafe class FoeSight
     /// It counts from the next step, for <paramref name="seconds"/> (0 or more real seconds; above 86400 s warns once per mod; 0: until given back). Setting it again replaces
     /// this mod's factor and time. Timed or not, it also goes when <paramref name="seen"/> leaves the world (an entity that comes back is a new
     /// one: set it again), when the world stops, and when the mod unloads. A rider and the mount are two entities, and foes look at each: set both.
+    /// A late call (code of the mod after it unloaded: from a thread, a timer or an await) sets nothing (since 1.0).
     /// </summary>
     /// <param name="seen">The player or creature that is looked at, not the foe that looks.</param>
     /// <param name="factor">A share of the game's distance, 0 or more.</param>
@@ -64,6 +68,7 @@ public static unsafe class FoeSight
     /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     [RequiresCapability("npcai.sight")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Set(EntityId seen, double factor, double seconds = 0)
     {
         if (seen.IsNone) throw new ArgumentException("FoeSight.Set: an entity, not EntityId.None", nameof(seen));
@@ -71,8 +76,9 @@ public static unsafe class FoeSight
             throw new ArgumentOutOfRangeException(nameof(factor), factor, "FoeSight.Set: a share of the game's distance, 0 or more (0: never seen, 1: as the game has it)");
         if (!(seconds >= 0 && seconds <= MaxSeconds))
             throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "FoeSight.Set: finite seconds, 0 or more (0: until given back)");
+        if (!ModContext.TryCallerOrRetired("FoeSight.Set", Assembly.GetCallingAssembly(), out var caller)) return;  // a late call: nothing, before the tick check
         Game.AssertTickThread();
-        var mod = CallerMod("FoeSight.Set");
+        var mod = CallerMod("FoeSight.Set", caller);
         if (seconds > 86400)
         {
             bool warn;
@@ -83,6 +89,7 @@ public static unsafe class FoeSight
         }
         var t = Factions.Require("FoeSight.Set");
         if (!AiNative.HasSight(t)) throw new NotSupportedException("FoeSight.Set: this kiln.npcai is older than 0.2.0-dev.33.28");
+        if (ModContext.LateCall("FoeSight.Set", caller)) return;
         AiRuntime.Watch(mod);
         var rc = t->SightSet(AiNative.SightOwner(mod), seen.Value, (float)factor, (float)seconds);
         if (rc == AiNative.Unavailable)
@@ -100,15 +107,18 @@ public static unsafe class FoeSight
     }
 
     /// <summary>Gives back what the calling mod set for <paramref name="seen"/>, from the next step; other mods' factors stay. Nothing set, an
-    /// entity that is gone, or a place where <see cref="Set"/> doesn't work: nothing to give back, and no exception.</summary>
+    /// entity that is gone, or a place where <see cref="Set"/> doesn't work: nothing to give back, and no exception. A late call (code of the mod after
+    /// it unloaded) gives back nothing: the unload gave back what the mod set (since 1.0).</summary>
     /// <exception cref="InvalidOperationException">Off the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Reset(EntityId seen)
     {
+        if (!ModContext.TryCallerOrRetired("FoeSight.Reset", Assembly.GetCallingAssembly(), out var caller)) return;  // a late call: nothing, before the tick check
         Game.AssertTickThread();
-        var mod = CallerMod("FoeSight.Reset");
+        var mod = CallerMod("FoeSight.Reset", caller);
         var t = AiNative.T;
-        if (seen.IsNone || !AiNative.HasSight(t)) return;
+        if (seen.IsNone || !AiNative.HasSight(t) || ModContext.LateCall("FoeSight.Reset", caller)) return;
         AiNative.Check(t->SightSet(AiNative.SightOwner(mod), seen.Value, 1, 0), $"FoeSight.Reset({seen})");
     }
 
@@ -117,12 +127,14 @@ public static unsafe class FoeSight
     /// works that out for each foe.</summary>
     /// <exception cref="InvalidOperationException">Off the tick thread.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static FoeSightFactor Of(EntityId seen)
     {
         Game.AssertTickThread();
         var t = AiNative.T;
         if (seen.IsNone || !AiNative.HasSight(t)) return new FoeSightFactor();
-        var mod = BlocksBridge.CallerModId;
+        // a gone mod's code still reads what counts, but nothing under its id: a reload of the mod owns that now
+        var mod = ModContext.TryCaller("FoeSight.Of", Assembly.GetCallingAssembly(), out var caller, kind: LateCallKind.StillReads) ? caller?.Info.Id : null;
         var s = new AiNative.Sight { Size = (uint)sizeof(AiNative.Sight) };
         AiNative.Check(t->SightGet(mod == null ? 0 : AiNative.SightOwner(mod), seen.Value, &s), $"FoeSight.Of({seen})");
         return new FoeSightFactor
@@ -134,6 +146,6 @@ public static unsafe class FoeSight
         };
     }
 
-    private static string CallerMod(string api) =>
-        BlocksBridge.CallerModId ?? throw new InvalidOperationException($"{api}: call it from mod code (the setting belongs to a mod)");
+    private static string CallerMod(string api, ModContext? caller) =>
+        caller?.Info.Id ?? throw new InvalidOperationException($"{api}: call it from mod code (the setting belongs to a mod)");
 }

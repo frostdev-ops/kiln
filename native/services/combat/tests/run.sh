@@ -73,6 +73,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     sed -n '/^struct AttrPair {/,/^ShroudEnv g_shroud_env/p' "$here/../combat.cpp"
     sed -n '/^const AttrPair\* attr_pair_of(/,/^\/\/ ====\+ max health/{ /^\/\/ ====\+ max health/!p; }' "$here/../combat.cpp"
     sed -n '/^KilnResult attr_by(/,/^KilnResult t_attribute_add_by(/p' "$here/../combat.cpp"
+    # combat_side()'s attribute read, the one creatureState.attributes.* reads through
+    sed -n '/^    s\.attr_get = \[\]/,/^    };/{ s/^    s\.attr_get =/const auto combat_side_attr_get =/; p; }' "$here/../combat.cpp"
 } > "$out/shroud_under_test.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" -I"$out" "$here/shroud_test.cpp" -o "$out/shroud-test"
@@ -210,6 +212,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # EntityDamagedEvent program_id and post-armour type-weight capture across unheld, held, weakspot and Kiln hits
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/damaged_events_test.cpp" -o "$out/damaged-events-test"
 "$out/damaged-events-test"
+# Custom joint-attached hit shapes damage scaling and KilnCombatEvent metadata (since 1.0)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/hit_shape_damage_test.cpp" -o "$out/hit-shape-damage-test"
+"$out/hit-shape-damage-test"
 # kiln.combat.resources (0.2.0-dev.32.37, Combat.OnCost / Combat.OnRegen): the cost reader's exit and the regeneration
 # ramp's rate site over fake frames (the payer's reads, the check's view matched to a player, the dispatch decisions, a
 # payment taking its check's answer), the kept answers and the player table under concurrent writers; ASan/UBSan, then TSan

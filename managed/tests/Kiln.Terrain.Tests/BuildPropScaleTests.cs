@@ -43,7 +43,7 @@ public sealed class BuildPropScaleTests
         Assert.Null(BuildOptions.Default.Scale);
         var template = TemplateAt(1.4f);
         var plain = kiln.Run(() => Build.PlaceProp(template, At, options: Options(93171)));
-        Assert.Equal(112u, FakeBuildTable.LastPlaceSize);
+        Assert.Equal(120u, FakeBuildTable.LastPlaceSize);
         Assert.Equal(0f, FakeBuildTable.LastPlaceScale);  // untouched
         Assert.Equal(new Vector3(1.4f), kiln.Run(() => Build.Prop(plain))!.Scale);
         var big = kiln.Run(() => Build.PlaceProp(template, At, options: Options(93171, 2f)));

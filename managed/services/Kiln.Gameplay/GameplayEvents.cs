@@ -184,8 +184,10 @@ public sealed class InteractionResultEvent : GameplayEvent
 
 /// <summary>A loot interaction: take an item lying in the world, loot a container all at once, harvest a plant,
 /// gather produce (Forge's EntityItemPickupEvent). Pre phase, before the game's loot programs. Cancel: becomes a
-/// DeclinedInteraction; nothing moves. Items collected by walking over them (no interaction) are not seen here,
-/// only in <see cref="ItemPickupEvent"/>.</summary>
+/// DeclinedInteraction; nothing moves. The game's own collecting of loose drops near a player (the player's auto-collect
+/// option, or the area-loot key) arrives here too (<see cref="GameCollected"/>): tree and rock drops come this way. Only a
+/// drop with no interaction offer, which the game gives a player standing on it, is not seen here: that one is
+/// <see cref="ItemPickingUpEvent"/>, and <see cref="ItemPickupEvent"/> after the fact.</summary>
 public sealed class LootEvent : GameplayCancelableEvent
 {
     /// <summary>Who receives: a player, or a chest / villager for mod-sent loot.</summary>
@@ -202,6 +204,11 @@ public sealed class LootEvent : GameplayCancelableEvent
     public WorldPosition? HostPosition { get; internal init; }
     /// <summary>True when the guest is a player.</summary>
     public bool ByPlayer => Guest.IsPlayer;
+    /// <summary>True when the game itself collects a loose drop near the player (the player's auto-collect loose loot
+    /// option, or the area-loot key held): nobody pressed the interact key and no mod sent it. The game draws the drop to
+    /// the player and asks again every step while it is at their feet, so a canceled one stays loose but keeps following
+    /// them; <c>PlayerStates.SetAutoCollect</c> turns the option's collecting off. Since mod API 1.0.0.</summary>
+    public bool GameCollected => !Injected && ByPlayer && OfferId == 0 && BypassInteraction;
     /// <summary>What the host is (one flag). Since mod API 0.2.30.</summary>
     public InteractionKinds Kind { get; internal init; }
 }
@@ -251,13 +258,27 @@ public enum BuildOutcome
 {
     /// <summary>The game did it.</summary>
     Done,
-    /// <summary>The game refused it itself (no room, collision, missing materials, ...).</summary>
+    /// <summary>The game refused it itself (no room, collision, ...). A block or prop placement the game refuses earlier, for an
+    /// invalid spot or missing materials, posts no event.</summary>
     RefusedByGame,
     /// <summary>A protection zone refused it (the game rolled the inventory back and told the client it failed).</summary>
     DeniedByZone,
     /// <summary>A protected object refused picking itself up (<see cref="Gameplay.ProtectObject"/> with
     /// <see cref="GameplayActions.Break"/>). Since mod API 0.2.30.</summary>
     DeniedByObject,
+}
+
+/// <summary>The box round the building cells and terrain an action changed (<see cref="BuildEvent.ChangedBox"/>), in world
+/// metres. Since 1.0.</summary>
+/// <param name="Min">The low corner.</param>
+/// <param name="Max">The high corner. The cell that starts there is outside the box.</param>
+/// <param name="Exact">True when this is the smallest box that holds every cell that changed. False when the game does not
+/// say which cells changed: the box then surely holds all of them, and may hold cells that did not change.</param>
+public readonly record struct BuildChangeBox(WorldPosition Min, WorldPosition Max, bool Exact)
+{
+    /// <summary>True when the action changed no cell: a prop (props are not cells), or a zone's refusal. <see cref="Min"/> and
+    /// <see cref="Max"/> are then where it happened.</summary>
+    public bool IsEmpty => !(Max.X > Min.X && Max.Y > Min.Y && Max.Z > Min.Z);
 }
 
 /// <summary>A building or terraforming operation of this step (Forge's BlockEvent.EntityPlaceEvent / BreakEvent).
@@ -279,7 +300,8 @@ public sealed class BuildEvent : GameplayEvent
     public BuildKind Kind { get; internal init; }
     /// <summary>The player who did it.</summary>
     public EntityId Player { get; internal init; }
-    /// <summary>Block / prop item (place), material item (dismantle); 0 for terraforming.</summary>
+    /// <summary>The shape's item (a block) or the prop's (a prop) for a placement, the material item for a dismantle; 0 for
+    /// terraforming.</summary>
     public uint ItemId { get; internal init; }
     /// <summary>Where the operation happened. A keyed dismantle reports the centre of the removed block's bounds.</summary>
     public WorldPosition Position { get; internal init; }
@@ -293,6 +315,29 @@ public sealed class BuildEvent : GameplayEvent
     public uint DeniedByZone { get; internal init; }
     /// <summary>The name of that zone (empty when none or unknown).</summary>
     public string ZoneName => DeniedByZone == 0 ? "" : Gameplay.ZoneName(DeniedByZone);
+    // What kiln.gameplay worked out itself: a keyed dismantle's block, a terraforming call's sphere.
+    internal BuildChangeBox? NativeBox { get; init; }
+    private BuildChangeBox? _box;
+    private string _boxReason = "";
+
+    /// <summary>The box of cells this action changed, so a mod that counts or watches blocks looks only there. It is worked
+    /// out when first asked. A prop, and an action a zone or a protected object refused, is an empty box
+    /// (<see cref="BuildChangeBox.IsEmpty"/>): nothing to look at. A block placement or a dig comes with a box that surely
+    /// holds what changed (<see cref="BuildChangeBox.Exact"/> false), also with <see cref="BuildOutcome.RefusedByGame"/>:
+    /// the game gives the material back when it reports a failure, but does not say that no cell was written. Null when it
+    /// cannot be known; <see cref="ChangedBoxReason"/> says why.
+    /// With a mod that references Kiln.Build, <c>ChangedCells()</c> gives it in cells. Tick thread. Since 1.0.</summary>
+    public BuildChangeBox? ChangedBox { get { ResolveBox(); return _box; } }
+
+    /// <summary>Why <see cref="ChangedBox"/> is null; empty when it is not. Never null. Since 1.0.</summary>
+    public string ChangedBoxReason { get { ResolveBox(); return _boxReason; } }
+
+    private void ResolveBox()
+    {
+        if (_box is not null) return;   // a failure is not kept: asked from another thread, say, it may work later
+        (_box, _boxReason) = BuildBoxes.Of(this);
+    }
+
     /// <summary>True for placing a block or a prop.</summary>
     public bool IsPlacement => Kind is BuildKind.PlaceBlock or BuildKind.PlaceProp;
     /// <summary>True for dismantling a block, picking up a prop, or digging terrain (terraform type 0).</summary>

@@ -81,9 +81,43 @@ stock entry, a different tool, a different player or a different session is not 
 ## Material observations
 
 `ToolMaterials.TrySnapshot(actor, tool, out snapshot)` is read-only. A successful `ToolMaterialSnapshot` owns at most
-64 immutable `ToolMaterialStock` entries, with backpack and connected magic-chest counts. It retains no game pointer.
+64 immutable `ToolMaterialStock` entries, in pool order, with two separate counts per entry. It retains no game pointer.
 A snapshot is **not authority** for payment or editing: a native invocation rechecks its current policy and game
 supplies. An unavailable producer returns `false`; Kiln does not invent counts or return another player's cached view.
+
+The producer reads both [payment sources](tool-payment.md) independently.
+
+- `Backpack` includes every slot in every inventory linked to the player's entity, including virtual backpack links.
+- `MagicChests` includes each distinct container in the [base crafting-stock list](stations.md#bases) at the player's
+  position when the game grants inventory access. That list can include plants and ordinary chests opted in through
+  `storage.craftingStock`. The separate water list, production outputs and extra mod links add nothing. A container
+  that the game lists in several bases (a mod can share stock that way) counts in each of them. Outside every base or
+  without access, the count is a known zero.
+
+The server's slot selection identifies the held tool or family brush and the terrain item. `SelectedItem` and
+`SelectedMaterial` are set only for an in-stock entry in the held family's pool. If the selection cannot be read,
+the whole observation is unavailable.
+
+On a qualified dedicated server or hosting client, the producer checks each login and its live inventory access at
+the start of every server step. Changed or unconfirmed records lose their previous observation. The producer reads
+inventory, base and selection every four steps and on the first step after a family change. A refresh replaces all
+observations. `Revision` changes with counts, base, access, selection, login or the set of families.
+
+Use the player's server-world entity for `actor` and the family root for `tool`. `TrySnapshot` returns `false` when
+either is zero, the tool is undefined or a brush, or the client joined another machine's world (`WRONG_SIDE`).
+It also refuses an incomplete read, including an unreadable inventory page, a failed base lookup, or a storage list
+whose length changed during the copy, a stock list that names a player's or NPC's inventory or a player's private
+storage, and a page that two different inventories link (its owner is ambiguous). The producer reads the complete list
+within the stations reader's existing bounds. A failed refresh leaves the affected player without an observation until
+a subsequent successful refresh.
+
+Readers on any thread see at most four steps of age during normal operation. They reject observations from a
+different session, family set or login, and any older than eight server steps if refreshes stop. The capability text
+reports how many players the last refresh left unpublished. While players are in game and none has an observation, the
+capability is pending until a refresh succeeds for one. That includes the few steps after the only player joins, or
+after that player's login or inventory access changes. If the refreshes stop for good because the server tick handler
+faulted, the first `TrySnapshot` call after eight server steps without one turns the capability unavailable
+(`FAULTED`). It stays so until the game or server starts again. Each count saturates at 2^64-1.
 
 ## Hotbar slot (since 0.2.0-dev.33.23)
 
@@ -104,7 +138,7 @@ index outside the bar). Kiln.Client reads it as `GameInput.HotbarSlot`
 | `tools.actions` | The complete authoritative action pipeline is qualified. Its text (and that of `tools.actions.remove` / `tools.actions.add`) ends with how many tool programs this process bound, the last stroke's state and every stroke counter ("Reading the action trace"). | Missing required hook/context, offline or no session. |
 | `tools.material_lookup` | The installed invocation-scoped lookup refuses terrain cells outside an Add policy's material pool. | Missing lookup hook, offline or hooks disabled; supported on client and server. |
 | `tools.material_picker` | Terrain group2 is filtered only when the owned held-tool observation and the current call's resolved item agree; the game's aggregate supply counts are retained. | Missing selector/held-tool mapping; client-only presentation on a server. |
-| `tools.material_snapshot` | A separate per-player backpack/magic-chest observation producer is qualified. | Currently unavailable: aggregate selector counts are never fabricated into two sources. |
+| `tools.material_snapshot` | The per-player producer on the server world's tick (a dedicated server or a hosting client) reads backpack and magic-chest stock separately ("Material observations"). Its text ends with the in-game players the last refresh left unpublished. | Offline or hooks disabled; a joined client (`WRONG_SIDE`); the build is not qualified for the presentation hooks; a reader service, player record, player-infos, base-read or GetComponent mapping missing; pending until the server world has readable players, inventories and bases, and while players are in game but none has an observation; unavailable (`FAULTED`) once a call finds that the server tick handler stopped. |
 | `tools.preview` | The explicit-item preview has an owned bounded row adapter. | Missing constructor mapping, wrong side or hooks disabled. |
 | `tools.brush_families` | A checked call-site adapter changes only the current tool frame's owned brush-query GUIDs and writes the held family's rows into that call's fresh output. Its text ends with the picker trace ("Reading the brush picker trace"). | Missing exact frame/query/held-tool context, checked-hook refusal or wrong side. |
 | `tools.identity` | The explicit-item root identity adapter is qualified. | Missing root helper, wrong side or hooks disabled. |
@@ -245,25 +279,33 @@ cursor refused the input), or its sequence spawned another program.
 Managed code reads this trace only through the capability text; it has no typed counter access. The native
 `KilnToolsStatus` carries the totals `dispatched` and `refused`.
 
-**Still unavailable:** the per-actor producer that separates backpack and magic-chest observations. Static qualification,
-filtering fixtures and native runner tests do not establish actual menu rendering, network behavior or the complete
-real-game tool. **Seen in a real game** (0.2.0-dev.30.7): the picker lists a family's brushes. **Not yet seen in the
-real game:** a stroke that changes terrain. Until 0.2.0-dev.30.8 every stroke was refused before the game's terraform
-ran (the binding compared the wrong pointer with the server world), and a Remove on primary also failed the game's
-material check; 0.2.0-dev.30.8 is the first release whose strokes can reach the terrain. Unseen with it: the action
-trace's own lines for a real stroke (its states, the removal report it reads and the result's `done` byte are checked
-statically and on host fixtures only), the sound and effect a Remove on primary plays (the base brush's primary is its
-Add), the brush radius (`impactValues.0x5258131e`), yields, undo, Add payment, and the brushes' terrain model
+**Not yet seen in a real game:** the per-player material observations (`tools.material_snapshot`, backpack and Magic
+chests apart). They are checked on host fixtures only (below); `tools/labbot/verify_tool_materials.py` is the lab
+scenario that compares them with ground truth on a dedicated server with two bot players, and it has not run yet. Static
+qualification, filtering fixtures and native runner tests do not establish actual menu rendering, network behavior or
+the complete real-game tool. **Seen in a real game** (0.2.0-dev.30.7): the picker lists a family's brushes. **Not yet
+seen in the real game:** a stroke that changes terrain. Until 0.2.0-dev.30.8 every stroke was refused before the game's
+terraform ran (the binding compared the wrong pointer with the server world), and a Remove on primary also failed the
+game's material check; 0.2.0-dev.30.8 is the first release whose strokes can reach the terrain. Unseen with it: the
+action trace's own lines for a real stroke (its states, the removal report it reads and the result's `done` byte are
+checked statically and on host fixtures only), the sound and effect a Remove on primary plays (the base brush's primary
+is its Add), the brush radius (`impactValues.0x5258131e`), yields, undo, Add payment, and the brushes' terrain model
 (`equipment.terrainVoxelObject`; vanilla Overgrowth shapes carry none, only the game's terrain blueprints do: with one,
 the server cursor's material check takes its voxel-object branch instead of the terraformer one (docs/re/rules.md 2.1),
 which matters only to an input that checks materials, an Add). The item-presentation constructor's traced caller uses
-the selected hotbar model, which need not be the running action's item; its last item must never be cached as
-evidence of what the player holds.
+the selected hotbar model, which need not be the running action's item; its last item must never be cached as evidence
+of what the player holds.
 
 ## Checks without running the game
 
 `native/services/tools/tests/test-ammo.sh` runs the presentation fixtures on the host, among them the brush-frame
-adapter (`brush_frame.cpp`: rows, declared order, every refusal) and its trace (`brush_trace.cpp`). `test-impact.sh`
+adapter (`brush_frame.cpp`: rows, declared order, every refusal) and its trace (`brush_trace.cpp`), and the material
+observations: the producer over a scripted game (`material_stock.cpp`: separate sources, the same item in both, two and
+three players, every incomplete read refused, known zeros, revisions, stale players and sessions) and the service's
+server path over fake player, item and base services (`material_runtime.cpp`: start refusals, capability states, a
+hosting client, cadence against age, the live access byte, a lost container, 65,537 containers, a container listed by
+two bases, a page linked by two owners, an unreadable selection,
+a family defined again, relogs and leaving players, unload). `test-impact.sh`
 runs the action trace (`action_trace.cpp`: names, stroke outcomes, publication once per change) and the impact binding
 over the engine's iterator layout, every exit recorded (`impact_dispatch_test.cpp`); `test-terrain-carve.sh` checks
 what the filtered kernel notes for a stroke (minable allowed cells, the removal report, a stroke left unmeasured without

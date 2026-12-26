@@ -402,7 +402,7 @@ public sealed partial class KilnHarness : IDisposable
     private static void ReloadPermissionsIfLoaded()
     {
         // permissions.json follows KilnPaths.Config; a store that was read for an earlier harness reads the new one
-        if (AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "Kiln.Permissions")) ReloadPermissions();
+        if (KitAssemblies.Loaded("Kiln.Permissions") is not null) ReloadPermissions();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -514,6 +514,8 @@ public sealed partial class KilnHarness : IDisposable
         {
             lock (Revoked) Revoked.Add(owner);
             if (harness.EntitiesFake is { } world) EcsWritesLogic.Retire(world.Reads, owner);  // kiln.world's owner-retiring observer
+            harness.TimeFake?.Revoke(owner);   // kiln.time's: the owner's speed hold goes
+            harness.GateIfUsed?.Revoke(owner);  // kiln.gate's: its holds go, the fields get back the values beneath
         }
 
         public void Log(LogLevel level, string text)

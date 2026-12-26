@@ -177,6 +177,20 @@ public sealed unsafe class InventoryTests : IDisposable
         Assert.Equal(HudScreen.StorageChest, c.Screen.Hud);
     }
 
+    [Theory]
+    [InlineData("Pad:LS", false)]
+    [InlineData("Pad:LS+Y", true)]
+    [InlineData("Pad:LS+Y", false)]
+    public void EquipmentChecksBothStickAndFullChordEvenWhenNotTaken(string binding, bool take)
+    {
+        var launch = KeyChord.Parse("Pad:LS+Y");
+        using var reg = Ui.Inventory.OnClick(new SlotClickOptions { Pad = KeyChord.Parse(binding), Take = take }, _ => { });
+        Assert.True(UiInventoryBridge.HasSlotBinding(launch));
+        Assert.False(UiInventoryBridge.HasSlotBinding(KeyChord.Parse("Pad:RS+X")));
+        reg.Dispose();
+        Assert.False(UiInventoryBridge.HasSlotBinding(launch));
+    }
+
     [Fact]
     public void Worker_pad_polls_do_not_run_slot_click_handlers()
     {
@@ -316,6 +330,24 @@ public sealed unsafe class InventoryTests : IDisposable
         finally { HostAccess.Current = previous; }
         mod.Retire();
         Assert.Contains(500UL, FakeInventory.Unsubscribed);
+    }
+
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its dead
+    // instance's Mark and MarkWhen are refused exactly as before ("the mod is unloading"); with no mod on its thread they used
+    // to act as Kiln's own: now they mark nothing and throw nothing. Unmark and ClearMarks throw nothing in any shape.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_marks_nothing_and_clears_nothing_of_kiln()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("inventory-late", "Late", "1.0.0", Path.GetTempPath()), 73, Path.GetTempPath());
+        var kilnOwn = new SlotMark(Color.Green);
+        Ui.Inventory.Mark(new EntityId(911), kilnOwn);   // Kiln's own (no mod)
+        int Marks() => UiInventoryBridge.ByItem().Count;
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount);
+        UiLateExact.ThrowsNothing(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks);
+        UiLateExact.ThrowsNothing(mod, () => Ui.Inventory.ClearMarks(), Marks);
+        Assert.Equal(kilnOwn, Ui.Inventory.MarkOf(new EntityId(911)));
+        Ui.Inventory.ClearMarks();
     }
 
     [Fact]

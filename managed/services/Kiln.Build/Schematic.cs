@@ -56,6 +56,11 @@ public sealed class PasteOptions
     /// <summary>Place the schematic's props. Default true.</summary>
     public bool Props { get; init; } = true;
 
+    /// <summary>The loot every container the paste places gives (<see cref="PropLoot"/>; Fresh: each from the nearest
+    /// loaded spawner's node). Default <see cref="PropLoot.Template"/>. On a game build whose layout Kiln does not have any
+    /// other value places no prop (<see cref="PasteResult.PropsFailed"/>). Since 1.0.</summary>
+    public PropLoot Loot { get; init; }
+
     /// <summary>Remove building props (UsedItem) already inside the target box first.</summary>
     public bool ClearProps { get; init; }
 
@@ -550,16 +555,29 @@ public sealed class Schematic
     }
 
     /// <summary>Pastes with the low corner at a cell (no rotation is applied here: rotate first with
-    /// <see cref="Rotated"/>).</summary>
+    /// <see cref="Rotated"/>). With <see cref="BuildFlags.RespectZones"/> every prop is asked about before anything is
+    /// written: one a zone refuses, or one that cannot be checked, refuses the whole paste
+    /// (<see cref="PasteResult.Cells"/> says why). Since 1.0 (before, the cells and the other props were written).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public async Task<PasteResult> PasteAt(CellPos corner, PasteOptions? options = null)
     {
         var o = options ?? new PasteOptions();
+        if (!Enum.IsDefined(o.Loot)) throw new ArgumentOutOfRangeException(nameof(options), o.Loot, "PasteOptions.Loot is not a PropLoot value");
         var box = new CellBox(corner.X, corner.Y, corner.Z, SizeX, SizeY, SizeZ);
-        var bo = new BuildOptions { Flags = o.Flags, Actor = o.Actor, Journal = o.Journal, Transaction = o.Transaction, Label = o.Label ?? $"paste {Name}".Trim() };
+        var bo = new BuildOptions { Flags = o.Flags, Actor = o.Actor, Journal = o.Journal, Transaction = o.Transaction, Label = o.Label ?? $"paste {Name}".Trim(), Loot = o.Loot };
         if (!await Build.Load(box, o.LoadTimeout)) return new PasteResult(box, Build.NotLoaded(box), 0, 0, 0, 0, []);
         if (!Build.Editing(BuildEditKind.Paste, box, bo)) return new PasteResult(box, Build.Canceled(box), 0, 0, 0, 0, []);
+        var corner0 = Build.CornerOf(corner);
+        WorldPosition At(SchematicProp p) => new(corner0.X + p.Offset.X, corner0.Y + p.Offset.Y, corner0.Z + p.Offset.Z);
+        // The cells are one native write, checked before it commits. The props are placed one at a time after it, so with
+        // RespectZones each is asked about first: a refused paste writes nothing.
+        if (o.Props && (bo.Flags & BuildFlags.RespectZones) != 0 && Build.ZoneOfProps(bo.Actor, Props.Select(At)) is var zone and not 0)
+        {
+            var refused = new BuildResult(0, 0, false, false, box, 0, BuildRefusal.Zone, zone);
+            Build.Finish(BuildEditKind.Paste, box, bo, refused, null);
+            return new PasteResult(box, refused, 0, 0, 0, 0, []);
+        }
         var entry = o.Journal ? Kiln.Journal.Begin(BuildEditKind.Paste, bo) : null;
         bool[]? mask = null;
         if (o.Mode == PasteMode.Merge)
@@ -567,47 +585,54 @@ public sealed class Schematic
             mask = new bool[_cells.Length];
             for (var i = 0; i < mask.Length; i++) mask[i] = _cells[i].Fill > 0;
         }
-        var cells = Build.WriteCore(box, _cells, mask, bo, entry);
+        BuildResult cells;
+        try { cells = Build.WriteCore(box, _cells, mask, bo, entry); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Build.Faulted(BuildEditKind.Paste, box, bo); throw; }
         var placed = new List<EntityId>();
         int failed = 0, cleared = 0, kept = 0;
-        if (!cells.Refused && o.Props)
+        // What was done is recorded and told also when a prop's removal throws (since 1.0): the cells are written by then.
+        try
         {
-            if (o.ClearProps)
-                foreach (var p in Build.Props(box, PropFilter.Placed))
-                {
-                    if ((p.Flags & PropFlags.Altar) != 0) continue;
-                    // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
-                    if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
-                    if (Build.RemovePropCore(p, entry))
-                    {
-                        cleared++;
-                        JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
-                    }
-                }
-            var corner0 = Build.CornerOf(corner);
-            foreach (var p in Props)
+            if (!cells.Refused && o.Props)
             {
-                var pos = new WorldPosition(corner0.X + p.Offset.X, corner0.Y + p.Offset.Y, corner0.Z + p.Offset.Z);
-                try
+                if (o.ClearProps)
+                    foreach (var p in Build.Props(box, PropFilter.Placed))
+                    {
+                        if ((p.Flags & PropFlags.Altar) != 0) continue;
+                        // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
+                        if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
+                        if (Build.RemovePropCore(p, entry))
+                        {
+                            cleared++;
+                            JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
+                        }
+                    }
+                foreach (var p in Props)
                 {
-                    var tmp = new JournalEntry(BuildEditKind.Paste, "");
-                    var id = Build.PlacePropCore(p.Template, null, pos, p.Rotation, p.ItemId, bo, tmp);
-                    if (id.IsNone)
+                    try
+                    {
+                        var tmp = new JournalEntry(BuildEditKind.Paste, "");
+                        var id = Build.PlacePropCore(p.Template, null, At(p), p.Rotation, p.ItemId, bo, tmp);
+                        if (id.IsNone)
+                        {
+                            failed++;
+                            continue;
+                        }
+                        placed.Add(id);
+                        entry?.AddPlaced(id, At(p));
+                    }
+                    catch (Exception e) when (e is BuildException or ArgumentException)
                     {
                         failed++;
-                        continue;
                     }
-                    placed.Add(id);
-                    entry?.AddPlaced(id);
-                }
-                catch (Exception e) when (e is BuildException or ArgumentException)
-                {
-                    failed++;
                 }
             }
         }
-        if (!o.Journal && (placed.Count > 0 || cleared > 0)) Kiln.Journal.Edited(Kiln.Journal.OwnerOf(bo));
-        Build.Finish(BuildEditKind.Paste, box, bo, cells, entry);
+        finally
+        {
+            if (!o.Journal && (placed.Count > 0 || cleared > 0)) Kiln.Journal.Edited(Kiln.Journal.OwnerOf(bo));
+            Build.Finish(BuildEditKind.Paste, box, bo, cells, entry);
+        }
         return new PasteResult(box, cells, placed.Count, failed, cleared, entry?.Id ?? 0, placed) { PropsKept = kept };
     }
 }

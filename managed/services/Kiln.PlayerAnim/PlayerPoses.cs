@@ -82,7 +82,8 @@ public sealed record PlayerAnimBlend
 
 /// <summary>When an animation begins, on the server's clock: for a player's pose
 /// (<see cref="PlayerAnimStates.RequestPoseFrom"/>) and a creature's sequence (<see cref="ActorAnimations.PlayFrom"/>). Every
-/// screen counts from the same moment, whenever it hears of it. <c>default</c>: when the animation is first played. Since
+/// screen counts from the same moment, whenever it hears of it. <c>default</c>: when the animation is first played, and what a
+/// late call (code of a mod that already unloaded) gets from <see cref="Now"/>, <see cref="In"/> and <see cref="Ago"/>. Since
 /// 0.2.0-dev.33.28.</summary>
 public readonly record struct AnimationStart
 {
@@ -93,7 +94,7 @@ public readonly record struct AnimationStart
     /// <summary>This server step.</summary>
     /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
     [ServerOnly, TickThreadOnly]
-    public static AnimationStart Now => new() { At = ActorAnimations.ServerClock() };
+    public static AnimationStart Now => new() { At = ActorAnimations.ServerClock("AnimationStart.Now") };
 
     /// <summary>A while from now. Until then the animation shows its first picture. A tenth of a second or two gives the
     /// news time to reach every player, so that all of them see the beginning, and two bodies begin together on each
@@ -101,17 +102,17 @@ public readonly record struct AnimationStart
     /// <param name="delay">From this server step on.</param>
     /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
     [ServerOnly, TickThreadOnly]
-    public static AnimationStart In(TimeSpan delay) => FromNow(delay.Ticks);
+    public static AnimationStart In(TimeSpan delay) => FromNow("AnimationStart.In", delay.Ticks);
 
     /// <summary>A while ago: the animation begins that far in.</summary>
     /// <param name="played">How much of it is over by this server step.</param>
     /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
     [ServerOnly, TickThreadOnly]
-    public static AnimationStart Ago(TimeSpan played) => FromNow(-(Int128)played.Ticks);
+    public static AnimationStart Ago(TimeSpan played) => FromNow("AnimationStart.Ago", -(Int128)played.Ticks);
 
     // Past the ends of a TimeSpan it stays at them: TimeSpan.MaxValue waits until the mod sets another start.
-    private static AnimationStart FromNow(Int128 ticks) =>
-        new() { At = ActorAnimations.ServerClock() is { } now ? new TimeSpan((long)Int128.Clamp(now.Ticks + ticks, long.MinValue, long.MaxValue)) : null };
+    private static AnimationStart FromNow(string api, Int128 ticks) =>
+        new() { At = ActorAnimations.ServerClock(api) is { } now ? new TimeSpan((long)Int128.Clamp(now.Ticks + ticks, long.MinValue, long.MaxValue)) : null };
 }
 
 public static unsafe partial class PlayerAnimStates
@@ -239,7 +240,9 @@ public static unsafe partial class PlayerAnimStates
     }
 
     /// <summary>Requests a pose from this mod's live player graph. Higher priority wins, with the first request winning
-    /// ties. While still requested, the pose can resume when a native action ends. Release the returned lease on exit.</summary>
+    /// ties. While still requested, the pose can resume when a native action ends. Release the returned lease on exit. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) requests nothing and is refused (the mod
+    /// has unloaded).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest RequestPose(EntityId player, string name, int priority = 0) =>
@@ -248,7 +251,8 @@ public static unsafe partial class PlayerAnimStates
     /// <summary>Requests a pose as <see cref="RequestPose"/> does, beginning at a moment of the server's clock: some seconds
     /// in (<see cref="AnimationStart.Ago"/>), or in a moment (<see cref="AnimationStart.In"/>). Everybody sees it where it is
     /// by then, also a player who comes near later. The pose has to be <see cref="PlayerAnimPose.Timed"/>, or play once.
-    /// Since 0.2.0-dev.33.28.</summary>
+    /// A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) requests
+    /// nothing and is refused (the mod has unloaded). Since 0.2.0-dev.33.28.</summary>
     /// <param name="player">The player.</param>
     /// <param name="name">The pose's name in this mod.</param>
     /// <param name="start">When it begins, or began.</param>
@@ -263,7 +267,8 @@ public static unsafe partial class PlayerAnimStates
     /// starts at 0, keeps its value while the pose waits, and is given again when the pose comes back after an action of the
     /// game's. It ends with the pose. The player it belongs to sees it one trip to the server later, like the pose itself:
     /// good for what the server decides (a horse that bucks), too late on a distant server for a lean by the player's own
-    /// keys. Since 0.2.0-dev.33.28.</summary>
+    /// keys. A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) sets
+    /// nothing and returns false. Since 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease <see cref="RequestPose"/> gave.</param>
     /// <param name="input">The input's name, as the pose's blend writes it.</param>
     /// <param name="value">A finite number. Beyond the outermost clips of the blend it stays at those.</param>
@@ -276,7 +281,7 @@ public static unsafe partial class PlayerAnimStates
     public static bool SetPoseInput(AnimationLease lease, string input, float value) => ActorAnimations.SetPoseInput(lease, input, value);
 
     /// <summary>What <see cref="SetPoseInput"/> set last, 0 before that. Null when the lease is not the calling mod's pose or
-    /// is over, or its blend has no such input. Since 0.2.0-dev.33.28.</summary>
+    /// is over, its blend has no such input, or the call is a late one (code of a mod that already unloaded). Since 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease <see cref="RequestPose"/> gave.</param>
     /// <param name="input">The input's name.</param>
     [ServerOnly]
@@ -286,10 +291,15 @@ public static unsafe partial class PlayerAnimStates
 
 public static unsafe partial class ActorAnimations
 {
-    // The server's clock in this step; null on a native side that cannot say.
-    internal static TimeSpan? ServerClock()
+    // The server's clock in this step; null for a late call and on a native side that cannot say.
+    internal static TimeSpan? ServerClock(string api)
     {
-        Caller();
+        if (LiveCaller(api) is null) return null;
+        return ServerClock();
+    }
+
+    private static TimeSpan? ServerClock()
+    {
         var table = PlayerAnimNative.Get();
         long now;
         return PlayerAnimNative.HasPoses(table) && table->Clock(&now) == 0 ? TimeSpan.FromTicks(now / TimeSpan.NanosecondsPerTick) : null;
@@ -298,7 +308,7 @@ public static unsafe partial class ActorAnimations
     internal static AnimationRequest RequestPose(EntityId player, string name, int priority, AnimationStart? start = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var owner = Caller();
+        if (LiveCaller(start is null ? "PlayerAnimStates.RequestPose" : "PlayerAnimStates.RequestPoseFrom") is not { } owner) return new(null, LateReason);
         if (!player.IsPlayer) return new(null, "a player pose needs a player");
         var state = PlayerAnimStates.Find(owner.Info.Id, name);
         if (state is null) return new(null, "the pose is absent from this boot generation");
@@ -316,7 +326,8 @@ public static unsafe partial class ActorAnimations
     private const string NoStart = "the pose has no start on the server's clock: declare it with Timed, or with Loop = false";
 
     /// <summary>Moves a requested animation to another start while it plays: on, back, or once more from its first picture
-    /// (<see cref="AnimationStart.Now"/>). Every screen follows with its next news from the server. Since
+    /// (<see cref="AnimationStart.Now"/>). Every screen follows with its next news from the server. A late call (code of a mod
+    /// that already unloaded: its own thread, a timer or an await that resumed after it) sets nothing and returns false. Since
     /// 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease of a pose on the server's clock (<see cref="PlayerAnimPose.Timed"/>, or one that plays
     /// once), or of a sequence declared with <see cref="DefineTimedSequence"/>.</param>
@@ -328,7 +339,7 @@ public static unsafe partial class ActorAnimations
     [TickThreadOnly]
     public static bool SetStart(AnimationLease lease, AnimationStart start)
     {
-        if (!TryOwn(lease, out var request) || request.Sequence == 0) return false;
+        if (!TryOwn("ActorAnimations.SetStart", lease, out var request) || request.Sequence == 0) return false;
         if (request.Inputs is not { Timed: true } inputs) throw new ArgumentException(request.Resume ? NoStart : NoSequenceStart, nameof(lease));
         if (inputs.Off || (start.At ?? ServerClock()) is not { } at) return false;
         inputs.BeginAt(at);
@@ -338,18 +349,18 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>When a requested animation begins or began. Its <see cref="AnimationStart.At"/> is null until it is first
     /// played, if none was given. Null when the lease is not the calling mod's or is over, or the animation has no start on
-    /// the server's clock. Since 0.2.0-dev.33.28.</summary>
+    /// the server's clock; null for a late call (code of a mod that already unloaded) too. Since 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease its request gave.</param>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationStart? StartOf(AnimationLease lease) =>
-        TryOwn(lease, out var request) && request.Inputs is { Timed: true } inputs
+        TryOwn("ActorAnimations.StartOf", lease, out var request) && request.Inputs is { Timed: true } inputs
             ? new() { At = inputs.Start is { } at ? TimeSpan.FromTicks(at / TimeSpan.NanosecondsPerTick) : null } : null;
 
     internal static bool SetPoseInput(AnimationLease lease, string input, float value)
     {
         ArgumentException.ThrowIfNullOrEmpty(input);
-        if (!TryOwn(lease, out var request) || !float.IsFinite(value)) return false;
+        if (!TryOwn("PlayerAnimStates.SetPoseInput", lease, out var request) || !float.IsFinite(value)) return false;
         var at = request.Inputs?.IndexOf(request.Owner, input) ?? -1;
         if (at < 0) throw new ArgumentException($"this pose's blend has no input \"{input}\" of the mod's own", nameof(input));
         var inputs = request.Inputs!;
@@ -370,7 +381,7 @@ public static unsafe partial class ActorAnimations
     internal static float? PoseInputOf(AnimationLease lease, string input)
     {
         ArgumentException.ThrowIfNullOrEmpty(input);
-        if (!TryOwn(lease, out var request) || request.Inputs is not { } inputs) return null;
+        if (!TryOwn("PlayerAnimStates.PoseInputOf", lease, out var request) || request.Inputs is not { } inputs) return null;
         var at = inputs.IndexOf(request.Owner, input);
         return at < 0 ? null : inputs.Values[at];
     }

@@ -47,6 +47,16 @@ public sealed unsafe class GameInputTests : IDisposable
         Backend.Current = _previous;
     }
 
+    // The binding looks the table up once per backend, and a thread an earlier test left may have done so for this test's: a
+    // backend that never had the table.
+    private void NoTable()
+    {
+        var without = new BuildingInputTests.FakeBackend();
+        without.Tables["kiln.client"] = _backend.Tables["kiln.client"];
+        without.Features.Add(GameInput.Capability);
+        Backend.Current = without;
+    }
+
     private static int Offset<T>(T* start, void* field) where T : unmanaged => (int)((byte*)field - (byte*)start);
 
     [Fact]
@@ -64,7 +74,8 @@ public sealed unsafe class GameInputTests : IDisposable
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()
     {
         Assert.Equal(72, sizeof(GameInputNative.Sample));
-        Assert.Equal(80, sizeof(GameInputNative.Table));
+        Assert.Equal(104, sizeof(GameInputNative.Table));
+        Assert.Equal((24, 24), (sizeof(GameInputNative.Movement), sizeof(GameInputNative.TapHoldSpec)));
         Assert.Equal(16, sizeof(GameInputNative.HoldSpec));
         var s = default(GameInputNative.Sample);
         Assert.Equal(4, Offset(&s, &s.Player));
@@ -92,6 +103,11 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(GameInputNative.V2Size, Offset(&t, &t.Subscribe2));
         Assert.Equal(72, Offset(&t, &t.PlayHeld));
         Assert.Equal(GameInputNative.V3Size, Offset(&t, &t.PlayHeld));
+        Assert.Equal(80, Offset(&t, &t.HeldInGame));
+        Assert.Equal(GameInputNative.V4Size, Offset(&t, &t.HeldInGame));
+        Assert.Equal((88, 96), (Offset(&t, &t.ReadMovement), Offset(&t, &t.TapOrHold)));
+        Assert.Equal((GameInputNative.V5Size, GameInputNative.MovementSize), (Offset(&t, &t.ReadMovement), Offset(&t, &t.TapOrHold)));
+        Assert.Equal(GameInputNative.TapOrHoldSize, sizeof(GameInputNative.Table));
         var h = default(GameInputNative.HoldSpec);
         Assert.Equal((4, 8, 12), (Offset(&h, &h.Flags), Offset(&h, &h.Release), Offset(&h, &h.Reserved)));
         // kiln.tools (kiln_tools.h) up to hotbar_slot, the one member Kiln.Client reads
@@ -101,8 +117,9 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(ToolsHotbarNative.HotbarSlotOffset, Offset(&k, &k.HotbarSlot));
         Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }, Enum.GetValues<GameAction>().Select(a => (int)a));
-        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special" },
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, Enum.GetValues<GameAction>().Select(a => (int)a));
+        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special", "Glide",
+                "SecondaryButton" },
             Enum.GetNames<GameAction>());
         Assert.Equal((0, 1, 2), ((int)ActionKind.Melee, (int)ActionKind.Bow, (int)ActionKind.Tool));
     }
@@ -120,7 +137,7 @@ public sealed unsafe class GameInputTests : IDisposable
         hold!.Dispose();
         hold.Dispose();
         Assert.Equal(new[] { handle }, FakeGameInputTable.Unsubscribed);
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Hold(_mod, false, [(GameAction)9], out _));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Hold(_mod, false, [(GameAction)GameInputNative.ActionCount], out _));
     }
 
     [Fact]
@@ -146,11 +163,133 @@ public sealed unsafe class GameInputTests : IDisposable
     }
 
     [Fact]
+    public void Tap_or_hold_sends_its_actions_and_times_and_ends_with_its_handle()
+    {
+        var open = true;
+        var decisions = new List<GameTapOrHoldDecision>();
+        var handle = GameInput.TapOrHold(new()
+        {
+            Source = [GameAction.Jump, GameAction.Glide],
+            Tap = [GameAction.Jump],
+            Hold = [GameAction.Glide],
+            When = () => open,
+            Decided = decisions.Add,
+        });
+        var sent = FakeGameInputTable.LastTapHold;
+        Assert.Equal((24u, 1u << 4 | 1u << 9, 1u << 4, 1u << 9, 250u, 0u),
+            (sent.Size, sent.Source, sent.Tap, sent.Hold, sent.HoldMs, sent.TapGapMs));
+        Assert.Equal(_mod.Owner, FakeGameInputTable.LastOwner);
+        var s = FakeGameInputTable.Sample(0, 0, 0);
+        Assert.True(FakeGameInputTable.Ask(0, &s));
+        open = false;
+        Assert.False(FakeGameInputTable.Ask(0, &s));
+        FakeGameInputTable.Decision(0, 1);
+        FakeGameInputTable.Decision(0, 2);
+        Assert.Equal(new[] { GameTapOrHoldDecision.Tap, GameTapOrHoldDecision.Hold }, decisions);
+        handle.Dispose();
+        handle.Dispose();
+        Assert.Equal(new[] { FakeGameInputTable.HandleOf(0) }, FakeGameInputTable.Unsubscribed);
+    }
+
+    [Fact]
+    public void Tap_or_hold_that_throws_leaves_the_input_and_goes_after_five()
+    {
+        var handle = GameInput.TapOrHold(new()
+        {
+            Source = [GameAction.Interact],
+            Tap = [GameAction.Interact],
+            HoldTime = TimeSpan.FromSeconds(1),
+            TapGap = TimeSpan.FromMilliseconds(200),
+            When = () => throw new InvalidOperationException("boom"),
+            Decided = _ => throw new InvalidOperationException("boom"),
+        });
+        Assert.Equal((1000u, 200u), (FakeGameInputTable.LastTapHold.HoldMs, FakeGameInputTable.LastTapHold.TapGapMs));
+        var s = FakeGameInputTable.Sample(0, 0, 0);
+        FakeGameInputTable.Decision(0, 1);  // logged, nothing unwinds
+        for (var i = 0; i < 4; i++) Assert.False(FakeGameInputTable.Ask(0, &s));
+        Assert.Empty(FakeGameInputTable.Unsubscribed);
+        Assert.False(FakeGameInputTable.Ask(0, &s));
+        Assert.Single(FakeGameInputTable.Unsubscribed);  // When's fifth in a row removed it
+        handle.Dispose();
+        Assert.Single(FakeGameInputTable.Unsubscribed);
+    }
+
+    [Fact]
+    public void Tap_or_hold_counts_the_throws_of_Decided_on_their_own()
+    {
+        var fail = true;
+        using var handle = GameInput.TapOrHold(new()
+        {
+            Source = [GameAction.Interact],
+            When = () => true,
+            Decided = _ =>
+            {
+                if (fail) throw new InvalidOperationException("boom");
+            },
+        });
+        static void Decide(int times)
+        {
+            var s = FakeGameInputTable.Sample(0, 0, 0);
+            for (var i = 0; i < times; i++)
+            {
+                Assert.True(FakeGameInputTable.Ask(0, &s));  // When answers in between, as in the game
+                FakeGameInputTable.Decision(0, 1);
+            }
+        }
+        Decide(4);
+        fail = false;
+        Decide(1);  // one that went well starts the count over
+        fail = true;
+        Decide(4);
+        Assert.Empty(FakeGameInputTable.Unsubscribed);
+        Decide(1);
+        Assert.Single(FakeGameInputTable.Unsubscribed);
+    }
+
+    [Fact]
+    public void Tap_or_hold_ends_when_its_mod_unloads()
+    {
+        var other = HostAccess.CreateContext(new ModInfo("gi-tap", "gi-tap", "1.0.0", Path.GetTempPath()), 4646, Path.GetTempPath());
+        ModContext.CurrentMod = other;
+        _ = GameInput.TapOrHold(new() { Source = [GameAction.Jump], Hold = [GameAction.Glide] });
+        ModContext.CurrentMod = _mod;
+        Assert.Empty(FakeGameInputTable.Unsubscribed);
+        other.Retire();
+        Assert.Single(FakeGameInputTable.Unsubscribed);
+    }
+
+    [Fact]
+    public void Tap_or_hold_refuses_bad_arguments_and_older_tables()
+    {
+        Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [], Tap = [GameAction.Jump] }));
+        Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [GameAction.Jump] }));
+        Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [GameAction.Jump], Tap = [GameAction.Jump], HoldTime = TimeSpan.Zero }));
+        Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [GameAction.Jump], Tap = [GameAction.Jump], TapGap = TimeSpan.FromSeconds(11) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.TapOrHold(new() { Source = [(GameAction)GameInputNative.ActionCount], Tap = [GameAction.Jump] }));
+        var options = new GameTapOrHoldOptions { Source = [GameAction.Jump], Tap = [GameAction.Jump] };
+        FakeGameInputTable.Rc = GameInputNative.Unavailable;
+        Assert.Contains("no input on this game build", Assert.Throws<InvalidOperationException>(() => GameInput.TapOrHold(options)).Message);
+        FakeGameInputTable.Rc = 0;
+        ((GameInputNative.Table*)_backend.Tables[GameInputNative.Service])->Header.Size = GameInputNative.V5Size;
+        Assert.Contains("needs Kiln 1.0", Assert.Throws<InvalidOperationException>(() => GameInput.TapOrHold(options)).Message);
+        Assert.Null(GameInput.Movement);
+    }
+
+    [Fact]
+    public void Movement_reads_the_players_and_the_games_stick()
+    {
+        FakeGameInputTable.MovementNow = new() { Size = 24, Flags = 1, PlayerX = 0.5f, PlayerY = 1, GameX = -1, GameY = 0 };
+        Assert.Equal(new GameMovement(new Vector2(0.5f, 1), new Vector2(-1, 0), true), GameInput.Movement);
+        FakeGameInputTable.Rc = GameInputNative.Unavailable;
+        Assert.Null(GameInput.Movement);
+    }
+
+    [Fact]
     public void The_public_surface_is_the_settled_one()
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "IsHeldInGame", "Movement", "OnSample", "OnSampleWith", "Play", "Repeat", "TapOrHold", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
@@ -208,7 +347,7 @@ public sealed unsafe class GameInputTests : IDisposable
     [Fact]
     public void No_table_refuses_and_reads_are_false()
     {
-        _backend.Tables.Remove(GameInputNative.Service);  // before any call: the binding looks the table up once per backend
+        NoTable();
         Assert.False(GameInput.Available);
         var e = Assert.Throws<InvalidOperationException>(() => GameInput.Repeat(GameAction.Block, TimeSpan.FromSeconds(1)));
         Assert.Contains("kiln.client.game_input is not here", e.Message);
@@ -219,7 +358,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void Arguments_and_native_refusals()
     {
         Assert.Throws<ArgumentNullException>(() => GameInput.OnSample(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)9, TimeSpan.FromMilliseconds(100)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)GameInputNative.ActionCount, TimeSpan.FromMilliseconds(100)));
         FakeGameInputTable.Rc = 5;  // BUFFER_TOO_SMALL
         Assert.Contains("64 subscriptions", Assert.Throws<InvalidOperationException>(() => GameInput.OnSample((ref GameInputSample s) => { })).Message);
         FakeGameInputTable.Rc = 3;  // UNAVAILABLE (a refused install)
@@ -281,7 +420,7 @@ public sealed unsafe class GameInputTests : IDisposable
     [Fact]
     public void No_table_reads_no_HeldItem()
     {
-        _backend.Tables.Remove(GameInputNative.Service);  // before any call, as in No_table_refuses_and_reads_are_false
+        NoTable();
         FakeGameInputTable.Last = new GameInputNative.Sample { Size = 72, HeldItem = 100, Sequence = 9, ClientSession = 3 };
         Assert.Null(GameInput.HeldItem);
     }
@@ -370,7 +509,7 @@ public sealed unsafe class GameInputTests : IDisposable
         {
             try
             {
-                x.Press((GameAction)9);
+                x.Press((GameAction)GameInputNative.ActionCount);
             }
             catch (Exception e)
             {
@@ -586,7 +725,7 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.All(FakeGameInputTable.Steps, x => Assert.Equal(FakeGameInputTable.HandleOf(0), x.Play));
         Assert.Equal(9, FakeGameInputTable.Steps.Select(x => x.User).Distinct().Count());  // each step its own answer
         // the arguments Kiln.Client checks before native does
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press((GameAction)9); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press((GameAction)GameInputNative.ActionCount); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 0); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 36001); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Dodge, new Vector2(1.5f, 0f)); });
@@ -641,7 +780,7 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal((true, true, false), (player.IsHeld(GameAction.Block), player.IsHeld(GameAction.Jump),
             player.IsHeld(GameAction.PrimaryAttack)));  // another player's hold is not this one's
         Assert.True(other.IsHeld(GameAction.PrimaryAttack));
-        Assert.False(player.IsHeld((GameAction)9));  // not an action: false, never a throw
+        Assert.False(player.IsHeld((GameAction)GameInputNative.ActionCount));  // not an action: false, never a throw
         Assert.False(player.IsHeld((GameAction)(-1)));
         // native errors read false: UNAVAILABLE (the row off), NOT_FOUND (the play ended: a revoked owner)
         FakeGameInputTable.HeldRc = 3;
@@ -662,6 +801,26 @@ public sealed unsafe class GameInputTests : IDisposable
         table->Header.Size = (uint)sizeof(GameInputNative.Table);
         Assert.True(GameInputNative.HasPlayHeld(table));
         Assert.True(player.IsHeld(GameAction.Block));
+    }
+
+    [Fact]
+    public void The_game_s_own_input_reads_every_holder()
+    {
+        var table = (GameInputNative.Table*)_backend.Tables[GameInputNative.Service];
+        FakeGameInputTable.InGame = GameInputNative.Bit(GameAction.Block) | GameInputNative.Bit(GameAction.Jump);
+        Assert.Equal((true, true, false), (GameInput.IsHeldInGame(GameAction.Block), GameInput.IsHeldInGame(GameAction.Jump),
+            GameInput.IsHeldInGame(GameAction.PrimaryAttack)));
+        Assert.False(GameInput.IsHeldInGame((GameAction)31));  // not an action: false, never a throw
+        FakeGameInputTable.HeldRc = 3;  // the row off
+        Assert.False(GameInput.IsHeldInGame(GameAction.Block));
+        FakeGameInputTable.HeldRc = 0;
+        // a v4 kiln-core: its plays still answer play_held, held_in_game reads false
+        table->Header.Size = GameInputNative.V4Size;
+        Assert.True(GameInputNative.HasPlayHeld(table));
+        Assert.False(GameInputNative.HasHeldInGame(table));
+        Assert.False(GameInput.IsHeldInGame(GameAction.Block));
+        table->Header.Size = (uint)sizeof(GameInputNative.Table);
+        Assert.True(GameInput.IsHeldInGame(GameAction.Block));
     }
 
     [Fact]
@@ -817,6 +976,7 @@ internal static unsafe class FakeGameInputTable
         LastOwner = 0;
         Rc = Subscribes = Repeats = Subscribes2 = Plays = StepRc = HeldRc = 0;
         Down.Clear();
+        InGame = 0;
         LastFlags = 0;
         Now = default;
         AnswerOnUnsubscribe = true;
@@ -843,6 +1003,9 @@ internal static unsafe class FakeGameInputTable
         t->Play = &PlayFn;
         t->PlayStep = &PlayStepFn;
         t->PlayHeld = &PlayHeldFn;
+        t->HeldInGame = &HeldInGameFn;
+        t->ReadMovement = &MovementFn;
+        t->TapOrHold = &TapOrHoldFn;
         return (nint)t;
     }
 
@@ -913,6 +1076,39 @@ internal static unsafe class FakeGameInputTable
         return 0;
     }
 
+    public static GameInputNative.TapHoldSpec LastTapHold;
+    public static GameInputNative.Movement MovementNow;
+
+    public static void Decision(int index, uint decision)
+    {
+        var sub = Subs[index];
+        if (Unsubscribed.Contains(sub.Handle)) return;
+        var s = new GameInputNative.Sample { Size = 72, ClientSession = 3, Sequence = 1 };
+        ((delegate* unmanaged[Cdecl]<uint, GameInputNative.Sample*, void*, void>)sub.Fn)(decision, &s, (void*)sub.User);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TapOrHoldFn(ulong owner, GameInputNative.TapHoldSpec* cfg,
+                                   delegate* unmanaged[Cdecl]<GameInputNative.Sample*, void*, byte> cond,
+                                   delegate* unmanaged[Cdecl]<uint, GameInputNative.Sample*, void*, void> decided, void* user, ulong* out_)
+    {
+        LastOwner = owner;
+        LastTapHold = *cfg;
+        *out_ = 0;
+        if (Rc != 0) return Rc;
+        *out_ = ++_next;
+        Subs.Add((*out_, (nint)decided, (nint)cond, (nint)user));
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int MovementFn(GameInputNative.Movement* out_)
+    {
+        if (Rc != 0) return Rc;
+        *out_ = MovementNow;
+        return 0;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int HoldFn(ulong owner, GameInputNative.HoldSpec* hold, ulong* out_)
     {
@@ -977,6 +1173,19 @@ internal static unsafe class FakeGameInputTable
         }
         Steps.Add((play, *step, (nint)user));
         now->Status = 1;  // QUEUED
+        return 0;
+    }
+
+    public static uint InGame;
+
+    // held_in_game (v5): what the game gets, 0 on every error
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HeldInGameFn(uint* outHeld)
+    {
+        if (outHeld == null) return 1;
+        *outHeld = 0;
+        if (HeldRc != 0) return HeldRc;
+        *outHeld = InGame;
         return 0;
     }
 

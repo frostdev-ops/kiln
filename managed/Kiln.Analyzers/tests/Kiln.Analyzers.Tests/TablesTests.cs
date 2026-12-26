@@ -62,6 +62,7 @@ public sealed class TablesTests
     [InlineData("P:Kiln.ItemCosts.WearAvailable", "items.costs.wear")]
     [InlineData("P:Kiln.Taming.Available", "taming.steps")]                // => TamingCaps.StepsOn() => Is(Capability)
     [InlineData("P:Kiln.NativeTaming.Available", "taming.native")]
+    [InlineData("P:Kiln.Fishing.Available", "fishing.catch_count")]
     public void Capability_guards(string property, string row) =>
         Assert.Contains(KilnApis.CapabilityGuards, g => g.StartsWith(property + "=", StringComparison.Ordinal) && g.Substring(property.Length + 1).Split(',').Contains(row));
 
@@ -121,6 +122,9 @@ public sealed class TablesTests
         ["P:Kiln.VillagerCombat.Available"] = "three services' parts asked in its code (villagers.combat's reason), no single row",
         // 0.2.0-dev.31.35's (INT3f: merged under dev.32's rule)
         ["P:Kiln.Places.Available"] = "a managed table read (Table() is not null: the game's places through kiln.assets), no row lookup",
+        // 1.0: world finds
+        ["P:Kiln.WorldFinds.TerrainAvailable"] = "the game's shipped terrain data can be read here, no row lookup",
+        ["P:Kiln.WorldFinds.WaterAvailable"] = "the game's shipped water data can be read here, no row lookup",
         // 0.2.0-dev.32.15's (int3215: ui-screen-rows)
         ["P:Kiln.Ui.GameScreenRows.Available"] = "true when any screen's row (ui.screen_rows.<screen>, from the native table's screens) is on, no single row; IsAvailable(screen) is the per-screen check",
         ["P:Kiln.ClientSkills.Available"] = "its code asks no row the scan can show",
@@ -168,10 +172,17 @@ public sealed class TablesTests
         // 0.2.0-dev.33.17's map add-ons (#329, #330): each reads its own state; the APIs carry no capability row
         ["P:Kiln.LocalJournal.Available"] = "kiln.knowledge's local-read table is present (KnowledgeNative.Local, 0.2.0-dev.33.17 or later); a watch's Status says whether this process can answer, no row lookup",
         ["P:Kiln.MapTerrain.Available"] = "a managed read of the game's map data (MapTerrainRuntime.Model: a client with the map textures in the expected form), no row lookup",
+        // 1.0.0's client reads: each asks its own side, the APIs carry no capability row
+        ["P:Kiln.Map.CanvasRotationAvailable"] = "kiln.map v5's canvas info read (MapCanvasRuntime.RotationAvailable: its can-turn flag), no row lookup",
+        ["P:Kiln.LocalNpcDialogue.Available"] = "kiln.knowledge's NPC dialogue entries are in the table (KnowledgeNative.NpcDialogue), no row lookup",
+        ["P:Kiln.MapCustomPins.Available"] = "a client check (MapCustomPinStore.IsClient), no row lookup",
+        ["P:Kiln.ComboHandover.Available"] = "a native status read (kiln.combat.speed's combo parts: the handover check and the wraps), no row lookup",
         // 0.2.0-dev.33.34's night light: the client's two read kiln.nightlight's own status, the server's asks the channel or that status
         ["P:Kiln.ClientNightLight.Available"] = "a native status read (kiln.nightlight's read: the night light found on this client build), no row lookup",
         ["P:Kiln.ClientNightLight.FogGlowAvailable"] = "a native status read (kiln.nightlight's read: the fog glow found on this client build), no row lookup",
         ["P:Kiln.NightLight.Available"] = "either the relay channel is open or this game draws it itself (ClientNightLight.Available), and not a joined client: no single row",
+        // 1.0.0's boot resource copies: checks the native kiln.resource_copies service table directly (or a test stub), no row lookup
+        ["P:Kiln.ResourceCopies.Available"] = "a native service lookup (kiln.resource_copies v1 or a test stub), no row lookup",
     };
 
     [Fact]

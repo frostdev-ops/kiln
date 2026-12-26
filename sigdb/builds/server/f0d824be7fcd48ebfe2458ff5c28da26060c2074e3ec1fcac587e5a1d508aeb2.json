@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1128,
-    "constants": 1158,
-    "features": 275
+    "symbols": 1135,
+    "constants": 1173,
+    "features": 277
   },
   "features": {
     "abilities.attributes": true,
@@ -126,6 +126,7 @@
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
     "gamedata.template_clones": true,
+    "gamedata.template_flags": true,
     "gameplay.altar_actions": true,
     "gameplay.blueprint_material": true,
     "gameplay.build": true,
@@ -322,6 +323,7 @@
     "world.programs": true,
     "world.queue": true,
     "world.read_other": true,
+    "world.relevance_range": true,
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
@@ -1041,6 +1043,8 @@
     "world/ReadOther": "0x64e9e0",
     "world/RegisterAllPrograms": "0x245960",
     "world/RegisterProgram": "0x67ede0",
+    "world/RelevanceAvx2": "0x6c0a20",
+    "world/RelevanceScalar": "0x6c07f0",
     "world/ResolveAccess": "0x69ef00",
     "world/ResolveEvents": "0x626190",
     "world/ResolveSingletons": "0x6264f0",
@@ -1326,7 +1330,12 @@
     "gamedata/buffreg.collection": "0x20",
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
+    "gamedata/tinfo.always_relevant": "0xa4",
+    "gamedata/tinfo.far_culling": "0xa5",
+    "gamedata/tinfo.omit_transform": "0xa7",
     "gamedata/tmpl.array": "0x280",
+    "gamedata/tmplres.far_culling": "0xa",
+    "gamedata/tmplres.omit_transform": "0xb",
     "gameplay/blueprint.material_id": "0x454",
     "gameplay/buffer.stride": "0x18",
     "gameplay/buffer.used": "0x10",
@@ -2148,6 +2157,14 @@
     "world/job.write_count": "0x4ba",
     "world/layout.offsets": "0x84",
     "world/layout.strides": "0xa84",
+    "world/observer.hot_x": "0xc",
+    "world/observer.hot_z": "0x10",
+    "world/observer.normal_radius": "0x18",
+    "world/observer.pos_z": "0x8",
+    "world/observer.slot": "0x14",
+    "world/observer.stride": "0x20",
+    "world/observers.count": "0x204",
+    "world/observers.entries": "0x4",
     "world/programs.count": "0xe16f50",
     "world/programs.max": "0x380",
     "world/programs.names": "0x746360",
@@ -2172,6 +2189,7 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/relmasks.pred_inv": "0x4",
     "world/scene_cell.size": "0x100",
     "world/send_state.factor": "0x125844",
     "world/send_state.player": "0x4",
@@ -2196,55 +2214,10 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/track.flags": "0xd",
     "world/world.may_finalize": "0xe17958"
   },
   "services": {
-    "core": {
-      "level": "lab",
-      "date": "2026-11-12",
-      "evidence": "lab dev25-waveend, policy any, 2 boots, Kiln 0.2.0-dev, 2026-11-12: hooks-test 19/0 (boot base); api-test 74/0 (boot api) (passed/failed); the core resolved the same values as the offline resolve",
-      "symbols": {
-        "@RegisterSingleton.fields": "lab",
-        "@SimStep.fields": "lab",
-        "AddLogListener": "lab",
-        "GameLog": "lab",
-        "GetComponent": "lab",
-        "GetEntityTransform": "lab",
-        "GetTemplateComponent": "lab",
-        "RegisterSingleton": "lab",
-        "SimStep": "lab",
-        "SpawnWrapper": "lab",
-        "WaitTaskGroup": "lab",
-        "WaitWorldJobs": "lab",
-        "WorldDestroy": "lab"
-      },
-      "constants": {
-        "singleton.hash": "lab",
-        "singleton.object": "lab",
-        "singleton.stride": "lab",
-        "storage.clock": "lab",
-        "storage.clock_period": "lab",
-        "storage.kind": "lab",
-        "storage.step_mode": "lab",
-        "world.jobs": "lab",
-        "world.singleton_map": "lab",
-        "world.singleton_map.bits": "lab",
-        "world.singleton_map.capacity": "lab",
-        "world.singleton_map.count": "lab",
-        "world.singleton_map.keys": "lab",
-        "world.singleton_map.values": "lab",
-        "world.singletons": "lab",
-        "world.storage": "lab"
-      },
-      "features": {
-        "log.mirror": "lab",
-        "log.write": "lab",
-        "singletons": "lab",
-        "tick": "lab",
-        "tick.wait_jobs": "lab",
-        "world.lifecycle": "lab"
-      }
-    },
     "abilities": {
       "level": "static",
       "date": "2026-11-11",
@@ -2885,6 +2858,52 @@
         "content.recipes": "lab",
         "content.reflection": "lab",
         "content.stack_guard": "lab"
+      }
+    },
+    "core": {
+      "level": "lab",
+      "date": "2026-11-12",
+      "evidence": "lab dev25-waveend, policy any, 2 boots, Kiln 0.2.0-dev, 2026-11-12: hooks-test 19/0 (boot base); api-test 74/0 (boot api) (passed/failed); the core resolved the same values as the offline resolve",
+      "symbols": {
+        "@RegisterSingleton.fields": "lab",
+        "@SimStep.fields": "lab",
+        "AddLogListener": "lab",
+        "GameLog": "lab",
+        "GetComponent": "lab",
+        "GetEntityTransform": "lab",
+        "GetTemplateComponent": "lab",
+        "RegisterSingleton": "lab",
+        "SimStep": "lab",
+        "SpawnWrapper": "lab",
+        "WaitTaskGroup": "lab",
+        "WaitWorldJobs": "lab",
+        "WorldDestroy": "lab"
+      },
+      "constants": {
+        "singleton.hash": "lab",
+        "singleton.object": "lab",
+        "singleton.stride": "lab",
+        "storage.clock": "lab",
+        "storage.clock_period": "lab",
+        "storage.kind": "lab",
+        "storage.step_mode": "lab",
+        "world.jobs": "lab",
+        "world.singleton_map": "lab",
+        "world.singleton_map.bits": "lab",
+        "world.singleton_map.capacity": "lab",
+        "world.singleton_map.count": "lab",
+        "world.singleton_map.keys": "lab",
+        "world.singleton_map.values": "lab",
+        "world.singletons": "lab",
+        "world.storage": "lab"
+      },
+      "features": {
+        "log.mirror": "lab",
+        "log.write": "lab",
+        "singletons": "lab",
+        "tick": "lab",
+        "tick.wait_jobs": "lab",
+        "world.lifecycle": "lab"
       }
     },
     "craft-preview": {
@@ -3554,6 +3573,7 @@
       "symbols": {
         "@gamedata/LoadBalancingTable.fields": "static",
         "@gamedata/RegisterTemplateInfo.fields": "lab",
+        "@gamedata/RegisterTemplateInfo.flags": "static",
         "gamedata/GetBuffType": "lab",
         "gamedata/LoadBalancingTable": "static",
         "gamedata/RegisterTemplateInfo": "lab"
@@ -3563,12 +3583,18 @@
         "gamedata/buffreg.collection": "lab",
         "gamedata/tarr.cap": "lab",
         "gamedata/tarr.count": "lab",
-        "gamedata/tmpl.array": "lab"
+        "gamedata/tinfo.always_relevant": "static",
+        "gamedata/tinfo.far_culling": "static",
+        "gamedata/tinfo.omit_transform": "static",
+        "gamedata/tmpl.array": "lab",
+        "gamedata/tmplres.far_culling": "static",
+        "gamedata/tmplres.omit_transform": "static"
       },
       "features": {
         "gamedata.balance_resident": "static",
         "gamedata.buff_lookup": "lab",
-        "gamedata.template_clones": "lab"
+        "gamedata.template_clones": "lab",
+        "gamedata.template_flags": "static"
       }
     },
     "gameplay": {
@@ -5728,6 +5754,34 @@
         "world.keep_area.cells": "static",
         "world.keep_area.creatures": "static",
         "world.keep_area.relevance": "static"
+      }
+    },
+    "world-relevance": {
+      "level": "static",
+      "date": "2026-12-24",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/ObserverList.radii": "static",
+        "@world/RelevanceScalar.body": "static",
+        "@world/RelevanceScalar.entry": "static",
+        "@world/RelevanceScalar.stride": "static",
+        "world/RelevanceAvx2": "static",
+        "world/RelevanceScalar": "static"
+      },
+      "constants": {
+        "world/observer.hot_x": "static",
+        "world/observer.hot_z": "static",
+        "world/observer.normal_radius": "static",
+        "world/observer.pos_z": "static",
+        "world/observer.slot": "static",
+        "world/observer.stride": "static",
+        "world/observers.count": "static",
+        "world/observers.entries": "static",
+        "world/relmasks.pred_inv": "static",
+        "world/track.flags": "static"
+      },
+      "features": {
+        "world.relevance_range": "static"
       }
     }
   }

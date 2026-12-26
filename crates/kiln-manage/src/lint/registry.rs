@@ -73,6 +73,8 @@ fn table() -> &'static Table {
             include_str!("../../../../schema/registry/difficultyUi.json"),
             include_str!("../../../../schema/registry/fog.json"),
             include_str!("../../../../schema/registry/mapZoom.json"),
+            // 1.0: fishing catches, spots and spawn tables
+            include_str!("../../../../schema/registry/fishing.json"),
             include_str!("../../../../schema/registry/intro.json"),
             include_str!("../../../../schema/registry/mapMarkerLooks.json"),
             // 0.2.0-dev.33.30: the game's lore notes (texts alone, no fields)
@@ -91,6 +93,9 @@ fn table() -> &'static Table {
 }
 fn fields() -> &'static Fields {
     &table().fields
+}
+fn has_texts(registry: &str) -> bool {
+    table().texts.contains(registry)
 }
 
 /// A schema's other names of fields ("aliases", 0.2.0-dev.32.1, EMBER Q2: balance.playerLevelMax is xpCurve.levelMax,
@@ -200,8 +205,9 @@ pub(super) fn assumed(m: &LMod, mods: &[LMod]) -> Option<String> {
 
 /// The registries the field and texts tables hold (tests: every shipped schema is one of them).
 #[cfg(test)]
-pub(super) fn registries() -> BTreeSet<String> {
-    fields().keys().map(|(registry, _)| registry.clone()).chain(table().texts.iter().cloned()).collect()
+pub(super) fn registries() -> std::collections::BTreeSet<String> {
+    let t = table();
+    t.fields.keys().map(|(registry, _)| registry.clone()).chain(t.texts.iter().cloned()).collect()
 }
 
 fn generic_field(path: &str) -> Option<String> {
@@ -253,7 +259,7 @@ pub(super) fn clients(m: &LMod, mods: &[LMod]) -> Option<&'static str> {
                     }
                 } else if let Some(field) = edit.str_of("field") {
                     field_requirement(registry, field, declared_of(registry))?
-                } else if table().texts.contains(registry) && (edit.get("name").is_some() || edit.get("description").is_some()) {
+                } else if has_texts(registry) && (edit.get("name").is_some() || edit.get("description").is_some()) {
                     1  // new texts for the game's own entry show in a joined player's game only with Kiln
                 } else {
                     return None;

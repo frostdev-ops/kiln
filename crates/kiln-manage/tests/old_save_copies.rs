@@ -160,6 +160,13 @@ fn earlier_archive(fx: &Fx, id: &str) {
 
 /// `records`: Kiln's records (`label/file`) as they were when the archive was made.
 fn write_archive(fx: &Fx, id: &str, kind: &str, format: &str, slot: &str, files: &[(&str, &str)], records: &[(&str, &str)]) {
+    write_archive_with_world_files(fx, id, kind, format, slot, files, records, None);
+}
+
+/// [`write_archive`], with the `worldFiles` list (`label/file`) a 1.0 launcher writes beside the entries.
+#[allow(clippy::too_many_arguments)]
+fn write_archive_with_world_files(fx: &Fx, id: &str, kind: &str, format: &str, slot: &str, files: &[(&str, &str)],
+    records: &[(&str, &str)], world_files: Option<&[(&str, &str)]>) {
     let dir = archive::archives_root(&fx.dirs, &fx.inst).join(id);
     let (mut entries, mut rows, mut total) = (Vec::new(), Vec::new(), 0);
     let slot_files = files.iter().map(|(rel, text)| ("slot", "local", *rel, *text));
@@ -183,7 +190,46 @@ fn write_archive(fx: &Fx, id: &str, kind: &str, format: &str, slot: &str, files:
         "manifestSha256": hash::sha256_hex(rows.as_bytes()),
         "entries": entries,
     });
+    let mut manifest = manifest;
+    if let Some(world_files) = world_files {
+        let (mut entries, mut rows) = (Vec::new(), Vec::new());
+        for (path, text) in world_files {
+            let (label, rel) = path.split_once('/').unwrap();
+            put(&dir.join(label).join(rel), text.as_bytes());
+            let (size, sha) = (text.len(), hash::sha256_hex(text.as_bytes()));
+            rows.push((label, label, rel, size, sha.clone()));
+            entries.push(serde_json::json!({ "role": label, "dir": label, "rel": rel, "source": "x", "size": size, "sha256": sha }));
+        }
+        rows.sort();
+        let rows: String = rows.iter().map(|(role, dir, rel, size, sha)| format!("{role}|{dir}|{rel}|{size}|{sha}\n")).collect();
+        manifest["worldFiles"] = serde_json::Value::Array(entries);
+        manifest["worldFilesSha256"] = serde_json::Value::String(hash::sha256_hex(rows.as_bytes()));
+    }
     fs::write(dir.join("archive.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+}
+
+/// Kiln's world files (1.0) are records of today's worlds too. An old copy is no world: neither its archive nor a backup
+/// that holds it brings any back or sets one aside.
+#[test]
+fn an_old_copy_claims_no_world_files() {
+    let fx = fixture("world-files");
+    let spawn = fx.inst.path.join("kiln/data/spawn/3ad85aea.json");
+    put(&spawn, b"today");
+    write_archive_with_world_files(&fx, "world", "world", "legacy-hex", "3ad85aea", ARCHIVED, &[],
+        Some(&[("kiln-spawn/3ad85aea.json", "three days ago")]));
+    for (rel, _) in ARCHIVED {
+        fs::remove_file(fx.local.join(rel)).unwrap();
+    }
+    let done = archive::restore_archive_in(&fx.dirs, &fx.inst, &fx.saves, "world", None, true, &|| Ok(false)).unwrap();
+    assert!(done.world_files_aside.is_empty() && !done.world_files_omitted, "{done:?}");
+    assert_eq!(fs::read(&spawn).unwrap(), b"today");
+
+    // a backup made while the world had no such file yet leaves the one there now where it is
+    fs::remove_file(&spawn).unwrap();
+    let b = saves::backup_from(&fx.dirs, &fx.inst, &fx.saves, BackupReason::Manual, None, None).unwrap();
+    put(&spawn, b"later");
+    saves::restore_to(&fx.dirs, &fx.inst, &fx.saves, &b.id).unwrap();
+    assert_eq!(fs::read(&spawn).unwrap(), b"later");
 }
 
 #[test]

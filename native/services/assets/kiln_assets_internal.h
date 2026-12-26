@@ -58,6 +58,16 @@
  * (blob_override) was made for `mod`: kiln.vfx says whose effect each of its files is, for memory's account. It changes
  * nothing about what is served. An unknown owner or hash, or an empty mod, does nothing. Any thread; takes the store's
  * lock; never throws.
+ *
+ * resource_late(key) (appended for 1.0; check header.size): 1 when what `key` serves is an override that was put while the worlds
+ * that run now were already running, else 0. The game's registries ask for a resource once per world and keep the pointer, so in
+ * this world they hold what was served before it. kiln.content writes a field edit into the served block when this says 0, and
+ * serves an edited copy when it says 1 (resource_rules.cpp). Any thread, lock-free; never throws.
+ *
+ * resource_block(key, data, length) (appended for 1.0; check header.size): whose the block [data, data + length) is,
+ * KILN_ASSETS_BLOCK_*. GAME: the game's own copy of `key` lies there now, whatever override is served over it. KILN: it is what
+ * Kiln serves for `key`; Kiln never frees such a block, so it stays readable and writable after another one is served. NONE: neither.
+ * kiln.content asks before it takes a field edit out of a block that is not the served one any more. Any thread; never throws.
  */
 #pragma once
 #include <stddef.h>
@@ -73,6 +83,10 @@
 #define KILN_ASSETS_SOUND_UNREAD 1u
 #define KILN_ASSETS_SOUND_READ 2u
 #define KILN_ASSETS_SOUND_REFUSED 3u /* the game will refuse its bytes (kiln.log says why) */
+
+#define KILN_ASSETS_BLOCK_NONE 0u
+#define KILN_ASSETS_BLOCK_GAME 1u
+#define KILN_ASSETS_BLOCK_KILN 2u
 
 #define KILN_ASSETS_AGAIN_NEXT_START 0u
 #define KILN_ASSETS_AGAIN_NEXT_WORLD 1u
@@ -93,6 +107,15 @@ typedef struct KilnAssetsInternalApi {
     KilnResult(KILN_CALL* memory)(char* out, size_t cap, size_t* out_len);                     /* 0.2.0-dev.33.35 */
     KilnResult(KILN_CALL* model_mods)(KilnStr debug_name, char* out, size_t cap, size_t* out_len); /* 0.2.0-dev.33.35 */
     void(KILN_CALL* blob_for)(KilnOwner owner, KilnStr mod, const KilnContentHash* hash);      /* 0.2.0-dev.33.35 */
+    uint32_t(KILN_CALL* resource_late)(const KilnAssetKey* key); /* 1.0 */
+    uint32_t(KILN_CALL* resource_block)(const KilnAssetKey* key, const void* data, size_t length); /* 1.0 */
+    /* 1.0 (resource copies): reserve VFX table room for `extra_vfx` boot-copied keen::VfxResources before resources-ready
+     * starts (calls kiln.vfx's room request if held + extra_vfx exceeds capacity). Returns capacity in force. */
+    uint32_t(KILN_CALL* vfx_need_room)(uint32_t extra_vfx);
+    /* 1.0 (resource copies): report a served boot-copied keen::VfxResource's gpuResourceData size to kiln.vfx's effect data
+     * store (buffered until kiln.vfx registers its sink, or delivered immediately). */
+    void(KILN_CALL* vfx_data_notify)(KilnStr mod, KilnStr id, uint32_t bytes);
+    void(KILN_CALL* vfx_set_data_sink)(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

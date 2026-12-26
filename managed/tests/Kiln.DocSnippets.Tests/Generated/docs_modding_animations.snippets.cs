@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_animations_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 426 "docs/kiln/modding/animations.md"
+#line 487 "docs/kiln/modding/animations.md"
 public static LayerBlock Legs { get; } = new()
 {
     Name = "legs", Mode = "override", Bones = ["leg_r"],
@@ -22,7 +22,7 @@ public static LayerBlock Legs { get; } = new()
 
 namespace DocSnippets.docs_modding_animations_2
 {
-#line 603 "docs/kiln/modding/animations.md"
+#line 664 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -68,7 +68,7 @@ public sealed class Leaning : Mod
 
 namespace DocSnippets.docs_modding_animations_3
 {
-#line 678 "docs/kiln/modding/animations.md"
+#line 739 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -147,7 +147,7 @@ public sealed class Watching : Mod
 
 namespace DocSnippets.docs_modding_animations_4
 {
-#line 769 "docs/kiln/modding/animations.md"
+#line 830 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -158,7 +158,7 @@ public static class Beats
 
 namespace DocSnippets.docs_modding_animations_5
 {
-#line 798 "docs/kiln/modding/animations.md"
+#line 859 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.
@@ -181,9 +181,41 @@ public static class Shivers
 
 namespace DocSnippets.docs_modding_animations_6
 {
+#line 904 "docs/kiln/modding/animations.md"
+public sealed class Paddling : Mod
+{
+    // The swim state's GUID, from your cooked/<name>.graph.json: states["swim"].guid.
+    private static readonly uint Swim = PlayerAnimStates.IdOf(new Guid("6f1c2a52-9d0e-4f8b-9c2e-1a7b4e0d5c31"));
+
+    // Each swimmer's place in the stroke at the last tick.
+    private readonly Dictionary<EntityId, float> _swimmers = new();
+
+    public override void OnLoad() => Context.Tick.Pre += (in TickInfo _) => Step();
+
+    // On the server tick, once for each creature that should push itself along while it swims.
+    private void Start(EntityId mount) => _swimmers[mount] = 0;
+
+    private void Step()
+    {
+        foreach (var (mount, before) in _swimmers)
+        {
+            var stroke = ActorAnimations.TimeOf(mount);
+            if (stroke.Status == ActorAnimationTimeStatus.NoCreature) _swimmers.Remove(mount);
+            if (!stroke.Known || stroke.State != Swim) continue; // stroke.Status says why there is no number
+            // the legs push 40% into the clip: once in every stroke, however long the clip is
+            if (before < 0.4f && stroke.Share >= 0.4f) Log.Info($"{mount} pushes");
+            _swimmers[mount] = stroke.Share;
+        }
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_modding_animations_7
+{
     public sealed partial class Snippet : Mod
     {
-#line 878 "docs/kiln/modding/animations.md"
+#line 1014 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -204,9 +236,9 @@ public AnimationLease? Throw(EntityId creature)
     }
 }
 
-namespace DocSnippets.docs_modding_animations_7
+namespace DocSnippets.docs_modding_animations_8
 {
-#line 1124 "docs/kiln/modding/animations.md"
+#line 1260 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";

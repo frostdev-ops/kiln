@@ -17,6 +17,13 @@ internal static unsafe class MapCanvasNative
     public const uint Hidden = 1, AllScreens = 2, Round = 4;  // Round: since 0.2.0-dev.33.17 (kiln#329)
     // kiln-game-value: not a game value: kiln.map v5's own state codes (KILN_MAP_CANVAS_OFF/WAITING/DRAWN/SKIPPED in kiln_map.h), never the game's
     public const uint StateOff = 0, StateWaiting = 1, StateDrawn = 2, StateSkipped = 3;
+    // kiln-game-value: not a game value: kiln.map v5's own canvas reason codes (KILN_MAP_CANVAS_WHY_* in kiln_map.h). This is
+    // the last one this side knows; MapCanvasStatus has the same numbers for them (its own values start at 64, which kiln.map's
+    // stay below).
+    public const uint WhyDrawLimit = 10;
+    public const uint WhyNoRotation = 11;  // since 1.0: the last one (KILN_MAP_CANVAS_WHY_NO_ROTATION)
+    // kiln-game-value: not a game value: kiln.map v5's own canvas-info flag (KILN_MAP_CANVAS_CAN_ROTATE in kiln_map.h), never the game's
+    public const uint CanRotate = 0x100;   // since 1.0: canvas_info(0).flags
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
     public const uint PanOff = 0, PanIdle = 1, PanActive = 2;
 
@@ -33,7 +40,8 @@ internal static unsafe class MapCanvasNative
         public NativeStr DisplayName;
         public MapLayersNative.Bounds World;
         public float ClipX, ClipY, ClipWidth, ClipHeight;
-        public uint Reserved0, Reserved1;
+        public float Rotation;   // since 1.0: the bearing at the top, degrees; 0 north up
+        public uint Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -121,26 +129,35 @@ internal sealed class MapModItems<T> where T : class
     private readonly Dictionary<ModContext, List<T>> _byMod = new();
     private readonly object _lock = new();
     private readonly Action<T> _end;
-    private readonly string _what;
+    private readonly string _what, _api;
 
-    public MapModItems(Action<T> end, string what)
+    public MapModItems(Action<T> end, string what, string api)
     {
         _end = end;
         _what = what;
+        _api = api;
     }
 
     public void Watch(ModContext? mod, T item)
     {
         if (mod is null) return;
-        bool first;
+        var gone = false;
         lock (_lock)
         {
-            first = !_byMod.TryGetValue(mod, out var list);
-            if (first) _byMod[mod] = list = new List<T>();
-            list!.Add(item);
+            if (!_byMod.TryGetValue(mod, out var list))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (mod.TryOnRetiring(() => Retire(mod))) _byMod[mod] = list = new List<T>();
+                else gone = true;
+            }
+            list?.Add(item);
         }
-        if (first) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);
+        if (gone)
+        {
+            ModContext.LateCall(_api, mod);
+            End(item);
+        }
+        else if (!mod.Alive) Retire(mod);
     }
 
     public void Forget(ModContext? mod, T item)
@@ -171,15 +188,19 @@ internal sealed class MapModItems<T> where T : class
             if (!_byMod.Remove(mod, out var list)) return;
             gone = list.ToArray();
         }
-        foreach (var x in gone)
-            try { _end(x); }
-            catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"ending {_what} '{x}' at its mod's unload failed: {e.Message}"); }
+        foreach (var x in gone) End(x);
+    }
+
+    private void End(T item)
+    {
+        try { _end(item); }
+        catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"ending {_what} '{item}' at its mod's unload failed: {e.Message}"); }
     }
 }
 
 internal static unsafe class MapCanvasRuntime
 {
-    private static readonly MapModItems<MapCanvas> Mine = new(Dispose, "map canvas");
+    private static readonly MapModItems<MapCanvas> Mine = new(Dispose, "map canvas", "Map.DrawCanvas");
 
     // ---- availability ----
 
@@ -205,6 +226,14 @@ internal static unsafe class MapCanvasRuntime
         return false;
     }
 
+    // Turning is a second answer of the service (canvas 0's flags): a kiln-core without it leaves the bit clear.
+    internal static bool RotationAvailable()
+    {
+        if (!Available(out _)) return false;
+        var i = InfoOf(MapCanvasNative.T5, 0, out var rc);
+        return rc == MapNative.Ok && (i.Flags & MapCanvasNative.CanRotate) != 0;
+    }
+
     // ---- checks ----
 
     internal static MapCanvasView Check(MapCanvasView? view, string param)
@@ -217,17 +246,20 @@ internal static unsafe class MapCanvasRuntime
             throw new ArgumentException("the canvas's world bounds are empty, not finite or beyond 10 000 km", param);
         if (view.UnitsPerMetre == 0)
             throw new ArgumentException("the canvas needs a positive finite scale and size, with rectangle components within ±1,000,000", param);
+        if (!double.IsFinite(view.Rotation))
+            throw new ArgumentException("the canvas's rotation must be a finite number of degrees", param);
         return view;
     }
 
     // ---- making and ending ----
 
-    internal static MapCanvas Draw(MapCanvasView view, ModContext? mod)
+    internal static MapCanvas Draw(MapCanvasView view, ModContext? mod, bool late)
     {
         Check(view, nameof(view));
         var canvas = new MapCanvas(mod, view);
-        if (mod is { Alive: false })
+        if (late || (mod is { Alive: false } && ModContext.LateCall("Map.DrawCanvas", mod)))
         {
+            canvas.Unloaded = true;
             canvas.MarkGone();
             return canvas;
         }
@@ -263,6 +295,7 @@ internal static unsafe class MapCanvasRuntime
                 else Mine.Watch(mod, canvas);
                 return canvas;
             case MapNative.Revoked:
+                canvas.Unloaded = true;
                 canvas.MarkGone();
                 return canvas;
             case MapNative.InvalidArgument:
@@ -315,6 +348,7 @@ internal static unsafe class MapCanvasRuntime
     // know KILN_MAP_CANVAS_ROUND), else the native checks.
     private static string Refused(MapCanvasView view) => view.Shape == MapCanvasShape.Round
         ? "kiln.map refused the canvas's view: a round canvas needs Kiln 0.2.0-dev.33.17 or later"
+        : view.Rotation != 0 ? "kiln.map refused the canvas's view: a turned canvas needs Kiln 1.0 or later"
         : "kiln.map refused the canvas's view";
 
     // the desc without its name (the caller pins `name` and points DisplayName at it)
@@ -328,6 +362,7 @@ internal static unsafe class MapCanvasRuntime
                     (view.Shape == MapCanvasShape.Round ? MapCanvasNative.Round : 0u),
             World = MapCanvasNative.BoundsOf(view.World),
             ClipX = view.Clip.X, ClipY = view.Clip.Y, ClipWidth = view.Clip.Width, ClipHeight = view.Clip.Height,
+            Rotation = (float)view.Bearing,
         };
     }
 
@@ -352,14 +387,22 @@ internal static unsafe class MapCanvasRuntime
         return why.Length == 0;
     }
 
-    /// <summary>The canvas's native state now, or null with why there is none.</summary>
-    internal static MapCanvasNative.Info? StateOf(MapCanvas canvas, out string why)
+    // kiln_map.h's answer for a canvas as the public value; MapCanvasStatus has the numbers of KILN_MAP_CANVAS_WHY_*.
+    private static MapCanvasStatus StatusOf(in MapCanvasNative.Info i) =>
+        i.State == MapCanvasNative.StateDrawn ? MapCanvasStatus.Drawn
+        : i.Why is > 0 and <= MapCanvasNative.WhyNoRotation ? (MapCanvasStatus)i.Why
+        : MapCanvasStatus.Unknown;
+
+    /// <summary>The canvas's native state now, or null with why there is none. <paramref name="status"/> and
+    /// <paramref name="why"/> are of the same read.</summary>
+    internal static MapCanvasNative.Info? StateOf(MapCanvas canvas, out MapCanvasStatus status, out string why)
     {
         ulong h;
         lock (canvas.Gate)
         {
             if (canvas.IsDisposed)
             {
+                status = canvas.Unloaded || canvas.Mod is { Alive: false } ? MapCanvasStatus.ModUnloaded : MapCanvasStatus.Disposed;
                 why = "the canvas was disposed (or its mod unloaded)";
                 return null;
             }
@@ -367,6 +410,7 @@ internal static unsafe class MapCanvasRuntime
         }
         if (h == 0)
         {
+            status = MapCanvasStatus.NotMade;
             why = canvas.Dormant is { Length: > 0 } d ? d
                 : Available(out var off) ? "the canvas was made before map canvases could draw here; make it again"
                 : off;
@@ -375,11 +419,18 @@ internal static unsafe class MapCanvasRuntime
         var i = InfoOf(MapCanvasNative.T5, h, out var rc);
         if (rc != MapNative.Ok)
         {
+            // kiln.map ends a canvas by itself only when the mod's owner retires
+            status = rc == MapNative.NotFound ? MapCanvasStatus.ModUnloaded : MapCanvasStatus.Unavailable;
             why = rc == MapNative.NotFound ? "kiln.map no longer has the canvas (its owner retired)" : $"kiln.map's canvas_info answered {rc}";
             return null;
         }
         var reason = MapNative.TextOf(i.Reason, MapNative.ReasonBytes);
-        if (!ValidInfo(in i, reason, out why)) return null;
+        if (!ValidInfo(in i, reason, out why))
+        {
+            status = MapCanvasStatus.Unknown;
+            return null;
+        }
+        status = StatusOf(in i);
         why = i.State == MapCanvasNative.StateDrawn ? ""
             : reason is { Length: > 0 } r ? r
             : i.State == MapCanvasNative.StateSkipped ? "the canvas is hidden or outside the screen"
@@ -390,7 +441,7 @@ internal static unsafe class MapCanvasRuntime
 
     // Finite and positive on both axes (kiln.map reports 0 for an unknown canvas).
     internal static Vector2? UiCanvasSizeOf(MapCanvas canvas) =>
-        StateOf(canvas, out _) is { } i && float.IsFinite(i.CanvasWidth) && float.IsFinite(i.CanvasHeight) &&
+        StateOf(canvas, out _, out _) is { } i && float.IsFinite(i.CanvasWidth) && float.IsFinite(i.CanvasHeight) &&
         i.CanvasWidth > 0 && i.CanvasHeight > 0
             ? new Vector2(i.CanvasWidth, i.CanvasHeight)
             : null;

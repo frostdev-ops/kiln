@@ -18,7 +18,11 @@
 // 13 the bot's client input: PlayerInput's camera and readiness found by the game's reflection (server f0d824be's
 //    layout), refused when a part is missing or of another type or size; written part by part, nothing else touched;
 // 14 machine indices: a bot gets the highest free index no bot held before in this server session (a left bot's machine
-//    index keeps its never-acknowledged backlog: lab p1), slots the highest free one.
+//    index keeps its never-acknowledged backlog: lab p1), slots the highest free one;
+// 16 the character upload in several Save2 chunks;
+// 17 saved rejoins: a keeping join copies each save before acknowledging it and keeps the confirmed final save; a saved
+//    join logs in as a saved character and uploads it; missing, live, stale, incomplete (drop, no final save) and refused
+//    (no copy, another version) are told apart; an ordinary join copies nothing and stays a new character.
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -119,6 +123,22 @@ void t_identity() {
     CHECK(derive_account("alder") != 0, "nonzero account");
     CHECK(machine_handle(16) == (0x55u << 7 | 16) && (machine_handle(16) & 0x7f) == 16, "machine handle");
     CHECK(player_handle(15) == (0x55u << 6 | 15) && (player_handle(15) & 0x3f) == 15, "player handle");
+    uint32_t gen = kFirstGeneration;
+    const uint32_t g1 = next_generation(&gen), g2 = next_generation(&gen), g3 = next_generation(&gen);
+    CHECK(g1 == 0x55u && g2 == 0x56u && g3 == 0x57u && gen == 0x58u, "generations count up from 0x55: %x %x %x %x", g1, g2, g3, gen);
+    CHECK(player_handle(15, g1) != player_handle(15, g2) && (player_handle(15, g2) & 0x3f) == 15 &&
+              (player_handle(15, g2) >> 6) == g2,
+          "rejoin in same slot gets a new player handle");
+    CHECK(machine_handle(16, g1) != machine_handle(16, g2) && (machine_handle(16, g2) & 0x7f) == 16 &&
+              (machine_handle(16, g2) >> 7) == g2,
+          "machine handle carries generation");
+    uint32_t wrap = (1u << 25) - 1;
+    CHECK(next_generation(&wrap) == ((1u << 25) - 1) && wrap == kFirstGeneration && next_generation(&wrap) == kFirstGeneration,
+          "generation wraps back to kFirstGeneration, never 0 or low real handles");
+    uint32_t bad = 0;
+    CHECK(next_generation(&bad) == kFirstGeneration && bad == kFirstGeneration + 1, "low/zero state resets to kFirstGeneration");
+    bad = 1u << 25;
+    CHECK(next_generation(&bad) == kFirstGeneration && bad == kFirstGeneration + 1, "overflow state resets to kFirstGeneration");
 }
 
 // ---- 4: a buffer with the snapshot's layout; each machine's player array points at storage of the test's own ----
@@ -211,13 +231,41 @@ struct FakeGame : Engine {
     uint64_t upload_capacity = 0x40000;  // Save2's upload buffer (save +0x110 {data, size, capacity})
     int save_after = 0;            // frames after the login until Save2 takes the player (waits for its upload)
     struct Rec { uint32_t handle = 0, peer = 0, entity = 0; uint8_t state = 0, perms = 0x3f; int wait = 0; };
-    struct Sav { uint32_t handle = 0, version = 0; uint8_t state = 0, status = 3, has_entity = 0; bool final = false; int since = 0; };
+    struct Sav {
+        uint32_t handle = 0, version = 0;
+        uint8_t state = 0, status = 3, has_entity = 0;
+        bool final = false;
+        int since = 0;
+        bool sending_final = false;     // the save going out is the final one (the record is leaving)
+        std::vector<uint8_t> recv;      // the upload's chunks so far
+    };
+    // Save2 takes the player: waits for its upload
+    static Sav taken(uint32_t handle) {
+        Sav r;
+        r.handle = handle;
+        r.state = 1;
+        return r;
+    }
     Rec rec[16];
     Sav sav[16];
     int pending_save[16] = {};
     std::vector<std::string> calls;
     std::string login_name;
     uint8_t login_char[16] = {};
+    int login_new = -1;                  // the login's new-character byte
+    std::vector<uint8_t> uploaded;       // the whole character upload the game took
+    bool creator_instead = false, repeat_generation = false;
+    bool final_rollback = false, periodic_copy_fails = false, ignore_final_request = false, cancel_upload = false;
+    bool copy_fails = false;             // save_copy: this build copies nothing
+    uint32_t copy_skew = 0;              // save_copy: the copy is of another version
+    // the character the fake server saves: a body tagged with its version and final flag (a test stand-in for the
+    // converted Save2 save; labbot.cpp makes the real one with server_wire.h)
+    static std::vector<uint8_t> body_of(uint32_t version, bool final, size_t extra = 0) {
+        std::vector<uint8_t> b = {0, 0, 'S', '2', 'B', 'H', uint8_t(version), uint8_t(version >> 8), uint8_t(final ? 1 : 0)};
+        b.insert(b.end(), extra, uint8_t(version));
+        return b;
+    }
+    size_t body_extra = 0;               // bytes added to each saved body (a big character)
     int ready_types = 0;
     uint64_t frame_no = 0;
 
@@ -228,10 +276,11 @@ struct FakeGame : Engine {
         const uint32_t n = rd32(m + L.name_len);
         login_name.assign(reinterpret_cast<const char*>(m + L.name), n);
         std::memcpy(login_char, m + L.character, 16);
+        login_new = m[L.new_present] ? m[L.is_new] : -1;
         if (m[L.type] != 0 || !m[L.character_present] || !m[L.toggle_present]) return true;  // the game ignores it
         rec[slot] = Rec{player_handle(slot), machine, 0, uint8_t(refuse_login ? 6 : 1), 0x3f, load_frames};
         if (save_after) pending_save[slot] = save_after;
-        else sav[slot] = Sav{player_handle(slot), 0, 1, 3, 0};
+        else sav[slot] = taken(player_handle(slot));
         return true;
     }
     RecordView record(uint32_t s) override {
@@ -244,9 +293,11 @@ struct FakeGame : Engine {
         v.permissions = rec[s].perms;
         return v;
     }
-    SaveView save(uint32_t s) override {
+    SaveView save(uint32_t s, bool read_generation = false) override {
         SaveView v;
         v.readable = true;
+        v.generation_read = read_generation && !generation_unreadable;
+        v.generation = generation(sav[s]) + (change_at_ack && sav[s].state == 5 ? 1 : 0);
         v.handle = sav[s].handle;
         v.version = sav[s].version;
         v.state = sav[s].state;
@@ -261,17 +312,26 @@ struct FakeGame : Engine {
         if (r.handle != player || m.empty()) return true;
         if (m[0] == 1) {
             calls.push_back("upload");
-            if (r.state != 1) return true;
-            const std::vector<uint8_t> body(m.begin() + 15, m.end());
-            if (rd32(&m[1]) != fnv1a32(body.data(), body.size())) return true;
-            r.state = 2;
+            if (r.state != 1 || m.size() < 15) return true;
+            // the receive reassembles the chunks by offset and checks the hash over the whole
+            const uint32_t total = rd32(&m[5]), offset = rd32(&m[9]);
+            if (offset == 0) r.recv.clear();
+            if (offset != r.recv.size() || m.size() != 15u + rd16(&m[13])) return true;
+            r.recv.insert(r.recv.end(), m.begin() + 15, m.end());
+            if (r.recv.size() < total) return true;
+            const std::vector<uint8_t> body = std::move(r.recv);
+            r.recv.clear();
+            if (body.size() != total || rd32(&m[1]) != fnv1a32(body.data(), body.size())) return true;
+            uploaded = body;
+            r.state = cancel_upload ? 6 : 2;
             r.status = refuse_upload ? 9 : 0;
-            r.has_entity = body.size() > 1 && body[1] == 0;  // +0x14c: the section is a saved entity
+            r.has_entity = !creator_instead && body.size() > 1 && body[1] == 0;  // +0x14c: the section is a saved entity
         } else if (m[0] == 0 && m.size() >= 2) {
             if (m[1] & 2) {
                 calls.push_back("final");
                 r.final = true;
-                *fin = true;
+                *fin = !ignore_final_request;
+                if (ignore_final_request) rec[player & 0x3f].state = 4;  // removal for a different reason
             }
             if ((m[1] & 4) && m.size() >= 6 && rd32(&m[2]) == r.version && r.state == 4) {
                 calls.push_back("ack " + std::to_string(r.version));
@@ -293,13 +353,38 @@ struct FakeGame : Engine {
         if (rec[slot].state == 3) rec[slot].state = 4;
         return true;
     }
+    bool generation_unreadable = false, change_at_ack = false;
+    uint32_t generation(const Sav& r) const {
+        return repeat_generation || (final_rollback && r.sending_final) ? 1 : r.version;
+    }
+    SaveCopy save_copy(const Bot& bot) override {
+        const auto slot = bot.entry.slot, player = bot.entry.player;
+        calls.push_back("copy");
+        SaveCopy c;
+        const Sav& r = sav[slot];
+        if (copy_fails || (periodic_copy_fails && !r.sending_final)) {
+            c.why = "the test build copies no saves";
+            return c;
+        }
+        if (r.handle != player || r.state != 4) {
+            c.why = "not sending";
+            return c;
+        }
+        c.ok = true;
+        c.version = r.version + copy_skew;
+        c.generation = generation(r);
+        c.final = r.sending_final;
+        c.upload = body_of(r.version, r.sending_final, body_extra);
+        c.entity_bytes = uint32_t(c.upload.size());
+        return c;
+    }
     // one server frame of the game's own update (before the bot's step)
     void frame() {
         ++frame_no;
         for (uint32_t s = 0; s < 16; ++s) {
             Rec& x = rec[s];
             Sav& r = sav[s];
-            if (pending_save[s] && --pending_save[s] == 0) r = Sav{player_handle(s), 0, 1, 3, 0};
+            if (pending_save[s] && --pending_save[s] == 0) r = taken(player_handle(s));
             if (!x.handle) continue;
             if (x.state == 1 && r.state != 1 && r.handle && --x.wait <= 0) x.state = no_spawn ? 6 : 2;
             if (x.state == 3 && !x.entity && r.status == 0) x.entity = s + 1;
@@ -307,6 +392,7 @@ struct FakeGame : Engine {
                 ++r.version;
                 r.state = 4;
                 r.since = 0;
+                r.sending_final = false;
             }
             if (r.state == 4 && ++r.since > 300) r.state = r.final ? 6 : 2;  // the 5 s ack timeout
             if (x.state == 4) {  // remove the entity, send the final save
@@ -315,6 +401,7 @@ struct FakeGame : Engine {
                 ++r.version;
                 r.state = 4;
                 r.since = 0;
+                r.sending_final = true;
             } else if (x.state == 5 && (r.state == 5 || r.state == 6) && !never_free) {
                 x = Rec{};
                 r = Sav{};
@@ -602,10 +689,13 @@ SnapEntry entry_of(uint32_t slot, uint32_t machine_index) {
 
 // Two joins in one slot are two visits: nothing that knows a player by the handle takes the second for the first.
 void t_visits() {
-    Visits visits;
+    uint32_t next = kFirstGeneration;
     SnapEntry first = entry_of(15, 16), second = entry_of(15, 16);
-    visits.number(first);
-    visits.number(second);
+    for (SnapEntry* e : {&first, &second}) {  // as t_join numbers them
+        const uint32_t generation = next_generation(&next);
+        e->player = player_handle(e->slot, generation);
+        e->machine = machine_handle(e->machine_index, generation);
+    }
     CHECK(first.player == player_handle(15) && first.machine == machine_handle(16), "the first join: generation 0x55");
     CHECK(first.player != second.player && first.machine != second.machine, "the second join has its own handles (0x%x, 0x%x)",
           first.player, second.player);
@@ -984,6 +1074,335 @@ void t_store_peers() {
     CHECK(pick_index(unknown, 1, free17, nullptr) == -1, "an unknown shape: the join is refused");
 }
 
+// ---- 16 ----
+// The character upload in Save2 chunks: a body of 65535 bytes or less is the one message save_chunk makes; a bigger one
+// goes in order, each chunk with the whole body's hash and total and its own offset and length.
+void t_chunks() {
+    const auto up = new_character_upload();
+    const auto one = save_chunks(up);
+    CHECK(one.size() == 1 && one[0] == save_chunk(up), "a small body: save_chunk's one message");
+    std::vector<uint8_t> big(140000);
+    for (size_t i = 0; i < big.size(); ++i) big[i] = uint8_t(i * 7);
+    const auto many = save_chunks(big);
+    CHECK(many.size() == 3, "140000 bytes: %zu chunks", many.size());
+    std::vector<uint8_t> joined;
+    for (size_t i = 0; i < many.size(); ++i) {
+        const auto& c = many[i];
+        CHECK(c.size() >= 15 && c[0] == 1, "chunk %zu type", i);
+        if (c.size() < 15) continue;
+        CHECK(rd32(&c[1]) == fnv1a32(big.data(), big.size()), "chunk %zu: the whole body's hash", i);
+        CHECK(rd32(&c[5]) == big.size(), "chunk %zu: total", i);
+        CHECK(rd32(&c[9]) == joined.size(), "chunk %zu: offset %u", i, rd32(&c[9]));
+        CHECK(rd16(&c[13]) == c.size() - 15 && c.size() - 15 <= 0xffff, "chunk %zu: length", i);
+        joined.insert(joined.end(), c.begin() + 15, c.end());
+    }
+    CHECK(joined == big, "the chunks are the body in order");
+    CHECK(save_chunks({}).empty() && save_chunks(up, 0).empty() && save_chunks(up, 0x10000).empty(), "no body, no room: nothing");
+    CHECK(save_chunks(big, 1000).size() == 140, "1000-byte chunks: 140");
+}
+
+// a keeping bot's whole join on a fake game: in game, `acks` frames, then a logout (or drop); the store sees it as
+// labbot.cpp's join and step do (joined at the join, ended when it ends)
+Bot keeping_join(FakeGame& g, KeptSaves& kept, bool drop, std::vector<uint8_t> upload = {}, uint32_t upload_version = 0) {
+    Bot b = make_bot();
+    b.keep = true;
+    b.new_character = upload.empty();
+    b.upload = std::move(upload);
+    b.upload_version = upload_version;
+    kept.joined(7, b.character, b.account, true);
+    uint64_t step = 0;
+    run(g, b, 200, in_game, &step);
+    for (int i = 0; i < 120; ++i) {
+        g.frame();
+        b.step(g, ++step, g.L);
+    }
+    b.leave(drop);
+    run(g, b, 400, ended, &step);
+    kept.ended(7, b);
+    return b;
+}
+
+// ---- 17 ----
+// Saved rejoins (KILN_LABBOT_JOIN_KEEP_SAVES / SAVED_CHARACTER): what is kept, what a saved join uploads, and every
+// refusal. The ordinary join is the new character it always was and never copies a save.
+void t_kept_saves() {
+    // the original path: a bot that keeps nothing never asks for a copy; its login and upload are a new character's
+    {
+        FakeGame g;
+        Bot b = make_bot();
+        uint64_t step = 0;
+        run(g, b, 200, in_game, &step);
+        for (int i = 0; i < 120; ++i) {
+            g.frame();
+            b.step(g, ++step, g.L);
+        }
+        b.leave(false);
+        run(g, b, 400, ended, &step);
+        int copies = 0;
+        for (auto& c : g.calls) copies += c == "copy";
+        CHECK(copies == 0 && !b.kept.ok, "a new character keeps nothing (%d copies)", copies);
+        CHECK(g.login_new == 1 && g.uploaded == new_character_upload(), "a new character's login and upload (new %d)", g.login_new);
+        KeptSaves kept;
+        kept.joined(7, b.character, b.account, false);
+        kept.ended(7, b);
+        std::string why;
+        CHECK(kept.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Missing && kept.size() == 0,
+              "a join that keeps nothing leaves its character unknown: %s", why.c_str());
+    }
+    // missing: no keeping join of this character in this server session
+    {
+        KeptSaves kept;
+        Bot b = make_bot();
+        std::string why;
+        CHECK(kept.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Missing && !why.empty(), "missing: %s", why.c_str());
+    }
+    // a keeping join, logged out: its final save (copied before the acknowledgement the game took) is kept
+    FakeGame g1;
+    KeptSaves kept;
+    const Bot a = keeping_join(g1, kept, false);
+    CHECK(a.phase == Phase::Left && a.final_acked && a.final_confirmed && a.kept.ok && a.kept.final,
+          "the logout's final save is confirmed (%s, acked %d, kept %d)", a.reason.c_str(), a.final_acked, a.kept.ok);
+    int copies = 0, acks = 0;
+    for (auto& c : g1.calls) copies += c == "copy", acks += c.rfind("ack ", 0) == 0;
+    CHECK(copies == acks && copies >= 3, "one copy before each acknowledgement (%d copies, %d acks)", copies, acks);
+    std::vector<uint8_t> up;
+    uint32_t version = 0;
+    std::string why;
+    CHECK(kept.find(7, a.character, a.account, &up, &version, &why) == Kept::Ok, "kept: %s", why.c_str());
+    CHECK(version == a.kept.version && up == FakeGame::body_of(version, true), "the final save's version %u and bytes", version);
+    // the saved rejoin: the same name and identity, a saved character's login, the kept bytes as its upload
+    {
+        FakeGame g;
+        const Bot b = keeping_join(g, kept, false, up, version);
+        CHECK(g.login_new == 0, "a saved character's login (new %d)", g.login_new);
+        CHECK(g.uploaded == up && g.sav[15].handle == 0, "the upload is the kept character");
+        CHECK(std::memcmp(g.login_char, a.character, 16) == 0 && g.login_name == a.name, "the same bot's identity");
+        CHECK(b.reason.find("logged out") != std::string::npos, "it played and logged out: %s", b.reason.c_str());
+        std::vector<uint8_t> up2;
+        uint32_t v2 = 0;
+        CHECK(kept.find(7, b.character, b.account, &up2, &v2, &why) == Kept::Ok && v2 == b.kept.version && up2 == FakeGame::body_of(v2, true),
+              "the saved join's own final save replaces the kept one (%u)", v2);
+        up = up2;
+        version = v2;
+    }
+    {
+        // in game, the reason names the kept save; the game took the section as a saved entity
+        FakeGame g;
+        Bot b = make_bot();
+        b.keep = true;
+        b.new_character = false;
+        b.upload = up;
+        b.upload_version = version;
+        uint64_t step = 0;
+        CHECK(run(g, b, 200, in_game, &step) > 0, "saved join in game: %s", b.reason.c_str());
+        CHECK(g.sav[15].has_entity == 1 && b.reason == "in game (its kept character, save version " + std::to_string(version) + ")",
+              "has entity %u, reason '%s'", g.sav[15].has_entity, b.reason.c_str());
+    }
+    // The game accepted a creator section instead or reused an old ready state. Neither proves an upload.
+    for (int wrong = 0; wrong < 3; ++wrong) {
+        FakeGame g;
+        Bot b = make_bot();
+        b.keep = true;
+        b.new_character = false;
+        if (wrong != 0) b.upload = up;
+        b.upload_version = version;
+        uint64_t step = 0;
+        run(g, b, 20, [](const Bot& bot) { return bot.phase == Phase::LoggingIn || ended(bot); }, &step);
+        if (wrong == 1) {
+            g.sav[15].state = 2;
+            g.sav[15].status = 0;
+            g.sav[15].has_entity = 1;
+        }
+        if (wrong == 2) g.creator_instead = true;
+        run(g, b, 30, ended, &step);
+        CHECK(b.phase == Phase::Failed && !b.ready_sent, "saved join %d failed before ready: %s", wrong, b.reason.c_str());
+    }
+    {
+        FakeGame g;
+        Bot b = make_bot();
+        b.keep = true;
+        uint64_t step = 0;
+        run(g, b, 200, in_game, &step);
+        g.rec[15].peer = machine_handle(2);
+        g.sav[15].state = 4;
+        ++g.sav[15].version;
+        b.step(g, ++step, g.L);
+        CHECK(b.phase == Phase::Failed && !b.kept.ok, "the same slot on another machine cannot supply the save");
+    }
+    // a big kept character goes in several chunks; the game reassembles it
+    {
+        FakeGame g;
+        g.body_extra = 100000;
+        KeptSaves big;
+        const Bot b = keeping_join(g, big, false);
+        std::vector<uint8_t> bup;
+        uint32_t bv = 0;
+        CHECK(big.find(7, b.character, b.account, &bup, &bv, &why) == Kept::Ok && bup.size() > 0xffff, "a big save is kept (%zu)", bup.size());
+        FakeGame h;
+        Bot c = make_bot();
+        c.keep = true;
+        c.new_character = false;
+        c.upload = bup;
+        c.upload_version = bv;
+        uint64_t step = 0;
+        const int n = run(h, c, 200, in_game, &step);
+        int uploads = 0;
+        for (auto& x : h.calls) uploads += x == "upload";
+        CHECK(n > 0 && h.uploaded == bup && uploads == 2, "in game after %d upload messages (%s)", uploads, c.reason.c_str());
+        // ... and is refused before anything is sent when the server's upload buffer cannot hold it
+        FakeGame s;
+        s.upload_capacity = 0x10000;
+        Bot d = make_bot();
+        d.keep = true;
+        d.new_character = false;
+        d.upload = bup;
+        step = 0;
+        for (int i = 0; i < 40 && !ended(d); ++i) {
+            s.frame();
+            d.step(s, ++step, s.L);
+        }
+        bool sent = false;
+        for (auto& x : s.calls) sent |= x == "upload";
+        CHECK(d.phase == Phase::Failed && !sent && d.reason.find("does not fit") != std::string::npos, "too big: %s", d.reason.c_str());
+    }
+    // live: a keeping join that has not ended holds the character
+    {
+        KeptSaves k2 = kept;
+        k2.joined(7, a.character, a.account, true);
+        CHECK(k2.find(7, a.character, a.account, nullptr, nullptr, &why) == Kept::Incomplete && why.find("live") != std::string::npos,
+              "live: %s", why.c_str());
+    }
+    // stale: a join that keeps nothing (a new character) played the character after its kept save
+    {
+        KeptSaves k2 = kept;
+        k2.joined(7, a.character, a.account, false);
+        CHECK(k2.find(7, a.character, a.account, nullptr, nullptr, &why) == Kept::Stale && why.find("new character") != std::string::npos,
+              "stale: %s", why.c_str());
+        Bot fresh = make_bot();
+        k2.ended(7, fresh);  // the fresh join ending changes nothing
+        CHECK(k2.find(7, a.character, a.account, nullptr, nullptr, &why) == Kept::Stale, "still stale after it ended");
+    }
+    // incomplete: a keeping join that dropped (no final save) replaces the earlier kept save
+    {
+        KeptSaves k2 = kept;
+        FakeGame g;
+        const Bot d = keeping_join(g, k2, true);
+        CHECK(d.kept.ok && !d.final_acked && !d.final_confirmed, "the drop: saves kept, none final");
+        CHECK(k2.find(7, a.character, a.account, nullptr, nullptr, &why) == Kept::Incomplete && why.find("no confirmed final save") != std::string::npos,
+              "incomplete after a drop: %s", why.c_str());
+    }
+    // incomplete: a logout whose final save never goes out (the record never frees, the leave times out)
+    {
+        KeptSaves k2;
+        FakeGame g;
+        g.never_free = true;
+        Bot b = make_bot();
+        b.keep = true;
+        k2.joined(7, b.character, b.account, true);
+        uint64_t step = 0;
+        run(g, b, 200, in_game, &step);
+        for (int i = 0; i < 120; ++i) {
+            g.frame();
+            b.step(g, ++step, g.L);
+        }
+        b.leave(false);
+        Limits lim;
+        lim.leave = 120;
+        for (int i = 0; i < 400 && !ended(b); ++i) {
+            g.frame();
+            if (g.sav[15].sending_final) g.sav[15].state = 2;  // the game never sends the final save
+            b.step(g, ++step, g.L, lim);
+        }
+        k2.ended(7, b);
+        CHECK(b.kept.ok && !b.final_acked, "periodic saves kept, no final one");
+        CHECK(k2.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Incomplete && why.find("no confirmed final save") != std::string::npos,
+              "no final save: %s", why.c_str());
+    }
+    {
+        KeptSaves k2;
+        FakeGame g;
+        g.repeat_generation = true;
+        const Bot b = keeping_join(g, k2, false);
+        CHECK(b.final_acked && !b.final_confirmed && k2.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Refused,
+              "a new wire version of the previous generation cannot confirm a final save");
+    }
+    {
+        FakeGame g;
+        g.cancel_upload = true;
+        Bot b = make_bot();
+        b.keep = true;
+        b.new_character = false;
+        b.upload = up;
+        uint64_t step = 0;
+        run(g, b, 150, ended, &step);
+        CHECK(b.phase == Phase::Failed && !b.ready_sent, "a cancelled saved upload cannot enter the game");
+    }
+    for (int fault = 0; fault < 5; ++fault) {
+        FakeGame g;
+        KeptSaves k;
+        g.final_rollback = fault == 0;
+        g.periodic_copy_fails = g.repeat_generation = fault == 1;
+        g.ignore_final_request = fault == 2;
+        g.generation_unreadable = fault == 3;
+        g.change_at_ack = fault == 4;
+        const Bot b = keeping_join(g, k, false);
+        CHECK(b.final_acked && !b.final_confirmed && k.find(7, b.character, b.account, nullptr, nullptr, &why) != Kept::Ok,
+              "refuse an unconfirmed generation or logout (fault %d)", fault);
+    }
+    {
+        FakeGame g;
+        KeptSaves k;
+        g.periodic_copy_fails = true;
+        const Bot b = keeping_join(g, k, false);
+        CHECK(b.final_confirmed && k.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Ok,
+              "a fresh final publication can recover from a failed periodic copy");
+    }
+    // refused: the final save was acknowledged but this build copies nothing (or a copy of another version)
+    {
+        KeptSaves k2;
+        FakeGame g;
+        g.copy_fails = true;
+        const Bot b = keeping_join(g, k2, false);
+        CHECK(b.final_acked && !b.kept.ok && !b.keep_why.empty(), "acked, not copied: %s", b.keep_why.c_str());
+        CHECK(k2.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Refused && why.find("copies no saves") != std::string::npos,
+              "refused: %s", why.c_str());
+        KeptSaves k3;
+        FakeGame h;
+        h.copy_skew = 1;
+        const Bot c = keeping_join(h, k3, false);
+        CHECK(k3.find(7, c.character, c.account, nullptr, nullptr, &why) == Kept::Refused && why.find("version") != std::string::npos,
+              "a copy of another version is refused: %s", why.c_str());
+    }
+    {
+        KeptSaves k2 = kept;
+        std::vector<uint8_t> foreign;
+        CHECK(k2.find(8, a.character, a.account, &foreign, nullptr, &why) == Kept::Missing && foreign.empty(),
+              "a different mod cannot resume the same name");
+        k2.retire(7);
+        CHECK(k2.size() == 0, "unloading the owning mod forgets the character");
+        auto incomplete = a;
+        incomplete.logged_out = false;
+        k2.joined(7, a.character, a.account, true);
+        k2.ended(7, incomplete);
+        CHECK(k2.find(7, a.character, a.account, nullptr, nullptr, &why) != Kept::Ok, "an ack without logout does not qualify");
+    }
+    // another character's kept save is not this one's; clear() (the world stopped) leaves nothing
+    {
+        Bot other = make_bot();
+        derive_character("Bot Birch", other.character);
+        other.account = derive_account("Bot Birch");
+        CHECK(kept.find(7, other.character, other.account, nullptr, nullptr, &why) == Kept::Missing, "another name: missing");
+        CHECK(kept.find(7, a.character, a.account + 1, nullptr, nullptr, &why) == Kept::Missing, "another account: missing");
+        KeptSaves k2 = kept;
+        k2.clear();
+        CHECK(k2.find(7, a.character, a.account, nullptr, nullptr, &why) == Kept::Missing && k2.size() == 0, "cleared: missing");
+    }
+    CHECK(std::string(kept_name(Kept::Ok)) == "ok" && std::string(kept_name(Kept::Incomplete)) == "incomplete" &&
+              std::string(kept_name(Kept::Stale)) == "stale" && std::string(kept_name(Kept::Refused)) == "refused" &&
+              std::string(kept_name(Kept::Missing)) == "missing",
+          "names");
+}
+
 int main() {
     t_wire();
     t_login();
@@ -1002,6 +1421,8 @@ int main() {
     t_input();
     t_indices();
     t_store_peers();
+    t_chunks();
+    t_kept_saves();
     std::printf("labbot host: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

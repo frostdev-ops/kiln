@@ -114,6 +114,9 @@ public sealed class VfxParametersTests
         Assert.Equal(VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["color"] = "#4080ff", ["size"] = 2f }, (f, w) => new Exception(w)),
             l.Block(new VfxParams().Set("color", new Color(0x40, 0x80, 0xff)).Set("size", 2f)));
         Assert.Equal("color", l.TintParameter!.Name);
+        Assert.Equal(["color", "size", "speed", "brightness", "count", "age",  // age since 1.0, a hook's own numbers since 0.2.0-dev.33.28
+            "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"], l.Parameters.Select(p => p.Name));
+        Assert.Equal(VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2f }, (f, w) => new Exception(w)), l.Block(new VfxParams().Set("age", 2f)));
         Assert.Null(Vfx.Layout(VfxId.Of(Guid.NewGuid())));
     }
 
@@ -309,5 +312,14 @@ public sealed class VfxParametersTests
         Assert.Equal(0x3f800000u, l.Defaults[15]);
         Assert.Throws<ArgumentException>(() => l.Block(new VfxParams().Set("#00000010", 1f)));  // a type Kiln can't write
         Assert.Null(VfxLayouts.Parse("not a row"));
+    }
+
+    [Fact]
+    public void Age_above_one_million_is_accepted_while_negative_or_non_finite_stays_refused()
+    {
+        var w = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, m) => new ArgumentException($"{f}: {m}"));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(2_000_000f), w[5]);
+        Assert.Throws<ArgumentException>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = -1f }, (f, m) => new ArgumentException($"{f}: {m}")));
+        Assert.Throws<ArgumentException>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = float.NaN }, (f, m) => new ArgumentException($"{f}: {m}")));
     }
 }

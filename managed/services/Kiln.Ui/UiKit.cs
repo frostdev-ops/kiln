@@ -45,7 +45,6 @@ namespace Kiln;
 /// server) the text and art calls draw nothing and the shapes still draw. Since 0.2.0-dev.32.9.</remarks>
 [ClientOnly]
 [RenderThread]
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed partial class UiKit
 {
     private UiDraw? _ui;
@@ -376,6 +375,17 @@ public sealed partial class UiKit
         Draw.SetCursor(x - c.WindowX, y - c.WindowY + c.ScrollY);
     }
 
+    private static readonly Dictionary<(GameTextStyle, UiTypeToken), UiTokenOverride> Sizes = [];
+
+    /// <summary><paramref name="style"/> at another size in units, for a widget or a call that takes no size of its own.</summary>
+    internal static UiTokenOverride Sized(UiTokens t, GameTextStyle style, float size)
+    {
+        var key = (style, t.TypeOf(style) with { Size = size });
+        if (Sizes.TryGetValue(key, out var o)) return o;
+        if (Sizes.Count >= 64) Sizes.Clear();
+        return Sizes[key] = new UiTokenOverride().SetType(style, key.Item2);
+    }
+
     /// <summary>A state badge (<see cref="UiDraw.StateBadge"/>) whose right edge is at <paramref name="right"/>, centred on
     /// <paramref name="cy"/>, sized to its words at the player's text scale; answers its left edge (where the text before it
     /// must end). <paramref name="maxWidth"/> pixels at most (0: any width; since 0.2.0-dev.32.9): longer words are cut with
@@ -574,19 +584,24 @@ public sealed partial class UiKit
     }
 
     /// <summary>The book's head: the screen title in capitals (46 units) and a counter on its right (a plain warm caption, or
-    /// a badge of <paramref name="counterTone"/>). Answers where the book's content starts (screen pixels).</summary>
+    /// a badge of <paramref name="counterTone"/>); a title too long for the line is smaller. Answers where the book's content
+    /// starts (screen pixels).</summary>
     public float BookHead(UiRect book, string title, string? counter = null, UiTone? counterTone = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         float x = book.X + U(33), y = book.Y + U(26), right = book.X + book.Width - U(33);
         var caps = title.ToUpper(CultureInfo.CurrentCulture);
-        Text(x, y, caps, GameTextStyle.UiScreenTitle, 46);
         var th = LineHeight(GameTextStyle.UiScreenTitle, 46);
+        // the counter keeps its room (a badge at least a short one: it is cut before the title gets smaller)
+        var beside = string.IsNullOrEmpty(counter) ? 0
+            : U(24) + (counterTone is null ? Measure(counter, GameTextStyle.UiSecondary, 19).Width : Math.Min(U(60), BadgeWidth(counter)));
+        var size = TextFit.SizeFor(Measure(caps, GameTextStyle.UiScreenTitle, 46).Width, right - x - beside, 46, 26);
+        Text(x, y + (th - LineHeight(GameTextStyle.UiScreenTitle, size)) / 2, caps, GameTextStyle.UiScreenTitle, size);
         if (!string.IsNullOrEmpty(counter))
         {
             var cy = y + th / 2 + U(4);
             // a badge never runs into the title (a large text scale, a long translation): cut with "…" where it would
-            if (counterTone is { } tone) Badge(right, cy, counter, tone, Math.Max(U(60), right - x - Measure(caps, GameTextStyle.UiScreenTitle, 46).Width - U(24)));
+            if (counterTone is { } tone) Badge(right, cy, counter, tone, Math.Max(U(60), right - x - Measure(caps, GameTextStyle.UiScreenTitle, size).Width - U(24)));
             else
             {
                 // style.css .counter: 19 units, #d3c7a9 (the warm caption's colour, not the frames' gold)
@@ -681,8 +696,9 @@ public sealed partial class UiKit
     }
 
     // The rest of InspectorTop after the motif's picture: the warm rule under the motif, the caption, the heading. Without the
-    // motif (InspectorTopPlain) the caption starts where the motif would; with draw false only the body's start is answered.
-    private float InspectorHead(UiRect inspector, string caption, string heading, bool motif = true, bool draw = true)
+    // motif (InspectorTopPlain) the caption starts where the motif would, and without a caption (null) the heading does; with
+    // draw false only the body's start is answered.
+    private float InspectorHead(UiRect inspector, string? caption, string heading, bool motif = true, bool draw = true)
     {
         float x0 = inspector.X + U(35), x1 = inspector.X + inspector.Width - U(35), y = inspector.Y + U(30);
         if (motif)
@@ -690,26 +706,28 @@ public sealed partial class UiKit
             if (draw) Rule(x0, x1, y - U(4) + U(102), UiToken.Divider, 0.8f);
             y += U(102 + 12);
         }
-        if (draw) Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-        y += LineHeight(GameTextStyle.UiCaption, 16) + U(9);
+        if (caption is not null)
+        {
+            if (draw) Text(x0, y, caption.ToUpper(CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
+            y += LineHeight(GameTextStyle.UiCaption, 16) + U(9);
+        }
         y += (draw ? Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f)
             : ParagraphHeight(heading, GameTextStyle.UiWindowTitle, 43, x1 - x0, 2, 1.1f)) + U(12);
         return y;
     }
 
     /// <summary><see cref="InspectorTop(UiRect, string, string, string)"/> without its motif (the picture, the warm rule under
-    /// it): the caption at the motif's top, for an inspector whose foot needs the room (a large Kiln size and text scale).
-    /// Answers where the body starts.</summary>
-    internal float InspectorTopPlain(UiRect inspector, string caption, string heading)
+    /// it): the caption at the motif's top, for an inspector whose foot needs the room (a large Kiln size and text scale);
+    /// null leaves the caption out too (the heading at the motif's top). Answers where the body starts.</summary>
+    internal float InspectorTopPlain(UiRect inspector, string? caption, string heading)
     {
-        ArgumentNullException.ThrowIfNull(caption);
         ArgumentNullException.ThrowIfNull(heading);
         return InspectorHead(inspector, caption, heading, motif: false);
     }
 
     /// <summary>Where <see cref="InspectorTop(UiRect, string, string, string)"/> (<paramref name="motif"/>) or
     /// <see cref="InspectorTopPlain"/> would start the body, drawing nothing.</summary>
-    internal float InspectorBodyTop(UiRect inspector, string caption, string heading, bool motif) =>
+    internal float InspectorBodyTop(UiRect inspector, string? caption, string heading, bool motif) =>
         InspectorHead(inspector, caption, heading, motif, draw: false);
 
     /// <summary>A gold caption in capitals with the diamond-tipped rule across (<paramref name="x0"/>, <paramref name="x1"/>)

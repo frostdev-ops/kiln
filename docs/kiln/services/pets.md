@@ -117,7 +117,10 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
 - **Requests** carry a request id (`PetRequest.New()`, `PetRequest(RequestId, ExpectedStateRevision)`: the one request
   shape of Kiln.Pets and Kiln.Taming, whose `TamingRequest(RequestId, Token)` is the same idea; Kiln.Items' `ItemCosts`
   takes the request id beside the `ItemSelection` it expects); `PetResult.RequestId`, `PetChange.RequestId` and
-  `PetSnapshot.ReviveRequest` carry it. A retry with the same id gives the first answer for 10 minutes; the same id for another request is `RequestConflict`; a nonzero `ExpectedStateRevision` that moved on is
+  `PetSnapshot.ReviveRequest` carry it. A retry with the same id gives the first answer for 10 minutes; the same id for another request is `RequestConflict`
+  (an entity the request names, an adopted creature, an attack's target, a revive's selection, is compared by
+  `EntityRef`'s same-entity rule since 1.0: a resend that captured it again while kiln.world had no answer for it,
+  serial 0 against its incarnation, is the same request; another serial of it is another request); a nonzero `ExpectedStateRevision` that moved on is
   `StaleRevision` (nothing changes). Requests start at the next step and complete when they settled.
 - **The error rule:** a bad argument throws `ArgumentException`; an off row throws `KilnUnavailableException` naming it;
   a refusal is `Ok = false` with a reason, and the reason's first word as a value, `PetResult.Refusal` (`PetRefusal`:
@@ -751,9 +754,28 @@ Native, in the pinned broker DLL, POD records, no managed code on a worker:
 - Ceilings: 256 rows, 256 hostile pairs; a full table refuses before anything is made.
 
 Table: `bind`, `activate`, `inspect_body`, `collect_dirty`, `retire_binding`, `death_policy`, `hit_policy`, `involved`,
-`set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field).
+`set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field); the
+Gate's petState: `state_publish`, `state_noted` (dev.32), `state_take`, `state_answer` (1.0, below).
 `bind` with `KILN_PET_BIND_LOOSE` (since 0.2.0-dev.33.28) drops the row of a body that stays in the world as nobody's pet;
 a row that is DownPending or ProtectionLost stays.
+
+petState's rows (what Kiln.Pets and Kiln.Taming publish, and the held taming refunds, `taming.heldRefunds`) are one
+server world's: a host that leaves its world and hosts another, or the same one again, starts them anew, and the new
+world's held refunds come only from its own save. A late call of the world that ended (a thread that read the session
+just before the next world began) neither reads nor changes the next world's rows: its reads find nothing, its write is
+refused `gate:no_key: the server world this write was for has ended`, its Gate request `gate:no_world: the server world
+this request was for has ended`, and what it publishes goes nowhere. A removed mod's revert (`GateRemoval.Revert`) of `taming.heldRefunds`
+takes back that mod's own list ops, found by mod name (also after a hot reload) and element by element: what other mods
+changed stays, and an element the mod took that another mod's list holds again is there once. A list is under 64 KiB of
+JSON (the Gate reads and saves 65,535 bytes at most): a write of a longer list is refused, and a removal whose put-back
+would be longer is kept (`kept: gate:range`). kiln.pets keeps those list ops for at most 65,536 elements of one list
+(memory; Kiln.Taming alone keeps at most its saved and current lists). A write past that still goes to the list, so a
+mod that keeps rewriting a list never leaves Kiln.Taming's newest held refunds unsaved: kiln.log names that mod and the
+list once (`kiln.pets: petState: <mod>'s write of petState[pet:<key>].taming.heldRefunds goes to the list, ...`), and
+what the write changed past those 65,536 stays at that mod's removal (what it changed before is still taken back).
+Since 1.0 kiln.pets also keeps, per key, the held refunds the world's load handed back, for the rest of that world
+session. A Kiln.Taming write that the Gate applies in the load's turn replaces the whole list, so Kiln.Taming reads that
+copy as well ([taming.md](taming.md)). The copy is Kiln-internal (`kiln.internal.pets.state`), never a Gate key.
 
 ## The owner's view and the bar
 
@@ -818,6 +840,49 @@ dropped unanswered. Decide on the answer's `Refusal` (`PetRefusal.RateLimited`, 
 every other Pets result; its `Reason` is for logs. Lab proof with a bot player: a lab peer stands in for the bot's game (`Network.LabStandIn`,
 labbot-test's `standin`), out/pets-2.
 
+## Requests through the Gate (petState, since 1.0)
+
+petState's five actions (`PetState.Summon`, `Dismiss`, `Command`, `Revive`, `Release` in Kiln.Gate; `petState[pet:<key>]`)
+are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. All five ran on a real
+dedicated server with a bot player, also right after the player joined and after a restart.
+
+- **At the turn** kiln.pets (native) checks the call and answers it PENDING: the key names one pet (the full id
+  Kiln.Pets published under it; a key two ids fold to, a tame attempt's key or a key nobody published is `gate:no_key`;
+  `request.pet` names the pet outright and must fold to the key), and the optional `request` object holds only
+  `requestId` (a GUID), `expectedStateRevision` (0: any), `pet`, and for `command` `order` (`follow`, `stay`, `attack`)
+  and, with an attack only, `target` (`"e:<id>"`, or `"e:<id>.<serial>"` as `GateKey.Of(EntityRef)` writes it). Anything
+  else is `gate:range`.
+- **At its tick** Kiln.Pets takes the waiting calls (`state_take`, a JSON array) and runs each as the request a mod
+  makes, for the pet's owner in game (`OwnerOffline` otherwise): the same checks (`NotOwner`, `StaleRevision`, `Busy`,
+  the target rule, the revive's cost and channel; a revive pays from the owner's first slot that holds the whole cost),
+  the same payload and the same request ids. A request id asked again, through the Gate or by a direct call, is the same
+  request: its first answer, nothing done twice (the receipt says `"repeat": true`), also when an `"e:<id>"` target,
+  captured again at each try, had no serial at one of them because kiln.world had no answer (`EntityRef`'s same-entity
+  rule, 1.0); the same id for another request is `RequestConflict`, this request's own refusal (no `repeat`). Answers are kept 10 minutes, a release's too when a save
+  dropped the released pet's record meanwhile; a released pet's key names no pet, so a release asked again names it in
+  `request.pet`. No request id: Kiln.Pets makes a new one.
+- **A new world**: Kiln.Pets takes its requests once the roster is in it (the tick after its first), so none is judged by
+  the world before.
+- **Its answer** comes once, when the request settles (a revive: when its channel ends): applied, or refused
+  `gate:refused: <the Pets reason>`, or dropped `gate:stale_key: WorldEnded` when the world ended first (a revive whose
+  cost is being taken at that moment: once the cost has settled, usually a step or so later, 600 steps at most). The receipt
+  holds `requestId`, `pet`, `result` (`Ok` or the `PetRefusal` word), and of the pet's record `stateRevision`, `life`
+  (`ready`, `downed`, `released`), `presence` (`absent`, `live`, `recoveryAnchor`, `retiring`), `summoned` and `order`
+  (`follow`, `stay`, `attack`, as petState's field). A revive adds `costs`, each `item`, `requested`, `taken` and `state`:
+  `committed`, also when the request is refused or dropped after the debit, or `uncertain` with the refusal
+  `UncertainCommit` or a drop (the pet stays downed, and whether the cost was taken is not known: neither paid nor free). A
+  revive that was paid and did not happen is this: not applied, with a `committed` cost. `costs` is what to give back, not a
+  `CostReceipt`: the mod gives the items itself, or refunds the receipt of the `ItemCostSettledEvent`
+  (`ItemCosts.Refund`, in the same world). Send a `requestId` with a revive: after the Gate gave a call up (`UNCERTAIN`, 10
+  minutes), the same id asked again tells the first answer and its costs. A fault in one request refuses that one alone
+  (`Failed` when it had started). Kiln.Pets
+  answers through `state_answer`; kiln.pets calls no managed code.
+- **Dropped by kiln.pets itself**: a call of a world that ended before Kiln.Pets took it (`gate:stale_key`), of a mod
+  removed or reloaded meanwhile (`gate:revoked`), or one nobody took for 600 steps (`gate:unavailable`; new calls are
+  refused while Kiln.Pets takes none). At most 65,536 calls wait (`gate:queue_full`).
+- **Counted once**: a Gate request is the Gate's own action record; a direct `Pets.*` call of a mod stays a noted action
+  (`state_noted`), never both.
+
 ## Capabilities
 
 Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapability)`; a `KilnUnavailableException`'s
@@ -851,7 +916,17 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   that hold whatever came, also when the owners leave and come back; `KILN_PETS_MODEL_RUNS` and `KILN_PETS_MODEL_SEED` make a longer hunt); `Kiln.Blocks.Tests/PetBlockTests.cs`;
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
-  withdrawal, worker reads under ASan and UBSan).
+  withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
+  the held refunds, a removed mod's revert of them (by mod name and only that mod's own list ops: after one and two hot
+  reloads, with two mods and a Keep mod, an element put back once, over a saved 0.1.0 list), the 64 KiB bound at a write
+  and at a put-back, a second world in the same process starting with none of the first world's rows (a late call of an
+  older session clears nothing and reads, writes or publishes nothing in the newer world, a refused write leaves no row), a write past the 65,536 elements kept for removals (it
+  goes, one kiln.log line per mod, what was kept before is still put back), noted requests, and
+  the Gate requests' checks, take, answer and drops, under the real Gate core).
+- Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
+  repeated request id, also by a second mod, refusals, costs, the world ending, never noted; and the tick's `Serve`
+  against a native table of the test's: each taken request answered once, a veto or a fault in one, requests of one pet in
+  their order, a new world, a table without the requests).
 - Clearance: `ClearanceTests.cs` (format 1, the sources and their order, build, scale and body checks, the template
   scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile, the
   wildlife and farm ones included);

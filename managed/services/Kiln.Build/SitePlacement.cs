@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Site placement runs synchronously on the server tick. The preview carries observations, never a grant.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 public static partial class Build
@@ -216,10 +219,30 @@ public static partial class Build
         return (new(x0, y0, z0), new(x1, y1, z1));
     }
 
-    private static uint AskSite(EntityId actor, WorldPosition low, WorldPosition high)
+    private static uint AskSite(EntityId actor, WorldPosition low, WorldPosition high) =>
+        AskZones(actor, low, high, GameplayActions.Build | GameplayActions.Terraform);
+
+    private static uint AskZones(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions) =>
+        OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+
+    // RespectZones for one box: the zone that denies one of the actions there (uint.MaxValue: it cannot be decided, also on
+    // a server with no zone check), else 0. Asked 1 cm inward, as kiln.build asks (policy.cpp).
+    internal static uint ZoneRefusing(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions)
     {
-        const GameplayActions actions = GameplayActions.Build | GameplayActions.Terraform;
-        return OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
+        var (a, b) = Inward(low, high);
+        try { return AskZones(actor, a, b, actions); }
+        catch (KilnUnavailableException) { return uint.MaxValue; }  // the native refuses such an edit then too
+    }
+
+    // RespectZones for the props one edit places or removes one at a time, asked before its first write: the zone that
+    // refuses one of them (uint.MaxValue: it cannot be decided), else 0. Each box is kiln.build's own for a prop
+    // (props.cpp: half a metre round its position).
+    internal static uint ZoneOfProps(EntityId actor, IEnumerable<WorldPosition> positions, GameplayActions actions = GameplayActions.Build)
+    {
+        foreach (var p in positions)
+            if (ZoneRefusing(actor, new(p.X - .5, p.Y - .5, p.Z - .5), new(p.X + .5, p.Y + .5, p.Z + .5), actions) is var zone and not 0)
+                return zone;
+        return 0;
     }
 
     // The cell a refusal names: the refused footprint halved along cell faces. The halves share their face, so together
@@ -268,9 +291,13 @@ public static partial class Build
 
     /// <summary>Apply the confirmed server preview as one reversible edit. Revalidates after editing
     /// handlers. On interruption inspect Applied, Props, Unverified and JournalId before retrying.</summary>
-    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build")]
+    /// <remarks>A late call (the calling mod has unloaded) writes nothing: the result's conflict has code "Unloaded". Since
+    /// 1.0.</remarks>
+    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static SchematicSiteResult ApplySite(SchematicSitePlan plan)
     {
+        static SchematicSiteResult Unloaded() => new([], [], 0, new("Unloaded", "the calling mod has unloaded"), []);
+        if (!ModContext.TryCallerOrRetired("Build.ApplySite", Assembly.GetCallingAssembly(), out var caller)) return Unloaded();
         Ensure("Build.ApplySite");
         ArgumentNullException.ThrowIfNull(plan);
         static SchematicSiteResult Stop(SiteConflict why) => new([], [], 0, why, []);
@@ -278,6 +305,7 @@ public static partial class Build
         if (plan.Binding is not { } binding || binding.Caller != Caller || binding.Mod != ModContext.CurrentMod ||
             binding.Session != Lifecycle.ServerSession || !Lifecycle.IsServerRunning)
             return Stop(new("Session", "Confirm a server plan from this caller and world."));
+        if (ModContext.LateCall("Build.ApplySite", caller)) return Unloaded();  // the retired instance
         if (plan.Applying) return Stop(new("Busy", "This site is already being applied."));
         plan.Applying = true;
         try
@@ -367,11 +395,13 @@ public static partial class Build
                 }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { failure = new("Interrupted", e.Message); }
+        var heard = Events.HasSubscribers<BuildEditEvent>();
+        var changed = heard ? BuildCells.Changed(plan.WriteBox, result, entry) : null;
         var journalId = tx.Commit();
         var placed = entry.Placed.ToArray();
-        if (Events.HasSubscribers<BuildEditEvent>())
+        if (heard)
             Events.Post(new BuildEditEvent(BuildEditKind.Paste, plan.Footprint, plan.Actor, Caller, options.Label,
-                result, Array.AsReadOnly(placed), [], journalId));
+                result, Array.AsReadOnly(placed), [], journalId) { Cells = changed });
         return new(applied.AsReadOnly(), Array.AsReadOnly(placed), journalId, failure, unknown);
     }
 }

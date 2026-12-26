@@ -1,12 +1,16 @@
 // Credits (DESIGN 3.6): attribution for every mod, prefilled from the pack analysis' identification (Kiln's own mods,
 // earlier Crucible credits, GitHub, Nexus, the manifest); the creator confirms or fills each row. Public packs need an
-// author and an https link for every mod; link-only shares need none.
+// author and an https link for every mod; link-only shares need none. A mod and its settings part are one row (the Mods
+// list's pairing, ./pairs.ts) whose credit goes to both, unless the two are credited to different people or places; its
+// "+ Kiln settings" gives the settings part a row of its own.
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
-import type { PackCredit, PackCreditRow, Studio } from "../api/commands";
+import type { PackCredit, PackCreditRow, Studio, StudioMod } from "../api/commands";
+import { useLibrary, useProfile } from "../api/hooks";
 import { useT } from "../i18n";
 import { Badge, Button, Spinner, TextInput, toast } from "../ui";
+import { creditRows, packRows, pairedCredits } from "./pairs";
 import { analyze, confidenceWord, matchWord, sk, useAnalysisOf } from "./state";
 
 const https = (s: string) => /^https:\/\/[^\s]+\.[^\s]+/.test(s.trim());
@@ -19,8 +23,20 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
   // rows the creator typed in keep their text when the analysis or the pack is read again
   const [touched, setTouched] = useState<Record<string, true>>({});
   const [busy, setBusy] = useState(false);
-  const edit = (id: string, c: PackCredit) => { setTouched((x) => ({ ...x, [id]: true })); setRows((x) => ({ ...x, [id]: c })); };
+  // pairs the creator opened, to credit the settings part on its own
+  const [apart, setApart] = useState<Record<string, boolean>>({});
+  /** A typed credit: the row's mod and, when its settings part shares the row, that part too. */
+  const edit = (ids: string[], c: PackCredit) => {
+    setTouched((x) => ({ ...x, ...Object.fromEntries(ids.map((id) => [id, true as const])) }));
+    setRows((x) => ({ ...x, ...Object.fromEntries(ids.map((id) => [id, c])) }));
+  };
   const found = useMemo(() => new Map<string, PackCreditRow>((an.report?.credits ?? []).map((c) => [c.id, c])), [an.report]);
+  const lib = useLibrary(null);
+  const profile = useProfile(st.source.profile);
+  // what is saved or identified, never what is being typed: a row does not split or join under the creator's cursor
+  const lines = useMemo(() => creditRows(st.mods, lib.data, profile.data, (m: StudioMod) => st.credits[m.id] ?? found.get(m.id), apart),
+    [st.mods, st.credits, found, lib.data, profile.data, apart]);
+  const pairs = useMemo(() => packRows(st.mods, lib.data, profile.data).flatMap((r) => (r.settings ? [[r.mod.id, r.settings.id] as const] : [])), [st.mods, lib.data, profile.data]);
   // the saved credit, else the analysis' prefill
   useEffect(() => {
     setRows((prev) => {
@@ -31,10 +47,10 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
         const c = found.get(m.id);
         next[m.id] = own ?? { author: c?.author ?? "", source: c?.source ?? "", ...(c?.match ? { match: c.match } : {}) };
       }
-      return next;
+      return pairedCredits(next, pairs, touched);
     });
-  }, [st.mods, st.credits, found, touched]);
-  const missing = st.mods.filter((m) => !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? "")));
+  }, [st.mods, st.credits, found, touched, pairs]);
+  const missing = lines.filter(({ mods }) => mods.some((m) => !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? ""))));
   const changed = st.mods.some((m) => JSON.stringify(rows[m.id] ?? null) !== JSON.stringify(st.credits[m.id] ?? null) && (rows[m.id]?.author || rows[m.id]?.source));
   const save = async () => {
     setBusy(true);
@@ -60,18 +76,22 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
       <table className="kst-table kst-credits">
         <thead><tr><th>{t("studio.mods.mod")}</th><th>{t("studio.credits.author")}</th><th>{t("studio.credits.source")}</th><th>{t("studio.credits.matched")}</th></tr></thead>
         <tbody>
-          {st.mods.map((m) => {
+          {lines.map(({ mods, part }) => {
+            const m = mods[0], ids = mods.map((x) => x.id), name = part ? t("companions.label", { name: m.name }) : m.name;
             const r = rows[m.id] ?? { author: "", source: "" };
             const f = found.get(m.id);
             const bad = !!r.source && !https(r.source);
             const ok = r.author.trim() && https(r.source);
             return (
               <tr key={m.kind + ":" + m.id} data-testid={"studio-credit-" + m.id}>
-                <td>{m.name} <span className="kst-dim kst-mono">{m.version}</span></td>
-                <td><TextInput value={r.author} placeholder="?" aria-label={t("studio.credits.authorAria", { name: m.name })} data-testid={"studio-author-" + m.id}
-                  onChange={(e) => edit(m.id, { ...r, author: e.target.value })} /></td>
-                <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name: m.name })} data-testid={"studio-source-" + m.id}
-                  onChange={(e) => edit(m.id, { ...r, source: e.target.value })} /></td>
+                <td>{name} <span className="kst-dim kst-mono">{m.version}</span>
+                  {mods.length > 1 && <> {mods[1].id === m.id ? <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>
+                    : <button type="button" className="k-mod-companion-pill" title={t("companions.pairedBadgeTitle", { id: mods[1].kind + ":" + mods[1].id })}
+                      aria-expanded={false} data-testid={"studio-credit-pair-" + m.id} onClick={() => setApart((x) => ({ ...x, [m.kind + "/" + m.id]: true }))}>{t("companions.pairedBadge")}</button>}</>}</td>
+                <td><TextInput value={r.author} placeholder="?" aria-label={t("studio.credits.authorAria", { name })} data-testid={"studio-author-" + m.id}
+                  onChange={(e) => edit(ids, { ...r, author: e.target.value })} /></td>
+                <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name })} data-testid={"studio-source-" + m.id}
+                  onChange={(e) => edit(ids, { ...r, source: e.target.value })} /></td>
                 <td>{ok && f && r.author === (f.author ?? "") && r.source === (f.source ?? "")
                   ? <span>{t(matchWord(f.match))} {f.confidence !== "certain" && <Badge tone={f.confidence === "conflict" ? "err" : "warn"}>{t(confidenceWord(f.confidence))}</Badge>}</span>
                   : ok ? <span>{t("studio.match.manual")}</span>

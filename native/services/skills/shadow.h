@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "kiln_api.h"
@@ -79,6 +80,43 @@ uint64_t t_cost_seq();
 // Kiln's own unlock (kiln.progression's apply_skill and its plan): the price the game's unlock charges now, and with note
 // the discount noted for the scoped NodeSet that follows, as the game's Reachable notes it (kiln_skills.h cost_unlock).
 KilnResult t_cost_unlock(uint32_t world, KilnEntity e, uint32_t node, void* tree, int32_t note, uint32_t* paid);
+
+// Pre-unlock guard & refusal ring (kiln#393): cancelable GameNodeUnlockingEvent and refusal reasons for players.
+KilnResult t_set_unlock_guard(KilnOwner owner, KilnSkillsUnlockGuardFn cb, void* user);
+KilnResult t_unlock_refusals(uint64_t after_seq, KilnSkillsUnlockRefusal* out, uint32_t cap, uint32_t* n);
+KilnResult t_last_unlock_refusal(char* buf, size_t cap, size_t* out_len);
+KilnResult t_unlock_force_scope(int32_t on);
+
+// Named point pools (kiln#393): independent per-pool budgets and payment ledger built on cost_ledger.h.
+void set_tree_pools(std::unordered_map<uint32_t, std::string> node_pools);
+void set_pool_active_cb(void (*cb)(bool));
+bool backfill_missing_pools(const void* unlocked, void* tree);
+bool record_login_reset_notice(const void* unlocked);
+void record_login_reset_notice_entity(KilnEntity entity);
+// A tree over its points that the login guard gave levels back from (trim_afford.h): the player is told how many. False: whose
+// list it is isn't known yet (the caller asks again by entity).
+bool record_login_trim_notice(const void* unlocked, int levels);
+void record_login_trim_notice_entity(KilnEntity entity, int levels);
+// The list is a client world's: the server's own check decides what a tree keeps.
+bool client_list(const void* unlocked);
+// The player's learned shadow nodes (id, level) that have no way to a root with this native list.
+std::vector<std::pair<uint32_t, uint8_t>> loose_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots);
+// The login guard took out the native node that held them: they leave the player's shadow table (KILN_SKILLS_SHADOW_LOGIN).
+void drop_loose_shadow(const void* unlocked, const std::vector<std::pair<uint32_t, uint8_t>>& nodes);
+KilnResult t_pool_define(KilnStr pool_id, KilnStr display_name);
+KilnResult t_pool_remove(KilnStr pool_id);
+KilnResult t_pool_set_node(uint32_t node, KilnStr pool_id);
+KilnResult t_pool_node_of(uint32_t node, char* buf, size_t cap, size_t* out_len);
+KilnResult t_pool_set_total(uint32_t world, KilnEntity e, KilnStr pool_id, int32_t total);
+KilnResult t_pool_spent(uint32_t world, KilnEntity e, KilnStr pool_id, int32_t* out_spent);
+KilnResult t_pool_discount(uint32_t world, KilnEntity e, int32_t* out_discount);
+KilnResult t_pool_paid(uint32_t world, KilnEntity e, KilnSkillsPoolPaid* out, uint32_t cap, uint32_t* n);
+KilnResult t_pool_paid_set(uint32_t world, KilnEntity e, const KilnSkillsPoolPaid* in, uint32_t n);
+KilnResult t_pool_wait(int32_t on);
+KilnResult t_pool_forget(uint32_t world, KilnEntity e);
+KilnResult t_pool_client_set(const KilnSkillsClientPool* pools, uint32_t count, int32_t total_discount);
+KilnResult t_pool_client_nodes(const KilnSkillsClientNodePool* nodes, uint32_t count);
+uint64_t t_pool_seq();
 
 // table
 KilnResult t_nodes(uint32_t* out, uint32_t cap, uint32_t* n);

@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "lore",
   "typeName": "Lore",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's lore notes: every page of its journal, and the note of every readable object in the world that the journal holds no page for. A mod replaces a note's title and text (SetTexts, or a data pack's gameTexts edit), per language, at the start or while the game runs.",
   "ids": {
     "game": "game:lore_<8 hex digits of a journal page's id> | game:lore_<object template name>",

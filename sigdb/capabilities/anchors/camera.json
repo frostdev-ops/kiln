@@ -25,8 +25,8 @@
       "row(\"camera.service\",",
       "row(\"camera.server_mode\", false, KILN_CAP_REASON_FAULTED, \"kiln.world'",
       "write_row(\"camera.server_mode",
+      "write_row(\"camera.local_aim",
       "write_row(\"camera.local_closer",
-      "write_row(\"camera.local_motion",
       "write_row(\"camera.local_tilt",
       "write_row(\"camera.local_kick",
       "if (!(remote & KILN_CAMERA_CAP_REMOTE",
@@ -34,8 +34,16 @@
     ],
     "native/services/camera/local.cpp#local_start": [
       "const bool snapshot_row",
+      "// camera.local_aim:",
       "selection = install_select",
-      "captured = install_capture"
+      "captured = install_capture",
+      "if (pose_row && aim_ready"
+    ],
+    "native/services/camera/render_tx.cpp#LocalBackend::aim_publish": [
+      "bool LocalBackend::aim_publish"
+    ],
+    "native/services/camera/render_tx.cpp#LocalBackend::aim_settle": [
+      "bool LocalBackend::aim_settle"
     ],
     "native/services/camera/render_tx.cpp#LocalBackend::evaluate": [
       "profile.distance = static_cast"

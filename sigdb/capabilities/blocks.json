@@ -85,18 +85,48 @@
       "writes": [
         {
           "what": "a look's animated held model: a template clone through kiln.gamedata, its cooked model and graph served through kiln.assets",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow",
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure"
       ],
       "confidence": "checked",
       "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts."
+    },
+    "blocks.animated_furniture": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata",
+          "kiln.assets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a chest's or a door's model and animation graph: both fields of its placed template's clone in one rules entry through kiln.gamedata, once the cooked files, the template's parts and its solid leaves fit together",
+          "at": "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Ready"
+        }
+      ],
+      "api": [
+        "VisualBlock.Animated"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow",
+        "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Against"
+      ],
+      "confidence": "checked",
+      "note": "managed only: decided from kiln.gamedata and kiln.assets being here; their own rows carry the layouts. The game's own interaction decides who may open and plays it."
     },
     "blocks.apply": {
       "kind": "managed-row",
@@ -347,13 +377,95 @@
         "server"
       ],
       "producer": "Kiln.Blocks",
-      "class": 1,
-      "game": false,
+      "class": 4,
+      "inputs": {
+        "layouts": [
+          "keen::ecs::TeleportCount.counter",
+          "keen::ecs::ActiveNpcStateSaved.spawnPosition"
+        ],
+        "capabilities": [
+          "kiln.routines",
+          "routines.decisions",
+          "kiln.types",
+          "kiln.world",
+          "kiln.spawn",
+          "routines.keep_home",
+          "kiln.queries",
+          "queries.voxel_ray",
+          "identity.entities",
+          "world.ecs_read",
+          "kiln.time"
+        ]
+      },
+      "writes": [
+        {
+          "what": "walks a villager of a goTo task to its window's place as the game's GoTo command does: SetDecision(WantsRoam), SetState(Roam), then MarkWritten on NpcCommon's tracker and the 12 bytes of its target; the interrupt pass aims a moved place again the same way, and a withdrawn place or a dropped target stands him in the game's Idle (SetDecision(WantsIdle), SetState(Idle))",
+          "via": [
+            "routines/DecideTask",
+            "routines/SetDecision",
+            "routines/SetState",
+            "routines/SleepCheck",
+            "routines/VillagerWorker"
+          ],
+          "constants": [
+            "routines/ctx.dynamic",
+            "routines/dynamic.state",
+            "routines/dynamic.decision",
+            "routines/ctx.common",
+            "routines/ctx.commonTracker",
+            "routines/common.targetPosition"
+          ],
+          "layouts": [
+            "keen::ecs::NpcCommon.currentTargetPosition",
+            "keen::ecs::NpcCommon@size"
+          ],
+          "literals": [
+            "native/services/routines/engine.h#enum keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h#enum Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/hooks.cpp#Engine::mark MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/routines.cpp#kActiveSize ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+          ],
+          "at": "native/services/routines/hooks.cpp#Engine::walk"
+        }
+      ],
+      "api": [
+        "Routines.SetPlace",
+        "Routines.ClearPlace",
+        "GoToTask"
+      ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
+        "native/services/routines/routines.cpp#travel_flags",
+        "native/services/routines/routines.cpp#decide_travel",
+        "native/services/routines/routines.cpp#locate",
+        "native/services/routines/surface.h",
+        "native/services/routines/routines.cpp#on_ready",
+        "native/services/routines/state.cpp#at_place",
+        "native/services/routines/state.cpp#Book::places_for",
+        "native/services/routines/state.cpp#Book::judge",
+        "native/services/routines/hooks.cpp#Engine::walk",
+        "native/services/routines/hooks.cpp#Engine::steer",
+        "native/services/routines/hooks.cpp#Engine::on_worker_after",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Step",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Reach",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.CaptureEntity",
+        "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent",
+        "managed/services/Kiln.Blocks/Npc/RoutineJson.cs#RoutineTaskConverter.Read",
+        "native/services/routines/routines.cpp#on_pre",
+        "native/services/routines/state.cpp#Book::commit",
+        "native/services/routines/state.cpp#Book::publish",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Ensure",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RemoveMismatch",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.BindNpc",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RetryTravel",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Apply",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Remove",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.SendBusy",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.RestorePlace"
       ],
       "confidence": "checked",
-      "note": "reserved name: always unavailable (Policy, not in this version); nothing behind it."
+      "note": "Travel requires routines.decisions, home protection, the server transform, TeleportCount and voxel queries. Arrival checks support at both points and the segment above them. Prop colliders are outside the voxel query. Live proof pending in mods/tests/routines-travel-test."
     },
     "routines.jobs": {
       "kind": "managed-row",
@@ -362,13 +474,110 @@
         "server"
       ],
       "producer": "Kiln.Blocks",
-      "class": 1,
-      "game": false,
+      "class": 4,
+      "inputs": {
+        "layouts": [
+          "keen::ecs::TeleportCount.counter",
+          "keen::ecs::ActiveNpcStateSaved.spawnPosition"
+        ],
+        "capabilities": [
+          "kiln.routines",
+          "routines.decisions",
+          "kiln.types",
+          "kiln.world",
+          "kiln.spawn",
+          "routines.keep_home",
+          "kiln.queries",
+          "queries.voxel_ray",
+          "identity.entities",
+          "kiln.time",
+          "kiln.items",
+          "kiln.saves",
+          "world.ecs_read"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Walks a worker to the station spot as in routines.anchors and keeps the worker idle during the job. The mod owns the Work effect. Kiln settles the invocation through settle_job. A restored pending job can invoke Work again with the same id.",
+          "via": [
+            "routines/DecideTask",
+            "routines/SetDecision",
+            "routines/SetState",
+            "routines/SleepCheck",
+            "routines/VillagerWorker"
+          ],
+          "constants": [
+            "routines/ctx.dynamic",
+            "routines/dynamic.state",
+            "routines/dynamic.decision",
+            "routines/ctx.common",
+            "routines/ctx.commonTracker",
+            "routines/common.targetPosition"
+          ],
+          "layouts": [
+            "keen::ecs::NpcCommon.currentTargetPosition",
+            "keen::ecs::NpcCommon@size"
+          ],
+          "literals": [
+            "native/services/routines/engine.h#enum keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h#enum Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/hooks.cpp#Engine::mark MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/routines.cpp#kActiveSize ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+          ],
+          "at": "native/services/routines/hooks.cpp#Engine::walk"
+        }
+      ],
+      "api": [
+        "Routines.DefineStation",
+        "Routines.RemoveStation",
+        "Routines.SettleJob",
+        "JobTask",
+        "RoutineStation",
+        "RoutineJob"
+      ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
+        "native/services/routines/routines.cpp#travel_flags",
+        "native/services/routines/routines.cpp#decide_travel",
+        "native/services/routines/routines.cpp#locate",
+        "native/services/routines/surface.h",
+        "native/services/routines/routines.cpp#on_ready",
+        "native/services/routines/state.cpp#at_place",
+        "native/services/routines/state.cpp#Book::places_for",
+        "native/services/routines/state.cpp#Book::judge",
+        "native/services/routines/hooks.cpp#Engine::walk",
+        "native/services/routines/hooks.cpp#Engine::steer",
+        "native/services/routines/hooks.cpp#Engine::on_worker_after",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Step",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Reach",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.CaptureEntity",
+        "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent",
+        "managed/services/Kiln.Blocks/Npc/RoutineJson.cs#RoutineTaskConverter.Read",
+        "native/services/routines/routines.cpp#settle_job",
+        "native/services/routines/state.cpp#Book::settle_job",
+        "native/services/routines/state.cpp#Book::publish",
+        "native/services/routines/state.cpp#Book::work_current",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Seat",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Ready",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Observe",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Replay",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.GameClock",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Book",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Inspect",
+        "native/services/routines/routines.cpp#on_pre",
+        "native/services/routines/state.cpp#Book::commit",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Ensure",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RemoveMismatch",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.BindNpc",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RetryTravel",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Apply",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Remove",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.SendBusy",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.RestorePlace"
       ],
       "confidence": "checked",
-      "note": "reserved name: always unavailable (Policy, not in this version); nothing behind it."
+      "note": "Travel requires routines.decisions, home protection, the server transform, TeleportCount and voxel queries. Arrival checks support at both points and the segment above them. Prop colliders are outside the voxel query. Dispatch verifies the current worker and inventory. A save during Work retains the job id for replay. Durable effects require idempotence by that id. Live proof pending in mods/tests/routines-travel-test."
     },
     "saves.instance_data": {
       "kind": "managed-row",

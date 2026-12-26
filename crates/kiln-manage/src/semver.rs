@@ -1,4 +1,5 @@
-//! A port of managed/Kiln.Host/SemVer.cs (SemVersion, VersionRange). Parity: schema/fixtures/semver.
+//! A port of managed/Kiln.Host/SemVer.cs (SemVersion, VersionRange) and ApiRequirement.cs (ApiRequirement: whether a
+//! manifest's `apiVersion` admits a mod API). Parity: schema/fixtures/semver.
 //!
 //! Numeric parts follow C#'s `int`: a part above 2147483647 does not parse. A numeric pre-release identifier has no
 //! such limit: it compares by its value at any length ([`compare_numeric`]). Build metadata is kept but never
@@ -301,7 +302,8 @@ impl VersionRange {
         VersionRange { text: "*".into(), sets: vec![Vec::new()] }
     }
 
-    /// VersionRange.AtLeastSameMajor (a bare apiVersion): `v` or any later version with the same major.
+    /// VersionRange.AtLeastSameMajor (a bare apiVersion): `v` or any later version with the same major. The loader's
+    /// decision adds the Kiln 1.0 rule on top: [`ApiRequirement::admits`].
     pub fn at_least_same_major(v: &SemVersion) -> VersionRange {
         VersionRange {
             text: v.to_string(),
@@ -314,6 +316,24 @@ impl VersionRange {
 
     pub fn satisfies(&self, v: &SemVersion) -> bool {
         self.sets.iter().any(|set| set.iter().all(|c| c.test(v)))
+    }
+
+    /// VersionRange.EndsBelow: every alternative has an upper bound (or a pin) that `v` is past.
+    pub fn ends_below(&self, v: &SemVersion) -> bool {
+        self.sets.iter().all(|set| set.iter().any(|c| match c.op {
+            Op::Lt | Op::Le => !c.test(v),
+            Op::Eq => v.compare(&c.version) == Ordering::Greater,
+            Op::Gt | Op::Ge => false,
+        }))
+    }
+
+    /// VersionRange.StartsAbove: every alternative has a lower bound (or a pin) that `v` has not reached.
+    pub fn starts_above(&self, v: &SemVersion) -> bool {
+        self.sets.iter().all(|set| set.iter().any(|c| match c.op {
+            Op::Gt | Op::Ge => !c.test(v),
+            Op::Eq => v.compare(&c.version) == Ordering::Less,
+            Op::Lt | Op::Le => false,
+        }))
     }
 
     /// Only for the Kiln core dependency: a plain alternative also accepts a dev build as its release.
@@ -344,6 +364,12 @@ impl VersionRange {
         starts.iter().any(|v| v.compare(first) == Ordering::Less && self.satisfies_kiln(v))
     }
 
+    /// Whether a `kiln` dependency with this range asks for a newer Kiln than `has`: it takes neither `has` nor any Kiln
+    /// before it. Such a mod waits for an update of Kiln (a cook, a mod update).
+    pub fn asks_newer_kiln(&self, has: &SemVersion) -> bool {
+        !self.satisfies_kiln(has) && !self.admits_kiln_before(has)
+    }
+
     pub fn is_any(&self) -> bool {
         self.sets.iter().any(|s| s.is_empty())
     }
@@ -352,6 +378,119 @@ impl VersionRange {
 impl fmt::Display for VersionRange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.text)
+    }
+}
+
+/// The final 0.x mod API (ApiRequirement.FinalZeroApi in managed/Kiln.Host/ApiRequirement.cs), recorded in the change that
+/// bumps the mod API to 1.0.0 and never again. None while the API is 0.x: the cutoff is then [`crate::profile::KILN_API`],
+/// so each patch train's bump-api moves it. schema/fixtures/semver/api-requirement.json "finalZeroApi" is the recorded
+/// value; tests/parity.rs keeps this, the C# constant and that file equal.
+pub const FINAL_ZERO_API: Option<&str> = Some("0.2.79");
+
+/// ApiRequirement.Cutoff: the recorded final 0.x API when it is a 0.x release, else the API stamp while it is 0.x. None
+/// when neither: a 1.x stamp with nothing recorded, or a recorded value that is not a 0.x release.
+pub fn zero_api_cutoff(final_zero: Option<&str>, stamp: &str) -> Option<SemVersion> {
+    match final_zero {
+        Some(f) => SemVersion::try_parse(f).filter(|f| f.major == 0 && !f.is_prerelease() && f.build.is_empty()),
+        None => SemVersion::try_parse(stamp).filter(|s| s.major == 0),
+    }
+}
+
+/// ApiRequirement.LastZeroApi: the last 0.x mod API whose bare floor a stable 1.x API admits, for this build.
+pub fn last_zero_api() -> Option<SemVersion> {
+    zero_api_cutoff(FINAL_ZERO_API, crate::profile::KILN_API)
+}
+
+/// ApiRequirement.CarriesZeroFloor (the Kiln 1.0 rule alone): a bare 0.x `floor` at or below `last_zero` on a stable 1.x
+/// `runtime` (no pre-release; build metadata never counts). The floor is read as its release, as at_least_same_major does.
+pub fn carries_zero_floor(floor: &SemVersion, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> bool {
+    floor.major == 0 && last_zero.is_some_and(|z| floor.release().compare(z) != Ordering::Greater)
+        && runtime.major == 1 && !runtime.is_prerelease()
+}
+
+/// A manifest's `apiVersion` as Kiln decides it (managed/Kiln.Host/ApiRequirement.cs; parity:
+/// schema/fixtures/semver/api-requirement.json). `range` is the range as written, a bare version read as
+/// [`VersionRange::at_least_same_major`]: library bindings and migrations use it. [`ApiRequirement::admits`] adds the
+/// Kiln 1.0 rule: a bare 0.x floor up to the last 0.x mod API also loads on a stable 1.x API, never on 2.x. An explicit
+/// range, an exact pin and a wildcard keep their meaning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiRequirement {
+    pub range: VersionRange,
+    /// The bare version, when `apiVersion` is one.
+    pub floor: Option<SemVersion>,
+}
+
+impl ApiRequirement {
+    pub fn parse(text: &str) -> Result<ApiRequirement> {
+        ApiRequirement::try_parse(text).map_err(|e| Error::new(ErrorCode::Parse, e))
+    }
+
+    /// Manifest.Parse's reading: a semantic version is a bare floor, anything else a range (C#'s error text).
+    pub fn try_parse(text: &str) -> std::result::Result<ApiRequirement, String> {
+        Ok(match SemVersion::try_parse(text) {
+            Some(floor) => ApiRequirement { range: VersionRange::at_least_same_major(&floor), floor: Some(floor) },
+            None => ApiRequirement { range: VersionRange::try_parse(text)?, floor: None },
+        })
+    }
+
+    /// ApiRequirement.Admits: the range as written, or the 0.x floor carried to a stable 1.x API up to `last_zero`.
+    pub fn admits(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> bool {
+        self.range.satisfies(runtime) || self.floor.as_ref().is_some_and(|f| carries_zero_floor(f, runtime, last_zero))
+    }
+
+    /// ApiRequirement.Advice: what to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y";
+    /// empty when there is no one thing to say (a gap in the range, a range past 0.x that this Kiln is past, or a
+    /// bounded 0.x range that an update to this build's API would jump past). The line the mod's author is asked to
+    /// write is offered only where it loads: not on Kiln 2.x, nor on a pre-release 1.x API.
+    pub fn advice(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> &'static str {
+        self.advice_with_own(runtime, last_zero, SemVersion::try_parse(crate::profile::KILN_API).as_ref())
+    }
+
+    /// [`ApiRequirement::advice`] with an explicit `own` (what an update of Kiln brings): a bounded 0.x range on an
+    /// old 0.x game gets `". Update Kiln"` only when `own` (or a later Kiln) would actually load it.
+    pub fn advice_with_own(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>, own: Option<&SemVersion>) -> &'static str {
+        if self.admits(runtime, last_zero) {
+            return "";
+        }
+        let (below, above) = (self.range.ends_below(runtime), self.range.starts_above(runtime));
+        if above && !below {
+            let helps = match own.filter(|o| o.compare(runtime) == Ordering::Greater) {
+                Some(o) => self.admits(o, last_zero) || !self.range.ends_below(o),
+                None => !self.range.ends_below(runtime),
+            };
+            return if helps { ". Update Kiln" } else { "" };
+        }
+        let written = SemVersion::new(0, 2, 0); // "apiVersion": "0.2"
+        if below && !above && self.range.ends_below(&SemVersion::new(1, 0, 0))
+            && (VersionRange::at_least_same_major(&written).satisfies(runtime) || carries_zero_floor(&written, runtime, last_zero))
+        {
+            ". Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
+        } else {
+            ""
+        }
+    }
+
+    /// [`ApiRequirement::admits`] with this build's cutoff ([`last_zero_api`]).
+    pub fn admits_here(&self, runtime: &SemVersion) -> bool {
+        self.admits(runtime, last_zero_api().as_ref())
+    }
+
+    /// It is refused on `runtime`, and an update of Kiln would bring one that loads it ([`update_helps`]).
+    pub fn asks_newer_here(&self, runtime: &SemVersion) -> bool {
+        update_helps(&self.range, runtime, crate::profile::KILN_API, |v| self.admits_here(v))
+    }
+}
+
+/// Of a mod that names `range` and that `loads` refuses on `has`: an update of Kiln would bring one that loads it. An
+/// update brings this launcher's own version, `own`, or a later one, so it is no help to a mod whose range ends before
+/// that: "0.2.x" on 1.0, and also "~0.2.70" on 0.2.60 once the launcher brings 1.0.
+pub(crate) fn update_helps(range: &VersionRange, has: &SemVersion, own: &str, loads: impl Fn(&SemVersion) -> bool) -> bool {
+    if loads(has) {
+        return false;
+    }
+    match SemVersion::try_parse(own).filter(|own| own.compare(has) == Ordering::Greater) {
+        Some(own) => loads(&own) || !range.ends_below(&own),
+        None => !range.ends_below(has),
     }
 }
 

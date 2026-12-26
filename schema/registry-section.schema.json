@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "registry-section.schema.json",
   "title": "Kiln data pack \"registry\" section (generated)",
-  "description": "Generated from schema/registry/*.json by tools/registrygen/registrygen.py. Do not edit. Edits of Kiln registries by stage: every mod's add, then every mod's alter, then every mod's final (later in load order wins and is reported; relative operations stack; exclusive keeps the strict rule; yield applies only where no earlier writer set the field). Experimental (KILNX031): read by the registry stage from the release that wires it (docs/kiln/modding/registries/README.md).",
+  "description": "Generated from schema/registry/*.json by tools/registrygen/registrygen.py. Do not edit. Edits of Kiln registries by stage: every mod's add, then every mod's alter, then every mod's final (later in load order wins and is reported; relative operations stack; exclusive keeps the strict rule; yield applies only where no earlier writer set the field). Read by the registry stage (docs/kiln/modding/registries/README.md).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -262,12 +262,17 @@
             "glider.yawSpeed",
             "glider.pitchSpeed",
             "glider.rollSpeed",
-            "altarSlot"
+            "altarSlot",
+            "fishingRod.shoeWeightFactor",
+            "fishingRod.trashWeightFactor",
+            "fishingBait.boosts",
+            "fishingBait.boosts[].item",
+            "fishingBait.boosts[].weightFactor"
           ]
         },
         "fieldIndexed": {
           "type": "string",
-          "pattern": "^(perks\\[([0-9]+|\\*)\\])$"
+          "pattern": "^(fishingBait\\.boosts\\[([0-9]+|\\*)\\]\\.item|fishingBait\\.boosts\\[([0-9]+|\\*)\\]\\.weightFactor|perks\\[([0-9]+|\\*)\\]|fishingBait\\.boosts\\[([0-9]+|\\*)\\])$"
         },
         "fieldKey": {
           "type": "string",
@@ -312,6 +317,85 @@
                     "pattern": ":"
                   },
                   "maxItems": 5
+                }
+              }
+            }
+          ]
+        },
+        "list.fishingBait.boosts": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weightFactor": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weightFactor": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weightFactor": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
                 }
               }
             }
@@ -387,6 +471,26 @@
                     "pattern": ":"
                   },
                   "maxItems": 5
+                },
+                "fishingBait.boosts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weightFactor": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
                 }
               }
             },
@@ -425,6 +529,33 @@
                     "properties": {
                       "set": {
                         "maxItems": 5
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "fishingBait.boosts"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/items/$defs/list.fishingBait.boosts"
+                  },
+                  "op": {
+                    "maxItems": 512,
+                    "properties": {
+                      "set": {
+                        "maxItems": 512
                       }
                     }
                   }
@@ -1762,7 +1893,8 @@
             "sight.engageRangeMoving",
             "tameable",
             "tamingSteps",
-            "favoriteBait"
+            "favoriteBait",
+            "visibilityRange"
           ]
         },
         "edit": {
@@ -7669,21 +7801,37 @@
           "enum": [
             "decorative.density",
             "decorative.extinction",
+            "decorative.noiseBlend",
             "dangerous.density",
             "dangerous.extinction",
+            "dangerous.noiseBlend",
             "deadly.density",
             "deadly.extinction",
+            "deadly.noiseBlend",
             "cloud.density",
             "cloud.extinction",
+            "cloud.noiseBlend",
             "trees.density",
             "trees.extinction",
+            "trees.noiseBlend",
             "weather.rain",
             "weather.snow",
             "weather.blizzard",
             "barrier.dangerous",
             "barrier.deadly",
             "height.density",
-            "height.extinction"
+            "height.extinction",
+            "cameraFade.slope",
+            "cameraFade.offset",
+            "cameraFade.power",
+            "noise.detail.scaleX",
+            "noise.detail.scaleY",
+            "noise.detail.scaleZ",
+            "noise.detail.morphSpeed",
+            "noise.cloud.tiling",
+            "noise.cloud.windScale",
+            "noise.barrier.scale",
+            "noise.barrier.morphSpeed"
           ]
         },
         "edit": {
@@ -8047,6 +8195,313 @@
         }
       }
     },
+    "fishing": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "wait.min",
+            "wait.max",
+            "biteAttempts.min",
+            "biteAttempts.max",
+            "fights",
+            "endurance",
+            "power",
+            "speed",
+            "outbreak.min",
+            "outbreak.max",
+            "qteWindow",
+            "advancedMinigame",
+            "catchCountFactor",
+            "spotRadius",
+            "spawnTable",
+            "fish",
+            "fish[].item",
+            "fish[].weight",
+            "fish[].timeOfDay",
+            "shoes",
+            "shoes[].item",
+            "shoes[].chance",
+            "shoes[].timeOfDay",
+            "canSpawnTrash",
+            "trashChance"
+          ]
+        },
+        "fieldIndexed": {
+          "type": "string",
+          "pattern": "^(fish\\[([0-9]+|\\*)\\]\\.item|fish\\[([0-9]+|\\*)\\]\\.weight|fish\\[([0-9]+|\\*)\\]\\.timeOfDay|shoes\\[([0-9]+|\\*)\\]\\.item|shoes\\[([0-9]+|\\*)\\]\\.chance|shoes\\[([0-9]+|\\*)\\]\\.timeOfDay|fish\\[([0-9]+|\\*)\\]|shoes\\[([0-9]+|\\*)\\])$"
+        },
+        "list.fish": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weight": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      },
+                      "timeOfDay": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weight": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      },
+                      "timeOfDay": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "weight": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      },
+                      "timeOfDay": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
+                }
+              }
+            }
+          ]
+        },
+        "list.shoes": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "chance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "timeOfDay": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "chance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "timeOfDay": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "type": "string",
+                        "pattern": ":"
+                      },
+                      "chance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "timeOfDay": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  },
+                  "maxItems": 512
+                }
+              }
+            }
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the fishing registry (docs/kiln/modding/registries/fishing.md).",
+          "properties": {
+            "registry": {
+              "const": "fishing"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/fishing/$defs/field"
+                },
+                {
+                  "$ref": "#/$defs/fishing/$defs/fieldIndexed"
+                }
+              ]
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "fish"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/fishing/$defs/list.fish"
+                  },
+                  "op": {
+                    "maxItems": 512,
+                    "properties": {
+                      "set": {
+                        "maxItems": 512
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "shoes"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/fishing/$defs/list.shoes"
+                  },
+                  "op": {
+                    "maxItems": 512,
+                    "properties": {
+                      "set": {
+                        "maxItems": 512
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -8189,6 +8644,9 @@
         },
         {
           "$ref": "#/$defs/lore/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/fishing/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

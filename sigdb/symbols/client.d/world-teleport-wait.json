@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/world-teleport-wait.json",
+  "comment": "world.teleport_wait on a game that hosts: the same two places in its server world's teleport apply system, found by the shared patterns."
+}

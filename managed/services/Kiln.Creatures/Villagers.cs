@@ -157,7 +157,11 @@ public sealed partial class Villager
     /// teleported next to it as beyond <paramref name="catchUp"/> (<see cref="VillagerFollowOptions.NoPathCatchUp"/>); he
     /// stands where his walk ended meanwhile (the game's own roam no longer walks him toward home), also when he stands
     /// near the target. A villager asleep in his bed gets up the game's way first (Living Legends #48).</remarks>
-    public void Follow(EntityId target, double distance = 4, double catchUp = 40) => Villagers.StartFollow(this, target, distance, catchUp);
+    /// <param name="target">Whom he follows.</param>
+    /// <param name="distance">How close he keeps, in metres. Less than 1 counts as 1; <see cref="FollowWith"/> takes less.</param>
+    /// <param name="catchUp">Beyond this many metres he is teleported next to the target; 0 or less: never.</param>
+    public void Follow(EntityId target, double distance = 4, double catchUp = 40) =>
+        Villagers.StartFollow(this, target, distance >= 1 ? distance : 1, catchUp);
 
     /// <summary><see cref="Follow"/> with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he
     /// keeps, when he catches up, and how soon he sets off (<see cref="VillagerFollowOptions.StartDistance"/>; Follow's is
@@ -165,7 +169,7 @@ public sealed partial class Villager
     /// does. A name of its own: <see cref="Follow"/> takes no new overload.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A distance is not a number, <see cref="VillagerFollowOptions.Distance"/>
-    /// is below 1 m, or <see cref="VillagerFollowOptions.StartDistance"/> is nearer than it or infinite.</exception>
+    /// is negative or infinite, or <see cref="VillagerFollowOptions.StartDistance"/> is nearer than it or infinite.</exception>
     public void FollowWith(EntityId target, VillagerFollowOptions options)
     {
         VillagerFollows.Check(options);
@@ -265,6 +269,7 @@ public static unsafe partial class Villagers
             Ry = MathF.Sin(half), Rw = MathF.Cos(half),
         };
         Walks.WithdrawStop(npcId); // the owned queue emits after this legacy command
+        Holds.Sent(npcId);         // since 1.0: his worker takes it, so his brain waits (VillagerHolds.Brain.cs)
         Creatures.Check(t->SendNpcCommand(&c), $"npc 0x{npcId:x8}: command {type}");
     }
 
@@ -330,7 +335,7 @@ public sealed record VillagerFollowOptions
     /// catch-up after 6 s without a path.</summary>
     public static readonly VillagerFollowOptions Default = new();
 
-    /// <summary>How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.</summary>
+    /// <summary>How close he keeps (metres, 0 or more, tested 1 m or more; default 4): he walks after the target until he is this near.</summary>
     public double Distance { get; init; } = 4;
 
     /// <summary>Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never;

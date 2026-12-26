@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "PlayerRules.GlideTurn's Factor, FactorWhileBack and DiveOnHeldForward (glide_input.cpp; docs/re/rules.md 7.7): one place in actor_rotation and one in player_control_locomotion, statically matched in the server build 27410843 and the client build 27410447. Greeneye0's Air Time does both in its own way (MIT, Copyright (c) 2026 Greeneye0).",
+  "symbols": {
+    "rules/GlideTurnStep": {
+      "comment": "actor_rotation's glider branch, right after the yaw step is held to yawAngleSpeed x dt: xmm7 = this step's yaw change in radians (the next instructions add the old yaw, xmm15). rbp = the frame of rules/GlideSteer. rules/GlideSteer's pattern starts at this very instruction; its hook sits 83 bytes further on. Server 0x827de, client 0x271c6e",
+      "find": [
+        { "scope": { "symbol": "rules/GlideSteerInput", "size": 1024 }, "pattern": "F3 0F 10 97 ?? ?? 00 00 F3 41 0F 5C F6 F3 0F 59 D4 F3 41 0F 58 FF" }
+      ]
+    },
+    "rules/GlideDiveArm": {
+      "comment": "player_control_locomotion, right after it asks whether the actor is gliding (players.controlLocomotion#glidingCheck): al = the answer, r13 = the ProgramContext, rbp = the frame. The dive is decided after this place. Server 0xcf2dd, client 0x2e493d",
+      "find": [
+        { "scope": { "symbol": "players/ControlLocomotionSystem", "size": 9902 }, "pattern": "B2 25 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 85 C9 74", "offset": 7 }
+      ]
+    },
+    "@rules/GlideDive.flag": {
+      "comment": "the same program's test of the byte that says forward may dive: the frame slot with DynamicLocomotion* and the byte's offset in it (0 until the stick has been let go once in this glide; 0 again when the glide ends)",
+      "find": [
+        { "scope": { "symbol": "rules/GlideDiveArm", "size": 1024 }, "pattern": "48 8B 45 {rules/glide_dive.motion:d8} 80 B8 {rules/motion.glide_dive_ready:d32} 00 0F 85" }
+      ]
+    },
+    "@rules/GlideDive.ctx": {
+      "comment": "the same program passes r13 to CurrentEntityId; the call target is captured as rules/GlideDiveEntityId and must be rules/CurrentEntityId",
+      "find": [
+        { "scope": { "symbol": "rules/GlideDiveArm", "size": 4096 }, "pattern": "33 D2 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 49 8B CD E8 {rules/GlideDiveEntityId:rel32}" }
+      ]
+    }
+  },
+  "constants": {
+    "rules/glide_dive.motion": { "min_votes": 1, "comment": "player_control_locomotion: rbp + (int8)this holds the player's DynamicLocomotion*." },
+    "rules/motion.glide_dive_ready": { "min_votes": 1, "comment": "DynamicLocomotion: u8, 1 once a held forward stick may dive in this glide." }
+  },
+  "features": {
+    "rules.glide_turn": {
+      "requires": [
+        "rules.glide_stick"
+      ],
+      "symbols": [
+        "rules/GlideSteerInput",
+        "rules/GlideTurnStep",
+        "@rules/GlideSteer.ctx",
+        "rules/GlideSteerEntityId",
+        "@rules/Loco.input",
+        "rules/InputStickRead",
+        "rules/CurrentEntityId"
+      ],
+      "constants": [
+        "rules/rot.ctx",
+        "rules/rot.player_input",
+        "rules/input.stick",
+        "rules/input.stick_mode"
+      ]
+    },
+    "rules.glide_dive": {
+      "symbols": [
+        "players/ControlLocomotionSystem",
+        "rules/GlideDiveArm",
+        "@rules/GlideDive.flag",
+        "@rules/GlideDive.ctx",
+        "rules/GlideDiveEntityId",
+        "rules/CurrentEntityId"
+      ],
+      "constants": [
+        "rules/glide_dive.motion",
+        "rules/motion.glide_dive_ready"
+      ]
+    }
+  }
+}

@@ -6,7 +6,24 @@ use std::path::Path;
 #[path = "../windows/manifest.rs"]
 mod manifest;
 
+/// `STABLE_RELEASED` of the page (launcher/src/api/channel.ts) as `KILN_STABLE_RELEASED`, so the backend's one-time move of
+/// the stored channel (src/channel_move.rs) flips with the same line.
+fn bake_stable_released() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/api/channel.ts");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let value = text.lines()
+        .find_map(|l| l.strip_prefix("export const STABLE_RELEASED"))
+        .and_then(|rest| rest.split_once('='))
+        .map(|(_, v)| v.trim().trim_end_matches(';'));
+    match value {
+        Some(v @ ("true" | "false")) => println!("cargo:rustc-env=KILN_STABLE_RELEASED={v}"),
+        other => panic!("{}: no `export const STABLE_RELEASED = true|false;` line (found {other:?})", path.display()),
+    }
+}
+
 fn main() {
+    bake_stable_released();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../windows/manifest.rs");
     let src_tauri = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

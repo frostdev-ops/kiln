@@ -18,6 +18,9 @@ internal sealed record VfxTarget(string Text, Guid? Known, string? GameName, Vfx
     /// <summary>A Kiln VfxBlock's start block (VfxParameterBlock), when the reference sets its parameters: data routes write it as the game's own data does.</summary>
     public uint[]? Play { get; init; }
 
+    // A staged declaration is private to its lowering. Only the native published generation can teach Vfx.Layout.
+    public Guid? CopyBase { get; init; }
+
     /// <summary>A game VFX's parameters as the reference names them (since 0.2.0-dev.32.37): laid out by the VFX's layout (<see cref="Kiln.Vfx.Layout"/>) once its GUID is known.</summary>
     public VfxParams? GameParams { get; init; }
 
@@ -45,8 +48,8 @@ internal sealed record VfxTarget(string Text, Guid? Known, string? GameName, Vfx
     /// known now (by GUID) and can take a block of Kiln's: by name it would add the parameter components before Kiln knows the VFX.</summary>
     public bool HasBlock => Play != null || SetsGame || (Known is { } g && ((FillRadius != null && Fills(g, "radius")) || (FillDuration != null && Fills(g, "duration"))));
 
-    private static bool Fills(Guid vfx, string parameter) =>
-        Kiln.Vfx.Layout(VfxId.Of(vfx)) is { } l && VfxData.Refusal(l) == null && l.Find(parameter) is { Type: VfxParameterType.Float };
+    private bool Fills(Guid vfx, string parameter) =>
+        Kiln.Vfx.Layout(VfxId.Of(CopyBase ?? vfx)) is { } l && VfxData.Refusal(l) == null && l.Find(parameter) is { Type: VfxParameterType.Float };
 }
 
 /// <summary>A game VFX's name, as the running game answers it.</summary>
@@ -104,30 +107,28 @@ internal static class VfxData
         if (game != null)
         {
             if (game.Length == 0) throw new BlockError(ctx.Block, path, "\"game:\" needs a name: a template that carries the VFX, a sequence that plays it, or a GUID");
-            ctx.Need(ClientsLevel.Kiln, path, "new data that names a VFX has to reach the players' games: Kiln clients get it from the server");
-            var gameParams = named ? Parameters(ctx, r, path) : null;
-            var gameSize = r.Size;
-            // a game whose data build the catalog is not for (an update Kiln has not caught up with): the VFX plays as the game made it, never with a block
-            // laid out from an old layout, which could put a number where a client reads a model
-            if (VfxLayouts.Unusable is { } why)
+            var parsedGuid = Guid.TryParse(game, out var g) ? (Guid?)g : null;
+            Guid? copyBase = null;
+            if (parsedGuid is { } pg)
             {
-                if (named || tint != null || r.Size != null)
-                    lock (ctx.Mod.Warnings)
-                    {
-                        var text = $"block {ctx.Block}: {path}: its parameters, tint and size are left out, and the VFX plays as the game made it: Kiln's catalog of the game's VFX is not used here ({why})";
-                        if (!ctx.Mod.Warnings.Contains(text)) ctx.Mod.Warnings.Add(text);
-                    }
-                gameParams = null;
-                tint = null;
-                gameSize = null;
-                radius = null;
+                var declared = ctx.Mod.Authored.ResourceCopies.Values.FirstOrDefault(c => c.Guid == pg && c.Type == ResourceCopies.VfxType);
+                if (declared.Base != Guid.Empty) copyBase = declared.Base;
+                else if (!Lowered._bootLowering) copyBase = VfxLayouts.BaseOf(pg);
             }
-            float? duration = r.Seconds is { } secs && VfxLayouts.Unusable is null ? (float)secs : null;
-            var target = new VfxTarget(game, Guid.TryParse(game, out var g) ? g : null, Guid.TryParse(game, out _) ? null : game, null, slot, r.Offset, r.Attach, r.Seconds, ctx.Block, path)
-            { GameParams = gameParams, Tint = tint, Size = gameSize, FillRadius = radius, FillDuration = duration, Loop = r.Loop };
-            // a GUID's layout is known now: a wrong name or type is said here, not when content is ready
-            if (target.Known is { } known && target.SetsGame) GameBlock(target, known, null, (why) => new BlockError(ctx.Block, $"{path}.parameters", why));
-            return target;
+            if (copyBase != null)
+                ctx.Need(ClientsLevel.Mod, path, $"\"{name}\" is a copied game VFX, which has to be on every player's game: the server does not send resource copies");
+            else
+                ctx.Need(ClientsLevel.Kiln, path, "new data that names a VFX has to reach the players' games: Kiln clients get it from the server");
+            return LowerGameOrCopy(ctx, r, path, game, parsedGuid, parsedGuid is null ? game : null, slot, tint, named, radius, copyBase);
+        }
+        if (TryResolveCopiedVfx(ctx, name, out var copied))
+        {
+            if (string.Equals(copied.Owner, ctx.Mod.Id, StringComparison.Ordinal) &&
+                ctx.Mod.Authored.Handles.TryGetValue(copied.Local, out var clash) && clash is BlockHandle<VfxBlock>)
+                throw new BlockError(ctx.Block, path, $"\"{name}\" is both a VfxBlock and a resourceCopy in {copied.Owner}; rename one so they do not share one VFX GUID");
+            ctx.Need(ClientsLevel.Mod, path, $"\"{name}\" is a copied game VFX, which has to be on every player's game: the server does not send resource copies");
+            var text = copied.Owner == ctx.Mod.Id ? copied.Local : $"{copied.Owner}:{copied.Local}";
+            return LowerGameOrCopy(ctx, r, path, text, copied.Guid, null, slot, tint, named, radius, copied.Base);
         }
         var handle = ctx.Find(name, path);
         if (handle is BlockHandle<VfxBlock> v)
@@ -144,6 +145,62 @@ internal static class VfxData
         if (handle != null) throw new BlockError(ctx.Block, path, $"\"{name}\" is a {handle.BlockType.Name.Replace("Block", "").ToLowerInvariant()}, not a VFX");
         var own = ctx.Mod.Handles.Where(x => x.Value is BlockHandle<VfxBlock>).Select(x => x.Key).Order();
         throw new BlockError(ctx.Block, path, $"no VfxBlock \"{name}\" in this mod; define it first, say \"other-mod:{name}\", or \"game:{name}\" for one of the game's; there are: {string.Join(", ", own)}");
+    }
+
+    private static VfxTarget LowerGameOrCopy(BlockContext ctx, VfxRef r, string path, string text, Guid? known, string? gameName, Slot slot, Color? tint, bool named, float? radius, Guid? copyBase)
+    {
+        var gameParams = named ? Parameters(ctx, r, path) : null;
+        var gameSize = r.Size;
+        // a game whose data build the catalog is not for (an update Kiln has not caught up with): the VFX plays as the game made it, never with a block
+        // laid out from an old layout, which could put a number where a client reads a model
+        if (VfxLayouts.Unusable is { } why)
+        {
+            if (named || tint != null || r.Size != null)
+                lock (ctx.Mod.Warnings)
+                {
+                    var warn = $"block {ctx.Block}: {path}: its parameters, tint and size are left out, and the VFX plays as the game made it: Kiln's catalog of the game's VFX is not used here ({why})";
+                    if (!ctx.Mod.Warnings.Contains(warn)) ctx.Mod.Warnings.Add(warn);
+                }
+            gameParams = null;
+            tint = null;
+            gameSize = null;
+            radius = null;
+        }
+        float? duration = r.Seconds is { } secs && VfxLayouts.Unusable is null ? (float)secs : null;
+        var target = new VfxTarget(text, known, gameName, null, slot, r.Offset, r.Attach, r.Seconds, ctx.Block, path)
+        { CopyBase = copyBase, GameParams = gameParams, Tint = tint, Size = gameSize, FillRadius = radius, FillDuration = duration, Loop = r.Loop };
+        // a GUID's layout is known now: a wrong name or type is said here, not when content is ready
+        if (target.Known is { } g && target.SetsGame) GameBlock(target, g, null, (why) => new BlockError(ctx.Block, $"{path}.parameters", why));
+        return target;
+    }
+
+    private static bool TryResolveCopiedVfx(BlockContext ctx, string name, out (Guid Guid, Guid Base, string Owner, string Local) copy)
+    {
+        copy = default;
+        var colon = name.IndexOf(':');
+        var owner = colon > 0 ? name[..colon] : ctx.Mod.Id;
+        var local = colon > 0 ? name[(colon + 1)..] : name;
+        if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(local)) return false;
+        if (!Lowered._bootLowering && ResourceCopies.Find(local, owner) is { Type: ResourceCopies.VfxType } published)
+        {
+            if (!published.Served && !published.ClientOnly) throw new BlockError(ctx.Block, "vfx", $"{name}: {published.Error}");
+            copy = (published.Guid, published.BaseResource, owner, local);
+            return true;
+        }
+        if (string.Equals(owner, ctx.Mod.Id, StringComparison.Ordinal) &&
+            ctx.Mod.Authored.ResourceCopies.TryGetValue(local, out var own) &&
+            string.Equals(own.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
+        {
+            copy = (own.Guid, own.Base, owner, local);
+            return true;
+        }
+        if (!Lowered._bootLowering && Blocks.TryFindResourceCopy(owner, local, out var other) &&
+            string.Equals(other.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
+        {
+            copy = (other.Guid, other.Base, owner, local);
+            return true;
+        }
+        return false;
     }
 
     // keen::ecs::Offset, all zero with an identity rotation in the game's data: only what the block says is written.
@@ -174,7 +231,7 @@ internal static class VfxData
     /// <summary>A game VFX's block with what the reference sets: over <paramref name="start"/> (the template's own block the name stands for), else over the VFX's defaults.</summary>
     internal static uint[] GameBlock(VfxTarget v, Guid vfx, uint[]? start, Func<string, Exception> error)
     {
-        var layout = Kiln.Vfx.Layout(VfxId.Of(vfx));
+        var layout = Kiln.Vfx.Layout(VfxId.Of(v.CopyBase ?? vfx));
         // a zone's radius only: a VFX with no parameters reads no block, and the template's own (or none) stands
         if (layout == null && !v.SetsGame) return start is { Length: VfxLayout.Words } kept ? kept : new uint[VfxLayout.Words];
         if (layout == null) throw error(VfxLayouts.Unknown($"game VFX {vfx} (\"{v.Text}\")") + ": leave them out, or pick one of Vfx.GameLayouts");
@@ -204,7 +261,7 @@ internal static class VfxData
     internal static bool DrawsAtRadius(VfxTarget v)
     {
         if (v.Block != null) return false;
-        var layout = v.Known is { } g ? Kiln.Vfx.Layout(VfxId.Of(g))
+        var layout = v.Known is { } g ? Kiln.Vfx.Layout(VfxId.Of(v.CopyBase ?? g))
             : v.GameName is { } name ? VfxLayouts.Game.FirstOrDefault(l => string.Equals(l.CarrierTemplate, name, StringComparison.Ordinal)) : null;
         return layout?.Find("radius") is { Type: VfxParameterType.Float };
     }
@@ -363,7 +420,7 @@ internal static class VfxData
         if (v.Seconds is { } said) seconds = said;
         else if (v.Block is { } block)
         {
-            var (stop, loops) = VfxTiming.Of(block);
+            var (stop, loops) = VfxTiming.Of(block, VfxParameterBlock.Speed(v.Play));
             if (loops)
                 throw new BlockError(ctx.Block, v.Path, $"\"{v.Text}\" runs until it is stopped, and nothing stops what an effect spawns: give its particles and light an end, say how long with Seconds, or put it on a status");
             seconds = stop;
@@ -470,8 +527,9 @@ internal static class VfxData
 }
 
 /// <summary>
-/// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h). Factors on what the block says:
+/// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h). Five are factors on what the block says:
 /// <c>color</c> (a tint, <c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>; alpha multiplies alpha), <c>size</c>, <c>speed</c>, <c>brightness</c> (particles and light), <c>count</c> (burst and rate), each 0 to 16.
+/// <c>age</c> (since 1.0; seconds, 0 by default) starts the effect that far into its life: given at the start, not changed afterwards.
 /// And, since 0.2.0-dev.33.28, the effect's own numbers <c>number0</c> to <c>number7</c>: any finite number, 0 when not set, with no meaning
 /// but what the block's own shader hooks give them.
 /// The 64-byte block is the same on every client, so a server lays it out for a sequence or a buff with no VFX of its own.
@@ -480,10 +538,11 @@ public static class VfxParameterBlock
 {
     /// <summary>The names, in the block's order.</summary>
     public static readonly IReadOnlyList<string> Names =
-        ["color", "size", "speed", "brightness", "count", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
+        ["color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"];
     private const uint Magic = 0x4e4c494b;   // KX_MAGIC_VALUE, "KILN"
-    private const float MaxFactor = 16;
-    private const int FirstNumber = 5;       // in Names; its word in the block is NumberWord (KX_NUMBERS)
+    private const float MaxFactor = 16, MaxAge = 1_000_000;  // KX_MAX_FACTOR, KX_MAX_AGE: what the modules hold a value to
+    private const int Age = 5;
+    private const int FirstNumber = 6;       // in Names; its word in the block is NumberWord (KX_NUMBERS)
     private const int NumberWord = 6;
 
     /// <summary>The defaults: white, all factors 1, and the word that says the block is Kiln's.</summary>
@@ -495,6 +554,9 @@ public static class VfxParameterBlock
         w[15] = Magic;
         return w;
     }
+
+    /// <summary>The speed in a block of <see cref="Of"/>, 1 without one.</summary>
+    internal static float Speed(uint[]? block) => block is { Length: > 2 } w ? BitConverter.UInt32BitsToSingle(w[2]) : 1;
 
     /// <summary>The block with these values over the defaults. <paramref name="error"/> makes the exception for a field and what is wrong with it.</summary>
     public static uint[] Of(IReadOnlyDictionary<string, VfxValue> values, Func<string, string, Exception> error)
@@ -513,6 +575,15 @@ public static class VfxParameterBlock
             {
                 if (value.Value is not string s || ColourWord(s) is not { } c) throw error(name, "takes a colour: \"#rrggbb\" or \"#rrggbbaa\"");
                 w[0] = c;
+            }
+            else if (index == Age)
+            {
+                if (value.Value is not float a || !float.IsFinite(a) || a < 0)
+                    throw error(name, "takes a finite number of seconds >= 0: how far into its life the effect starts");
+                if (a > MaxAge)
+                    SoftLimits.WarnOnce("VfxParameterBlock.age",
+                        () => $"VfxParameterBlock: age {a:G} s exceeds the tested {MaxAge:0} s (long ages lose float32 precision and starter GPU modules clamp at {MaxAge:0} s); keeping requested value");
+                w[index] = BitConverter.SingleToUInt32Bits(a);
             }
             else
             {
@@ -539,10 +610,19 @@ internal static class VfxTiming
     private const int MaxSpawnsPerTick = 64;
     private const float BurstDuration = 0.001f, TicksPerSecond = 60;
 
-    /// <summary>Seconds until a one-shot has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
-    public static (double Seconds, bool Loops) Of(VfxBlock block)
+    /// <summary>Seconds until a one-shot, played at <paramref name="speed"/>, has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
+    public static (double Seconds, bool Loops) Of(VfxBlock block, float speed = 1)
+    {
+        var (length, loops) = Length(block);
+        return (length.At(speed), loops);
+    }
+
+    /// <summary>The same for a play at any speed.</summary>
+    public static (VfxLength Length, bool Loops) Length(VfxBlock block)
     {
         var stop = 0f;
+        // of the emitters on the play's clock (ParticleTime.Speed): the longest delay and duration at speed 1, and the longest rest
+        float emission = 0, after = 0;
         var loops = false;
         var particles = block.Particles ?? [];
         foreach (var p in particles)
@@ -556,13 +636,25 @@ internal static class VfxTiming
             }
             if (rate <= 0 && duration <= 0) duration = BurstDuration;
             var spawning = MathF.Ceiling((float)(p.Burst ?? 0) * 16 / MaxSpawnsPerTick) / TicksPerSecond;
-            stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + (p.Lifetime?.Max ?? 1));
+            var life = p.Lifetime?.Max ?? 1;
+            if (p.Time == ParticleTime.Speed)
+            {
+                emission = Math.Max(emission, (p.Delay ?? 0) + duration);
+                after = Math.Max(after, spawning + life);
+            }
+            else stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + life);
         }
         if (block.Light is { } light)
         {
             if (light.Lifetime is > 0) stop = Math.Max(stop, light.Lifetime.Value);
             else if (particles.Count == 0) loops = true;
         }
-        return (stop, loops);
+        // cook/build.cpp: a decal without a lifetime lasts as long as its effect, so with nothing else that ends it the effect runs until stopped
+        foreach (var decal in block.Decals ?? [])
+        {
+            if (decal.Lifetime is > 0) stop = Math.Max(stop, decal.Lifetime.Value);
+            else if (particles.Count == 0 && block.Light?.Lifetime is not > 0) loops = true;
+        }
+        return (new(stop, emission, after), loops);
     }
 }

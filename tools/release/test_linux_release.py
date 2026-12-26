@@ -99,6 +99,7 @@ class LinuxReleaseTests(unittest.TestCase):
         return {"ok": True, "passed": 1, "failed": 0, "distribution": distribution,
                 "checks": [{"name": "fixture", "ok": True, "detail": "offline fixture"}],
                 "buildMarker": release.BUILD_MARKERS[distribution].decode(), "releaseBuild": True,
+                "runtimeMarker": release.RUNTIME_MARKERS[distribution].decode(),
                 "kiln": VERSION,
                 "nexusOAuth": {"enabled": enabled, "configured": enabled,
                                "clientId": PUBLIC_CLIENT_ID if enabled else None,
@@ -179,6 +180,67 @@ class LinuxReleaseTests(unittest.TestCase):
         problems = self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)
         self.assertTrue(any("lacks the GitHub beta update feed" in p for p in problems), problems)
 
+    def test_updater_scan_knows_each_part_of_installing_mod_updates(self):
+        nexus = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["nexus"]
+        direct = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["direct"]
+        marks = [text for _, text in release.MOD_UPDATES]
+        for what, text in release.MOD_UPDATES:
+            # any one of them is enough to refuse a Nexus build
+            self.assertTrue(any(what in p for p in self.updater_check(nexus + b"\0" + text)), what)
+            # and a direct build without any one of them is missing part of the feature
+            rest = b"\0".join(m for m in marks if m != text)
+            lacks = self.updater_check(direct + b"\0" + rest, absent=False)
+            self.assertTrue(any(f"lacks {what}" in p for p in lacks), what)
+            self.assertFalse(any(f"lacks {w}" in p for p in lacks for w, t in release.MOD_UPDATES if t != text), lacks)
+
+    def test_each_mod_update_mark_is_still_in_the_code_it_stands_for(self):
+        # a file or a command as written, a serde key by its field: renaming either must change the list with it
+        repo = HERE.parent.parent
+        engine = repo / "crates/kiln-manage/src/updates"
+        sources = {
+            b"switching.json": (engine / "apply/switching.rs", '"switching.json"'),
+            b"dataSwapped": (engine / "before/store.rs", "data_swapped:"),
+            b"switchedOn": (engine / "history.rs", "switched_on:"),
+            b"sharedToo": (engine / "choice.rs", "shared_too:"),
+            b"kiln-update-stage": (engine / "apply/server/put.rs", '"kiln-update-stage"'),
+            b"mod_updates_apply_queued": (repo / "launcher/src-tauri/src/commands/mod_updates.rs", "fn mod_updates_apply_queued("),
+        }
+        self.assertEqual(sorted(sources), sorted(text for _, text in release.MOD_UPDATES))
+        for mark, (path, written) in sources.items():
+            self.assertIn(written, path.read_text(encoding="utf-8"), mark)
+
+    def test_the_front_end_check_finds_the_words_of_installing_mod_updates(self):
+        en = self.dir / "en.json"
+        words = [f"This sentence number {i} is long enough." for i in range(12)]
+        en.write_text(json.dumps({"other": {"a": "This sentence is said elsewhere too."},
+                                  "modInstall": {"short": "Undo", "quoted": "Kiln can't tell whether it fits.",
+                                                 "elsewhere": "This sentence is said elsewhere too.", "n": {i: w for i, w in enumerate(words)}}}))
+        # not the short words, not one with quotes (a build escapes them), not one another part of the launcher says
+        self.assertEqual(release.mod_update_sentences(str(en)), sorted(words))
+        dist = self.dir / "dist" / "assets"
+        dist.mkdir(parents=True)
+
+        def run(how):
+            return subprocess.run([sys.executable, "-I", str(HERE / "lib/release.py"), "frontend", str(dist.parent),
+                                   how, "--words", str(en)], capture_output=True, text=True)
+
+        (dist / "index.js").write_text("const words = JSON.parse('{}')")
+        self.assertEqual(run("--absent").returncode, 0)
+        self.assertNotEqual(run("--present").returncode, 0)
+        (dist / "index.js").write_text(json.dumps(words[:1]))
+        self.assertNotEqual(run("--absent").returncode, 0)
+        self.assertNotEqual(run("--present").returncode, 0)
+        # all the words, and no screen that says them
+        (dist / "index.js").write_text(json.dumps(words))
+        self.assertNotEqual(run("--present").returncode, 0)
+        (dist / "index.js").write_text(json.dumps(words) + ';t("modInstall.server.live")')
+        self.assertEqual(run("--present").returncode, 0)
+        # a screen that came in past its stand-in: the words are left out all the same, its code asks for them
+        (dist / "index.js").write_text('const words={};x(t("modInstall.server.live"))')
+        self.assertNotEqual(run("--absent").returncode, 0)
+        (dist / "index.js").unlink()
+        self.assertNotEqual(run("--absent").returncode, 0, "no pages at all is not a clean build")
+
     def test_nexus_upload_gate_rejects_a_direct_build_even_in_nexus_folder(self):
         spec = importlib.util.spec_from_file_location("nexus_gate", HERE / "nexus.py")
         nexus = importlib.util.module_from_spec(spec)
@@ -191,10 +253,10 @@ class LinuxReleaseTests(unittest.TestCase):
         scan_dir.mkdir(parents=True)
         shutil.copy(HERE / "lib/release.py", scan_dir)
         path = self.dir / "nexus.zip"
-        for dist in ("nexus", "direct"):
+        for dist, runtime in (("nexus", "nexus"), ("direct", "direct"), ("nexus", "direct")):
             with zipfile.ZipFile(path, "w") as z:
-                z.writestr("kiln-launcher", b"\x7fELF" + bytes(60) + release.BUILD_MARKERS[dist])
-            if dist == "nexus":
+                z.writestr("kiln-launcher", b"\x7fELF" + bytes(60) + release.BUILD_MARKERS[dist] + release.RUNTIME_MARKERS[runtime])
+            if dist == runtime == "nexus":
                 nexus.validate_launcher_archive(str(path), str(repo))
             else:
                 with self.assertRaises(nexus.Fail):
@@ -206,6 +268,15 @@ class LinuxReleaseTests(unittest.TestCase):
             report["buildMarker"] = marker
             r = self.check_report(report)
             self.assertEqual(r.returncode == 0, ok, r.stderr)
+
+    def test_selftest_report_requires_the_distributions_own_runtime_marker(self):
+        for distribution, other in (("direct", "nexus"), ("nexus", "direct")):
+            for marker, ok in [(release.RUNTIME_MARKERS[distribution].decode(), True), (None, False),
+                               (release.RUNTIME_MARKERS[other].decode(), False)]:
+                report = self.selftest_report(distribution)
+                report["runtimeMarker"] = marker
+                r = self.check_report(report, distribution)
+                self.assertEqual(r.returncode == 0, ok, (distribution, marker, r.stderr))
 
     def test_official_selftest_report_refuses_missing_or_unconfigured_oauth(self):
         registered = self.selftest_report()["nexusOAuth"]
@@ -449,12 +520,14 @@ class LinuxReleaseTests(unittest.TestCase):
         # no crates/sfi in the tree: no kiln-sfi section
         self.assertEqual(notices.sfi_crates(str(src)), [])
 
-    def test_nexus_build_keeps_every_default_feature_but_self_update(self):
+    def test_nexus_build_keeps_every_default_feature_but_self_update_and_the_runtime_download(self):
         toml = self.dir / "launcher/src-tauri/Cargo.toml"
         toml.parent.mkdir(parents=True)
         script = HERE.parent / "launcher" / "shipped-runtime.sh"
         for default, want in (('["self-update"]', ""), ('["self-update", "sfi"]', "sfi"),
-                              ('["a", "self-update", "b"]  # c', "a,b"), ("[]", "")):
+                              ('["a", "self-update", "b"]  # c', "a,b"), ("[]", ""),
+                              ('["self-update", "runtime-fetch", "sfi"]', "sfi"), ('["runtime-fetch"]', ""),
+                              ('["sfi", "runtime-fetch", "runtime-fetch-x"]', "sfi,runtime-fetch-x")):
             toml.write_text(f'[package]\nname = "x"\n\n[features]\ndefault = {default}\nself-update = []\n\n'
                             '[dependencies]\ndefault = 1\n')
             r = subprocess.run(["bash", "-c", 'set -euo pipefail; repo=$1; source "$2"; nexus_features', "-", str(self.dir), str(script)],

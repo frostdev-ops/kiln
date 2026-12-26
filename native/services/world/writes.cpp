@@ -13,7 +13,6 @@
 #include "game_functions/world.g.h"
 #include "services/kiln_component_changes.h"
 #include "services/kiln_types.h"
-#include "kiln_world_slots_internal.h"
 #include "transform_layout.h"
 #include "world_internal.h"
 #include "write_queue.h"
@@ -632,7 +631,7 @@ void writes_before_world(uintptr_t world) {
         KilnProgramDesc d{};
         d.size = sizeof d;
         // its slots come from each world's type indices, never from name order (verify checks them in that world)
-        d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X;
+        d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS;
         d.name = kstr(kWriteProgramName);
         d.update = &writes_update;
         if (gf::items::attrChanged::is_resolved()) {

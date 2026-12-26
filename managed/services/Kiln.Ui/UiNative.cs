@@ -244,6 +244,50 @@ internal static unsafe class UiNative
         // ---- appended in 0.2.0-dev.33.3 (kiln#271): the wired DualSense's touchpad (header.size >= InputTouchSize) ----
         public delegate* unmanaged[Cdecl]<uint, TouchStatus*, int> TouchStatusFn;
         public delegate* unmanaged[Cdecl]<ulong, TouchSample*, uint, uint, uint*, int> TouchRead;
+        // ---- appended in 1.0: sharing input with the game (header.size >= InputShareSize) ----
+        public delegate* unmanaged[Cdecl]<ulong, Share*, delegate* unmanaged[Cdecl]<ulong, uint, void*, void>, void*, ulong*, int> ShareTake;
+        public delegate* unmanaged[Cdecl]<ulong, Share*, int> ShareSet;
+        public delegate* unmanaged[Cdecl]<ulong, int> ShareEnd;
+        public delegate* unmanaged[Cdecl]<ShareInfo*, uint, uint, uint*, int> ShareList;
+        public delegate* unmanaged[Cdecl]<float*, int> ShareMovement;  // kiln.client.game_input's read
+    }
+
+    /// <summary>kiln.ui.input with the share slots (1.0, through share_movement).</summary>
+    internal const uint InputShareSize = 152;
+
+    /// <summary>KilnUiShare (kiln_ui_input.h, 1.0): share_take's and share_set's request.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Share
+    {
+        public uint Size, What;
+        public float LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger, MouseLook, MoveX, MoveY;
+        public uint Reserved;
+        public NativeStr Why;
+    }
+
+    /// <summary>KilnUiShareInfo (kiln_ui_input.h, 1.0): one live share.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShareInfo
+    {
+        public uint Size, What, Deciding, Flags;
+        public ulong Handle, Owner;
+        public float LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger, MouseLook, MoveX, MoveY;
+        public uint Reserved;
+        public ulong AgeMs;
+        public fixed byte Why[64];
+    }
+
+    public const uint ShareSuspended = 1;  // KILN_UI_SHARE_SUSPENDED
+
+    /// <summary>This kiln.ui.input has the share slots (1.0).</summary>
+    internal static bool InputHasShares
+    {
+        get
+        {
+            var t = Input;
+            return t != null && t->Header.Size >= InputShareSize && t->ShareTake != null && t->ShareSet != null && t->ShareEnd != null &&
+                   t->ShareList != null;
+        }
     }
 
     /// <summary>kiln.ui.input v1's first slots (0.2.0-dev.31.13, through pad_state): a table at least this big has the owned
@@ -1265,6 +1309,23 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<byte> IsWindowHoveredFn;
     }
 
+    // Append-only kiln_ui.h tail. Unlike chat completion, this also reports
+    // a focused empty chat field without a usable completion rectangle.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableModKeys
+    {
+        public TableWindowHover Base;
+        public delegate* unmanaged[Cdecl]<byte> ModKeysBlocked;
+    }
+
+    internal static bool ModKeysBlocked()
+    {
+        var t = (Table*)T6;
+        if (t == null || t->Header.Size < (uint)sizeof(TableModKeys)) return false;
+        var blocked = ((TableModKeys*)t)->ModKeysBlocked;
+        return blocked != null && blocked() != 0;
+    }
+
     /// <summary>kiln.ui's is_window_hovered slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.32.28).
     /// Tests: <see cref="WindowHoveredOverride"/>.</summary>
     internal static delegate* unmanaged[Cdecl]<byte> WindowHoveredSlot
@@ -1312,6 +1373,161 @@ internal static unsafe class UiNative
         p.Size = (uint)sizeof(Popups);
         return f(&p) == 0 && p.Available != 0 ? p : null;
     }
+
+    /// <summary>KilnUiTableSort (kiln_ui.h): a sortable table's current sort.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableSortInfo
+    {
+        public uint Size, Column, Direction, Changed;
+    }
+
+    /// <summary>KILN_UI_SORT_ASCENDING / _DESCENDING (kiln_ui.h table_sort_specs).</summary>
+    public const uint SortAscending = 1, SortDescending = 2;
+
+    /// <summary>The tail after mod_keys_blocked: table_sort_specs at 1144 (the table is 1152 bytes). mod_keys_blocked is
+    /// Kiln.Ui's own (native mod shortcuts during chat, the Kiln menu and the wheel); it is pinned here so the offsets
+    /// cannot drift, and not called.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableSort
+    {
+        public TableWindowHover Base;
+        public nint ModKeysBlocked;
+        public delegate* unmanaged[Cdecl]<TableSortInfo*, byte> SortSpecsFn;
+    }
+
+    /// <summary>kiln.ui's table_sort_specs slot, or null on a table without it (a kiln-ui.dll older than the sortable
+    /// tables' slot). Tests: <see cref="TableSortSpecsOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<TableSortInfo*, byte> TableSortSpecsSlot
+    {
+        get
+        {
+            if (TableSortSpecsOverride != null) return TableSortSpecsOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableSort)) return null;
+            return ((TableSort*)t)->SortSpecsFn;
+        }
+    }
+
+    /// <summary>Tests: a table_sort_specs slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<TableSortInfo*, byte> TableSortSpecsOverride;
+
+    /// <summary>KilnUiWheelItem (kiln_ui.h, 1.0): one entry of a wheel with sub-entries; Parent is the index of its parent
+    /// in the array, -1 for the first ring.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WheelItem
+    {
+        public NativeStr Label;
+        public int Parent;
+        public uint Flags;
+    }
+
+    /// <summary>KilnUiWheelTree (kiln_ui.h, 1.0): the definition wheel_open_tree takes; kiln.ui copies the strings during the call.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WheelTreeDef
+    {
+        public uint Size, Flags;
+        public NativeStr Title;
+        public WheelItem* Items;
+        public uint Count, ItemSize, HoldKey, Reserved;
+    }
+
+    /// <summary>The tail after table_sort_specs: wheel_open_tree at 1152 (the table is 1160 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableWheelTree
+    {
+        public TableSort Base;
+        public delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTree;
+    }
+
+    /// <summary>kiln.ui's wheel_open_tree slot (a wheel whose entries have entries of their own), or null on a table
+    /// without it (a kiln-ui.dll older than 1.0). Tests: <see cref="WheelOpenTreeOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTreeSlot
+    {
+        get
+        {
+            if (WheelOpenTreeOverride != null) return WheelOpenTreeOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableWheelTree)) return null;
+            return ((TableWheelTree*)t)->WheelOpenTree;
+        }
+    }
+
+    /// <summary>Tests: a wheel_open_tree slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTreeOverride;
+
+    /// <summary>The tail after wheel_open_tree: wheel_rings_shown at 1160 (the table is 1168 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableWheelRings
+    {
+        public TableWheelTree Base;
+        public delegate* unmanaged[Cdecl]<byte> WheelRingsShown;
+    }
+
+    /// <summary>kiln.ui's wheel_rings_shown (the player's switch for a wheel's outer rings); false on a table without
+    /// wheel_open_tree (no rings there), true on one with it and without this slot. Tests:
+    /// <see cref="WheelRingsShownOverride"/>.</summary>
+    internal static bool WheelRingsShown
+    {
+        get
+        {
+            if (WheelRingsShownOverride != null) return WheelRingsShownOverride() != 0;
+            if (WheelOpenTreeSlot == null) return false;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableWheelRings)) return true;
+            var f = ((TableWheelRings*)t)->WheelRingsShown;
+            return f == null || f() != 0;
+        }
+    }
+
+    /// <summary>Tests: a wheel_rings_shown slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<byte> WheelRingsShownOverride;
+
+    /// <summary>The tail after wheel_rings_shown: text_strike at 1168 (the table is 1176 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableTextStrike
+    {
+        public TableWheelRings Base;
+        public delegate* unmanaged[Cdecl]<byte, void> TextStrike;
+    }
+
+    /// <summary>kiln.ui's text_strike (struck-through text), or null on a kiln.ui without it. Tests:
+    /// <see cref="TextStrikeOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<byte, void> TextStrikeSlot
+    {
+        get
+        {
+            if (TextStrikeOverride != null) return TextStrikeOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableTextStrike)) return null;
+            return ((TableTextStrike*)t)->TextStrike;
+        }
+    }
+
+    /// <summary>Tests: a text_strike slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<byte, void> TextStrikeOverride;
+
+    /// <summary>The tail after text_strike: outer_window_rect at 1176 (the table is 1184 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableOuterRect
+    {
+        public TableTextStrike Base;
+        public delegate* unmanaged[Cdecl]<float*, float*, float*, float*, void> OuterWindowRect;
+    }
+
+    /// <summary>kiln.ui's outer_window_rect, or null on a kiln.ui without it. Tests: <see cref="OuterRectOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<float*, float*, float*, float*, void> OuterRectSlot
+    {
+        get
+        {
+            if (OuterRectOverride != null) return OuterRectOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableOuterRect)) return null;
+            return ((TableOuterRect*)t)->OuterWindowRect;
+        }
+    }
+
+    /// <summary>Tests: an outer_window_rect slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<float*, float*, float*, float*, void> OuterRectOverride;
 
     /// <summary>KILN_UI_GLYPHS_* (kiln_ui.h look_info): the overlay's glyphs of a Chinese, Japanese, Korean or Cyrillic language.</summary>
     public const byte GlyphsLatin = 0, GlyphsLoading = 1, GlyphsReady = 2, GlyphsFailed = 3;
@@ -1528,6 +1744,9 @@ internal static unsafe class UiNative
         WindowStateOverride = null;
         ClaimBackOverride = null;
         WindowHoveredOverride = null;
+        TableSortSpecsOverride = null;
+        TextStrikeOverride = null;
+        OuterRectOverride = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

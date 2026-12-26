@@ -67,7 +67,7 @@ Voiceover.Stop();
   it started is stopped with a 30 ms fade and reads `Stopped`/`Finished` (kiln.log `#N still playing ... past its cooked
   length (... ms): ended (the game did not end it)`). A cue whose pitch can go below 1 has that length divided by its
   lowest pitch first (kiln.log `... past its cooked length at its lowest pitch (... ms)`), read from the cue Kiln serves,
-  so packages cooked earlier count too. The game's own cues have no cooked length and keep the instance rule.
+  so packages cooked earlier count too; a dedicated server reads it from `audio.json` (below). The game's own cues have no cooked length and keep the instance rule.
 - **Never heard.** When the game has read the blob of none of that cue's takes (kiln.assets knows for streamed takes it
   serves), the sound cannot have been heard: it reads `Failed`/`StartFailed` with a warning (`... ended, never heard (the
   game never read its sound)`). Where Kiln cannot see the reads (the game reads Kiln's content file itself), a take of
@@ -98,6 +98,12 @@ Voiceover.Stop();
   (`WorldEnded`). Music and Ui sounds go on into the menu.
 - **Mod unload**: its sounds stop (50 ms fade), its subtitle lines go, its `Replace` overrides are removed by
   Kiln.Assets.
+- **Replace read back** (since 1.0): `Sound.ReplacementOf(cue)` is the cue the calling mod's `Sound.Replace` made `cue` play, or
+  null: it replaced nothing there, `Restore` undid it, kiln.assets is off (`Replace` answered false), or a late call of a mod that
+  has unloaded. It is the caller's own, as `Replace` and `Restore` act on the calling mod's override: another mod's replacement of
+  the same cue reads in that mod, and one layered above this mod's isn't seen here (the asset registry, `Assets.Registry`, names
+  the winner). A replacement made another way (an `assets.json` override, or Kiln.Assets directly) isn't one of `Replace`'s, nor
+  is a removal made that way. Any thread: the mod's tick, its own thread or a task it started; null outside mod code.
 - **Fail soft**: no kiln.audio (dedicated server, unknown build, symbols missing) → `Sound.Status` null, client calls
   return `SoundHandle.None`; an unknown cue ends `Failed`/`StartFailed`.
 
@@ -150,13 +156,26 @@ player is not a network peer, so the host plays the server's sounds itself. The 
 Kiln client with the channel is connected (or the host can play locally).
 
 `SetVolume` and `SetPosition` on a remote handle reach the clients that play it (a 2D sound for one player: that player);
-the clients step the fade. Off the tick thread they go out with the next server tick, in call order; on it, at once.
-`Stop` on a remote handle stays tick-thread (it throws elsewhere, before it changes anything). `Sound.VolumeOf` on the
-server reads the last volume sent (a fade's target: the server does not see the clients step it). The server keeps
-that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a music track, or a mod's cooked
-one-shot has played its length plus the cooked-length margin; a sound whose end it cannot know (a game cue, a loop)
-is kept until stopped, at least the 4096 newest. When a mod unloads, the server stops its relayed sounds on the
-clients (50 ms fade), as a client does with its own, at most 256 a tick.
+the clients step the fade. Off the tick thread they go out with the next server tick, in call order; on it, at once
+(after any queued before). `Stop` on a remote handle stays tick-thread (it throws elsewhere, before it changes
+anything; a host's client thread may call it, and the others get it with the next tick). `Sound.VolumeOf` on the server reads the last volume sent (a fade's target: the server does not see the
+clients step it). The server keeps that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a
+music track, a mod's cooked one-shot has played its length plus the cooked-length margin, or, for a Game or Ambience sound
+and a `PlayOn` one, its hosted world closes (a client's world end stops those; a mod for both sides stays loaded, and its
+sounds of the world before read null in the menu and the next world; a Music or Ui sound plays on into the menu). A sound whose end it
+cannot know (any game cue, a loop) reads its last volume until one of those, also after it has ended on the clients;
+the server keeps 4096 of those (past that the game's own cues go first, oldest first, and a mod's cue cooked with `loop`
+or the music track last; a `PlayLoopOn` sound is always kept), and one it has let go of reads null and is not stopped on the clients when its mod unloads.
+The server has no read of a remote handle's position: where it plays is the clients' (`Info` there), and a `PlayOn`
+sound follows its entity, whose position the server reads itself.
+
+When a mod unloads, the server stops its relayed sounds on the clients too (50 ms fade), as a client does with its own
+(since 0.2.0-dev.33.28: before, a relayed loop played on). The stops go out from the next server tick, at most 256 a tick, and
+none for a cooked one-shot whose length has run out; when the server stops (or a hosted world closes) no tick follows,
+so they go out at once, with any an earlier unload left waiting (a music or UI sound would otherwise play on in a client's
+menu). An older client gets them too (`Stop` is
+message 2). A late call (code of a mod that has unloaded) relays nothing (since 1.0).
+Relayed voice-over lines play out: the relay has no stop for one line (`Voiceover.Stop` stops them all).
 
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
@@ -211,10 +230,19 @@ What holds for the mapping:
 - A line asked for right after a stop, or just as the last one runs out, starts one frame later: the game's manager drops
   a line it is given in the frame in which it notices that another has ended. A dialogue line stopped while its data still
   loads is withdrawn and never heard.
+- **The Gate** (registry `localAudio`, client-owned): `LocalAudio.PlayVoiceover(key, line, speaker, at)` and
+  `LocalAudio.NarrateVoiceover(key, line, nameLoca, descriptionLoca)` build the `voiceover` and `narrate` requests. The
+  client's turn answers them with kiln.audio's `voiceover_play` and `narrate`, the calls `Voiceover.Play` and `Narrate`
+  make, under the calling mod. The receipt is the line's handle (`sound`), owned by that mod as an old call's handle is:
+  `localAudio.stop`, `Sound.Stop` and the mod's unloading stop it. When the service takes no line (the feature off on
+  this build, the mod unloading, 4096 sounds and lines live) the request is refused with that reason. The Gate request
+  plays the line only. HUD subtitles (`Subtitles`) and ending a line at its cooked length (`Lengths`) are what the C#
+  `Voiceover.Play` and `Narrate` add on top, in Kiln.Audio. A request without `line` (the key-only `Voiceover(key)` and
+  `Narrate(key)` send none) is refused `gate:range`. Both actions are enabled. Playback through the Gate still needs a game test.
 
 ### Cooked index
 `<mod>/assets/cooked/audio.json` (written by tools/soundcook):
-names → final GUIDs, cue properties (`playScene`, loop, distances), voice-over languages (`null` = empty slot),
+names → final GUIDs, cue properties (`playScene`, loop, distances, since 1.0 `pitch` and `pitchRandomness`), voice-over languages (`null` = empty slot),
 subtitles, durations. `Sound.Describe(cue)` / `Voiceover.Describe(line)` return what the cook wrote. Without the file
 names map to UUIDv5(`guidNamespace` of `assets/cook.json`, `"cue:<name>"` / `"voiceover:<name>"`), the cook's rule
 (checked against Python's `uuid.uuid5`).
@@ -270,7 +298,9 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
   Kiln multiplies the container's `Intensity` by this strength and by distance attenuation. A positional sound has
   full strength inside `MinDistance` of `Listener`, falling linearly to zero at `MaxDistance`. Other sounds and
   requests without a known listener have full strength.
-- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. Kiln skips pulses when
+- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. At 100% strength a sound of
+  intensity 1, which most have, gives 0.6 and 0.35; the low motor is full from about 1.7 and the high one from about 2.9.
+  A lower strength leaves more room between the heaviest sounds. Kiln skips pulses when
   both values are below 0.02 (out-of-range or below-floor requests do not start or extend a container's repeat delay).
   Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
   Each accepted effect writes a debug line containing `rumble pulse` (container token, clip, intensity, motor levels,
@@ -520,7 +550,9 @@ sound (ids match) answers the remote entity-id question (C9).
   cues are judged by their instance.
 - A pitched one-shot's end: the game plays a take at `pitch ± pitchRandomness` times its speed (`docs/re/audio.md` 3.4),
   so Kiln waits for the longest it can run: the cooked length divided by the lowest pitch, and never less than the cooked
-  length. `durationMs` in `audio.json` is the length at pitch 1.
+  length. `durationMs` in `audio.json` is the length at pitch 1. A dedicated server gets no cues, so it takes the pitch
+  from `audio.json`. A package cooked before 1.0 has none there: that server then counts a low-pitched relayed one-shot
+  for its cooked length only, and does not stop its last part on the clients when the mod unloads. Cook the sounds again.
 - Sounds played from a thread-pool thread have no owner mod (the calling mod is known on its own threads only): they don't
   stop when the mod unloads, and `StopAll` doesn't reach them.
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).

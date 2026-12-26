@@ -8,9 +8,9 @@
 //    Kiln, and EMF's own mods took ten of them for their events. A name that is not in the game's
 //    own list of event types keeps a program of its own ("emf_ev_<Event>"): the world refuses a whole program over one
 //    unknown name, so a mod's wrong name costs nobody else their events (relay_plan). The programs are laid out by each
-//    world's own type order (kiln.world's Kiln-internal KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X, kiln#376, where kiln.world
-//    has KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X), so a game build that orders its event types differently from their
-//    names loses no event: a relay asks for its slots in its first update of every world. The
+//    world's own type order (KILN_PROGRAM_WORLD_SLOTS, kiln#367, where kiln.world has KILN_WORLD_CAP_WORLD_SLOTS), so a
+//    game build that orders its event types differently from their names loses no event: a relay asks for its slots in
+//    its first update of every world. The
 //    record stride is the event type's reflected size (TypeByHash), checked against the mod's expected_size; the queue
 //    walk is the one kiln.combat uses (constants combat/evq.*; EMF docs/engine_parts/re_events.md).
 //  - programs: the mod's fn(program_context, user) runs inside kiln.world's SYSTEM program on a game worker thread;
@@ -205,14 +205,11 @@ void KILN_CALL relay_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void* use
     for (EventType* t : relay->types) copy_events(t, iter);
 }
 
-// The world-slots bit (kiln_world_slots_internal.h; 1.0's KILN_PROGRAM_WORLD_SLOTS) where kiln.world says it knows it
-// (KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X). An older kiln.world refuses the bit as an unsupported flag, which would cost
-// every relay and every mod's program; without it they are in name order there, as before, and the slots asked for in
-// the update are the same ones.
+// KILN_PROGRAM_WORLD_SLOTS where kiln.world says it knows the flag (KILN_WORLD_CAP_WORLD_SLOTS). An older kiln.world
+// refuses the bit as an unsupported flag, which would cost every relay and every mod's program; without it they are in
+// name order there, as before, and the slots asked for in the update are the same ones.
 uint32_t world_slots_flag() {
-    return S.world->capabilities && (S.world->capabilities() & KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X)
-               ? KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X
-               : 0u;
+    return S.world->capabilities && (S.world->capabilities() & KILN_WORLD_CAP_WORLD_SLOTS) ? KILN_PROGRAM_WORLD_SLOTS : 0;
 }
 
 // The short names of the game's own event types (keen::ecs::<name>), without the two base types every world leaves out

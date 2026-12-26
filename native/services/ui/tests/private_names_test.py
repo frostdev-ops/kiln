@@ -5,8 +5,8 @@
     namespace { const KilnApi* g_api; int f() { return g_api->size; } }     // this file's own
     namespace kui::part { void ready(const KilnApi* a) { g_api = a; } }     // sets kui::g_api of ui.h, not the one above
 
-It compiles without a word, and the private one stays empty: render textures did not know the world they were made in
-(render_texture.cpp, 0.2.0-dev.32.14 to 33.28). So: a name in a file's unnamed namespace must not also be a
+It compiles without a word, and the private one stays empty: kiln-ui's start ended in it (character overlays, 1.0), and
+render textures did not know the world they were made in. So: a name in a file's unnamed namespace must not also be a
 variable of an included header's namespace when the file has code in that namespace, where the header's name is found
 first. Use the shared one (`using kui::g_api;`) or another name.
 

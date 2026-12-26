@@ -37,8 +37,12 @@
  * JUMP Jump (32); INTERACT ContextualAction (5), family adds ContextualAction_Tap/_Hold (6, 7); since 0.2.0-dev.32.37
  * SNEAK Sneak (55; the key as held: the game's sneak toggle setting is evaluated after it); since 0.2.0-dev.33.4 SPRINT
  * Sprint (53; the key as held); since 0.2.0-dev.33.18 SPECIAL the weapon's special SpecialAbility (9), family adds
- * SpecialAbility_Tap/_Hold (10, 11). The bit numbers are the build's, read by name from its reflection (client 26430625's
- * above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). A build without an action's names has
+ * SpecialAbility_Tap/_Hold (10, 11); since 1.0 GLIDE the glider's Glider (37; with the game's own bindings the jump key
+ * gives JUMP and GLIDE together) and SECONDARY_BUTTON, the right mouse button and the pad's aim trigger as themselves:
+ * with keyboard and mouse (the record's inputMode) Block (30, the right mouse button unless the player bound Block
+ * elsewhere), with a controller RangedCombatArm (the trigger), whatever is in hand; decided at each sample. A build whose
+ * reflection lacks inputMode has no bits for it. The bit numbers are the build's, read by name from its reflection
+ * (client 26430625's above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). A build without an action's names has
  * none of its bits: it is never held there, and pressing it changes nothing (a play refuses it: UNSUPPORTED). Append
  * only.
  *
@@ -88,6 +92,10 @@
  *    next slot, the mouse wheel by default, as a relative step; a slot key as an absolute slot); after the input message
  *    the client frame's input action writer turns it into the slot change it sends. Kiln writes the game's own zero there at
  *    the sample, so the selected slot does not change from the wheel, the slot keys or a pad, whatever the player bound.
+ *    Since 1.0.0 the hold also covers the bar's page: the game's swap to the other bar does not go through that field, so
+ *    the action-bar update's question about it is answered "no" while a hold asks, and a swap key held past the hold's end
+ *    stays without effect until it is let go. That part is the row client.actionbar_page_hold (sigdb
+ *    client.actionbar_page); off, only the page can still change.
  *    Its row is client.actionbar_hold: client.game_input, sigdb client.actionbar_input (the field captured from the fill's
  *    call and the writer's read), and the capture equal to the build's reflection (checked at the first use).
  * Holds count toward the 64 subscriptions. On a closed gate nothing is held (the game's menus, Kiln's UI, focus).
@@ -141,6 +149,25 @@
  * that were down end REFUSED SKIPPED. Nothing a play does stays behind: a closed gate, the end of the client session, a
  * new local player, unsubscribe and a revoked owner end every step (a down action goes up at once: Kiln stops writing
  * it). A play counts toward the 64 subscriptions and keeps up to KILN_GAME_PLAY_MAX_STEPS unfinished steps.
+ * Tap or hold (since 1.0). tap_or_hold(owner, cfg, cond, decided, user, out) splits one input of the player's into two:
+ * cfg->source names the actions that input carries (JUMP and GLIDE for the jump key in the air). When every one of them
+ * goes down at the same sample, and cond (NULL: always) says so, Kiln keeps the source actions from the game until it is
+ * decided: let go before hold_ms, a TAP, cfg->tap's actions pressed for one sample; still down at hold_ms, a HOLD,
+ * cfg->hold's actions pressed for one sample and the source kept from the game until the input is let go. decided (may be
+ * NULL) hears which, on the game's main thread like a subscriber. tap_gap_ms delays a tap until cfg->tap's actions have
+ * not been down for that long (the game takes a new jump only 200 ms after the last). cond is asked at every sample but
+ * those of a decided hold: false leaves the input as the player gives it and forgets a press not decided yet, as a closed
+ * gate does. A decided hold keeps the source back until it is let go whatever cond would say (the hold may have changed
+ * it), so the game never sees a second press. It reads the player's own input, before the subscribers; a hold's release still wins over the tap. Of two that share a source action
+ * the newest whose cond says so decides; the other one waits. Ends with unsubscribe or the owner's revocation; nothing of
+ * it stays behind.
+ *
+ * Movement (since 1.0). movement(out) reads the movement input (keen::ecs::ClientPlayerInputData.movementStick: x right,
+ * y forward, from the camera) at the newest sample: the player's own, and what the game goes on with. A mod replaces it
+ * with a kiln.ui.input share (KILN_UI_SHARE_MOVEMENT), which this service reads at each client world Pre; a play's stick
+ * yields to it. The stick is read from the first movement() call on (zeros until the next sample) and while a movement
+ * share is live; until then it is not read.
+ *
  * The result (KilnGameInputResult): ACCEPTED when the step's last sample was written and the game's input message for
  * that sample copied it unchanged (KILN_GAME_RESULT_UNCHECKED: that message was not seen, the next sample came first);
  * else REFUSED and why (KILN_GAME_REFUSED_*), with the gate of the sample that decided it.
@@ -153,7 +180,7 @@ extern "C" {
 #endif
 
 #define KILN_CLIENT_GAME_INPUT_SERVICE "kiln.client.game_input"
-#define KILN_CLIENT_GAME_INPUT_VERSION 4u
+#define KILN_CLIENT_GAME_INPUT_VERSION 5u
 
 /* A sample older than this (at last) is STALE: about 15 client steps at 60 Hz. */
 #define KILN_GAME_INPUT_FRESH_NS 250000000ull
@@ -171,7 +198,9 @@ enum {
     KILN_GAME_ACTION_SNEAK = 6, /* since 0.2.0-dev.32.37 */
     KILN_GAME_ACTION_SPRINT = 7, /* since 0.2.0-dev.33.4 */
     KILN_GAME_ACTION_SPECIAL = 8, /* since 0.2.0-dev.33.18: the weapon's special (SpecialAbility) */
-    KILN_GAME_ACTION_COUNT = 9,
+    KILN_GAME_ACTION_GLIDE = 9,   /* since 1.0: the glider (Glider) */
+    KILN_GAME_ACTION_SECONDARY_BUTTON = 10, /* since 1.0: Block's input with keyboard and mouse, the pad's aim trigger */
+    KILN_GAME_ACTION_COUNT = 11,
 };
 
 /* KilnGameInputSample.held_kind: Kiln.ActionKind's numbers (kiln.combat's action speed uses the same), or NONE. */
@@ -200,6 +229,17 @@ enum {
 /* KilnGameInputHold.flags (v2) */
 enum {
     KILN_GAME_HOLD_ACTIONBAR = 1u, /* the action bar's selection input (above): the selected slot does not change */
+};
+
+/* KilnGameInputTapHoldFn's decision (since 1.0) */
+enum {
+    KILN_GAME_TAP = 1u,
+    KILN_GAME_HOLD = 2u,
+};
+
+/* KilnGameInputMovement.flags (since 1.0) */
+enum {
+    KILN_GAME_MOVEMENT_SHARED = 1u, /* a kiln.ui.input movement share replaces it */
 };
 
 /* subscribe2() and play() flags (v3) */
@@ -295,6 +335,24 @@ typedef struct KilnGameInputHold {
     uint32_t reserved; /* 0 */
 } KilnGameInputHold;   /* 16 bytes */
 
+/* tap_or_hold() (since 1.0). */
+typedef struct KilnGameInputTapHold {
+    uint32_t size;       /* sizeof(KilnGameInputTapHold) */
+    uint32_t source;     /* actions (1u << KILN_GAME_ACTION_*) the player's one input carries: at least one */
+    uint32_t tap;        /* actions pressed for one sample on a tap (0: none) */
+    uint32_t hold;       /* actions pressed for one sample on a hold (0: none) */
+    uint32_t hold_ms;    /* held this long: a hold (0 = 250; at most 10000) */
+    uint32_t tap_gap_ms; /* a tap waits until tap's actions have not been down this long (0: no wait; at most 10000) */
+} KilnGameInputTapHold;  /* 24 bytes */
+
+/* movement() (since 1.0): x right, y forward, from the camera, each -1..1. */
+typedef struct KilnGameInputMovement {
+    uint32_t size;            /* set by the caller: sizeof(KilnGameInputMovement) */
+    uint32_t flags;           /* KILN_GAME_MOVEMENT_* */
+    float player_x, player_y; /* as the player gives it */
+    float game_x, game_y;     /* as the game goes on with it */
+} KilnGameInputMovement;      /* 24 bytes */
+
 /* One step of a play (v3). */
 typedef struct KilnGameInputStep {
     uint32_t size;    /* sizeof(KilnGameInputStep) */
@@ -330,6 +388,8 @@ typedef void(KILN_CALL* KilnGameInputDoneFn)(const KilnGameInputResult* result, 
 typedef void(KILN_CALL* KilnGameInputFn)(KilnGameInputSample* sample, void* user);
 /* A repeat's condition: true while it repeats. */
 typedef bool(KILN_CALL* KilnGameInputCondFn)(const KilnGameInputSample* sample, void* user);
+/* A tap or hold was decided (since 1.0): decision is KILN_GAME_TAP or KILN_GAME_HOLD. sample lives for the call. */
+typedef void(KILN_CALL* KilnGameInputTapHoldFn)(uint32_t decision, const KilnGameInputSample* sample, void* user);
 
 typedef struct KilnClientGameInputApi {
     KilnServiceHeader header; /* { sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION }; append-only */
@@ -378,6 +438,23 @@ typedef struct KilnClientGameInputApi {
      * play's are not in it. Any thread, also from inside done or a subscriber. *out_down is 0 on every error:
      * INVALID_ARGUMENT: out_down NULL; NOT_FOUND: not a play (or ended); UNAVAILABLE: the row client.game_input is off. */
     KilnResult(KILN_CALL* play_held)(KilnHandle play, uint32_t* out_down);
+    /* v5 (since 1.0; Kiln.Client GameInput.IsHeldInGame): the actions down in the input the game goes on with at the
+     * newest step into *out_held (bit 1u << KILN_GAME_ACTION_*): the keys as the player holds them, plus every
+     * subscriber's, repeat's and play's presses and holds, less what a release or a hold takes away. A step whose writes
+     * did not go through counts as the keys alone. 0 without a sample of the live client world within
+     * KILN_GAME_INPUT_FRESH_NS. Any thread. Like last, the first call installs the hooks. INVALID_ARGUMENT: out_held
+     * NULL; UNAVAILABLE: the row client.game_input is off. */
+    KilnResult(KILN_CALL* held_in_game)(uint32_t* out_held);
+    /* since 1.0: the movement input at the newest sample into *out (out->size >= sizeof(KilnGameInputMovement)); zeros
+     * without a sample of the live client world within KILN_GAME_INPUT_FRESH_NS. Any thread; like last, the first call
+     * installs the hooks. INVALID_ARGUMENT: out NULL or short; UNAVAILABLE: the row client.game_input_stick is off. */
+    KilnResult(KILN_CALL* movement)(KilnGameInputMovement* out);
+    /* since 1.0: tap or hold (above) until unsubscribe(*out) or the owner is revoked. INVALID_ARGUMENT: owner 0, cfg or out
+     * NULL, cfg->size short, no source, an unknown action, a time over 10000, or neither tap, hold nor decided; REVOKED;
+     * UNAVAILABLE: the row client.game_input is off, its hooks could not go in (yet), or a source action has no bits on
+     * this build; BUFFER_TOO_SMALL: 64 subscriptions already. */
+    KilnResult(KILN_CALL* tap_or_hold)(KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                                       KilnGameInputTapHoldFn decided, void* user, KilnHandle* out);
 } KilnClientGameInputApi;
 
 #ifdef __cplusplus
@@ -388,10 +465,12 @@ static_assert(sizeof(KilnGameInputSample) == 72, "KilnGameInputSample is 72 byte
 static_assert(offsetof(KilnGameInputSample, held_kind) == 32 && offsetof(KilnGameInputSample, digital) == 48 &&
                   offsetof(KilnGameInputSample, sequence) == 56 && offsetof(KilnGameInputSample, age_ns) == 64,
               "KilnGameInputSample layout");
-static_assert(sizeof(KilnClientGameInputApi) == 80, "KilnClientGameInputApi is 80 bytes");
+static_assert(sizeof(KilnClientGameInputApi) == 104, "KilnClientGameInputApi is 104 bytes");
 static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64 &&
-                  offsetof(KilnClientGameInputApi, play_held) == 72,
+                  offsetof(KilnClientGameInputApi, play_held) == 72 && offsetof(KilnClientGameInputApi, held_in_game) == 80 &&
+                  offsetof(KilnClientGameInputApi, movement) == 88 && offsetof(KilnClientGameInputApi, tap_or_hold) == 96,
               "KilnClientGameInputApi layout");
+static_assert(sizeof(KilnGameInputTapHold) == 24 && sizeof(KilnGameInputMovement) == 24, "tap or hold and movement");
 static_assert(sizeof(KilnGameInputHold) == 16, "KilnGameInputHold is 16 bytes");
 static_assert(sizeof(KilnGameInputStep) == 32, "KilnGameInputStep is 32 bytes");
 static_assert(sizeof(KilnGameInputResult) == 48 && offsetof(KilnGameInputResult, first_sequence) == 32,
@@ -401,10 +480,12 @@ _Static_assert(sizeof(KilnGameInputSample) == 72, "KilnGameInputSample is 72 byt
 _Static_assert(offsetof(KilnGameInputSample, held_kind) == 32 && offsetof(KilnGameInputSample, digital) == 48 &&
                    offsetof(KilnGameInputSample, sequence) == 56 && offsetof(KilnGameInputSample, age_ns) == 64,
                "KilnGameInputSample layout");
-_Static_assert(sizeof(KilnClientGameInputApi) == 80, "KilnClientGameInputApi is 80 bytes");
+_Static_assert(sizeof(KilnClientGameInputApi) == 104, "KilnClientGameInputApi is 104 bytes");
 _Static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64 &&
-                   offsetof(KilnClientGameInputApi, play_held) == 72,
+                   offsetof(KilnClientGameInputApi, play_held) == 72 && offsetof(KilnClientGameInputApi, held_in_game) == 80 &&
+                   offsetof(KilnClientGameInputApi, movement) == 88 && offsetof(KilnClientGameInputApi, tap_or_hold) == 96,
                "KilnClientGameInputApi layout");
+_Static_assert(sizeof(KilnGameInputTapHold) == 24 && sizeof(KilnGameInputMovement) == 24, "tap or hold and movement");
 _Static_assert(sizeof(KilnGameInputHold) == 16, "KilnGameInputHold is 16 bytes");
 _Static_assert(sizeof(KilnGameInputStep) == 32, "KilnGameInputStep is 32 bytes");
 _Static_assert(sizeof(KilnGameInputResult) == 48 && offsetof(KilnGameInputResult, first_sequence) == 32,

@@ -31,6 +31,7 @@
 
 #include "kiln_api.h"
 #include "client_leases.h"
+#include "../rules/updraft_math.h"
 #include "game_functions/abilities.g.h"
 #include "game_functions/content.g.h"
 #include "game_functions/gamedata.g.h"
@@ -211,7 +212,7 @@ Field field_of(std::string_view type, std::string_view path) { return path_in(ty
 // ----------------------------------------------------------------------------------------------- components ----
 enum Comp : uint32_t {
     C_ACTOR, C_LOCO, C_PSTATE, C_PINPUT, C_AINPUT, C_CLIMB, C_HOOK, C_RANGED, C_FISH, C_COOK, C_ENV, C_ATTR, C_NETACTOR,
-    C_SLOTS, C_BUFFS, C_INV, C_BUFFNET, C_CONSUMED, C_COUNT,
+    C_SLOTS, C_BUFFS, C_INV, C_BUFFNET, C_CONSUMED, C_COLLIDER, C_NPC, C_NPC_DIALOG, C_IMPULSE, C_COUNT,
 };
 constexpr std::array<const char*, C_COUNT> kCompNames = {
     "keen::ecs::Actor", "keen::ecs::DynamicLocomotion", "keen::ecs::PlayerState", "keen::ecs::PlayerInput",
@@ -219,6 +220,7 @@ constexpr std::array<const char*, C_COUNT> kCompNames = {
     "keen::ecs::NetworkFishing", "keen::ecs::NetworkCookingData", "keen::ecs::EnvironmentSensor",
     "keen::ecs::NetworkPlayerAttributes", "keen::ecs::NetworkActor", "keen::ecs::SlotSelection",
     "keen::ecs::BuffContainer", "keen::ecs::Inventory", "keen::ecs::BuffNetworkData", "keen::ecs::ServerConsumedPlayerInput",
+    "keen::ecs::MovementCollider", "keen::ecs::DynamicNpcState", "keen::ecs::DynamicNpcDialog", "keen::ecs::Impulse",
 };
 std::array<uint32_t, C_COUNT> g_comp_hash{};
 
@@ -311,6 +313,9 @@ std::array<int32_t, KILN_PLAYERSTATE_CLIENT_ACTIONS> g_client_action_versions{};
 std::once_flag g_once;
 std::atomic<bool> g_ready{false};
 bool g_reflection = false, g_cancel = false, g_names = false, g_items = false, g_lab = false;
+// The glider's updraft (1.0, updraft()): where the pushes waiting on a character are, and the state bit that keeps them
+kiln_updraft::Lifts g_lifts;
+uint64_t g_hanging = 0;
 bool g_hold_ok = false;  // the hold point is hooked: client actions can be held and canceled
 uint32_t g_resolved = 0;
 std::string g_detail;
@@ -538,6 +543,16 @@ void resolve_all() {
     L.sub_name = field_of("keen::actor::ActorSubSequenceResource", "name");
 
     g_cancel = F.action_reset && L.seq_id && L.seq_time;
+    {
+        const Field waiting = field_of("keen::ecs::Impulse", "impulses");
+        const Field push = field_of("keen::ecs::ImpulseData", "impulse"), alive = field_of("keen::ecs::ImpulseData", "keepAliveMask");
+        Rec one;
+        const uintptr_t type = type_named("keen::ecs::ImpulseData");
+        if (waiting && push && alive && type && resolve(type, &one))
+            g_lifts = {static_cast<uint32_t>(waiting.off), one.size, static_cast<uint32_t>(push.off), static_cast<uint32_t>(alive.off)};
+        for (const Source::Entry& state : g_sources[0].entries)  // keen::actor::StateFlag: bit numbers
+            if (state.name == "HangGliding" && state.value < 64) g_hanging = 1ull << state.value;
+    }
     g_names = F.sub_sequence && L.sub_name;
     g_items = F.item_find && L.item_name && L.item_category;
     if (!g_cancel) {
@@ -603,6 +618,15 @@ const uint8_t* comp_of(uintptr_t world, Comp c, uint32_t entity, uint64_t* size 
     std::memcpy(&ps, out, sizeof ps);
     if (size) *size = ps.size;
     return ps.size ? ps.p : nullptr;
+}
+
+// Whether the game looks for ground under a body, so that a missing Grounded flag says that nothing carries it. Its program
+// actor_grounded asks for a MovementCollider, and on a villager it raises no Grounded, also while he stands (a lab;
+// docs/kiln/services/abilities.md): DynamicNpcState tells him on a server, DynamicNpcDialog on a joined client.
+bool seeks_ground(const Worlds& w, KilnEntity e) {
+    const uintptr_t world = w.server ? w.server : w.client;
+    if (comp_of(world, C_NPC, e) || comp_of(world, C_NPC_DIALOG, e)) return false;
+    return !w.server || comp_of(world, C_COLLIDER, e);
 }
 
 // The gameplay flag of one player entity in `world` (that world's thread, no sim step running): 1 ready, 0 not yet,
@@ -907,6 +931,8 @@ KilnResult KILN_CALL t_scan(const KilnEntity* entities, uint32_t count, uint32_t
             }
             if (want & KILN_PLAYERSTATE_WANT_VITALS) read_vitals(w.client, e, s);
         }
+        if ((want & KILN_PLAYERSTATE_WANT_GROUND) && (s->known & (1u << 1)) && seeks_ground(w, e))
+            s->known |= 1u << KILN_PLAYERSTATE_KNOWN_SEEKS_GROUND;
     }
     g_scans.fetch_add(1, std::memory_order_relaxed);
     g_entities.fetch_add(count, std::memory_order_relaxed);
@@ -1151,6 +1177,45 @@ KilnResult KILN_CALL t_cancel_action(KilnEntity e, uint32_t sequence, int64_t tr
     if (!seh_copy(a + L.seq_id.off, &cur, 4) || !seh_copy(a + L.seq_time.off, &time, 8)) return KILN_ERR_INTERNAL;
     if (cur != sequence || time != trigger_time) return KILN_ERR_NOT_FOUND;
     return guarded_reset(const_cast<uint8_t*>(a)) ? KILN_OK : KILN_ERR_INTERNAL;
+}
+
+// The updraft's pushes on a character (rules/updraft_math.h lifts)
+bool guarded_lifts(uint8_t* impulses, uint64_t size, bool take, uint32_t* out) {
+    __try {
+        *out = kiln_updraft::lifts(impulses, size, g_lifts, g_hanging, take);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Whether the actor runs one of the updraft's sequences (by the running sub-sequence's name in the game's data)
+bool runs_updraft(uintptr_t world, const uint8_t* actor) {
+    uint32_t sequence = 0;
+    uint8_t part = 0;
+    if (!actor || !seh_copy(actor + L.seq_id.off, &sequence, 4) || !sequence) return false;
+    if (L.pb_sub && !seh_copy(actor + L.pb_sub.off, &part, 1)) return false;
+    const uintptr_t registry = g_api->singleton(world, kstr("ActionSequenceRegistry"));
+    const uint8_t* s = registry ? guarded_sub(reinterpret_cast<void*>(registry), sequence, part) : nullptr;
+    return s && blob_string(s + L.sub_name.off).starts_with("Movement_Tool_HangGlider_Updraft");
+}
+
+KilnResult KILN_CALL t_updraft(KilnEntity e, uint32_t end, uint32_t* lifts, uint32_t* action) {
+    ensure();
+    if (!e || !lifts || !action) return KILN_ERR_INVALID_ARGUMENT;
+    *lifts = 0, *action = 0;
+    if (!g_cancel || !g_names || !g_lifts.stride || !g_hanging) return KILN_ERR_UNAVAILABLE;
+    if (!g_api->on_world_thread(KILN_WORLD_SERVER)) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t world = g_api->world(KILN_WORLD_SERVER);
+    if (!world) return KILN_ERR_UNAVAILABLE;
+    const uint8_t* actor = comp_of(world, C_ACTOR, e);
+    uint64_t size = 0;
+    auto* impulses = const_cast<uint8_t*>(comp_of(world, C_IMPULSE, e, &size));
+    if (!actor) return KILN_ERR_NOT_FOUND;
+    if (impulses && !guarded_lifts(impulses, size, end != 0, lifts)) return KILN_ERR_INTERNAL;
+    if (!runs_updraft(world, actor)) return KILN_OK;
+    *action = 1;
+    return !end || guarded_reset(const_cast<uint8_t*>(actor)) ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
 bool guarded_trigger(void* out, void* ai, const EntityTime* who, uint32_t seq, uint16_t trigger, uint8_t input) {
@@ -1483,6 +1548,9 @@ const KilnPlayerStateApi kTable = {
     &gear::read,                // since dev.33
     &gear::write,
     &gear::release,             // since 0.2.0-dev.33.4
+    &gear::auto_collect,        // since 1.0
+    &gear::set_auto_collect,
+    &t_updraft,                 // since 1.0
 };
 
 void constant(const char* name, int64_t* out) {

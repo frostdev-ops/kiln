@@ -187,8 +187,7 @@ def run(path, g, update_manifest=False):
     missing = [e for e in entries if (e["kind"], e["file"]) not in have]
     mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
     if update_manifest and (missing or mismatched):
-        names = {(e["kind"], e["file"]) for e in entries}
-        m["entries"] = [x for x in m.get("entries", []) if (x.get("kind"), x.get("file")) not in names] + entries
+        m["entries"] = CP.placed(m.get("entries", []), entries)
         CP.write(man, (json.dumps(m, indent=2) + "\n").encode())
         missing, mismatched = [], []
     ok = all(s["ok"] for s in steps) and not missing and not mismatched
@@ -203,6 +202,10 @@ def run(path, g, update_manifest=False):
         "manifest": {"file": CP.named(man), "missing": missing, "mismatched": mismatched},
         "steps": steps,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, CP.game_dir_of(g.kfc.path))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

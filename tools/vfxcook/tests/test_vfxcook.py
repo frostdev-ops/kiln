@@ -9,6 +9,7 @@ and texture they claim to, the hand-written layouts match reflection, and the fi
 What this can't show: anything about a real GPU, whether the game accepts the data, or how it looks.
 """
 import importlib.util
+import hashlib
 import json
 import math
 import os
@@ -45,7 +46,8 @@ T = types()
 DEC = Decoder(T, max_array=1 << 26)
 ENC = Encoder(T)
 NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")
-TYPES = {"keen::VfxResource": 0xe64ee036, "keen::VfxMeshResource": 0x8e2c1e03, "keen::RenderTextureResource": 0x3002d39d}
+TYPES = {"keen::VfxResource": 0xe64ee036, "keen::VfxMeshResource": 0x8e2c1e03, "keen::RenderTextureResource": 0x3002d39d,
+         "keen::RenderDecal": 0x519eff77}
 SIMS = {}
 
 
@@ -206,7 +208,7 @@ class ContentHashAgrees(Base):
 
     def test_the_starter_modules(self):
         mods = json.loads(run("modules").stdout)
-        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model"])
+        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model", "kiln_decal", "kiln_decal_grass"])
         for m in mods:
             code = (SHADERS / "build" / f"{m['name']}.spv").read_bytes()
             self.assertEqual(m["size"], len(code), "embedded as committed")
@@ -266,7 +268,7 @@ class SampleBytes(Base):
 
     def test_strippedcode_names_the_right_module(self):
         names = {"kiln_emitter": P["KE_STATE_SIZE"], "kiln_sprite": P["KS_STATE_SIZE"], "kiln_light": P["KL_STATE_SIZE"],
-                 "kiln_model": P["KMP_STATE_SIZE"]}
+                 "kiln_model": P["KMP_STATE_SIZE"], "kiln_decal": P["KD_STATE_SIZE"]}
         for r in self.c.resources_of("keen::VfxResource"):
             v = DEC.decode(r["type"], (self.c.out / r["file"]).read_bytes())
             for p in v["particles"]:
@@ -377,6 +379,30 @@ class FieldValues(Base):
         b = c.blocks()["x"]
         self.assertFalse(b["loops"])
         self.assertAlmostEqual(b["stopAfterSeconds"], 3.5, 3)
+
+    def test_time_says_what_the_emitters_clock_follows(self):
+        plain = {"rate": 10, "duration": 2, "delay": 0.5, "lifetime": [0.5, 1], "loop": True}
+        c = cook(Mod(self.tmp / "m", "m", {"none": {"particles": [plain]}, "real": {"particles": [{**plain, "time": "real"}]},
+                                           "speed": {"particles": [{**plain, "time": "speed"}]}}), tmp=self.tmp / "m")
+        v0, v1, v2 = (c.decoded(c.blocks()[name]["guid"], "keen::VfxResource") for name in ("none", "real", "speed"))
+        d0, d1, d2 = map(checks.resource_data, (v0, v1, v2))
+        entries = [[{k: x for k, x in p.items() if k != "debugName"} for p in v["particles"]] for v in (v0, v1)]    # it holds the block's own guid
+        self.assertEqual((entries[1], d1), (entries[0], d0), "the default, byte for byte")
+        self.assertEqual(self.u(d0, 0, "KE_FLAGS"), P["KE_FLAG_LOOP"])
+        self.assertEqual(self.u(d2, 0, "KE_FLAGS"), P["KE_FLAG_LOOP"] | P["KE_FLAG_SPEED_TIME"])
+        at = P["KE_FLAGS"]
+        self.assertEqual(d2[:at] + d2[at + 4:], d0[:at] + d0[at + 4:], "nothing else changes")
+
+    def test_time_does_not_change_the_length_at_speed_one(self):
+        particle = {"rate": 10, "duration": 2, "delay": 0.5, "lifetime": [0.5, 1], "time": "speed"}
+        c = cook(Mod(self.tmp / "m", "m", {"x": {"particles": [particle]}}), tmp=self.tmp / "m")
+        self.assertAlmostEqual(c.blocks()["x"]["stopAfterSeconds"], 3.5, 3)
+
+    def test_an_unknown_time_is_an_error_with_its_path(self):
+        for n, word in enumerate(("fast", True, 2)):
+            c = cook(Mod(self.tmp / f"m{n}", "m", {"x": {"particles": [{"burst": 1}, {"burst": 1, "time": word}]}}), tmp=self.tmp / f"m{n}", ok=(1,))
+            self.assertEqual(list(c.blocks()), [])
+            self.assertTrue(any("vfx.x.particles[1].time: expected \"real\" or \"speed\", got " in e for e in c.report["errors"]), c.report["errors"])
 
     def test_max_count_follows_what_the_block_can_keep_alive(self):
         _, v, _ = self.one({"particles": [{"burst": 24, "lifetime": 1}]})
@@ -694,8 +720,8 @@ class Mistakes(Base):
     def test_rate_and_size_warn_once_each(self):
         c = cook(Mod(self.tmp / "once", "m", {"big": {"particles": [{"rate": 5000, "duration": 1, "size": 100}]}}), tmp=self.tmp / "once")
         self.assertEqual(c.report["errors"], [])
-        for field in ("particles[0].rate", "particles[0].size"):
-            self.assertEqual(len([w for w in c.report["warnings"] if field in w]), 1, c.report["warnings"])
+        self.assertEqual(len([w for w in c.report["warnings"] if "particles[0].rate" in w]), 1, c.report["warnings"])
+        self.assertEqual(len([w for w in c.report["warnings"] if "particles[0].size" in w]), 1, c.report["warnings"])
 
     def test_named_fields(self):
         cases = [
@@ -960,6 +986,435 @@ def bc7_mode_decode_flat(block):
     return None
 
 
+def pixels_key(cache, rgba, side, pixel_format):
+    """The cache file of the chain made from a solid side x side image of rgba: its name holds the hash of the exact pixels that were
+    encoded (texture.cpp chain_cache_key), so a pixel rule is checked without decoding a block format."""
+    h = content_hash(bytes(rgba) * (side * side))
+    return list(Path(cache).glob(f"{'-'.join(f'{x:x}' for x in h)}-{side}x{side}-f{pixel_format}-*.tex"))
+
+
+def srgb_times(byte, factor):
+    """byte (sRGB) times factor in linear light, sRGB again: what a premultiplied texture holds."""
+    c = byte / 255
+    linear = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4) * factor
+    return round(255 * (linear * 12.92 if linear <= 0.0031308 else 1.055 * linear ** (1 / 2.4) - 0.055))
+
+
+def painted_png(width, height, alpha):
+    """An RGBA image, white, whose alpha is alpha(x, y)."""
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    rows = b"".join(b"\0" + b"".join(bytes((255, 255, 255, alpha(x, y))) for x in range(width)) for y in range(height))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def bc4_texels(chain, width, height):
+    """The texels of a BC4 chain's first level, decoded as the hardware does."""
+    out = [[0.0] * width for _ in range(height)]
+    for by in range(height // 4):
+        for bx in range(width // 4):
+            b = chain[(by * (width // 4) + bx) * 8:][:8]
+            r0, r1, bits = b[0], b[1], int.from_bytes(b[2:8], "little")
+            palette = [r0, r1] + ([((7 - k) * r0 + k * r1) / 7 for k in range(1, 7)] if r0 > r1
+                                  else [((5 - k) * r0 + k * r1) / 5 for k in range(1, 5)] + [0, 255])
+            for i in range(16):
+                out[by * 4 + i // 4][bx * 4 + i % 4] = palette[(bits >> (3 * i)) & 7]
+    return out
+
+
+def served_digest(c):
+    """One digest of everything a cook served: every resource's and blob's bytes."""
+    h = hashlib.sha256()
+    for r in sorted(c.report["served"]["resources"], key=lambda r: (r["type"], r["guid"])):
+        h.update(f"{r['type']} {r['guid']}\n".encode())
+        h.update((c.out / r["file"]).read_bytes())
+    for b in sorted(c.report["served"]["blobs"], key=lambda b: b["hash"]):
+        h.update(f"blob {b['hash']}\n".encode())
+        h.update((c.out / b["file"]).read_bytes())
+    return h.hexdigest()
+
+
+# served_digest of mod "m" with one default decal of Decals.ART, as the cook before flattenGrass built it. The committed modules
+# an effect serves (native/services/vfx/shaders/build: kiln_decal, kiln_emitter, kiln_light, kiln_sprite) are part of it: after a
+# rebuild of them it needs a new value here, once every other served file is shown to be the same bytes as before.
+BEFORE_FLATTEN_GRASS = "4193803c4b6a4610eb8af1732f7f3b3ff328d5d494ae9f247ae02ac06ddc8e44"
+
+
+class Decals(Base):
+    """A DecalBlock: the RenderDecal the game loads, the VFX entry that names it and draws with kiln_decal; with flattenGrass above 0
+    (the default) also its scatter map and kiln_decal_grass."""
+
+    ART = png(64, 64, (200, 100, 50, 128))
+    PLAIN, GRASS = (SHADERS / "build" / "kiln_decal.spv"), (SHADERS / "build" / "kiln_decal_grass.spv")
+
+    def one(self, decal=None, block=None, files=None, extra=(), ok=(0,), mod="m"):
+        """A block `x` of mod `mod` with the decal (and whatever else `block` gives it), cooked with a texture cache."""
+        b = dict(block or {})
+        b["decals"] = [decal or {"texture": "pool.png"}]
+        c = cook(Mod(self.tmp / mod, mod, {"x": b}, files=files or {"pool.png": self.ART}), tmp=self.tmp / mod,
+                 extra=["--cache", self.tmp / mod / "cache", *extra], ok=ok)
+        c.cache = self.tmp / mod / "cache"
+        return c
+
+    @staticmethod
+    def vfx(c, name="x"):
+        return c.decoded(c.blocks()[name]["guid"], "keen::VfxResource")
+
+    def record(self, c, v=None, i=0):
+        return c.decoded((v or self.vfx(c))["decals"][i]["decal"], "keen::RenderDecal")["dataBlock"]
+
+    @staticmethod
+    def served_blobs(c):
+        return [(c.out / b["file"]).read_bytes() for b in c.report["served"]["blobs"]]
+
+    def data_of(self, c, i=0):
+        data = self.record(c, i=i)["data"]
+        return bytes(data) if isinstance(data, list) else bytes.fromhex(data["bytes"])
+
+    def scatter(self, c, i=0):
+        """The record's scatter map as (the texture, its mip 0 texels), or None, and its scatterScaleFactor."""
+        d = self.record(c, i=i)
+        factor = struct.unpack_from("<f", self.data_of(c, i), 0x24)[0]
+        at = [p["parameterIndex"] for p in d["patchPoints"] if p["type"] == "Texture" and p["offset"] == 0x18]
+        if not at:
+            return None, factor
+        x = d["textures"][at[0]]["texture"]
+        return (x, bc4_texels(c.blob(x["content"]["hash"]), x["width"], x["height"])), factor
+
+    def block_of(self, c, i=0, size="KD_GRASS_BLOCK_SIZE"):
+        """The KD_* block of the i-th decal entry, and the entry."""
+        v = self.vfx(c)
+        # the block the i-th decal's patch point writes into (an emitter's state is as large as a decal's)
+        start = v["decals"][i]["patchPoint"]["resourceDataRange"]["start"] - P["KD_MATERIAL"]
+        entry, = [p for p in v["particles"] if p["evaluateParametersGpuResourceDataRange"]["start"] == start]
+        r = entry["evaluateParametersGpuResourceDataRange"]
+        self.assertEqual(r["count"], P[size])
+        data = checks.resource_data(v)
+        f = lambda name, n=1: struct.unpack_from(f"<{n}f", data, r["start"] + P[name])
+        u = lambda name: struct.unpack_from("<I", data, r["start"] + P[name])[0]
+        return f, u
+
+    def test_an_effect_names_its_decal(self):
+        c = self.one()
+        v = self.vfx(c)
+        self.assertEqual(checks.check_vfx(v, strict=True), [])
+        entry, = v["particles"]
+        self.assertEqual((entry["depth"], entry["parent"], entry["child"], entry["stateSizeInBytes"]), (0, 0xffffffff, 0, P["KD_STATE_SIZE"]))
+        self.assertEqual(c.blob(entry["strippedCode"]["hash"]), self.GRASS.read_bytes())
+        patch, = v["decals"]
+        self.assertEqual(patch["patchPoint"]["resourceDataRange"],
+                         {"start": entry["evaluateParametersGpuResourceDataRange"]["start"] + P["KD_MATERIAL"], "count": 4})
+        self.assertEqual(patch["decal"], str(uuid.uuid5(NS, "m:decal:x:0")))
+        self.assertEqual([r["guid"] for r in c.resources_of("keen::RenderDecal")], [patch["decal"]])
+        self.assertEqual([(m["name"], m["offsetInBytes"]) for m in v["stateInfos"][0]["members"]],
+                         [("age", P["KD_S_AGE"]), ("stopAge", P["KD_S_STOP_AGE"]), ("yaw", P["KD_S_YAW"])])
+        self.assertEqual(c.blocks()["x"]["decals"], 1)
+
+    def test_the_strict_check_knows_a_decals_place(self):
+        """The patch writes the decal's index: anywhere but in a decal block's slot it would overwrite something else."""
+        c = self.one(block={"particles": [{"burst": 1}]})
+        self.assertEqual(checks.check_vfx(self.vfx(c), strict=True), [])
+        v = self.vfx(c)
+        v["decals"][0]["patchPoint"]["resourceDataRange"]["start"] += 4   # still inside the block
+        self.assertEqual(len(checks.check_vfx(v, strict=True)), 1)
+        v = self.vfx(c)
+        v["decals"][0]["patchPoint"]["resourceDataRange"]["start"] = P["KD_MATERIAL"]   # the particles' own block
+        self.assertEqual(len(checks.check_vfx(v, strict=True)), 1)
+        v = self.vfx(c)
+        v["decals"][0]["decal"] = str(uuid.UUID(int=0))
+        self.assertEqual(len(checks.check_vfx(v, strict=True)), 1)
+
+    def test_the_record_is_the_games_shape(self):
+        c = self.one()
+        guid = self.vfx(c)["decals"][0]["decal"]
+        raw = c.resource(guid, "keen::RenderDecal")
+        self.assertEqual(ENC.encode("keen::RenderDecal", DEC.decode("keen::RenderDecal", raw)), raw, "the reflected layout rule")
+        d = self.record(c)
+        self.assertEqual(d["debugName"], "kiln_m_x_0")
+        self.assertEqual(d["typeSignatureHash"]["value"], 0xfd52f8ef)
+        data = bytes(d["data"]) if isinstance(d["data"], list) else bytes.fromhex(d["data"]["bytes"])
+        # texture and feedback slots 0 (the loader fills them), every surface but characters, the scatter map at full scale
+        self.assertEqual(struct.unpack("<10I", data), (0,) * 8 + (111, 0x3f800000))
+        self.assertEqual([(p["type"], p["offset"], p["size"], p["parameterIndex"]) for p in d["patchPoints"]],
+                         [("Texture", 0, 4, 0), ("Texture", 4, 4, 1), ("Texture", 24, 4, 2), ("TextureFeedback", 28, 4, 0)])
+        self.assertEqual(d["textureFeedbacks"], [{"textureParameterIndices": [0, 1, 2]}])
+        first_field = struct.unpack("<I", uuid.UUID(guid).bytes_le[:4])[0]
+        self.assertEqual(len(d["textures"]), 3)
+        for i, (t, side, levels, pixel_format, name) in enumerate(zip(d["textures"], (64, 16, 64), (7, 5, 7),
+                                                                      ("BC7_srgb_block", "BC5_unorm_block", "BC4_unorm_block"),
+                                                                      ("albedo", "normal", "scatter"))):
+            x = t["texture"]
+            self.assertEqual(t["category"], "Decal")
+            self.assertEqual((x["width"], x["height"], x["levelCount"], x["format"]), (side, side, levels, pixel_format))
+            self.assertEqual(x["debugName"], f"Decal_m_x_0_{name}")
+            self.assertEqual((x["content"]["category"]["value"], x["content"]["bundleId"], x["content"]["sortKey"]), (2953869646, first_field, i))
+            tail = x["mipTailContent"]
+            self.assertEqual((tail["category"]["value"], tail["bundleId"], tail["sortKey"]), (1185060183, 0, tail["hash"]["hash2"]))
+            chain = c.blob(x["content"]["hash"])
+            self.assertEqual(len(chain), x["content"]["hash"]["size"])
+            self.assertTrue(chain.endswith(c.blob(tail["hash"])))
+
+    def test_the_colour_is_premultiplied_in_linear_light(self):
+        c = self.one()
+        want = (srgb_times(200, 128 / 255), srgb_times(100, 128 / 255), srgb_times(50, 128 / 255), 128)
+        self.assertEqual(len(pixels_key(c.cache, want, 64, 146)), 1, f"no chain of {want}")
+        self.assertEqual(pixels_key(c.cache, (200, 100, 50, 128), 64, 146), [])
+
+    def test_there_is_always_a_normal_map(self):
+        flat = self.one()
+        self.assertEqual(len(pixels_key(flat.cache, (128, 128, 0, 255), 16, 141)), 1, "the flat one")
+        own = self.one({"texture": "pool.png", "normal": "n.png"}, files={"pool.png": self.ART, "n.png": png(32, 32, (10, 200, 99, 7))}, mod="own")
+        self.assertEqual(len(pixels_key(own.cache, (10, 200, 0, 255), 32, 141)), 1, "red and green as given")
+        self.assertEqual(self.record(own)["textures"][1]["texture"]["width"], 32)
+
+    def test_roughness_and_metallic_maps_only_where_they_differ(self):
+        c = self.one({"texture": "pool.png", "roughness": 0.7, "metallic": 0})
+        self.assertEqual(len(self.record(c)["textures"]), 3)
+        c = self.one({"texture": "pool.png", "roughness": 0.2, "metallic": 1}, mod="shiny")
+        d = self.record(c)
+        self.assertEqual([p["offset"] for p in d["patchPoints"]], [0, 4, 8, 12, 24, 28])
+        self.assertEqual(d["textureFeedbacks"], [{"textureParameterIndices": [0, 1, 2, 3, 4]}])
+        self.assertEqual([(t["texture"]["width"], t["texture"]["format"]) for t in d["textures"][2:4]], [(16, "BC4_unorm_block")] * 2)
+        for value in (51, 255):
+            self.assertEqual(len(pixels_key(c.cache, (value, value, value, 255), 16, 139)), 1, value)
+
+    def test_the_parameters(self):
+        c = self.one({"texture": "pool.png", "size": 2, "length": 3, "color": "#808080", "alpha": 0.5, "lifetime": 12, "fadeIn": 1, "fadeOut": 4,
+                      "rotation": [0, 360], "offset": [0, 0.5, 0], "maxSlope": 180, "surfaces": ["terrain", "characters"]})
+        f, u = self.block_of(c)
+        self.assertEqual((u("KD_VERSION"), u("KD_FLAGS"), u("KD_MATERIAL")), (P["KILN_VFX_ABI"], 0, 0))
+        self.assertEqual((f("KD_LIFETIME"), f("KD_FADE_IN"), f("KD_FADE_OUT")), ((12.0,), (1.0,), (4.0,)))
+        self.assertEqual(f("KD_HALF", 3), (1.0, 1.5, 1.5), "half the width and length; the depth half the longer side")
+        for got, want in zip(f("KD_COLOR", 4), (0.2158605, 0.2158605, 0.2158605, 0.5)):
+            self.assertAlmostEqual(got, want, 5)
+        self.assertEqual(f("KD_NORMAL_FADE"), (0.0,), "180: every side")
+        self.assertEqual(f("KD_OFFSET", 3), (0.0, 0.5, 0.0))
+        self.assertEqual(f("KD_YAW_MIN"), (0.0,))
+        self.assertAlmostEqual(f("KD_YAW_MAX")[0], 2 * math.pi, 5)
+        data = self.record(c)["data"]
+        data = bytes(data) if isinstance(data, list) else bytes.fromhex(data["bytes"])
+        self.assertEqual(struct.unpack_from("<I", data, 32)[0], 1 | 16)
+
+    def test_the_defaults(self):
+        c = self.one()
+        f, u = self.block_of(c)
+        self.assertEqual(f("KD_HALF", 3), (0.5, 0.5, 0.5))
+        self.assertEqual(f("KD_COLOR", 4), (1.0, 1.0, 1.0, 1.0))
+        self.assertAlmostEqual(f("KD_NORMAL_FADE")[0], math.cos(math.radians(66)) * 0.5 + 0.6, 5)
+        self.assertEqual((f("KD_LIFETIME"), f("KD_YAW_MIN"), f("KD_YAW_MAX")), ((0.0,), (0.0,), (0.0,)))
+        small = self.one({"texture": "pool.png", "size": 0.2}, mod="small")
+        self.assertEqual(self.block_of(small)[0]("KD_HALF", 3)[2], 0.25, "the depth never under 0.25 unless given")
+        deep = self.one({"texture": "pool.png", "depth": 2}, mod="deep")
+        self.assertEqual(self.block_of(deep)[0]("KD_HALF", 3)[2], 2.0)
+
+    def test_two_decals_that_differ_get_their_own_yaw_seed(self):
+        c = cook(Mod(self.tmp / "s", "s", {"a": {"decals": [{"texture": "pool.png"}, {"texture": "pool.png"}]}}, files={"pool.png": self.ART}), tmp=self.tmp / "s")
+        v = self.vfx(c, "a")
+        data = checks.resource_data(v)
+        seeds = [struct.unpack_from("<I", data, p["evaluateParametersGpuResourceDataRange"]["start"] + P["KD_SEED"])[0] for p in v["particles"]]
+        self.assertEqual(len(set(seeds)), 2)
+        self.assertEqual(len({x["decal"] for x in v["decals"]}), 2)
+
+    def test_decals_share_their_textures_and_count_in_the_budget(self):
+        c = cook(Mod(self.tmp / "s", "s", {"a": {"decals": [{"texture": "pool.png"}]}, "b": {"decals": [{"texture": "pool.png", "size": 3}]}},
+                     files={"pool.png": self.ART}), tmp=self.tmp / "s")
+        self.assertEqual(len(c.resources_of("keen::RenderDecal")), 2)
+        budget = c.report["budget"]
+        self.assertEqual(budget["decalMaterials"], {"game": 52, "mods": 2, "capacity": 2048})
+        self.assertEqual(budget["streamedTextures"]["mods"], 3, "the image, the flat normal map and the scatter map, once each")
+        # what kiln.vfx makes the game's store for effect data bigger by (data_store.h): a decal's block is part of its effect's
+        data = [checks.resource_data(self.vfx(c, name)) for name in ("a", "b")]
+        self.assertTrue(all(data))
+        self.assertEqual(budget["effectData"], {"mods": sum(map(len, data)), "effects": 2})
+
+    def test_no_room_for_a_decal_refuses_the_mod(self):
+        c = self.one(extra=("--counts", "decalMaterials=2047"))
+        self.assertEqual(c.report["budget"]["decalMaterials"]["mods"], 1)
+        c = self.one(extra=("--counts", "decalMaterials=2048"), ok=(1,), mod="full")
+        self.assertEqual(c.blocks(), {})
+        self.assertEqual(c.resources_of("keen::RenderDecal"), [])
+        self.assertIn("decal material table", "\n".join(c.report["refusedMods"]))
+
+    def test_when_decals_are_off_the_rest_of_the_effect_plays(self):
+        c = self.one(block={"particles": [sprite()]}, extra=("--no-decals",))
+        self.assertIn("vfx.x.decals: ground decals are off this start (--no-decals)", "\n".join(c.report["warnings"]))
+        v = self.vfx(c)
+        self.assertEqual((len(v["particles"]), v["decals"]), (2, []))
+        self.assertEqual(c.resources_of("keen::RenderDecal"), [])
+        self.assertNotIn("decals", c.blocks()["x"])
+        self.assertNotIn(self.PLAIN.read_bytes(), self.served_blobs(c))
+        self.assertNotIn(self.GRASS.read_bytes(), self.served_blobs(c))
+        self.assertEqual(c.report["budget"]["streamedTextures"]["mods"], 0, "no decal texture either")
+        self.assertEqual(c.report["budget"]["effectData"], {"mods": len(checks.resource_data(v)), "effects": 1}, "and what is left counts")
+        only = self.one(extra=("--no-decals",), ok=(1,), mod="only")
+        self.assertEqual(only.blocks(), {})
+        self.assertIn("vfx.x: not built: it is only ground decals, and they are off this start (--no-decals)", "\n".join(only.report["errors"]))
+
+    def test_the_module_is_served_only_when_used(self):
+        c = cook(Mod(self.tmp / "l", "l", {"x": {"light": {}}}), tmp=self.tmp / "l")
+        for code in (self.PLAIN, self.GRASS):
+            self.assertNotIn(code.read_bytes(), self.served_blobs(c))
+        for i, (decals, plain, grass) in enumerate((([{"texture": "pool.png"}], False, True), ([{"texture": "pool.png", "flattenGrass": 0}], True, False),
+                                                    ([{"texture": "pool.png", "flattenGrass": 0}, {"texture": "pool.png"}], True, True))):
+            with self.subTest(decals):
+                c = cook(Mod(self.tmp / str(i), "m", {"x": {"decals": decals}}, files={"pool.png": self.ART}), tmp=self.tmp / str(i))
+                blobs = self.served_blobs(c)
+                self.assertEqual((self.PLAIN.read_bytes() in blobs, self.GRASS.read_bytes() in blobs), (plain, grass))
+
+    def test_by_default_a_decal_flattens_the_grass_fully(self):
+        c = self.one()
+        f, _ = self.block_of(c)
+        self.assertEqual(f("KD_FLATTEN"), (1.0,))
+        (x, texels), factor = self.scatter(c)
+        self.assertEqual((x["width"], x["height"], x["levelCount"], x["format"], factor), (64, 64, 7, "BC4_unorm_block", 1.0))
+        self.assertEqual(x["debugName"], "Decal_m_x_0_scatter")
+        # ART is half opaque everywhere: painted, so every texel clears
+        self.assertEqual({t for row in texels for t in row}, {0})
+
+    def test_a_decal_that_never_paints_the_ground_leaves_the_grass(self):
+        for i, (decal, grass) in enumerate((({"surfaces": ["buildings", "roofs"]}, None), ({"surfaces": "props", "flattenGrass": 0.5}, 0.5),
+                                            ({"surfaces": ["terrain"]}, 1.0), ({"surfaces": "all"}, 1.0))):
+            with self.subTest(decal):
+                c = self.one({"texture": "pool.png", **decal}, mod=f"g{i}")
+                blobs = self.served_blobs(c)
+                self.assertEqual((self.PLAIN.read_bytes() in blobs, self.GRASS.read_bytes() in blobs), (grass is None, grass is not None))
+                self.assertEqual(self.scatter(c)[0] is None, grass is None)
+                if grass is not None:
+                    self.assertEqual(self.block_of(c)[0]("KD_FLATTEN"), (grass,))
+
+    def test_flatten_grass_is_the_strength_in_the_block_not_in_the_map(self):
+        full, part = self.one(mod="full"), self.one({"texture": "pool.png", "flattenGrass": 0.25, "alpha": 0.5}, mod="part")
+        self.assertEqual(self.block_of(part)[0]("KD_FLATTEN"), (0.25,))
+        self.assertEqual(self.block_of(part)[0]("KD_COLOR", 4)[3], 0.5)
+        self.assertEqual(self.scatter(part)[0][1], self.scatter(full)[0][1], "one map for every strength and alpha")
+        self.assertEqual(self.data_of(part), self.data_of(full))
+
+    def test_the_scatter_map_is_the_images_alpha_made_small(self):
+        # a quarter each: opaque, a 1 px checkerboard of 0 and 255, a quarter opaque, nothing. 128 px, so each map texel is 2x2 pixels
+        def alpha(x, y):
+            return ((255, 255 if (x + y) % 2 else 0), (64, 0))[y >= 64][x >= 64]
+        c = self.one(files={"pool.png": painted_png(128, 128, alpha)})
+        (x, texels), _ = self.scatter(c)
+        self.assertEqual((x["width"], x["height"]), (64, 64))
+        # 255 x (1 - min(1, 2 x the mean alpha)): at least half painted clears, a quarter clears half, nothing leaves the grass
+        self.assertEqual([texels[y][x] for x, y in ((10, 10), (50, 10), (10, 50), (50, 50))], [0, 0, 127, 255])
+        for i, (w, h, want) in enumerate(((256, 32, (64, 32)), (8, 16, (8, 16)), (4, 4, (4, 4)))):
+            with self.subTest((w, h)):
+                c = self.one(files={"pool.png": painted_png(w, h, lambda x, y: 255)}, mod=f"s{i}")
+                (x, _), _ = self.scatter(c)
+                self.assertEqual((x["width"], x["height"]), want, "the image's side, at most 64, each side on its own")
+
+    def test_a_ring_clears_the_ring_not_its_middle(self):
+        def alpha(x, y):   # a square ring, its edges on BC4 blocks
+            return 255 if 12 <= max(abs(x + 0.5 - 32), abs(y + 0.5 - 32)) < 20 else 0
+        (_, texels), _ = self.scatter(self.one(files={"pool.png": painted_png(64, 64, alpha)}))
+        self.assertEqual([texels[y][32] for y in (32, 16, 2)], [255, 0, 255])   # middle, ring, outside
+        self.assertEqual(sum(t == 0 for row in texels for t in row), 40 * 40 - 24 * 24)
+
+    def test_flatten_grass_0_writes_what_a_decal_wrote_before(self):
+        c = self.one({"texture": "pool.png", "flattenGrass": 0})
+        self.assertEqual(served_digest(c), BEFORE_FLATTEN_GRASS)
+        self.assertEqual(self.scatter(c), (None, 0.0))
+        f, _ = self.block_of(c, size="KD_BLOCK_SIZE")
+        self.assertEqual(f("KD_HALF", 3), (0.5, 0.5, 0.5))
+
+    def test_the_scatter_map_is_shared_between_colours_and_counted(self):
+        c = cook(Mod(self.tmp / "s", "s", {"a": {"decals": [{"texture": "pool.png", "color": "#ff0000"}]},
+                                           "b": {"decals": [{"texture": "pool.png", "flattenGrass": 0.5}]}}, files={"pool.png": self.ART}), tmp=self.tmp / "s")
+        chains = []
+        for name in ("a", "b"):
+            d = c.decoded(self.vfx(c, name)["decals"][0]["decal"], "keen::RenderDecal")["dataBlock"]
+            chains.append(d["textures"][-1]["texture"]["content"]["hash"])
+        self.assertEqual(chains[0], chains[1])
+        self.assertEqual(c.report["budget"]["streamedTextures"]["mods"], 3, "image, flat normal map, scatter map: once each")
+
+    def test_when_grass_is_off_decals_still_draw(self):
+        c = self.one(extra=("--no-grass",), block={"particles": [sprite()]})
+        self.assertEqual(c.blocks()["x"]["decals"], 1)
+        self.assertEqual(self.scatter(c), (None, 0.0))
+        self.block_of(c, size="KD_BLOCK_SIZE")
+        self.assertIn(self.PLAIN.read_bytes(), self.served_blobs(c))
+        self.assertNotIn(self.GRASS.read_bytes(), self.served_blobs(c))
+        warnings = [w for w in c.report["warnings"] if "grass" in w]
+        self.assertEqual(len(warnings), 1, c.report["warnings"])
+        self.assertIn("--no-grass", warnings[0])
+        # one line for the start, however many decals; none when no decal asks
+        two = cook(Mod(self.tmp / "t", "t", {"a": {"decals": [{"texture": "pool.png"}] * 3}, "b": {"decals": [{"texture": "pool.png"}]}},
+                       files={"pool.png": self.ART}), tmp=self.tmp / "t", extra=("--no-grass",))
+        self.assertEqual(len([w for w in two.report["warnings"] if "grass" in w]), 1)
+        none = self.one({"texture": "pool.png", "flattenGrass": 0}, extra=("--no-grass",), mod="n")
+        self.assertEqual([w for w in none.report["warnings"] if "grass" in w], [])
+
+    def test_when_it_stops(self):
+        def block(mod, **kw):
+            c = self.one(**kw, mod=mod)
+            return c.blocks()["x"], self.vfx(c)
+        timed, v = block("timed", decal={"texture": "pool.png", "lifetime": 12, "fadeOut": 4})
+        self.assertEqual((timed["loops"], timed["stopAfterSeconds"], v["killTimeInSeconds"]), (False, 12.0, 10))
+        forever, _ = block("forever", decal={"texture": "pool.png"})
+        self.assertTrue(forever["loops"], "without a lifetime it lasts until the effect is stopped")
+        both, v = block("both", decal={"texture": "pool.png", "lifetime": 12, "fadeOut": 30}, block={"particles": [{"burst": 1, "lifetime": 2}]})
+        self.assertEqual((both["loops"], both["stopAfterSeconds"]), (False, 12.0))
+        self.assertEqual(v["killTimeInSeconds"], 32, "a stopped effect lives long enough for the fade")
+
+    def test_mistakes(self):
+        cases = [
+            ({}, "decals[0].texture: a decal needs an image"),
+            ({"texture": "no.png"}, "decals[0].texture: no.png: can't read it"),
+            ({"texture": "odd.png"}, "decals[0].texture: odd.png: 8x12 is not a power of two"),
+            ({"texture": "../pool.png"}, "decals[0].texture: must be relative"),
+            ({"texture": "pool.png", "normal": "odd.png"}, "decals[0].normal: odd.png"),
+            ({"texture": "pool.png", "size": 0}, "decals[0].size: must be above 0"),
+            ({"texture": "pool.png", "length": -1}, "decals[0].length"),
+            ({"texture": "pool.png", "alpha": 2}, "decals[0].alpha"),
+            ({"texture": "pool.png", "maxSlope": -1}, "decals[0].maxSlope"),
+            ({"texture": "pool.png", "maxSlope": 181}, "decals[0].maxSlope"),
+            ({"texture": "pool.png", "lifetime": -1}, "decals[0].lifetime"),
+            ({"texture": "pool.png", "flattenGrass": 1.5}, "decals[0].flattenGrass"),
+            ({"texture": "pool.png", "flattenGrass": -0.1}, "decals[0].flattenGrass"),
+            ({"texture": "pool.png", "flattenGrass": True}, "decals[0].flattenGrass"),
+            ({"texture": "pool.png", "surfaces": ["water"]}, 'decals[0].surfaces: "water" is no surface'),
+            ({"texture": "pool.png", "surfaces": []}, "decals[0].surfaces: expected a list of surfaces"),
+            ({"texture": "pool.png", "lifeTime": 1}, "decals[0].lifeTime: unknown field"),
+        ]
+        for i, (decal, needle) in enumerate(cases):
+            with self.subTest(needle):
+                m = Mod(self.tmp / str(i), "m", {"bad": {"decals": [decal]}, "fine": {"light": {}}},
+                        files={"pool.png": self.ART, "odd.png": png(8, 12)})
+                c = cook(m, tmp=self.tmp / str(i), ok=(1,))
+                self.assertIn("vfx.bad." + needle, "\n".join(c.report["errors"]))
+                self.assertEqual(list(c.blocks()), ["fine"])
+
+    def test_surfaces_by_name(self):
+        for i, (surfaces, mask) in enumerate((("all", 127), ("characters", 16), (["terrain", "buildings", "roofs", "props"], 15),
+                                              (["buildingDecorations", "scatterDecorations"], 96))):
+            with self.subTest(surfaces):
+                c = self.one({"texture": "pool.png", "surfaces": surfaces}, mod=f"s{i}")
+                data = self.record(c)["data"]
+                data = bytes(data) if isinstance(data, list) else bytes.fromhex(data["bytes"])
+                self.assertEqual(struct.unpack_from("<I", data, 32)[0], mask)
+
+    def test_as_many_decals_as_an_effect_has_entries(self):
+        c = cook(Mod(self.tmp / "m", "m", {"x": {"decals": [{"texture": "pool.png"}] * 55}}, files={"pool.png": self.ART}), tmp=self.tmp / "m")
+        self.assertEqual(len(self.vfx(c)["particles"]), 55)
+        self.assertEqual(c.report["warnings"], [])
+        c = cook(Mod(self.tmp / "m64", "m64", {"x": {"decals": [{"texture": "pool.png"}] * 64}}, files={"pool.png": self.ART}), tmp=self.tmp / "m64")
+        self.assertEqual(len(self.vfx(c)["particles"]), 64)
+        self.assertIn("more than the largest effect of the game has (55)", "\n".join(c.report["warnings"]))
+        c = cook(Mod(self.tmp / "n", "n", {"x": {"decals": [{"texture": "pool.png"}] * 65}}, files={"pool.png": self.ART}), tmp=self.tmp / "n", ok=(1,))
+        self.assertIn("room for 64", "\n".join(c.report["errors"]))
+
+    def test_tested_decal_ranges_warn_instead_of_refusing(self):
+        c = self.one({"texture": "pool.png", "lifetime": 100000, "fadeIn": 90000, "fadeOut": 90000, "maxSlope": 2,
+                      "size": 2000000, "length": 2000000, "depth": 2000000, "rotation": [0, 2000000], "offset": [2000000, 0, 0]}, mod="wide")
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(list(c.blocks()), ["x"])
+        warns = "\n".join(c.report["warnings"])
+        for needle in ("86400", "maxSlope", "1000000"):
+            self.assertIn(needle, warns)
+
+
 class GameSpriteModule(Base):
     """The diagnostic: a block on the game's own sprite module. A pipeline whose blob the game lacks is fatal, so it is refused unless the game has it."""
 
@@ -1085,12 +1540,47 @@ class Fingerprint(Base):
 
     def names(self):
         r = json.loads(run("fingerprint", "--exe", self._pe([("keen::Nothing", 1)]), ok=(1,)).stdout)
-        return [(x["name"], int(x["expected"], 16)) for x in r["layouts"] + r["materialLayouts"]]
+        seen = {}
+        for x in r["layouts"] + r["materialLayouts"] + r["surfaceLayouts"] + r["decalLayouts"]:
+            seen.setdefault(x["name"], int(x["expected"], 16))
+        return list(seen.items())
 
     def test_all_found_and_matching(self):
         names = self.names()
         r = json.loads(run("fingerprint", "--exe", self._pe(names)).stdout)
         self.assertTrue(r["layoutsOk"])
+        self.assertTrue(r["materialLayoutsOk"])
+        self.assertTrue(r["surfaceLayoutsOk"])
+        self.assertTrue(r["decalLayoutsOk"])
+
+    def test_a_changed_decal_record_turns_off_decals_alone(self):
+        for name in ("keen::ForwardDecalData", "keen::RenderDataBlockTextureParameter", "keen::VfxDecalPatchPoint"):
+            with self.subTest(name):
+                changed = [(n, (l ^ 1) if n == name else l) for n, l in self.names()]
+                r = json.loads(run("fingerprint", "--exe", self._pe(changed), ok=(1,)).stdout)
+                self.assertFalse(r["decalLayoutsOk"])
+                self.assertIn(name, r["decalDifference"])
+                self.assertTrue(r["layoutsOk"])
+                self.assertTrue(r["materialLayoutsOk"])
+                self.assertTrue(r["surfaceLayoutsOk"])
+
+    def test_a_changed_grid_record_turns_off_transparent_surfaces_alone(self):
+        changed = [(n, (l ^ 1) if n == "keen::GridRfxRenderMaterial" else l) for n, l in self.names()]
+        r = json.loads(run("fingerprint", "--exe", self._pe(changed), ok=(1,)).stdout)
+        self.assertFalse(r["surfaceLayoutsOk"])
+        self.assertIn("keen::GridRfxRenderMaterial", r["surfaceDifference"])
+        self.assertTrue(r["layoutsOk"])
+        self.assertTrue(r["materialLayoutsOk"])
+
+    def test_the_surface_layouts_are_the_ones_its_route_reads(self):
+        r = json.loads(run("fingerprint", "--exe", self._pe([("keen::Nothing", 1)]), ok=(1,)).stdout)
+        got = {x["name"]: int(x["expected"], 16) for x in r["surfaceLayouts"]}
+        # client 27410447: the PE's reflection records (docs/re/shaders.md 2), and tools/modelcook's fixture types for the model records
+        self.assertEqual(got, {
+            "keen::GridRfxRenderMaterial": 0x81ea927a, "keen::RenderMaterialResource": 0x7804bc58, "keen::RenderModel": 0x0a4db420,
+            "keen::RenderModelMaterial": 0x8a5797d6, "keen::RenderModelMesh": 0xb24276ac, "keen::RenderMeshDrawData2": 0x13b47277,
+            "keen::RenderEffectId": 0x33988326, "keen::RenderVertexFormat": 0x24781e8c, "keen::VertexPositionQuantization": 0x11dcc037,
+            "keen::GpuCulling2PassType": 0xcd959817})
 
     def test_a_changed_layout_says_which(self):
         names = self.names()
@@ -1248,6 +1738,14 @@ def validate(node, schema, root, path="$"):
             return bad + [f"{path}: not {t}"]
     if "enum" in schema and node not in schema["enum"]:
         bad.append(f"{path}: {node!r} not in {schema['enum']}")
+    if "const" in schema and node != schema["const"]:
+        bad.append(f"{path}: {node!r} is not {schema['const']!r}")
+    if "not" in schema and not validate(node, schema["not"], root, path):
+        bad.append(f"{path}: matches what it must not")
+    if "if" in schema:
+        branch = schema.get("else") if validate(node, schema["if"], root, path) else schema.get("then")
+        if branch is not None:
+            bad += validate(node, branch, root, path)
     if isinstance(node, (int, float)) and not isinstance(node, bool):
         if "minimum" in schema and node < schema["minimum"]:
             bad.append(f"{path}: below {schema['minimum']}")
@@ -1317,6 +1815,26 @@ class Schema(Base):
         self.assertEqual(known({"light": {"zzz": 1}}, "l") | {"comment"}, set(d["light"]["properties"]))
         self.assertEqual(known({"zzz": 1, "light": {}}, "b") | {"comment"}, set(d["block"]["properties"]))
 
+    def test_a_decal_has_the_same_fields_and_limits_as_in_the_builder(self):
+        def known(block, field):
+            c = cook(Mod(self.tmp / field, "m", {"bad": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / field, ok=(1,))
+            line = next(e for e in c.report["errors"] if "unknown field; there are " in e)
+            return set(line.split("unknown field; there are ")[1].split(", "))
+        d = self.schema["$defs"]
+        self.assertEqual(known({"decals": [{"texture": "t.png", "zzz": 1}]}, "d") | {"comment"}, set(d["decal"]["properties"]))
+        block = {"decals": [{"texture": "t.png", "normal": {"file": "t.png"}, "color": "#fff", "alpha": 1, "size": 1, "length": 2, "depth": 1, "lifetime": 1,
+                             "fadeIn": 1, "fadeOut": 1, "rotation": [0, 360], "offset": [0, 0, 0], "roughness": 0, "metallic": 1, "maxSlope": 180,
+                             "surfaces": ["terrain", "characters"], "comment": "x"}]}
+        self.assertEqual(self.check({"x": block}), [])
+        self.assertEqual(self.check({"x": {"decals": [{"texture": "t.png", "surfaces": "all"}]}}), [])
+        c = cook(Mod(self.tmp / "ok", "m", {"x": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / "ok")
+        self.assertEqual(list(c.blocks()), ["x"])
+        for i, bad in enumerate([{}, {"texture": "t.tga"}, {"texture": "t.png", "size": 0}, {"texture": "t.png", "maxSlope": -1}, {"texture": "t.png", "alpha": 2},
+                                 {"texture": "t.png", "surfaces": []}, {"texture": "t.png", "surfaces": "water"}, {"texture": "t.png", "typo": 1}]):
+            with self.subTest(bad):
+                self.assertTrue(self.check({"x": {"decals": [bad]}}))
+        self.assertEqual(self.check({"x": {"decals": [{"texture": "t.png", "lifetime": 100000, "fadeIn": 90000, "fadeOut": 90000, "maxSlope": 0}]}}), [])
+
     def test_max_count_stops_at_the_limit_in_both(self):
         prop = self.schema["$defs"]["particle"]["properties"]["maxCount"]
         self.assertEqual(prop["minimum"], 1)
@@ -1342,7 +1860,7 @@ class Schema(Base):
     def test_mistakes_the_schema_catches_too(self):
         for block in ({"particles": [{"burst": 1, "typo": 1}]}, {"typo": 1, "light": {}}, {}, {"particles": [{}]}, {"particles": [{"burst": 1, "lifetime": 0}]},
                       {"particles": [{"burst": 1, "spread": "sideways"}]}, {"particles": [{"burst": 1, "color": "red"}]}, {"particles": [{"burst": 1, "alpha": 2}]},
-                      {"particles": [{"burst": 1, "texture": "a.tga"}]}, {"particles": [{"burst": 1, "blend": "multiply"}]}, {"particles": [{"burst": 1, "mesh": "teapot"}]},
+                      {"particles": [{"burst": 1, "texture": "a.tga"}]}, {"particles": [{"burst": 1, "blend": "multiply"}]}, {"particles": [{"burst": 1, "mesh": "teapot"}]}, {"particles": [{"burst": 1, "time": "fast"}]}, {"particles": [{"burst": 1, "time": True}]},
                       {"particles": [{"burst": 1, "maxCount": 0}]}, {"particles": [{"burst": 1}] * 33}, {"particles": [{"burst": 1, "flipbook": {"columns": 65536}}]},
                       {"light": {"radius": 0}}, {"light": {"fog": 2}}, {"light": {"fog": -1}}, {"light": {"offset": [1, 2]}}):
             with self.subTest(block):
@@ -1350,7 +1868,7 @@ class Schema(Base):
         self.assertTrue(self.check({"bad name": {"light": {}}}))
 
     def test_what_the_schema_takes_the_builder_takes(self):
-        block = {"particles": [{"burst": 1, "rate": 2, "duration": 1, "delay": 0.5, "loop": True, "maxCount": 9, "lifetime": [0.5, 1], "speed": -1, "spread": {"cone": 10},
+        block = {"particles": [{"burst": 1, "rate": 2, "duration": 1, "delay": 0.5, "loop": True, "time": "speed", "maxCount": 9, "lifetime": [0.5, 1], "speed": -1, "spread": {"cone": 10},
                                 "spawnRadius": 1, "gravity": -9, "acceleration": [1, 2, 3], "drag": 1, "spin": [-1, 1], "roll": 2, "size": [1, 2, 3], "alpha": {"linear": [1, 0]},
                                 "color": {"keys": [[0, "#fff"], [1, "000000"]]}, "intensity": 2, "texture": {"file": "t.png", "linear": True}, "sampler": "mirror",
                                 "flipbook": {"columns": 2, "rows": 2, "fps": 1}, "blend": "alpha", "lit": False, "mesh": "quad-xz", "faceCamera": True, "depthFade": 1, "emissive": 1,
@@ -1522,11 +2040,48 @@ class WithTheGame(Base):
         gpc.write_bytes(self.kfc.read(k))
         r = json.loads(run("fingerprint", "--exe", GAME / "enshrouded.exe", "--gpc", gpc, "--kfc", GAME / "enshrouded.kfc").stdout)
         self.assertTrue(r["layoutsOk"])
+        self.assertTrue(r["decalLayoutsOk"], r.get("decalDifference"))
+        self.assertTrue(r["bindings"]["decalsOk"], r["bindings"])
         self.assertTrue(r["bindings"]["ok"], r["bindings"])   # a layout of cook/bindings.json, the modules valid on it
         self.assertIn(r["bindings"]["layout"], ("e69e178e", "f4783aed"))
         self.assertEqual(r["kfc"], {"vfx": 1611, "meshes": 655, "curves": 8})
         for x in r["layouts"]:
             self.assertEqual(int(x["expected"], 16), self.types.get(x["name"])["layout"], x["name"])
+
+    def test_a_decal_record_holds_what_every_game_decal_holds(self):
+        """Every field no mod sets equals what all of the game's own decal records have in common."""
+        th = self.types.get("keen::RenderDecal")["hash"]
+        theirs = [self.dec.decode(th, self.kfc.read(k))["dataBlock"] for k in self.kfc.resources_of_type(th)]
+        m = Mod(self.tmp / "m", "m", {"x": {"decals": [{"texture": "a.png", "roughness": 0.2, "metallic": 1}]}}, files={"a.png": png(64, 64)})
+        c = cook(m, tmp=self.tmp / "m")
+        ours = c.decoded(c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")["decals"][0]["decal"], "keen::RenderDecal")["dataBlock"]
+
+        def words(d):
+            data = bytes(d["data"]) if isinstance(d["data"], list) else bytes.fromhex(d["data"]["bytes"])
+            return struct.unpack("<10I", data)
+        plain = cook(Mod(self.tmp / "n", "n", {"x": {"decals": [{"texture": "a.png", "flattenGrass": 0}]}}, files={"a.png": png(64, 64)}),
+                     tmp=self.tmp / "n")
+        plain = plain.decoded(plain.decoded(plain.blocks()["x"]["guid"], "keen::VfxResource")["decals"][0]["decal"], "keen::RenderDecal")["dataBlock"]
+        mapped = [d for d in theirs if any(p["type"] == "Texture" and p["offset"] == 0x18 for p in d["patchPoints"])]
+        self.assertTrue(mapped)
+        for d in mapped:   # a scatter map is small BC4, in the decal category like the others
+            x = d["textures"][[p["parameterIndex"] for p in d["patchPoints"] if p["offset"] == 0x18][0]]["texture"]
+            self.assertEqual(x["format"], "BC4_unorm_block")
+        self.assertIn(words(ours)[9], {words(d)[9] for d in mapped}, "a factor the game's own maps use")
+        for d in theirs:
+            self.assertEqual(d["typeSignatureHash"], ours["typeSignatureHash"])
+            self.assertEqual(words(d)[:8], words(ours)[:8])
+            if d not in mapped:
+                self.assertEqual(words(d)[9], words(plain)[9], "the scatter scale of a decal without a scatter map")
+            self.assertEqual(len(d["textureFeedbacks"]), len(ours["textureFeedbacks"]))
+            self.assertEqual(d["textureFeedbacks"][0]["textureParameterIndices"], list(range(len(d["textures"]))))
+            self.assertEqual({p["size"] for p in d["patchPoints"]}, {4})
+            self.assertEqual(d["patchPoints"][-1], ours["patchPoints"][-1])
+            for t in d["textures"]:
+                self.assertEqual(t["category"], "Decal")
+                self.assertEqual(t["texture"]["content"]["category"], ours["textures"][0]["texture"]["content"]["category"])
+                self.assertEqual(t["texture"]["mipTailContent"]["category"], ours["textures"][0]["texture"]["mipTailContent"]["category"])
+                self.assertEqual(t["texture"]["mipTailContent"]["bundleId"], 0)
 
     def test_a_vanilla_vfx_rebuilt_from_its_decode_is_identical(self):
         th = self.th["keen::VfxResource"]

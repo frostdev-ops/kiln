@@ -49,7 +49,7 @@
 - `Id { get; } -> string` — Canonical Kiln function identifier.
 - `Modes { get; } -> GameFunctionModes` — Allowed entry hook and call modes.
 - `Side { get; } -> GameFunctionSide` — Process side on which this function exists.
-- `Stability { get; } -> GameFunctionStability` — Access and stability tier.
+- `Stability { get; } -> GameFunctionStability` — Informational stability tier (the 1.0 promise covers only `GameFunctionStability.Advanced`).
 - `StableId { get; } -> uint` — Permanent numeric id from `ids.lock.json`.
 - `Symbol { get; } -> string` — Backing sigdb symbol name.
 - `Thread { get; } -> GameFunctionThread` — Expected execution thread.
@@ -67,7 +67,7 @@
 - `OverrideCount { get; init; } -> int` — Active override subscribers.
 - `Resolved { get; init; } -> bool` — True when the function resolved on this build.
 - `Side { get; init; } -> GameFunctionSide` — Process side on which the function exists.
-- `Stability { get; init; } -> GameFunctionStability` — Access tier.
+- `Stability { get; init; } -> GameFunctionStability` — Informational stability tier (the 1.0 promise covers only `Advanced`).
 - `StableId { get; init; } -> uint` — Permanent ID from `ids.lock.json` for a built-in function.
 - `State { get; init; } -> GameFunctionState` — Current runtime state.
 - `SubscriberCount { get; init; } -> int` — Active hook registrations.
@@ -77,6 +77,22 @@
 
 ## GameFunctionModes `0.2.64` — Allowed entry hook and direct-call modes on a cataloged game function.
 enum: None, Call, Observe, Before, After, Cancel, Override
+
+## GameFunctionNamedCall `1.0.0` — One named call of the game: the call a listed function makes to another listed function at one place, listed so a native mod can wrap just that call (`wrap_call`).
+- `Available { get; } -> bool` — True when a wrapper could be placed on it now.
+- `CalleeId { get; } -> string` — Canonical id of the function the call goes to; a wrapper has that function's signature.
+- `DisplayName { get; } -> string` — Human-readable name, never null or empty.
+- `FunctionId { get; } -> string` — Canonical id of the function the call is in.
+- `Name { get; } -> string` — The name to wrap it by: the function the call is in, `#`, the call's name.
+- `Reason { get; } -> string` — Why it is not available; empty when it is.
+- `Symbol { get; } -> string` — The call's place as the signature database names it (it ends in `Call`), the same `symbol` a native mod reads; never...
+- `WrapperCount { get; } -> int` — Wrappers on it now.
+
+## GameFunctionNamedCallWrapper `1.0.0` — One native wrapper on a named call.
+- `Label { get; } -> string` — Its label.
+- `NewestFirst { get; } -> bool` — It runs before the others of its priority.
+- `Owner { get; } -> string` — The mod or service that placed it.
+- `Priority { get; } -> int` — Its priority in the call's chain (a higher one runs first).
 
 ## GameFunctionPhase `0.2.64` — Entry hook subscription phase on a cataloged game function.
 enum: Observe, Before, After, Override
@@ -95,9 +111,12 @@ enum: Observe, Before, After, Override
 - `static Conflicts() -> IReadOnlyList<GameFunctionConflict>` — Returns all active override conflicts currently reported by `kiln.gate.functions` and published community library...
 - `static Find(string id) -> GameFunctionInfo?` — Looks up a cataloged game function by its canonical id.
 - `static FindBySymbol(string symbol) -> GameFunctionInfo?` — Looks up a cataloged game function by its backing sigdb symbol name.
+- `static FindNamedCall(string name) -> GameFunctionNamedCall?` `1.0.0` — Looks up a named call, such as `"world.playerSystem#jumpLearned"`.
 - `static FindTap(string id, string tapName) -> GameFunctionTapInfo?` — Looks up a declared mid-function tap by parent function id and tap name.
 - `static IsResolved(GameFunctionDescriptor descriptor) -> bool` — True when `descriptor`'s function resolved on this game build (or is hooked): one lock-free read, cheap enough to...
 - `static IsResolved(string id) -> bool` — True when the function `id` resolved on this game build (or is hooked).
+- `static NamedCalls(string id) -> IReadOnlyList<GameFunctionNamedCall>` `1.0.0` — The named calls inside a cataloged function, in catalog order.
+- `static NamedCallWrappers(string name) -> IReadOnlyList<GameFunctionNamedCallWrapper>` `1.0.0` — Who wraps a named call, in the order they run.
 - `static Observe(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionPhase.Observe` handler using `descriptor`.
 - `static Observe(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Observe`, with `onDisabled` run if Kiln switches the subscription off after a fault.
 - `static Observe(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionPhase.Observe` handler to `id`.
@@ -134,7 +153,7 @@ enum: Observe, Before, After, Override
 ## GameFunctionSide `0.2.64` — Process side on which a cataloged game function exists.
 enum: Server, Client, Both
 
-## GameFunctionStability `0.2.64` — Stability and access tier of a cataloged game function.
+## GameFunctionStability `0.2.64` — Informational stability tier of a cataloged game function.
 enum: Internal, Service, Advanced
 
 ## GameFunctionState `0.2.64` — Runtime resolution and hook state of a cataloged game function or tap.
@@ -280,6 +299,7 @@ enum: Ignored, Granted, Declined
 
 ## Memory — Reads and writes the game process's memory, and applies byte patches (access transformers) that are restored automatically when the mod unloads.
 - `static Patch(nuint address, params byte[] bytes) -> HookHandle` — Overwrites bytes at `address`, remembering the originals; restored when the handle is removed or the mod unloads.
+- `static PatchGroup(params PatchPlace[] places) -> PatchGroup` `1.0.0` — Makes a patch group: several places switched together, all or none.
 - `static Read<T>(nuint address) -> T` — Reads `T` from `address`.
 - `static ReadBytes(nuint address, int count) -> byte[]` — Copies `count` bytes from `address`.
 - `static TryRead<T>(nuint address, out T value) -> bool` — Reads `T` from `address` like `Memory.Read` but returns false instead of throwing when the memory is unreadable.
@@ -293,6 +313,21 @@ enum: Ignored, Granted, Declined
 - `static FindUnique(string pattern) -> nuint` — The single address whose original bytes match `pattern` ("48 8B ??
 - `static Read(nuint address, int count) -> byte[]` — The bytes at `address` as they are in the exe file.
 - `static TryFindUnique(string pattern, out nuint address, out string why) -> bool` — Like `OriginalCode.FindUnique`, without throwing; `why` says "no match", "N+ matches", or why the pattern or...
+
+## PatchGroup `1.0.0` — Several code patches switched together: every place gets its new bytes, or none does.
+- `Dispose() -> void` — Ends the group, like `PatchGroup.Remove`.
+- `Remove() -> void` — Ends the group and frees its places.
+- `Set(bool on) -> PatchGroupState` — Switches the group on or off and returns where it stands: `PatchGroupState.On` or `PatchGroupState.Off` when it was...
+- `State { get; } -> PatchGroupState` — Where the group stands now.
+
+## PatchGroupState `1.0.0` — Where a `PatchGroup` stands.
+enum: Removed, Off, On, WaitingOn, WaitingOff
+
+## PatchPlace `1.0.0` — One place of a `PatchGroup`: the bytes an address holds while the group is on.
+- `PatchPlace(nuint address, byte[] bytes, byte[]? expected = null)` — A place at `address` that holds `bytes` while the group is on; off, it holds what was there when the group was made.
+- `Address { get; } -> nuint` — Where the bytes go.
+- `Bytes { get; } -> ReadOnlyMemory<byte>` — The bytes the place holds while the group is on.
+- `Expected { get; } -> ReadOnlyMemory<byte>?` — The bytes that must be there when the group is made, or null when the group takes what it finds.
 
 ## PeCode — The .text section of a PE32+ file as it is mapped at `loadedBase`: its bytes, with the image's DIR64 base relocations applied for the difference between the preferred...
 - `FindUnique(ReadOnlySpan<short> pattern, out int count) -> long` — The RVA of the single match of `pattern` (see `BytePattern`), or -1.

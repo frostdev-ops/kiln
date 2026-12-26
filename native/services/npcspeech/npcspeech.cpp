@@ -49,6 +49,17 @@
 #include "services/kiln_ui.h"
 #include "npcspeech_core.h"
 
+namespace npcspeech {
+void creature_bubble_init(const KilnApi* api, KilnOwner owner);
+void creature_bubble_ready();
+void creature_bubble_text(uint32_t tag, const char* json, size_t len);
+void creature_bubble_say(KilnEntity entity, uint32_t tag, uint32_t ms, uint64_t now_ms);
+void creature_bubble_mark_native(KilnEntity entity);
+bool creature_bubble_has_work();
+void creature_bubble_clear();
+void creature_bubble_unload();
+}  // namespace npcspeech
+
 namespace {
 
 namespace gf = kiln::gate::functions;
@@ -151,8 +162,10 @@ bool seh_voice(npcspeech::Core* core, KilnEntity npc, uint8_t* record) {
 std::atomic<uint32_t> g_voice_faults{0};
 
 void on_bubble_before(gf::npcspeech::npcBubble::BeforeEvent& ev) {
-    if (!ev.npcLayerEntry || !g_core.active()) return;
+    if (!ev.npcLayerEntry) return;
     const KilnEntity npc = *static_cast<const uint32_t*>(ev.npcLayerEntry);
+    if (npcspeech::creature_bubble_has_work()) npcspeech::creature_bubble_mark_native(npc);
+    if (!g_core.active()) return;
     if (g_voice_ok && g_voice_faults.load(std::memory_order_relaxed) < 8) {
         auto* record = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(ev.npcLayerEntry) + g_lay.entry_record);
         if (record && !seh_voice(&g_core, npc, record) && g_voice_faults.fetch_add(1) == 7)
@@ -662,7 +675,9 @@ KilnResult KILN_CALL say(KilnEntity npc, uint32_t tag, uint32_t ms) {
     if (KilnResult rc = usable(); rc != KILN_OK) return rc;
     if (!npc || ms > KILN_SPEECH_MAX_SAY_MS) return KILN_ERR_INVALID_ARGUMENT;
     if (tag && ms && (!texts_here() || !install())) return KILN_ERR_UNAVAILABLE;
-    g_core.say(npc, tag, ms, GetTickCount64());
+    const uint64_t now = GetTickCount64();
+    g_core.say(npc, tag, ms, now);
+    npcspeech::creature_bubble_say(npc, tag, ms, now);
     return KILN_OK;
 }
 
@@ -670,12 +685,14 @@ KilnResult KILN_CALL text(uint32_t tag, const char* json, size_t len) {
     if (!tag || !json || !len || len > 64 * 1024) return KILN_ERR_INVALID_ARGUMENT;
     if (!texts_here()) return KILN_ERR_UNAVAILABLE;
     g_set_texts.load(std::memory_order_acquire)(tag, json, len);
+    npcspeech::creature_bubble_text(tag, json, len);
     g_core.count_text(tag);
     return KILN_OK;
 }
 
 KilnResult KILN_CALL clear_all() {
     g_core.clear_all();
+    npcspeech::creature_bubble_clear();
     return KILN_OK;
 }
 
@@ -794,9 +811,11 @@ void ready_close() {
 void KILN_CALL on_ready(void*) {
     if (!texts_here()) NS_W("kiln.content's loca hooks (content.loca) are not here: Kiln's lines cannot be shown, only Suppress works");
     ready_close();
+    npcspeech::creature_bubble_ready();
 }
 
 void KILN_CALL on_unload(void*) {
+    npcspeech::creature_bubble_unload();
     if (g_ui_api && g_ui_tick && g_ui_api->unsubscribe) g_ui_api->unsubscribe(g_ui_tick);
     g_ui_tick = 0;
     g_core.clear_all();
@@ -831,6 +850,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    npcspeech::creature_bubble_init(api, owner);
     gf::bind_from(api);
     info->id = KilnStr{KILN_NPCSPEECH_SERVICE, sizeof(KILN_NPCSPEECH_SERVICE) - 1};
     info->version = KilnStr{"1", 1};

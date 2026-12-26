@@ -273,6 +273,7 @@
 - `ClearLogs() -> void` — Empties `HarnessInput.Game` and `HarnessInput.Others`.
 - `Down(KeyChord chord, int controller = 0) -> bool` — A new press of `chord`'s key with its modifiers (a "Pad:" chord on `controller`).
 - `Down(uint code, int controller = 0, KeyMods mods = KeyMods.None, Vector2? at = null) -> bool` — A new press of `code` (a key's virtual key, 0x01/0x02 the left/right button, 0x04..0x06 the middle and side buttons...
+- `EndShares(GameInputShareEnd why) -> void` `1.0.0` — Ends input shares (`GameInput.Share`) as the game would for `why`: the focus, the world and death end every share; a...
 - `FocusLost() -> void` — The game window lost the focus: every owner of a key or mouse button hears the end of its presses (KeyOwnEnd.Focus)...
 - `Game { get; } -> IReadOnlyList<string>` — What reached the game, in order: "down 2", "repeat 41", "up 20d@1" (hex codes, "@" a controller other than 0).
 - `HiddenFromGame(uint code, int controller = 0) -> bool` — The game is not told `code` is held although it is: an owned (or nobody's) press it never saw go down.
@@ -280,6 +281,7 @@
 - `Others { get; } -> IReadOnlyList<string>` — What Kiln's other key handlers were given (listeners without KeyListenFlags.Own, key bindings, pointer subscribers)...
 - `PlugDualSense(int controller = 0) -> void` `0.2.61` — A wired DualSense (USB) in controller slot `controller`: `PadInput.Touchpad` says it is available and...
 - `Repeat(uint code, KeyMods mods = KeyMods.None) -> bool` — The auto-repeat of a held key.
+- `SetDualSense(int controller, PadButtons held, Vector2 leftStick = default(Vector2), Vector2 rightStick = default(Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void` `1.0.0` — The game's next read of the wired DualSense at `controller`: `held` buttons (Cross, Circle, Square and Triangle are...
 - `SetPad(int controller, PadButtons held, Vector2 leftStick = default(Vector2), Vector2 rightStick = default(Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void` — The game's next poll of `controller` reads these: `held` buttons, the sticks (-1..1, after the dead zone) and the...
 - `Touch(int controller, bool clicked, float? x = null) -> bool` `0.2.61` — The touchpad of the wired DualSense at `controller` now: pressed down (`clicked`) or not, and a finger at `x` (0 the...
 - `Unplug(int controller) -> void` — The game's next poll of `controller` fails (unplugged): PadInput.Read says not connected.
@@ -382,6 +384,15 @@
 - `Voxels { get; set; } -> Func<TestKit.FakeVoxelRay, TestKit.FakeVoxelAnswer>?` — What a voxel ray answers.
 - `WithoutSpawnTime(EntityId entity) -> void` — Makes `entity` an anchor without a SpawnTime marker (as a saved entity or an item is in the game): a path request...
 
+## TestKit.HarnessRenderTextures `1.0.0` — The render textures of a harness (`KilnHarness.RenderTextures`): Kiln.Ui's own `RenderTexture` runs on them.
+- `All { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — Every texture the mods made, oldest first, ended ones too.
+- `EndDevice() -> void` — The game's graphics device goes away: every texture ends now (`RenderTextureReason.DeviceChanged`).
+- `EndWorld() -> void` — The client world ends (the player leaves the game): every texture ends now (`RenderTextureReason.WorldChanged`).
+- `Live { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — The textures that have not ended, oldest first.
+- `Of(RenderTexture texture) -> TestKit.FakeRenderTexture?` — The texture behind `texture`, or null: not this harness's, or disposed.
+- `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...
+- `RefuseNext { get; set; } -> RenderTextureReason` — Refuses the next picture a mod sets, once.
+
 ## TestKit.HarnessRepl `0.2.17` — The fake kiln.repl of a harness (`KilnHarness.Repl`): Kiln.Replication's own code runs on it.
 - `AddComponent(TestKit.FakeReplComponent component) -> void` — Adds a component to the world's registry (what Replication.Component reads from the first step, and what a message's...
 - `Connect(uint machine, uint peer) -> void` — A player connects on machine slot `machine` (1 to 16) with peer handle `peer` (kiln.net's peer id).
@@ -414,6 +425,3 @@
 - `Queued { get; } -> int` — How many changes wait for the next step.
 - `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
 - `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
-
-## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
-enum: DedicatedServer, HostingClient, JoinedClient

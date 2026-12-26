@@ -14,6 +14,7 @@ import { saveDialog } from "../../ui/dialogFolder";
 import { t as tr, useT } from "../../i18n";
 import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
+import { backupReason, presetLabel } from "./settingsWords";
 import {
   MIN_PASSWORD, PRESETS, ROLES, auditArgsText, auditNewestFirst, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
   fullRetrying, generatePassword, hostBackups, hostList, hostMods, hostRemoved, isFull, isLocked, modOrder, removedAt, removedLabel, settingsChanges, taskSaid, tokenNameOk, userNameOk, whenFull, whyKey,
@@ -243,7 +244,7 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
           {list.map((b) => (
             <li key={b.name} data-testid={`control-backup-${b.name}`}>
               <span className="k-stack" style={{ gap: 2 }}>
-                <span><strong>{fmtAgo(b.at)}</strong> {b.reason && <Badge tone="idle">{b.reason}</Badge>} <span className="k-hint">{fmtBytes(b.bytes)}</span></span>
+                <span><strong>{fmtAgo(b.at)}</strong> {b.reason && <Badge tone="idle">{backupReason(b.reason)}</Badge>} <span className="k-hint">{fmtBytes(b.bytes)}</span></span>
                 <span className="k-hint k-mono">{[b.name, b.kiln && `Kiln ${b.kiln}`, b.gameBuild && `build ${b.gameBuild}`].filter(Boolean).join(" · ")}</span>
               </span>
               <span className="k-spacer" />
@@ -306,9 +307,9 @@ export function SettingsCard({ id, status }: { id: string; status: HostStatus })
         </Field>
         {lock("slotCount")}
         <Field label={t("servers.settings.preset")}>
-          {off("gameSettingsPreset") ? <span className="k-mono">{String(edit.gameSettingsPreset ?? "Default")}</span> : (
+          {off("gameSettingsPreset") ? <span>{presetLabel(String(edit.gameSettingsPreset ?? "Default"))}</span> : (
             <Segmented<string> aria-label={t("servers.settings.preset")} value={String(edit.gameSettingsPreset ?? "Default")} onChange={(v) => set("gameSettingsPreset", v)}
-              options={PRESETS.map((p) => ({ id: p, label: t(`servers.control.settings.preset.${p}`) }))} />
+              options={PRESETS.map((p) => ({ id: p, label: presetLabel(p) }))} />
           )}
         </Field>
         {lock("gameSettingsPreset")}

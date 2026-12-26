@@ -316,8 +316,6 @@ bool grounded(const KilnAttachmentKey&, const Left& left) {
     last_left = left;
     return grounded_answer;
 }
-bool flag_answer = false;
-bool grounded_flag(const KilnAttachmentKey&) { return flag_answer; }
 bool start_answer = false;            // free_start(): the creature's feet are above the rider's, at y 52
 bool free_start(const KilnAttachmentKey&, const Left&, KilnVec3* start) {
     if (start_answer) *start = {101.0, 52.0, 100.0};
@@ -860,19 +858,13 @@ int main() {
     }
     reset();
     kw::landing::body_answer = kw::recover::Body::Clear;
-    // on_ground is the game's own view, read as is (no Kiln check of that ground); with no creature named, for a ride that
-    // ended on the ground, only the Grounded flag.
+    // on_ground is the game's own Grounded flag, read as is (no Kiln check of that ground).
     {
         const KilnAttachmentKey key{16, 3, 11, 12};
         kw::landing::grounded_answer = true;
         assert(provider->on_ground(&key, &kNoCreature, false));
         kw::landing::grounded_answer = false;
         assert(!provider->on_ground(&key, &kNoCreature, false) && !provider->on_ground(nullptr, &kNoCreature, false));
-        kw::landing::flag_answer = true;
-        assert(provider->on_ground(&key, nullptr, false) && !provider->on_ground(&key, &kNoCreature, false));
-        kw::landing::flag_answer = false, kw::landing::grounded_answer = true;
-        assert(!provider->on_ground(&key, nullptr, false) && !provider->on_ground(nullptr, nullptr, false));
-        kw::landing::grounded_answer = false;
     }
     lab_admission_gating();
     carry_settings();

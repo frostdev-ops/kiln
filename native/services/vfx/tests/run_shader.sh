@@ -11,6 +11,10 @@ mkdir -p "$out"
 "${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" \
     "$here/test_shader.cpp" "${objects[@]}" -o "$out/test_shader"
 "$out/test_shader" "$out" "$root"
+# The actual surface table and its capability against fake services.
+"${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" -I"$root/native/core/abi" \
+    "$here/test_surface_state.cpp" "$here/../surface.cpp" "${objects[@]}" -o "$out/test_surface_state"
+"$out/test_surface_state"
 # Compile the actual boot reskin state machine and KFC-key reader with mock APIs. Windows/game boot code is excluded, not reimplemented.
 python3 - "$root" "$out" <<'PY'
 import sys
@@ -25,7 +29,6 @@ def between(first, last):
     return first + s.split(first, 1)[1].split(last, 1)[0]
 (out / 'reskin_impl.inc').write_text(
     between('struct Reskin {', 'kvb::GameCounts g_game;') +
-    between('bool read_game_materials(', 'kvb::GameCounts counts_from_game(') +
     between('KilnOwner reskin_owner_locked(', 'void declare_vfx_ref('))
 PY
 "${CXX:-c++}" -std=c++23 -O1 -Wall -Wextra -pthread -I"$root/native/third_party" -I"$root/native/core/abi" -I"$out" \

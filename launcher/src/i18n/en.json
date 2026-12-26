@@ -548,7 +548,7 @@
       "removeTitle": "Remove {name}?",
       "removeBody": "Its protection ends at once.",
       "removed": "Removed {name}",
-      "empty": "No protection zones. Add one here, or right-click the map and pick Protect an area.",
+      "empty": "No protection zones. Add one here, or right-click the map and pick “New zone here…”.",
       "changeName": "Change {name}",
       "addZoneTitle": "Add a zone",
       "formHint": "Kiln refuses these in the game's own code. Not every action has been tried in a real game yet.",
@@ -712,40 +712,39 @@
       "playerBodyHeatFactorHint": "How long you stay warm in the cold",
       "playerDivingTimeFactor": "Diving time",
       "shroudTimeFactor": "Time in the Shroud",
-      "enableDurability": "Item durability",
-      "enableStarvingDebuff": "Starving debuff",
+      "enableDurability": "Gear durability",
+      "enableStarvingDebuff": "Starvation mode",
       "foodBuffDurationFactor": "Food buff duration",
-      "fromHungerToStarving": "Hunger to starving",
-      "tombstoneMode": "On death",
+      "fromHungerToStarving": "Time until starvation",
+      "tombstoneMode": "Loot loss on death",
       "tombstoneModeHint": "What goes into your tombstone",
-      "enableGliderTurbulences": "Glider turbulence",
-      "weatherFrequency": "Weather",
-      "randomSpawnerAmount": "Random enemy spawns",
-      "flameLevelFogRemoval": "Fog removal flame level",
-      "flameLevelFogRemovalHint": "Flame level at which Shroud fog lifts",
-      "dayTimeDuration": "Day length",
-      "nightTimeDuration": "Night length",
+      "enableGliderTurbulences": "Glider turbulences",
+      "weatherFrequency": "Harsh weather occurrences",
+      "randomSpawnerAmount": "Enemy amount",
+      "flameLevelFogRemoval": "Required flame level for Shroud removal",
+      "dayTimeDuration": "Day duration",
+      "nightTimeDuration": "Night duration",
       "miningDamageFactor": "Mining damage",
-      "plantGrowthSpeedFactor": "Plant growth",
-      "resourceDropStackAmountFactor": "Resource drops",
-      "factoryProductionSpeedFactor": "Crafting station speed",
-      "perkUpgradeRecyclingFactor": "Perk recycling refund",
-      "perkCostFactor": "Perk cost",
+      "plantGrowthSpeedFactor": "Plant growth speed",
+      "resourceDropStackAmountFactor": "Loot amount",
+      "factoryProductionSpeedFactor": "Workshop production speed",
+      "perkUpgradeRecyclingFactor": "Equipment upgrade recycling yield",
+      "perkCostFactor": "Weapon upgrade cost",
       "experienceCombatFactor": "Combat XP",
       "experienceMiningFactor": "Mining XP",
-      "experienceExplorationQuestsFactor": "Exploration & quest XP",
-      "aggroPoolAmount": "Simultaneous attackers",
+      "experienceExplorationQuestsFactor": "Quest & exploration XP",
+      "aggroPoolAmount": "Simultaneous enemy attacks",
       "enemyDamageFactor": "Enemy damage",
       "enemyHealthFactor": "Enemy health",
       "enemyStaminaFactor": "Enemy stamina",
-      "enemyPerceptionRangeFactor": "Enemy perception",
+      "enemyPerceptionRangeFactor": "Enemy perception range",
       "bossDamageFactor": "Boss damage",
       "bossHealthFactor": "Boss health",
-      "threatBonus": "Threat bonus",
-      "pacifyAllEnemies": "Pacify all enemies",
+      "threatBonus": "Enemy attack frequency",
+      "pacifyAllEnemies": "Pacify enemies",
       "pacifyAllEnemiesHint": "Enemies only fight back",
-      "curseModifier": "Curse strength",
-      "tamingStartleRepercussion": "Startling a tame",
+      "curseModifier": "Curse chance",
+      "tamingStartleRepercussion": "Taming startle repercussion",
       "fishingDifficulty": "Fishing difficulty",
       "group": {
         "player": "Player",
@@ -3731,6 +3730,7 @@
       "overSsh": "{host} over SSH",
       "since": "since {time}",
       "updateWord": "Update",
+      "updateKiln": "Update Kiln",
       "updateTitle": "Kiln {version} is out",
       "perSecond": "{rate}/s",
       "healthTitle": "Steps per second: {rate} in the last minute",
@@ -4093,7 +4093,7 @@
         "keepThose": "Keep {names}, remove the rest",
         "addOthers": "Add only the others",
         "costsTitle": "{name} changes skill costs",
-        "costsText": "Players whose talent trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.",
+        "costsText": "Players whose skill trees rely on this mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead.",
         "charsTitle": "{name} changes characters when players join",
         "charsText": "It does this to each player's character when they next join this server.",
         "worldTitle": "{name} changes the world when players join",
@@ -4806,7 +4806,14 @@
         "downloaded": "Downloaded {name}",
         "deleteTitle": "Delete this backup?",
         "more": "More for {name}",
-        "failed": "The backup did not finish"
+        "failed": "The backup did not finish",
+        "reason": {
+          "scheduled": "on schedule",
+          "startup": "at server start",
+          "shutdown": "at server stop",
+          "update": "before an update",
+          "import": "imported"
+        }
       },
       "settings": {
         "title": "Settings",
@@ -5283,6 +5290,58 @@
     "addBundle": "Add a runtime bundle",
     "readingBundle": "Reading the bundle…",
     "bundleFilter": "Kiln runtime",
+    "download": {
+      "pill": "Not downloaded ({size})",
+      "size": "{size} to download",
+      "left": "{left} of {size} left to download",
+      "again": "The file on this PC is not the right one, so it is downloaded again.",
+      "byHand": "No internet on this PC? Get {file} ({size}) on another one and add it here.",
+      "error": {
+        "offline": "Kiln {kiln} could not be downloaded: the download servers can't be reached. Nothing was installed. Check this PC's internet connection, then try again. If an antivirus or a firewall blocks it, the Runtime page has the file to get by hand.",
+        "stopped": "The download of Kiln {kiln} stopped because the connection was lost. Try again: it goes on where it stopped.",
+        "unavailable": "Kiln {kiln} can't be downloaded right now. Nothing was installed. Try again later, or get {file} yourself and add it on the Runtime page.",
+        "full": "There is not enough room to download Kiln {kiln}: the disk with Kiln's data folder has {free} free, and {need} is needed. Free some space, then try again.",
+        "unwritable": "Kiln could not save its download in {folder}. Make sure the disk has room and no antivirus blocks that folder, then try again. Nothing was installed.",
+        "gone": "A file Kiln downloaded is gone from {folder}. An antivirus may have removed it: add an exclusion for that folder, then try again. Nothing was installed.",
+        "inTheWay": "{path} is in the way of the download. Move it somewhere else, then try again.",
+        "wrongFile": "{name} is not the Kiln {kiln} that goes with this launcher. The file may be damaged or cut short. Get {file} again from {url}.",
+        "changed": "The file with Kiln {kiln} changed while it was being installed. Nothing was installed. Try again."
+      }
+    },
+    "old": {
+      "button": "Remove old runtimes",
+      "buttonSize": "Remove old runtimes ({size})",
+      "about": "Kiln can't tell a runtime an older launcher left from one you added yourself.",
+      "again": "A removed one can be downloaded or added again.",
+      "againNexus": "A removed one can be added again.",
+      "unread": "Kiln can't read which runtime these use: {names}. Nothing that could be theirs is offered.",
+      "list": "Runtimes that can be removed",
+      "recent": "One of the newest two, handy for a roll back",
+      "setAside": "An old copy Kiln no longer uses",
+      "none": "There is nothing to remove.",
+      "stay": "These stay",
+      "why": {
+        "launcher": "Belongs to this launcher",
+        "used": "Used by {names}",
+        "installing": "Being installed now",
+        "unknown": "Could be used by {names}"
+      },
+      "remove": {
+        "one": "Remove {count} runtime ({size})",
+        "other": "Remove {count} runtimes ({size})"
+      },
+      "removeNone": "Remove",
+      "removed": {
+        "one": "{count} runtime removed, {size} freed",
+        "other": "{count} runtimes removed, {size} freed"
+      },
+      "notAll": "Not everything was removed",
+      "freed": "{size} freed.",
+      "failed": "{file} could not be removed. An antivirus or another program may have it open.",
+      "changed": "{file} is no longer the file that was listed.",
+      "gone": "{file} was already gone.",
+      "kept": "{file} stays. {reason}."
+    },
     "uninstallAsk": "Uninstall Kiln?",
     "uninstallFiles": "Kiln's unchanged files leave the game folder and the files it replaced come back, such as the original dinput8.dll, unless another loader's file has taken its name since: that one stays, and the result says where the original is. Unchanged mod copies it placed outside kiln/ go too; changed ones stay and are listed. kiln/ (configs, data, logs) stays.",
     "uninstallEml": "Game archives EML patched stay patched. To undo that, switch the EML mods off and start the game once through Kiln first; that restores only archives Kiln's EML plugin wrote and that are unchanged since. Archives another loader patched stay as they are.",
@@ -5590,6 +5649,17 @@
           "upscaler": "another upscaler tool (AMD's or Intel's upscaler files next to the game, or a changed FSR 3 pass)",
           "unknown": "another graphics tool"
         }
+      },
+      "help": {
+        "fpsCap": "Kiln's frame cap: the game renders at most this many frames a second (0: off; 1 to 19 count as 20). Applies at once. With the game's own frame limit or V-Sync on too, the lowest limit decides",
+        "dlssPreset": "DLSS render preset while the game upscales with DLSS (not DLAA): default leaves it to the game and DLSS; J and K are DLSS 4's transformer models, L and M the newer ones of DLSS 4.5. Applies when the game next sets up DLSS (loading a world, or changing the DLSS mode or the resolution in the game's settings). The NVIDIA app's DLSS override wins over it. A DLSS setting turned on for the first time while the game runs applies from the next game start",
+        "dlssScale": "DLSS render size: game (DLSS's own for the game's DLSS mode), perMode (the four scales below, one per DLSS mode) or custom (the render scale below for every mode). DLAA always renders at full size. Applies when the game next sets up DLSS. A DLSS setting turned on for the first time while the game runs applies from the next game start",
+        "dlssRenderScale": "With the DLSS render size custom: render width and height as a share of the output (0.67 = 67 %)",
+        "dlssQualityScale": "With the DLSS render size perMode: the render scale of DLSS Quality (the default is DLSS's own)",
+        "dlssBalancedScale": "With the DLSS render size perMode: the render scale of DLSS Balanced (the default is DLSS's own)",
+        "dlssPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Performance (the default is DLSS's own)",
+        "dlssUltraPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Ultra Performance (the default is DLSS's own)",
+        "readout": "A small readout in a corner of the game: rendered and output frames a second, frame time, the upscaler, its mode, render and output size, and the DLSS preset"
       }
     },
     "upscalers": {
@@ -5657,6 +5727,10 @@
         "unreadable": "The licence text could not be read",
         "privacy": "Kiln asks {host} for these files and sends nothing else. {host} sees your IP address and a user agent that names Kiln and its version.",
         "agree": "I agree, download"
+      },
+      "enables": {
+        "amd": "AMD's FSR upscalers (FSR 4 on recent AMD cards, FSR 3.1 on other cards) and FSR frame generation, for Kiln to run behind the game's FSR 3 option.",
+        "intel": "Intel's XeSS upscaler (it also runs on AMD and NVIDIA cards), for Kiln to run behind the game's FSR 3 option."
       }
     },
     "art": {
@@ -5772,6 +5846,15 @@
       "kilnjson": "Kiln's file",
       "developer": "Developer"
     },
+    "usage": {
+      "send": "Send which Kiln features are in my mods' code",
+      "sendHint": "After a game, frostdev.io gets the names of Kiln's own features found in your mods' code, and your Kiln version.",
+      "sendMore": "The launcher makes it on this computer, after the game has closed, from Kiln's own status files and your mods' files. It says which of Kiln's own hooks, game functions and registries are in your mods' code, how many of your mods have each one (3 means three or more), and your Kiln version. It does not say what ran in the game. It does not name your mods, and it leaves out any name a mod made up. It carries no account, no ID of you or your computer, and no game, server, world or character name. frostdev.io adds the numbers to daily totals and keeps neither the summary nor your network address. Nothing is sent for a dedicated server, or when you start the game without the launcher. Off: nothing is made or sent, and the last summary kept on this computer is deleted.",
+      "last": "What was last sent",
+      "lastHint": "The text of the last summary, kept on this computer. Turning this off deletes it.",
+      "lastNone": "Nothing has been sent yet.",
+      "lastFailed": "It could not be read."
+    },
     "rows": {
       "backUpSaves": "Off: Play makes no copy of your saves.",
       "backUpSavesMore": "Kiln copies your saves at Play when the mods changed, or when the game starts without its mods. With this off, keep a backup of your own. Backups you make on the Saves page, and restoring them, work as before. A world saved without its mods can lose what they added.",
@@ -5787,7 +5870,7 @@
       "desktop": "With Kiln's icon in the taskbar and dock.",
       "folderNotes": "Each note shows once, when it is new.",
       "folderNotesMore": "About folders Kiln left as they are, mod files it kept and your own folders. Off: only a folder that may still run a mod you switched off. Notes above your mods has them all.",
-      "dailyUpdates": "Reads your mods' pages. Never installs anything.",
+      "dailyUpdates": "Reads your mods' pages and Crucible packs. Never installs anything.",
       "typeToConfirm": "Off: removing a mod is one click.",
       "keepVersions": "Per mod, for Roll back in its menu. 0 keeps none.",
       "keepVersionsMore": "At an update, Kiln keeps the mod's earlier version and the settings it had.",
@@ -5870,8 +5953,24 @@
         "chatLinks": "Links in chat",
         "chatClicks": "Clickable chat lines",
         "chatLog": "Chat log",
+        "wheelRings": "Wheel rings",
         "outlines": "Mods' outlines",
         "kilnMenusAndNotices": "Show Kiln in the game's menus and notices"
+      },
+      "help": {
+        "look": "Look of Kiln's in-game menus and windows: the game's, the game's see-through, Kiln's classic ember, or a theme a mod offers",
+        "theme": "With the look \"theme\": the theme (<mod id>:<name>; Kiln's in-game Look setting lists the ones your mods offer)",
+        "background": "Window background opacity of the translucent look",
+        "scale": "Size of Kiln's in-game UI on top of the display's scale",
+        "chatHistory": "Chat history: Up/Down recall sent lines; Ctrl+R searches them (Ctrl+Shift+R moves newer); / commands persist across restarts",
+        "chatCompletion": "Chat completion: Tab suggests the Kiln commands you may use in the HUD and Social chat (needs Kiln on the server); on by default, switch it off to keep Tab the game's own",
+        "offlineChat": "Offline chat: The game's own chat in a world you play offline (Enter opens it; commands run, other text shows only to you, nothing is sent); on by default, switch it off to keep an offline world without chat",
+        "chatLinks": "Links in chat: Links in servers' and mods' chat lines, offered when you click a line; each asks first (Open/Copy/Cancel with the site's full name, https only); on by default, switch it off to never offer them",
+        "chatClicks": "Clickable chat lines: Kiln's chat lines you can click (a server's /help pages, mods' buttons); while the chat is open, a hint under the mouse says what a click does; on by default, switch it off to keep every chat line plain text",
+        "chatLog": "Chat log: The last lines of the game's chat kept for Kiln's chat log (2000 by default, ui.chatLogLines), in memory only: cleared when the game ends, never written to a file; on by default, switch it off to keep none",
+        "wheelRings": "Wheel rings: A mod's wheel shows the entries under an entry as a ring outside it; on by default, switch it off for one ring that lists every choice with its group's name before it",
+        "outlines": "Mods' outlines on things in the world (Ui.World.Outline) against the game's own highlight: game-first (the building cursor's highlight shows over a mod's outline), mods-first (mods' outlines show over it; another tool's highlight, such as Greeneye's Quick Deposit, always shows) or off (no mod outlines). Applies from the next game start",
+        "kilnMenusAndNotices": "Show Kiln in the game's menus and notices: Turn off to hide Kiln's Mods entry, footer line and What's new window. The entry is in the main menu and the pause menu, the line at the bottom of the main menu. Your mods keep working, anything you need to act on still shows (a mod that did not start, a broken install, a crash or overlay warning), and Kiln's menu still opens with its key (Insert unless you changed it). Turn it back on here"
       }
     },
     "kilnFile": {
@@ -5887,7 +5986,23 @@
         "faultWindow": "Fault window",
         "stopTimeout": "Time a mod gets to stop",
         "testTimeout": "Time a mod test gets",
-        "crashReports": "Crash reports"
+        "crashReports": "Crash reports",
+        "developerDebugging": "Developer debugging"
+      },
+      "help": {
+        "opacity": "Opacity of Kiln's whole in-game UI, text included",
+        "overlay": "Kiln's in-game overlay: auto (Kiln decides; it steps aside on its own for NVIDIA Streamline, OptiScaler and after a start that closed while the overlay was starting), off (the same as KILN_UI_OVERLAY=0: key bindings, the Mods entry and mods' menu rows keep working; Kiln's windows, HUDs, the Mods page and the readout do not show) or on (the same as KILN_UI_OVERLAY=1: drawn anyway, next to those tools too and at every start, also after one that closed while the overlay was starting; at your own risk, it may crash at start with frame generation). Applies from the next game start",
+        "policy": "Choose what Kiln does on unverified game builds",
+        "logLevel": "kiln.log detail",
+        "clr": "Start .NET and managed mods",
+        "plugins": "Load Kiln plugins",
+        "nativePolicy": "When native mods load",
+        "faultLimit": "Faults before a mod is switched off",
+        "faultWindow": "Fault window in seconds (0 = ever)",
+        "stopTimeout": "Time a mod gets to stop",
+        "testTimeout": "Time a mod test gets",
+        "crashReports": "Write crash reports",
+        "developerDebugging": "Developer debugging: lets a mod author attach a debugger (kiln debug, VS Code) to this game or server. A debugger can pause the whole game. Leave off unless you debug mods. Applies from the next start"
       }
     },
     "tabs": {
@@ -5933,6 +6048,7 @@
     "empty": "No configs yet",
     "emptyHint": "Mods write their config and schema the first time they load.",
     "files": "Config files",
+    "openFolder": "Open config folder",
     "rawTip": "No schema snapshot: raw edit only",
     "raw": "raw",
     "schemaSub": "{version} · schema {ago}",
@@ -6299,6 +6415,8 @@
     "missingContentFirst": "Install the mods this world was saved with before you restore it: a start without them loses their things again.",
     "local": "local",
     "restored": "Restored",
+    "worldFilesOmitted": "This older backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are.",
+    "worldFilesAside": "Previous world files were kept aside as *.before-restore-* in {folder}.",
     "deleteAsk": "Delete this backup?",
     "backedUp": "Backed up",
     "backUpTitle": "Back up saves",
@@ -6684,6 +6802,7 @@
       "switchBackDetail": "This game had Kiln {from} from the beta; the release's goes with this launcher.",
       "profileNotReady": "The game did not start. Check your profile in Settings and try again. {reason}",
       "switchBackFailed": "Kiln {to} could not be installed: the game starts with Kiln {from} from the beta",
+      "halfInstalled": "The game did not start: Kiln is only partly installed. Repair Kiln, then press Play again",
       "partsAdding": "Adding Kiln's {parts} part before the game starts",
       "partsAdded": "Kiln's {parts} part added",
       "partsAddedDetail": "A mod you switched on needs it.",
@@ -6735,7 +6854,13 @@
       "sfStepMods": "running the mods",
       "sfStepVerify": "checking the prepared game data",
       "sfStepWrite": "writing the game data",
-      "sfStepSave": "saving the result"
+      "sfStepSave": "saving the result",
+      "sfPassMod": "Preparing the game's files: {mod}, {current} of {total}",
+      "sfPassCount": "Preparing the game's files: {current} of {total}",
+      "sfPassCommit": "Preparing the game's files: writing game data",
+      "sfPassPreparing": "Preparing the game's files",
+      "dataDecode": "Reading the game's data after an update: {pct} %",
+      "dataDecodeStep": "Reading the game's data after an update"
     },
     "appShell": {
       "thanksgiving": "Happy Thanksgiving",
@@ -6807,7 +6932,10 @@
       "taskPausedStarting": "Paused while the game starts",
       "taskPausedSteam": "Paused while Steam updates the game",
       "taskDone": "{count} cooked",
-      "taskDoneFailed": "{done} cooked, {failed} failed ({names})"
+      "taskDoneFailed": "{done} cooked, {failed} failed ({names})",
+      "prepNextStartCount": "Preparing mods for the next start: {done} of {total}",
+      "prepNextStart": "Preparing mods for the next start",
+      "prepNextStartDone": "Mods prepared for the next start"
     },
     "catalogInstall": {
       "findGameFirst": "Find Enshrouded on Play first.",
@@ -7003,6 +7131,9 @@
       "addonNeedsTip": "An add-on for {name}: its files go into that mod's folder, so it does nothing until {name} is on in this profile too.",
       "changed": "Changed on disk",
       "changedTip": "Its files were changed in its folder since Kiln imported them. Use the changed files to load them, with the name and info they give now.",
+      "betaBuilt": "Built with {version} beta {n}; build it again for {target}",
+      "betaBuiltNewer": "Built with {version} beta {n}, newer than this Kiln (beta {game}): update Kiln",
+      "betaBuiltTip": "Made with a test build of Kiln. The mod API can change between test builds.",
       "olderGame": "Built before the game update",
       "olderGameLikely": "Likely built before the game update",
       "olderGameTip": "Built before the current game update. It may not work until its author updates it.",
@@ -7185,6 +7316,7 @@
         "other": "{files} are gone from the launcher's folder. An antivirus may have quarantined them. Restore them from the quarantine and add an exclusion, or install the launcher again."
       }
     },
+    "runtimeHalf": "Kiln is only partly installed in this game. Install or repair it again before you play.",
     "runtimeBlocked": {
       "file": "Windows did not let Kiln write {file}.",
       "why": "An antivirus or another program may be blocking it.",
@@ -7350,6 +7482,7 @@
       "applying": "Putting Kiln {version} into the game…",
       "afterGame": "The game is running: Kiln {version} goes into the game when it closes.",
       "afterSteam": "Steam is updating the game: Kiln {version} goes in when it is done.",
+      "afterDownload": "Kiln {version} is downloading. It goes into the game when it is here.",
       "appliedLead": "It came with the launcher update to {build}."
     },
     "useMods": {
@@ -8247,7 +8380,7 @@
     },
     "privacy": {
       "title": "What is sent and kept",
-      "never": "Nothing is sent until you press a button on a screen that shows what goes.",
+      "never": "The Community page sends nothing until you press a button on a screen that shows what goes.",
       "signInTitle": "When you sign in",
       "signIn": "Kiln gets your Discord user ID, name and picture. frostdev.io keeps them while you're signed in. It never gets your email, your password, your messages, your friends or your servers.",
       "join": "If you tick Also join, frostdev.io adds you to the Kiln Discord once, right then.",
@@ -9301,7 +9434,10 @@
       "flowTitle": "Putting the pack on {server}",
       "stepPack": "Putting the pack on the server",
       "runningTitle": "The server is running",
-      "running": "It stops for the install and starts again afterwards (you are asked first)."
+      "running": "It stops for the install and starts again afterwards (you are asked first).",
+      "kilnHas": "This server has Kiln {version}.",
+      "kilnNone": "This server has no Kiln yet.",
+      "kilnUnknown": "Which Kiln this server has is not known."
     }
   },
   "editor": {
@@ -9809,6 +9945,18 @@
       "default": "Default",
       "held": "Held",
       "heldWhy": "Not available in this Kiln build: {reason}",
+      "reason": {
+        "noSetting": "no kiln.json setting: hosted, the default",
+        "noFile": "no kiln.json, or kiln.json does not parse: hosted, the default",
+        "notParsed": "kiln.json does not parse: hosted, the default",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (the older setting): installed"
+      },
+      "heldReason": {
+        "checks": "game test pending: {checks}",
+        "veto": "game test pending: the release policy (this Kiln build records no final ShroudForge 1.8.x; kiln.json \"preview\" does not lift it)",
+        "unlisted": "game test pending: the release policy (this build's gate list does not hold it on both sides; kiln.json \"preview\" does not lift it)",
+        "unreadable": "game test pending: the release policy (this build's gate list cannot be read; kiln.json \"preview\" does not lift it)"
+      },
       "set": {
         "default": "Nothing set: the default.",
         "explicit": "Chosen: {name}.",
@@ -10137,6 +10285,8 @@
       "liveNone": "No mod writes or holds a live value.",
       "liveRow": "Keys: {keys} · changes the game made: {changes}",
       "writer": "{kind} · {generation} · keys: {keys} · when removed: {removal}",
+      "writerRemoved": "mod removed, no longer in effect",
+      "writerInPlace": "in place, by its own code · {generation}",
       "once": "one-time write",
       "action": "action",
       "list": "list change",
@@ -10619,7 +10769,10 @@
         "placed": "Placeable things: {placed}.",
         "items": "Items that may have been in its chests: {items}.",
         "copied": "Kiln copied the world from before that to {folder}.",
-        "notCopied": "Kiln could not copy the world first: {why}."
+        "notCopied": "Kiln could not copy the world first: {why}.",
+        "keptTitle": "A mod is missing: what it placed stands as plain things",
+        "keptText": "This start does not have a mod whose things are placed in a world. Nothing of them is lost: they stand there as plain ones of the game, with what is in them, until the mod is back. The mod's own locks and rules do not hold meanwhile.",
+        "kept": "Kept as plain ones: {kept}."
       },
       "voxel-store": {
         "title": "World exceeds vanilla building memory",
@@ -10701,7 +10854,8 @@
       "missing-content": {
         "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
         "notCopied": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",
-        "unknown": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again."
+        "unknown": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",
+        "kept": "Install the missing mod again. If it is installed but had errors, update or repair it.\nStart through Kiln again."
       },
       "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically).",
       "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode.",
@@ -10964,7 +11118,7 @@
       "serverMods": "Removed: {names}",
       "backedUp": "They go into the launcher's backups: Undo on the server's Mods page puts them back.",
       "byHand": "Also mods someone put on the server by hand.",
-      "skillCosts": "Players whose talent trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join.",
+      "skillCosts": "Players whose skill trees rely on a removed mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead.",
       "changesCharacters": "It adds mods that change characters when players join.",
       "replaceByHand": "It replaces mods someone put on the server by hand (they go into the launcher's backups).",
       "doctorRestoreEml": "Kiln keeps {file} in Doctor's backups, restores it from {backupFile} and checks both game files against Steam again.",
@@ -11233,5 +11387,292 @@
     "sponsored": {
       "label": "Sponsored"
     }
+  },
+  "modInstall": {
+    "update": "Update {version}",
+    "newUpload": "Get the new upload",
+    "newUploadOf": "{version}, uploaded again",
+    "updateButton": "Update",
+    "updateCount": {
+      "one": "Update {count} mod",
+      "other": "Update {count} mods"
+    },
+    "updateAll": "Update all ({count})",
+    "whatsNew": "What's new",
+    "checking": "Checking…",
+    "updating": "Updating…",
+    "waiting": "Ready. It goes in when you close the game.",
+    "openPage": "Open page",
+    "checkAgain": "Check again",
+    "tryAgain": "Try again",
+    "updateKiln": "Update Kiln",
+    "updateKilnThenMod": "Update Kiln, then the mod",
+    "noKilnYet": "No Kiln that runs it is out yet.",
+    "updatesWith": "Updates with {pack}",
+    "manageMyself": "Manage it myself",
+    "letPack": "Let {pack} manage it",
+    "goBack": "Go back to {version}",
+    "staysOn": "Stays on {version}",
+    "news": {
+      "one": "{count} mod was updated.",
+      "other": "{count} mods were updated."
+    },
+    "failedTitle": "The update didn't go in",
+    "why": {
+      "notChecked": "Couldn't check {name}. Check again.",
+      "sourceMoved": "The update source of {name} has moved. It has to be confirmed first.",
+      "notNewer": "{name} has no newer version.",
+      "noChecksum": "Kiln has no way to check the download of {name}. Get it from its page.",
+      "needsNewerKiln": "{name} {version} needs a newer Kiln.",
+      "notPremium": "Nexus Mods needs Premium to download {name} here. Get it from its page.",
+      "pinned": "{name} comes from a modpack and updates with it.",
+      "stays": "You chose to stay on this version of {name}.",
+      "undone": "You went back from {name} {version}. It's still in the mod's version list.",
+      "unavailable": "{name} can't be updated here."
+    },
+    "short": {
+      "notChecked": "Couldn't check",
+      "notNewer": "No newer version",
+      "noChecksum": "Kiln can't check its download",
+      "needsNewerKiln": "Needs a newer Kiln",
+      "notPremium": "Nexus Mods needs Premium for this",
+      "pinned": "A modpack brings it",
+      "stays": "You chose to stay on this version",
+      "undone": "You went back from this version",
+      "unavailable": "It can't be updated here"
+    },
+    "ask": {
+      "unknownFit": "Kiln can't tell whether {name} {version} fits your game.",
+      "shared": "Servers and players need the same version of {name}.",
+      "dataTooBig": "{name} has more than 64 MB of data, so Kiln makes no copy of it. You can go back to the old version, but not to the old data.",
+      "together": "These update together.",
+      "running": "The game is running. The download starts now, and the update goes in when you close the game.",
+      "serverProfile": "This profile belongs to a server. The server may need the versions you have.",
+      "keepsNone": "Settings keeps no earlier version, so you can't go back.",
+      "brings": "{name} also needs {others}. Add it too?",
+      "authors": "{name} now names other authors: {candidate}. The copy you have is by {installed}.",
+      "authorsUnknown": "Kiln can't tell who made this version of {name}.",
+      "notInstalled": "This version of {name} comes from a Crucible pack you don't have.",
+      "canGoBack": "If it doesn't work, you can go back to {from}."
+    },
+    "window": {
+      "title": "Update",
+      "titleOne": "Update {name}",
+      "titleAll": "Update all",
+      "titleResult": "Updates",
+      "planning": "Looking at what would change…",
+      "working": "Downloading and checking…",
+      "nothing": "There is nothing to update.",
+      "notUpdating": "Not updating",
+      "include": "Update {name}",
+      "fits": "Fits your Kiln",
+      "size": "{size} to download",
+      "published": "Out since {date}",
+      "fromPack": "From the Crucible pack {pack}",
+      "changes": "Read what changed",
+      "unknown": {
+        "one": "Kiln can't tell whether {count} of these mods fits your game.",
+        "other": "Kiln can't tell whether {count} of these mods fit your game."
+      },
+      "unknownBack": "If one doesn't work, you can go back to the version you have now.",
+      "leaveOut": "Leave them out",
+      "notes": "What's new in {version}",
+      "background": "Keep going in the background",
+      "canceling": "Canceling…",
+      "canceled": "Canceled. Nothing was changed.",
+      "notCheckedMany": {
+        "one": "Couldn't check {count} mod. Check again.",
+        "other": "Couldn't check {count} mods. Check again."
+      },
+      "pinnedMany": {
+        "one": "{count} mod comes from a modpack and updates with it.",
+        "other": "{count} mods come from a modpack and update with it."
+      }
+    },
+    "result": {
+      "done": {
+        "one": "{count} mod updated",
+        "other": "{count} mods updated"
+      },
+      "failed": {
+        "one": "{count} not updated",
+        "other": "{count} not updated"
+      },
+      "addAndUpdate": "Add and update",
+      "notNow": "Not now",
+      "updateAnyway": "Update anyway"
+    },
+    "fail": {
+      "network": "The download broke off.",
+      "hashMismatch": "The download isn't the file its page lists, so nothing changed.",
+      "refused": "Kiln didn't install it, so nothing changed.",
+      "needsKiln": "It needs a newer Kiln.",
+      "unsupported": "Kiln can't use this file.",
+      "changed": "Your mods changed in the meantime.",
+      "gone": "The profile or the new version is gone.",
+      "disk": "Kiln couldn't write its files. Check that the disk isn't full.",
+      "canceled": "You canceled it.",
+      "unknown": "It didn't go in.",
+      "stops": "{other} would stop working, so nothing changed."
+    },
+    "wait": {
+      "prefix": "Not updated by itself: {why}",
+      "serverBound": "This profile belongs to a server.",
+      "serverElsewhere": "The server runs on another computer.",
+      "packBrings": "A modpack brings this mod.",
+      "packCopy": "It is a copy from a Crucible pack.",
+      "fromNexus": "Updates from Nexus Mods wait for you to press Update.",
+      "gameOpen": "It waits until the game is closed.",
+      "busy": "Kiln is busy with something else.",
+      "notChecked": "The last check for updates didn't finish.",
+      "sameVersion": "The same version was uploaded again.",
+      "notCompatible": "Kiln can't tell whether it fits.",
+      "otherSource": "Kiln can't tell that it comes from the same place as your copy.",
+      "otherOwner": "Another account holds its download page now.",
+      "otherAuthor": "Kiln can't tell that it is by the same authors.",
+      "bringsAnother": "It would also change another mod.",
+      "sharedWithServer": "Servers and players need the same version of it.",
+      "dataTooBig": "Its data is too big to copy.",
+      "noWayBack": "Settings keeps no earlier version to go back to.",
+      "noDate": "Its source gives no release date.",
+      "futureDate": "Its release date is in the future.",
+      "wrongClock": "Your computer's clock looks wrong.",
+      "tooNew": "It installs itself a day after it came out.",
+      "groupWaits": "It updates together with {other}, which is waiting."
+    },
+    "choice": {
+      "label": "Updates for this mod",
+      "automatic": "Automatic",
+      "ask": "Ask me",
+      "stay": "Stay on {version}",
+      "mainOff": "Automatic updates are off.",
+      "turnOn": "Turn them on"
+    },
+    "toast": {
+      "updatedOne": "{name} is now {version}",
+      "updatedMany": {
+        "one": "{count} mod updated",
+        "other": "{count} mods updated"
+      },
+      "wentBack": "{name} is back on {version}",
+      "wentBackMany": "Went back to how it was",
+      "removed": "{name} is removed again",
+      "canceled": "Canceled. Nothing changes when you close the game.",
+      "notWaiting": "It was no longer waiting.",
+      "afterClose": "Updated after you closed the game: {names}",
+      "notApplied": "{names} did not update",
+      "notAppliedAll": "The waiting updates didn't go in",
+      "atStart": "About your last update",
+      "needsAnswer": "An update needs your answer",
+      "show": "Show",
+      "found": "The list shows what you can update. Nothing was downloaded yet."
+    },
+    "undo": {
+      "title": "Go back",
+      "action": "Go back",
+      "failed": "Couldn't go back",
+      "no": "This update can't be undone any more.",
+      "backTo": "{name} goes back to {version}.",
+      "asBefore": "{name} goes back to how it was.",
+      "settingsGone": "The copy of its settings was cleaned up, so the settings stay as they are.",
+      "dataOf": "Data of {name}",
+      "keepData": "Keep today's data",
+      "oldData": "Use the data from before",
+      "alsoFor": "This also changes it for {profiles}.",
+      "noCopy": "There is no copy of its data from before, so today's data stays.",
+      "leaves": "Removed again, because the update added it: {names}"
+    },
+    "history": {
+      "open": "What changed",
+      "title": "What changed",
+      "empty": "No updates yet.",
+      "added": "{name} added",
+      "undone": "Undone"
+    },
+    "settings": {
+      "automatic": "Update mods by themselves",
+      "automaticHint": "Kiln checks once a day and updates the mods you set to Automatic in their details. A new version waits a day first.",
+      "shared": "Also mods that a server and its players need in the same version",
+      "sharedHint": "Leave this off unless you know your server accepts another version.",
+      "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
+      "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
+      "notSaved": "The choice wasn't saved",
+      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still once a day while automatic updates are on. The check itself only looks for newer versions."
+    },
+    "server": {
+      "live": "Ready. Live at the next restart.",
+      "partWaiting": "Maybe only part of this is on the server. Take it back, or restart the server and see what loads.",
+      "takeBack": "Take it back",
+      "takenBack": "Taken back. The server stays on the version it has.",
+      "backAtRestart": "Going back at the next restart: {names}",
+      "backStaged": "The server keeps running. It goes back at the next restart.",
+      "loaded": "Loaded at the last start: {names}",
+      "quiet": "Now on the server: {names}. The server doesn't say whether it loaded.",
+      "half": "Only part of the update loaded. These did not: {names}",
+      "noneLoaded": "The update did not load: {names}",
+      "says": "The server says about {name}: {why}",
+      "takeAll": "Take the whole update back",
+      "planStaged": "The server keeps running. The update goes live at its next restart.",
+      "auto": "Update this server's mods by themselves",
+      "autoHint": "Only mods set to Automatic, and never one that players need too. Kiln never restarts the server for it.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod updated by itself.",
+        "other": "{server}: {count} mods updated by themselves."
+      },
+      "autoUpdatedMany": {
+        "one": "Mods updated by themselves on {count} server.",
+        "other": "Mods updated by themselves on {count} servers."
+      },
+      "playersToo": "Players update too",
+      "settingsAsk": "The settings changed since the update. Which should the server have?",
+      "settingsKeep": "Keep today's settings",
+      "settingsBefore": "Use the settings from before",
+      "settingsKept": "Kiln keeps the other set. Worlds and saves are not touched.",
+      "settingsByHand": "The settings changed since the update. The server keeps today's. Kiln can't put the ones from before on a server on another computer. They are on this PC, in this folder:",
+      "why": {
+        "needsStop": "{name} can only change while the server is stopped. Stop it, then update.",
+        "byHand": "{name} was put on this server by hand. Update it from the server's mod list, which asks first.",
+        "asksFirst": "{name} changes something for players when they join, so it never updates by itself."
+      },
+      "short": {
+        "needsStop": "Stop the server first",
+        "byHand": "Put there by hand",
+        "asksFirst": "Asks before it changes"
+      },
+      "trouble": {
+        "silent": "The server doesn't answer. Check that it runs and that you can reach it, then try again.",
+        "tooOld": "This server's Kiln is too old to update while it runs. Stop the server, then update.",
+        "refused": "The server didn't take it: {message}",
+        "diskFull": "The server's disk is full. Free some space, then try again.",
+        "rights": "Kiln may not write the server's folder. Check who owns it, then try again.",
+        "part": "The connection broke off in the middle. Maybe only part of this update is on the server. When it answers again, take the update back, or restart the server and see what loads.",
+        "needsStop": "This can only change while the server is stopped. Stop it, then try again.",
+        "busy": "Another update of this server is going on. Try again in a moment."
+      },
+      "unknown": {
+        "one": "Kiln can't tell whether {count} of these mods fits this server.",
+        "other": "Kiln can't tell whether {count} of these mods fit this server."
+      },
+      "unknownFit": "Kiln can't tell whether {name} {version} fits this server."
+    },
+    "whereHint": "Kiln looks there for newer versions, and downloads from there when it updates the mod."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln is skipping {count} mod",
+      "other": "Kiln is skipping {count} mods"
+    },
+    "why": "Kiln tries a mod again when its files change.",
+    "crashed": "The game crashed while it was starting.",
+    "cutOff": "Its start was cut off twice: the game crashed, was closed or was ended.",
+    "label": "Mods Kiln is skipping",
+    "tryAgain": "Try again",
+    "nextStart": "{mod} starts again the next time the game starts.",
+    "gone": "{mod} is not on the skipped list any more.",
+    "keptTitle": {
+      "one": "{count} mod stops the game at its start, but a world needs it",
+      "other": "{count} mods stop the game at their start, but a world needs them"
+    },
+    "kept": "Without it, a world could lose things: {world}. Update the mod or switch it off; Kiln then copies the world first."
   }
 }

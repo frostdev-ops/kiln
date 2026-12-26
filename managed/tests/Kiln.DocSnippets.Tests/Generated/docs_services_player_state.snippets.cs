@@ -44,3 +44,23 @@ public sealed class SteepGroundJump : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_player_state_6
+{
+    using static DocSnippets.docs_services_player_state_6.Stubs;
+    internal static class Stubs
+    {
+        public static Player player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 296 "docs/kiln/services/player-state.md"
+using var stun = player.HoldActionsWith(
+    PlayerActions.All,
+    new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut });
+#line default
+        }
+    }
+}

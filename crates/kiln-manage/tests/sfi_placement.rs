@@ -999,7 +999,11 @@ fn main_routes_are_byte_for_byte_mains() {
             out.extend(legacy_run(&format!("golden-{tag}"), json, own, mode));
         }
     }
-    let text = out.join("\n") + "\n";
+    // the receipts name who wrote them: kiln-manage's own version, which the golden has from the build it was written by
+    let text = (out.join("\n") + "\n").replace(
+        concat!("\"writer\": \"kiln-manage ", env!("CARGO_PKG_VERSION"), "\""),
+        "\"writer\": \"kiln-manage 0.2.0-dev\"",
+    );
     if std::env::var("KILN_SFI_ROUTING_BLESS").as_deref() == Ok("1") {
         assert!(held, "bless the golden on a build whose gate list holds the interpreter: it has the held case");
         std::fs::create_dir_all(golden.parent().unwrap()).unwrap();

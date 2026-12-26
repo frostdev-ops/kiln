@@ -194,6 +194,16 @@ default) or `warn`. `load()` refuses an entry without `why`, with an unknown sec
 `tools/sigport/tests/test_must_port.py` (a fixture sigdb with a listed name dropped, one that does not resolve, ports
 that lose one, warn-level names in each tool, and the repository's own records).
 
+## Functions reached by one call
+
+A mod wraps one call of the game by its name (gameFunctions `calls`,
+[Wrap one call of a function](services/hooks.md#wrap-one-call-of-a-function)). A function that only one call reaches
+got no such name, because a hook or a wrapper on the whole function does the same. `tools/sigport/one_call.json` lists
+those functions for each side. A game update can add a second caller, so both tools of an update count them on the new
+exe: `sigdb_check.py` prints `ok  one-call <id>` or `FAIL  one-call <id>` (exit 1), and `port.py` puts each failure in
+`report.txt` and on stderr without marking the port incomplete. For a red line, name the old call and take the function
+off the list. Tests: `tools/sigport/tests/test_one_call.py`.
+
 ## Holds
 Since 0.2.0-dev.32.6 a build record (`sigdb/builds/<side>/<sha256>.json`) may say what Kiln keeps **off** on that exe
 although its names resolve: a half-ported write, a write that depends on a layout nobody re-measured, a read that picks
@@ -476,6 +486,11 @@ Without `--fptool` it only says whether each described symbol resolves. To write
 run the check, and copy `reads`, `stack` and `ret` from the line it prints.
 
 ### Descriptors across a port
+A descriptor of the core's (`Kiln.Sigs`) that a release has shipped is not edited when the function changed its shape:
+it stays, and the new shape gets a new symbol name ([contract, "Typed game
+functions"](modding/contract.md#6-typed-game-functions-kilnsigs)). `port.py`'s "sig needs review" line is where that
+shows.
+
 `port.py` carries every descriptor as it is (it edits patterns only, so a `sig` in a symbol's entry and a file's
 `"sigs"` and `"structs"` sections reach the patched tree unchanged) and checks each one on the new build: it takes the
 described function's fingerprint on both exes with `tools/sigport/abifp.py` (the core's pass in Python, on capstone)

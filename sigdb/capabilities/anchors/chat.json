@@ -21,6 +21,9 @@
     "native/services/chat/chat.cpp#from_receive_loop": [
       "// Is this ChatLogAdd"
     ],
+    "native/services/chat/chat.cpp#hook_add": [
+      "auto add_sub = gf::chat"
+    ],
     "native/services/chat/chat.cpp#kLineTyped": [
       "constexpr uint8_t kLineTyped"
     ],
@@ -30,8 +33,7 @@
       "g_can_players = feat",
       "cst(\"chat/player.account",
       "g_receive_ret = receive_ok",
-      "auto recv_sub = gf::",
-      "auto add_sub = gf::chat"
+      "auto recv_sub = gf::"
     ],
     "native/services/chat/chat.cpp#on_chat_log_add_before": [
       "void on_chat_log_add_before",
@@ -51,6 +53,31 @@
     ],
     "native/services/chat/chat.cpp#static_assert": [
       "static_assert(sizeof"
+    ],
+    "native/services/chat/hidden.cpp#client_line": [
+      "void client_line(AddEvent"
+    ],
+    "native/services/chat/hidden.cpp#ensure_client": [
+      "auto sub = gf::ui::commandLoop"
+    ],
+    "native/services/chat/hidden.cpp#kCommandBytes": [
+      "constexpr size_t kCommandBytes"
+    ],
+    "native/services/chat/hidden.cpp#kRosterSlots": [
+      "constexpr uint32_t kRosterSlots"
+    ],
+    "native/services/chat/hidden.cpp#on_command_loop": [
+      "// At the start of a"
+    ],
+    "native/services/chat/hidden.cpp#resolve_client": [
+      "void resolve_client()"
+    ],
+    "native/services/chat/hidden.cpp#send_command": [
+      "void send_command(uintptr_t",
+      "cmd[1] = hl::kLineType"
+    ],
+    "native/services/chat/hidden.cpp#server_line": [
+      "void server_line(AddEvent"
     ]
   }
 }

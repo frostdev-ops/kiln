@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "game_functions/routines.g.h"
@@ -30,6 +31,7 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_routines.h"
 #include "services/kiln_spawn.h"
+#include "services/kiln_time.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 #include "../combat/gate_note.h"
@@ -161,6 +163,14 @@ struct WorkerFrame {
 thread_local WorkerFrame t_worker_stack[kStackMax]{};
 thread_local uint32_t t_worker_depth = 0;
 
+struct FinishEntry {
+    void* ctx = nullptr;
+    uintptr_t caller = 0;
+    Engine::FinishFrame frame{};
+};
+thread_local FinishEntry t_finish_stack[kStackMax]{};
+thread_local uint32_t t_finish_depth = 0;
+
 void on_worker_before_cb(gf::routines::villagerWorker::BeforeEvent& ev) {
     const auto act = g_engine.on_worker_before(ev.ctx);
     if (act == Engine::WorkerAction::Skip) {
@@ -177,6 +187,7 @@ void on_worker_after_cb(gf::routines::villagerWorker::AfterEvent& ev) {
     const WorkerFrame& top = t_worker_stack[t_worker_depth - 1];
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     --t_worker_depth;
+    if (t_worker_depth == 0) t_finish_depth = 0;
     // Always restore t_auth/keep_home even if a lower-priority before subscriber cancelled the call.
     g_engine.on_worker_after(ev.ctx, true);
 }
@@ -210,17 +221,11 @@ void on_set_state_after_cb(gf::routines::setState::AfterEvent& ev) {
     if (!ev.cancelled()) g_engine.on_set_state_after(ev.ctx, ev.state, frame);
 }
 
-struct FinishEntry {
-    void* ctx = nullptr;
-    uintptr_t caller = 0;
-    Engine::FinishFrame frame{};
-};
-thread_local FinishEntry t_finish_stack[kStackMax]{};
-thread_local uint32_t t_finish_depth = 0;
-
 void on_finish_before_cb(gf::routines::finishState::BeforeEvent& ev) {
-    const auto frame = g_engine.on_finish_state_before(ev.ctx);
-    if (frame.watch && t_finish_depth < kStackMax) {
+    // Also for a call somebody canceled already: its after runs too, and must find its own entry, not an outer call's.
+    if (t_finish_depth >= kStackMax) return;
+    const auto frame = g_engine.on_finish_state_before(ev.ctx, ev.condition);
+    if (frame.watch) {
         t_finish_stack[t_finish_depth++] = FinishEntry{ev.ctx, ev.caller(), frame};
     }
 }
@@ -231,7 +236,7 @@ void on_finish_after_cb(gf::routines::finishState::AfterEvent& ev) {
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     const Engine::FinishFrame frame = top.frame;
     --t_finish_depth;
-    if (!ev.cancelled()) g_engine.on_finish_state_after(ev.ctx, ev.condition, frame);
+    g_engine.on_finish_state_after(ev.ctx, ev.condition, frame, !ev.cancelled() && !ev.unwinding());
 }
 
 void on_sleep_override_cb(gf::routines::sleepCheck::OverrideEvent& ev) {
@@ -249,7 +254,7 @@ thread_local CmdEntry t_cmd_stack[kStackMax]{};
 thread_local uint32_t t_cmd_depth = 0;
 
 void on_commands_before_cb(gf::routines::processCommands::BeforeEvent& ev) {
-    const bool outer = g_engine.on_commands_before();
+    const bool outer = g_engine.on_commands_before(ev.ctx);
     if (t_cmd_depth < kStackMax) {
         t_cmd_stack[t_cmd_depth++] = CmdEntry{ev.ctx, ev.caller(), outer};
     }
@@ -261,7 +266,7 @@ void on_commands_after_cb(gf::routines::processCommands::AfterEvent& ev) {
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     const bool outer = top.outer;
     --t_cmd_depth;
-    g_engine.on_commands_after(outer);
+    g_engine.on_commands_after(ev.ctx, outer);
 }
 
 void on_adopt_after_cb(gf::routines::baseAdoption::AfterEvent& ev) {
@@ -406,11 +411,18 @@ bool check_layout(std::string* why) {
 constexpr uint32_t kSavedSize = 48;
 uint32_t h_saved = 0;
 std::string g_keep_off = "kiln.routines has not started";
+std::string g_rest_off = g_keep_off;  // since 1.0: routines.rest_worker, below
 uint64_t g_mismatches_seen = 0;
 
-void report_keep_home(uint32_t reason, const std::string& why) {
+void report_flag(const char* feature, uint32_t reason, const std::string& why) {
     if (!g_caps || !g_caps->report) return;
-    g_caps->report(g_owner, ks(KILN_ROUTINES_KEEP_HOME_FEATURE), KILN_CAP_UNAVAILABLE, reason, KilnStr{why.data(), why.size()});
+    g_caps->report(g_owner, ks(feature), KILN_CAP_UNAVAILABLE, reason, KilnStr{why.data(), why.size()});
+}
+void report_keep_home(uint32_t reason, const std::string& why) { report_flag(KILN_ROUTINES_KEEP_HOME_FEATURE, reason, why); }
+
+// The flags the book takes: each feature that is off leaves out its own.
+void take_hold_flags() {
+    g_book.set_hold_flags(kHoldFlags & ~(g_keep_off.empty() ? 0u : kKeepHomeFlags) & ~(g_rest_off.empty() ? 0u : kRestFlags));
 }
 
 // Whether the flag can serve on this build; `reason` for the row when it cannot and the core has no row of its own.
@@ -453,7 +465,8 @@ void ensure_keep_link() {
     }
     g_keep_off = "the hook on routines.baseAdoption did not install";
     g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
-    g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    take_hold_flags();
+    g_book.set_travel(false);
     RT_W("%s: routines.keep_home is off", g_keep_off.c_str());
     report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
 }
@@ -466,9 +479,128 @@ void watch_keep_home() {
     g_mismatches_seen = n;
     g_keep_off = "the worker's context does not point at the villager's ActiveNpcStateSaved";
     g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
-    g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    take_hold_flags();
+    g_book.set_travel(false);
     RT_W("%s: routines.keep_home is off, the game may move a held villager's home", g_keep_off.c_str());
     report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
+}
+
+// ------------------------------------------------------------ since 1.0: resting the worker (routines.rest_worker) ----
+
+// KILN_ROUTINES_HOLD_REST_WORKER rests on its own sigdb feature: the list of NpcCommandEvents in the worker's context, as
+// ProcessCommands walks it (S 0x1f6dd0, C 0x45c8a0). A build where it does not resolve or fit turns off only this flag.
+
+// The value of an enum's name in the game's reflection; -1: not there.
+int64_t enum_value(const KilnTypesApi* t, const char* type_name, const char* name) {
+    const KilnType* type = t->type_by_name(ks(type_name));
+    KilnTypeInfo ti{};
+    ti.size = sizeof ti;
+    if (!type || t->type_info(type, &ti) != KILN_OK) return -1;
+    for (uint32_t i = 0; i < ti.field_count; ++i) {
+        KilnStr have{};
+        int64_t value = 0;
+        if (t->type_enum(type, i, &have, &value) == KILN_OK && sv(have) == name) return value;
+    }
+    return -1;
+}
+
+// While a brain drives a villager the game does not call his worker, and nothing else in the game reads the commands sent to
+// him: this program does, on one of the game's job threads, and Post takes what it read (Book::hear).
+uint32_t h_common = 0, h_steering = 0;
+KilnHandle g_commands_program = 0;
+const KilnStr kCommandEvent[] = {{"NpcCommandEvent", 15}};
+std::atomic<bool> g_listening{false};  // somebody's worker may be away in this step
+std::atomic<int32_t> g_unheard{KILN_OK};  // why kiln.world gave no events
+std::mutex g_sent_mu;
+std::vector<Command> g_sent;  // this step's; g_sent_mu
+
+void KILN_CALL command_read(const void* data, uint32_t size, void*) {
+    if (!data || size != commands::kSize) return;
+    Command c;
+    std::memcpy(c.data(), data, size);
+    std::lock_guard lock(g_sent_mu);
+    g_sent.push_back(c);
+}
+
+void KILN_CALL commands_each(KilnProgramCtx* ctx, uint64_t*, KilnEntity, void*) {
+    if (!g_listening.load(std::memory_order_acquire)) return;
+    if (const KilnResult rc = W->program_events(ctx, kCommandEvent[0], &command_read, nullptr); rc != KILN_OK) g_unheard.store(rc);
+}
+
+std::vector<Command> take_sent() {
+    std::lock_guard lock(g_sent_mu);
+    return std::exchange(g_sent, {});
+}
+
+bool listen_commands(std::string* why) {
+    if (W->header.size < offsetof(KilnWorldApi, program_events) + sizeof(W->program_events) || !W->register_program || !W->program_info ||
+        !W->program_events)
+        return *why = "kiln.world has no program events to read a driven villager's commands from", false;
+    KilnProgramDesc d{};
+    d.size = sizeof d;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    d.name = ks("kiln_routines_commands");
+    d.each = &commands_each;
+    d.events_in = KilnNames{kCommandEvent, 1, 0};
+    if (W->register_program(g_owner, &d, &g_commands_program) == KILN_OK) return true;
+    g_commands_program = 0;
+    return *why = "kiln.world refused the program that reads a driven villager's commands", false;
+}
+
+// Tick thread, while somebody rests: without the program a command to a driven villager would be lost, so then no worker rests.
+void watch_commands() {
+    if (!g_rest_off.empty()) return;
+    KilnWorldProgramInfo info{};
+    info.size = sizeof info;
+    const bool stopped = W->program_info(g_commands_program, &info) != KILN_OK || info.state == KILN_PROGRAM_REFUSED ||
+                         info.state == KILN_PROGRAM_FAULTED || info.state == KILN_PROGRAM_SKIPPED;
+    if (!stopped && g_unheard.load() == KILN_OK) return;
+    g_rest_off = stopped ? "the program that reads a driven villager's commands does not run in this world"
+                         : "kiln.world cannot read a driven villager's commands on this game build";
+    take_hold_flags();
+    RT_W("%s: routines.rest_worker is off, no brain drives a villager without a combat body", g_rest_off.c_str());
+    report_flag(KILN_ROUTINES_REST_WORKER_FEATURE, KILN_CAP_REASON_FAULTED, g_rest_off);
+}
+
+bool decide_rest_worker(std::string* why, uint32_t* reason) {
+    const KilnStr feature = ks(KILN_ROUTINES_REST_WORKER_FEATURE);
+    *reason = 0;  // the core's own row (policy or sigdb) says why
+    if (kiln_caps_held(g_caps, feature)) return *why = "held until its game test", false;
+    if (!g_api->feature || !g_api->feature(feature)) return *why = "the villager's commands are not found in the worker's context on this game build", false;
+    *reason = KILN_CAP_REASON_FAULTED;
+    Layout l{};
+    if (!constant("routines/ctx.commands", &l.ctx_commands) || !constant("routines/commands.first", &l.commands_first) ||
+        !constant("routines/commands.blocks", &l.commands_blocks) || !constant("routines/commands.count", &l.commands_count))
+        return *why = "routines/ctx.commands or a commands.* offset is not resolved", false;
+    const Layout& have = g_engine.layout;
+    if (!l.ctx_commands || l.ctx_commands % 8 || l.commands_blocks % 8 || l.commands_count % 4 || l.commands_first % 2 ||
+        l.commands_first > commands::kFieldMost || l.commands_blocks > commands::kFieldMost || l.commands_count > commands::kFieldMost)
+        return *why = "the command list's fields are not where a list has them", false;
+    for (uint32_t other : {have.ctx_dynamic, have.ctx_common, have.ctx_template, have.ctx_time})
+        if (l.ctx_commands == other) return *why = "the command list and another record of the worker's context resolved to one offset", false;
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
+    uint32_t size = 0;
+    uint64_t offset = 0;
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field || !types->type_enum ||
+        !type_field(types, "keen::ecs::NpcCommandEvent", "npcId", &size, &offset) || size != commands::kSize || offset != commands::kNpcId)
+        return *why = "keen::ecs::NpcCommandEvent is not 72 bytes with npcId at 12", false;
+    for (const char* talk : {"IsTurning", "IsGreeting", "IsPlayingSequence"}) {
+        const int64_t bit = enum_value(types, "keen::ecs::NpcInteractionState", talk);
+        if (bit < 0 || bit > 7) return *why = std::string("keen::ecs::NpcInteractionState has no ") + talk, false;
+        l.talking = static_cast<uint8_t>(l.talking | 1u << bit);
+    }
+    // a villager his brain drives has no worker call to read these through: the server world's own components
+    h_common = W->component_hash(ks("NpcCommon"));
+    h_steering = W->component_hash(ks("SteeringAgent"));
+    if (!h_common || !h_steering) return *why = "kiln.world does not name NpcCommon or SteeringAgent", false;
+    if (!listen_commands(why)) return false;
+    Layout& out = g_engine.layout;
+    out.commands_first = l.commands_first;
+    out.commands_blocks = l.commands_blocks;
+    out.commands_count = l.commands_count;
+    out.talking = l.talking;
+    out.ctx_commands = l.ctx_commands;
+    return true;
 }
 
 // ------------------------------------------------------------------------------------- the world, read in Pre ----
@@ -551,6 +683,109 @@ uintptr_t saved_of(uint32_t npc_id) {
 }
 const Resolver g_saved_of = &saved_of;
 
+// Since 1.0: a villager who rests, from his components (state.h, Stance). The worker's program (npc_active_behavior) writes
+// SteeringAgent, so the game calls it only for who has one, and kiln.creature_control takes it from who it drives. The talk
+// bits are npc_behavior's, which runs without one.
+bool look_at(uint32_t npc_id, Stance& out) {
+    const uintptr_t dynamic = where(npc_id);
+    if (!dynamic) return false;
+    const KilnEntity e = g_entity.find(npc_id)->second;
+    const Layout& l = g_engine.layout;
+    uint32_t size = 0;
+    uint8_t state = 0, flags = 0;
+    const auto* common = static_cast<const uint8_t*>(W->component(e, h_common, &size));
+    if (!common || size != kCommonSize || !seh_read(common + l.common_flags, &flags, sizeof flags) ||
+        !seh_read(reinterpret_cast<const uint8_t*>(dynamic) + l.dyn_state, &state, sizeof state)) return false;
+    out.body = e;
+    if (W->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(W->entity_open) && W->entity_open) {
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        if (W->entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, e, &ref) == KILN_OK) out.body |= uint64_t{ref.generation} << 32;
+    }
+    out.called = W->component(e, h_steering, &size) != nullptr;
+    out.idle = state == native::Idle;
+    out.talking = (flags & l.talking) != 0;
+    return true;
+}
+
+// ------------------------------------------------------- since 1.0: travel, where the server has a villager ----
+
+// By name from the game's reflection at start: TeleportCount.counter (the engine's teleport program counts each teleport,
+// a byte that wraps) and ActiveNpcStateSaved.spawnPosition (his home). Without the counter travel is off: an arrival could
+// come from a teleport. Without the home a teleport is never called his way home.
+const KilnQueriesApi* g_queries = nullptr;
+const KilnTimeApi* g_time = nullptr;
+uint32_t h_teleports = 0;
+uint64_t g_teleports_at = 0;
+uint32_t g_teleports_size = 0;  // the component's size in the game's reflection
+std::string g_travel_off = "kiln.routines has not started";
+std::atomic<bool> g_travel_ready{false};  // g_travel_off is empty, for travel_flags on any thread
+
+bool decide_travel(std::string* why) {
+    if (!g_keep_off.empty()) return *why = g_keep_off, false;
+    if (W->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(W->entity_open) || !W->position ||
+        !W->entity_open || !W->capabilities)
+        return *why = "kiln.world position or entity generation is missing", false;
+    g_time = static_cast<const KilnTimeApi*>(g_api->service(ks(KILN_TIME_SERVICE), 1));
+    if (!g_time || g_time->header.size < offsetof(KilnTimeApi, get) + sizeof(g_time->get) || !g_time->get)
+        return *why = "kiln.time cannot confirm the current window", false;
+    g_queries = static_cast<const KilnQueriesApi*>(g_api->service(ks(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
+    if (!g_queries || g_queries->header.size < offsetof(KilnQueriesApi, ray_voxels_by) + sizeof(g_queries->ray_voxels_by) ||
+        !g_queries->ray_voxels_by || !g_api->feature(ks("queries.voxel_ray")) || kiln_caps_held(g_caps, ks("queries.voxel_ray")))
+        return *why = "kiln.queries cannot check the surface at arrival", false;
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field) return *why = "kiln.types is not here", false;
+    uint32_t size = 0;
+    uint64_t offset = 0;
+    if (!type_field(types, "keen::ecs::TeleportCount", "counter", &size, &offset) || offset + sizeof(uint8_t) > size)
+        return *why = "keen::ecs::TeleportCount.counter is not in the game's reflection", false;
+    h_teleports = W->component_hash(ks("TeleportCount"));
+    if (!h_teleports) return *why = "kiln.world does not name TeleportCount", false;
+    g_teleports_at = offset;
+    g_teleports_size = size;
+    return true;
+}
+
+// entity_info also succeeds when it read only the template. Require a real transform.
+bool locate(uint32_t npc_id, Fix& out) {
+    if (!g_travel_ready.load() || !g_keep_off.empty() || !where(npc_id)) return false;
+    auto it = g_entity.find(npc_id);
+    KilnVec3 position{};
+    if (it == g_entity.end() || W->position(it->second, &position) != KILN_OK) return false;
+    out.entity = it->second;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (W->entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, out.entity, &ref) != KILN_OK || !ref.session) return false;
+    out.generation = ref.generation;
+    out.session = ref.session;
+    KilnTimeState clock{};
+    clock.size = sizeof clock;
+    if (g_time->get(&clock) != KILN_OK || !(clock.hours >= 0 && clock.hours <= 24)) return false;
+    out.minute = static_cast<int32_t>(clock.hours * 60) % kMinutesPerDay;
+    out.pos[0] = static_cast<float>(position.x);
+    out.pos[1] = static_cast<float>(position.y);
+    out.pos[2] = static_cast<float>(position.z);
+    for (float v : out.pos) if (!std::isfinite(v)) return false;
+    out.surface = [](KilnOwner owner, const float* from, const float* to) {
+        return ray_available(g_caps) ? surface_between(g_queries, owner, from, to) : Surface::Unknown;
+    };
+    uint32_t size = 0;
+    const auto* count = static_cast<const uint8_t*>(W->component(it->second, h_teleports, &size));
+    uint8_t counter = 0;
+    if (!count || size != g_teleports_size || !seh_read(count + g_teleports_at, &counter, sizeof counter)) return false;
+    out.teleports = counter;
+    const auto saved = saved_of(npc_id);
+    if (!saved || !seh_read(reinterpret_cast<const void*>(saved), out.home, sizeof out.home)) return false;
+    out.has_home = out.home[0] != 0 || out.home[1] != 0 || out.home[2] != 0;
+    return true;
+}
+const Locator g_locate = &locate;
+// The managed service tick may run before this step's roster scan. Check uniqueness again at dispatch.
+const Locator g_dispatch = [](uint32_t npc, Fix& out) {
+    scan(g_scanned);
+    return locate(npc, out);
+};
+
 // ------------------------------------------------------------------------------------------------ the events ----
 
 struct Subscriber {
@@ -589,15 +824,48 @@ void deliver() {
 
 // ------------------------------------------------------------------------------------------------- the steps ----
 
+// Service subscriptions precede Kiln.Host. As in kiln.gameplay, subscribe from the first Pre
+// so that the second callback runs after the host has sampled followed entities and reservations.
+// Keep the original queue cutoff. A place from the preceding step cannot prove arrival.
+KilnHandle g_late_pre = 0;
+bool g_pending_publish = false;
+uint32_t KILN_CALL travel_flags();
+
+void KILN_CALL publish_step(const KilnTickInfo* tick, void*) {
+    if (!g_pending_publish) return;
+    g_pending_publish = false;
+    if (!g_off.empty()) return;
+    // A host callback can spawn another actor with the same roster id or lose the ray.
+    // Neither the early roster nor the previous step's place can certify this arrival.
+    const bool travel = g_book.travelling() && travel_flags();
+    if (travel) scan(tick->step);
+    g_book.publish(tick->step, travel ? &g_locate : nullptr);
+    if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_off.empty() || !W) return;
-    if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && g_engine.empty()) return;  // nobody uses routines: nothing to do
+    const bool late = g_late_pre != 0;
+    if (!late && g_travel_ready.load() &&
+        g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &publish_step, nullptr, &g_late_pre) != KILN_OK) {
+        g_travel_off = "could not subscribe after the server's target updates";
+        g_travel_ready.store(false);
+        g_book.set_travel(false);
+        RT_W("travel (goTo and job tasks) is off: %s", g_travel_off.c_str());
+    }
+    // nobody uses routines: nothing to do
+    if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && !g_book.attending() && g_engine.empty()) return;
+    if (g_book.attending()) watch_commands();
     // Look for villagers again when one that has a plan was not found (at most once a second), and now and then anyway:
     // a second entity with the NpcId of an assigned villager shows only in a scan.
-    if (!g_scanned || (g_missing && tick->step - g_scanned >= 25) || tick->step - g_scanned >= 250) scan(tick->step);
+    // A second live actor with the same roster id must not get a travel decision or count as a worker.
+    if (!g_scanned || g_book.queued() || g_book.travelling() || (g_missing && tick->step - g_scanned >= 25) ||
+        tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
-    g_book.pre(tick->step, &where, &g_saved_of);
-    if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
+    const bool travelling = g_book.commit(&where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
+    if (!g_listening.exchange(g_book.attending(), std::memory_order_acq_rel)) take_sent();  // a job of the last world's end may have left some
+    g_pending_publish = true;
+    if (!late || !travelling) publish_step(tick, nullptr);
 }
 
 // The hooks' counters in kiln.log: at a world's stop, and while the world runs when CounterLog (engine.h) says a line is
@@ -607,19 +875,25 @@ void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
-         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu",
+         "held decisions %llu, held awake %llu, skipped workers %llu, rested workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu, "
+         "walks %llu, walks aimed again %llu, walks given up %llu, rested without a call %llu, commands kept %llu, handed over %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
-         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load(),
-         (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load());
+         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.rested_workers.load(),
+         (unsigned long long)s.got_up.load(),
+         (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load(),
+         (unsigned long long)s.walks.load(), (unsigned long long)s.reaims.load(), (unsigned long long)s.walks_dropped.load(),
+         (unsigned long long)s.away_steps.load(), (unsigned long long)s.kept_commands.load(), (unsigned long long)s.handed_commands.load());
 }
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     if (tick && g_counter_log.due(tick->step, g_engine.stats)) log_counters("running");
     watch_keep_home();
-    g_book.post();
+    g_book.post(take_sent());
+    for (const uint32_t npc : g_book.take_overrun())
+        RT_W("villager 0x%08x: more than %u commands were sent to him while a brain drove him: the oldest are dropped", npc, Kept::kMost);
     deliver();
     if (const uint64_t lost = g_book.dropped_task_events()) {
         static uint64_t told = 0;
@@ -631,6 +905,9 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
     if (counters_total(g_engine.stats)) log_counters("world stops");
+    g_pending_publish = false;
+    g_listening.store(false, std::memory_order_release);
+    take_sent();
     g_book.stop();
     deliver();
     g_entity.clear();
@@ -655,11 +932,19 @@ void gate_noted(KilnOwner owner, const char* action, uint32_t npc_id, KilnResult
                        rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, rc == KILN_OK ? "" : "gate:refused: kiln.routines refused it");
 }
 
+// kiln.world qualifies its ECS reader at its own ready callback, potentially after ours.
+uint32_t KILN_CALL travel_flags() {
+    return g_serving.load() && g_travel_ready.load() && (g_book.hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) &&
+           ray_available(g_caps) && (W->capabilities() & KILN_WORLD_CAP_ECS_READ) ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
+}
+
 // What a change needs before it is queued: the tick thread, the capability, a world, and the links.
 KilnResult ready() {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!g_off.empty() || !world_runs()) return KILN_ERR_UNAVAILABLE;
-    return ensure_links() ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!ensure_links()) return KILN_ERR_UNAVAILABLE;
+    g_book.set_travel(travel_flags() != 0);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL assign(KilnOwner owner, uint32_t npc_id, KilnStr plan_json, KilnRoutineDone done, void* user, uint64_t* ticket) {
@@ -694,7 +979,7 @@ KilnResult KILN_CALL inspect(uint32_t npc_id, char* json, size_t cap, size_t* ou
     *out_len = 0;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     std::string text;
-    if (!g_book.inspect(npc_id, text)) return KILN_ERR_NOT_FOUND;
+    if (!g_book.inspect(npc_id, text, &g_dispatch)) return KILN_ERR_NOT_FOUND;
     *out_len = text.size();
     if (text.size() > cap) return KILN_ERR_BUFFER_TOO_SMALL;
     std::memcpy(json, text.data(), text.size());
@@ -766,9 +1051,33 @@ KilnResult KILN_CALL unsubscribe_events(KilnHandle handle) {
     return std::erase_if(g_subs, [&](const Subscriber& s) { return s.handle == handle; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+// since 1.0
+KilnResult KILN_CALL worker_rests(uint32_t npc_id) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    return npc_id ? g_book.worker_rests(npc_id) : KILN_ERR_INVALID_ARGUMENT;
+}
+
+// since 1.0: travel and jobs
+KilnResult travel_ready() {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!travel_flags() || !world_runs()) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL set_place(KilnOwner owner, uint32_t npc_id, KilnStr name, const KilnRoutinePlace* place) {
+    if (KilnResult rc = travel_ready(); rc != KILN_OK) return rc;
+    if (!name.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    return g_book.set_place(owner, npc_id, std::string_view(name.ptr, name.len), place);
+}
+
+KilnResult KILN_CALL settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why) {
+    if (KilnResult rc = travel_ready(); rc != KILN_OK) return rc;
+    return g_book.settle_job(owner, npc_id, invocation, why);
+}
+
 const KilnRoutinesApi kTable = {{sizeof(KilnRoutinesApi), KILN_ROUTINES_VERSION}, &assign, &remove, &resume, &inspect, &revoke_owner,
                                 &subscribe_events, &unsubscribe_events, &restore, &set_revision_floor, &claim_mod, &hold, &release,
-                                &hold_flags};
+                                &hold_flags, &set_place, &settle_job, &travel_flags, &worker_rests};
 
 // --------------------------------------------------------------------------------------------------- start ----
 
@@ -818,15 +1127,31 @@ void KILN_CALL on_ready(void*) {
         return;
     }
     h_dynamic = W->component_hash(ks("DynamicActiveNpcState"));
+    // since 1.0: resting the worker, or only that off
+    uint32_t rest_reason = 0;
+    if (decide_rest_worker(&g_rest_off, &rest_reason)) {
+        g_rest_off.clear();
+        g_book.set_looker(&look_at);
+    } else {
+        if (rest_reason) report_flag(KILN_ROUTINES_REST_WORKER_FEATURE, rest_reason, g_rest_off);
+        RT_I("resting a villager's worker (KILN_ROUTINES_HOLD_REST_WORKER) is off: %s", g_rest_off.c_str());
+    }
     // since 0.2.0-dev.32.3: keeping the home, or only that off
     uint32_t keep_reason = 0;
     if (decide_keep_home(&g_keep_off, &keep_reason)) {
         g_keep_off.clear();
-        g_book.set_hold_flags(kHoldFlags);
     } else {
-        g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
         if (keep_reason) report_keep_home(keep_reason, g_keep_off);
         RT_I("keeping a held villager's home is off: %s", g_keep_off.c_str());
+    }
+    take_hold_flags();
+    // since 1.0: travel, or only that off
+    if (decide_travel(&g_travel_off)) {
+        g_travel_off.clear();
+        g_travel_ready.store(true);
+    } else {
+        g_book.set_travel(false);
+        RT_I("travel (goTo and job tasks) is off: %s", g_travel_off.c_str());
     }
     g_engine.game = Game{&next_worker,       &next_decide,     &next_set_state,   &next_finish_state, &game_set_decision,
                          &game_set_state,    &game_finish_state, &game_sleep_check, &next_sleep_check,  &game_mark_written, &next_commands, &next_adopt};

@@ -33,13 +33,15 @@ internal static partial class Compiler
         CheckVfx(ctx, v);
         var mod = ctx.Mod.Id;
         var guid = BlockIds.Derive(mod, "vfx", v.Was ?? name);
-        VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's five for it (WithVfxParameters, VfxCarried)
+        VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's six for it (WithVfxParameters, VfxCarried)
         var definition = VfxDefinition(v);
-        var (seconds, loops) = VfxTiming.Of(v);
+        var (length, loops) = VfxTiming.Length(v);
+        // the relay sends a running effect with decals to players who come later (VfxRelay.Resend)
+        VfxRelay.NoteDecals(guid, v.Decals is { Count: > 0 } ? loops ? new(VfxRelay.LoopKillSeconds) : length : null);
         low.Json["vfx"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
         low.Json["loops"] = loops;
-        if (!loops) low.Json["seconds"] = Math.Round(seconds, 3);
+        if (!loops) low.Json["seconds"] = Math.Round(length.At(1), 3);
 
         var handle = new VfxBlockHandle(mod, name, guid, v, VfxBlockStatus.NotHere);
         // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
@@ -249,10 +251,11 @@ internal static partial class Compiler
             if (c != null && (t!.Length is not (3 or 6) || !t.All(char.IsAsciiHexDigit))) Fail(field, $"\"{c}\" is not a colour: #rrggbb");
         }
         var particles = v.Particles ?? [];
-        if (particles.Count == 0 && v.Light == null) Fail("particles", "nothing to draw: give it particles or a light");
-        var entries = particles.Count * 2 + (v.Light != null ? 1 : 0);
-        if (entries > EntrySlots) Fail("particles", $"{entries} particle entries (two for each block, one for a light): the game has room for {EntrySlots} in one effect and stops itself on more");
-        if (entries > 55) ctx.Warn("particles", $"{entries} particle entries (two for each block, one for a light), more than the largest effect of the game has (55): not tried in the game");
+        var decals = v.Decals ?? [];
+        if (particles.Count == 0 && v.Light == null && decals.Count == 0) Fail("particles", "nothing to draw: give it particles, a light or decals");
+        var entries = particles.Count * 2 + (v.Light != null ? 1 : 0) + decals.Count;
+        if (entries > EntrySlots) Fail("particles", $"{entries} particle entries (two for each block, one for a light, one for a decal): the game has room for {EntrySlots} in one effect and stops itself on more");
+        if (entries > 55) ctx.Warn("particles", $"{entries} particle entries (two for each block, one for a light, one for a decal), more than the largest effect of the game has (55): not tried in the game");
         if (v.CullDistance is { } cull)
         {
             if (!float.IsFinite(cull.Min) || !float.IsFinite(cull.Max) || cull.Min <= 0 || cull.Max <= 0 || cull.Min > cull.Max) Fail("cullDistance", "must be above 0, near before far");
@@ -263,6 +266,10 @@ internal static partial class Compiler
         {
             var p = particles[i];
             var at = $"particles[{i}]";
+            // The native builder resolves a sprite's material within the same mod, even when
+            // the material is in a later file. A rendererless server has no builder to ask.
+            if (p.Material is { Name: { Length: > 0 } name } && BlockJson.IsTransparentMaterial(ctx.Mod, name))
+                Fail($"{at}.material", $"\"{name}\" is a transparent surface: it has no texture or light for a particle to take. Give the particle its own texture and color");
             if ((p.Burst ?? 0) == 0 && (p.Rate ?? 0) <= 0) Fail(at, "spawns nothing: give it a burst or a rate");
             Between($"{at}.burst", p.Burst, 0, int.MaxValue);
             if (p.Burst > 65535)
@@ -350,6 +357,69 @@ internal static partial class Compiler
             // Packed into 8 bits of KL_FLAGS: round((1 - fog) * 255).
             Between("light.fog", light.Fog, 0, 1);
         }
+        for (var i = 0; i < decals.Count; i++) CheckDecal(ctx, $"decals[{i}]", decals[i], Fail, Between, Colour);
+    }
+
+    // A decal's rules (cook/define.cpp parse_decal, the same words).
+    private static void CheckDecal(BlockContext ctx, string at, DecalBlock? d, Action<string, string> fail, Action<string, double?, double, double> between, Action<string, string?> colour)
+    {
+        if (d == null) { fail(at, "expected a decal, got null"); return; }
+        void Warn(string field, string text) =>
+            SoftLimits.WarnOnce($"Blocks.Vfx.{ctx.Mod.Id}.{field}",
+                () => $"blocks: {ctx.Mod.Id}: {ctx.Block}.{field}: {text}",
+                scope: ctx.Mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+        void Image(string field, VfxTexture? image)
+        {
+            if (image is not { } t) return;
+            var file = t.File ?? "";
+            if (file.Length == 0 || file[0] is '/' or '\\' || file.Contains(':') || file.Contains('\0') || file.Split(['/', '\\']).Contains("..", StringComparer.Ordinal))
+                fail($"{at}.{field}", "must be relative, inside the mod's folder");
+            else if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                fail($"{at}.{field}", $"\"{file}\" is not a PNG in your mod");
+        }
+        void Metres(string field, float? x)
+        {
+            if (x is not { } n) return;
+            if (!float.IsFinite(n) || n <= 0) fail($"{at}.{field}", "must be above 0");
+            else if (n > VfxHuge) Warn(field, $"{n:G} exceeds the tested 1000000 m range (the GPU decal shader clamps half-extents at 16000 m); using as asked");
+        }
+        void SoftSeconds(string field, float? x)
+        {
+            if (x is not { } n) return;
+            if (!float.IsFinite(n) || n < 0) fail($"{at}.{field}", $"{n} is less than 0");
+            else if (n > 86400f) Warn(field, $"{n:G} s exceeds the tested 86400 s range; using as asked");
+        }
+        void Finite(string field, float x)
+        {
+            if (!float.IsFinite(x)) fail($"{at}.{field}", "numbers must be finite");
+            else if (MathF.Abs(x) > VfxHuge) Warn(field, $"{x:G} is outside the tested -1000000..1000000 range; using as asked");
+        }
+        if (d.Texture == null) fail($"{at}.texture", "a decal needs an image: a PNG with alpha in your mod");
+        Image("texture", d.Texture);
+        Image("normal", d.Normal);
+        colour($"{at}.color", d.Color);
+        Metres("size", d.Size);
+        Metres("length", d.Length);
+        Metres("depth", d.Depth);
+        between($"{at}.alpha", d.Alpha, 0, 1);
+        SoftSeconds("lifetime", d.Lifetime);
+        SoftSeconds("fadeIn", d.FadeIn);
+        SoftSeconds("fadeOut", d.FadeOut);
+        between($"{at}.roughness", d.Roughness, 0, 1);
+        between($"{at}.metallic", d.Metallic, 0, 1);
+        between($"{at}.maxSlope", d.MaxSlope, 0, 180);
+        if (d.MaxSlope is { } slope && float.IsFinite(slope) && slope is >= 0 and < 5)
+            Warn("maxSlope", $"{slope:G} degrees is below the tested 5..180 range (the decal fades out on nearly every surface); using as asked");
+        between($"{at}.flattenGrass", d.FlattenGrass, 0, 1);
+        if (d.Rotation is { } turn)
+        {
+            Finite("rotation", turn.Min);
+            Finite("rotation", turn.Max);
+            if (turn.Min > turn.Max) fail($"{at}.rotation", "min is above max");
+        }
+        if (d.Offset is { } offset) { Finite("offset", offset.X); Finite("offset", offset.Y); Finite("offset", offset.Z); }
+        if (d.Surfaces is { } surfaces && (surfaces == 0 || (surfaces & ~DecalSurfaces.All) != 0))
+            fail($"{at}.surfaces", "name at least one surface, and only the ones DecalSurfaces has");
     }
 
     private const float VfxHuge = 1e6f;

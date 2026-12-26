@@ -18,10 +18,49 @@ SIZE(KilnMarkerIcon, 304);
 SIZE(KilnMarkerChange, 192);
 SIZE(KilnMarkerVisibility, 208);
 SIZE(KilnMarkerCatalogChange, 280);
-SIZE(KilnMarkersApi, 160);
-SIZE(KilnMarkerSpecEx, 128);
+SIZE(KilnMarkersApi, 216);  // 160 before 1.0; 184 reads; 216 compass strip controls (kiln#427)
+SIZE(KilnMarkerSpecEx, 136);
+AT(KilnMarkerSpecEx, scale, 124);
+AT(KilnMarkerSpecEx, map_scale, 128);  // a 128-byte producer stays valid
 AT(KilnMarkersApi, set_local_ex, 144);
 AT(KilnMarkersApi, send_ex, 152);
+// since 1.0: the reads, appended after send_ex; their record
+AT(KilnMarkersApi, get_local, 160);
+AT(KilnMarkersApi, list_client, 168);
+AT(KilnMarkersApi, list_sent, 176);
+// since 1.0 (kiln#427): compass strip scale and limit
+AT(KilnMarkersApi, set_compass_scale, 184);
+AT(KilnMarkersApi, get_compass_scale, 192);
+AT(KilnMarkersApi, set_compass_limit, 200);
+AT(KilnMarkersApi, get_compass_limit, 208);
+SIZE(KilnMarkerCompassLimit, 24);
+AT(KilnMarkerCompassLimit, flags, 4);
+AT(KilnMarkerCompassLimit, max_count, 8);
+AT(KilnMarkerCompassLimit, max_distance, 12);
+AT(KilnMarkerCompassLimit, keep_priority_at_least, 16);
+AT(KilnMarkerCompassLimit, reserved, 20);
+SIZE(KilnMarkerRecord, 400);
+AT(KilnMarkerRecord, source, 4);
+AT(KilnMarkerRecord, flags, 12);
+AT(KilnMarkerRecord, owner, 16);
+AT(KilnMarkerRecord, publisher_generation, 24);
+AT(KilnMarkerRecord, follow, 32);
+AT(KilnMarkerRecord, follow_entity, 40);
+AT(KilnMarkerRecord, surfaces, 44);
+AT(KilnMarkerRecord, position, 48);
+AT(KilnMarkerRecord, height, 72);
+AT(KilnMarkerRecord, icon_type, 80);
+AT(KilnMarkerRecord, priority, 88);
+AT(KilnMarkerRecord, text_style, 96);
+AT(KilnMarkerRecord, appearance, 104);
+AT(KilnMarkerRecord, image, 112);
+AT(KilnMarkerRecord, shape, 120);
+AT(KilnMarkerRecord, scale, 124);
+AT(KilnMarkerRecord, ns, 128);
+AT(KilnMarkerRecord, key, 193);
+AT(KilnMarkerRecord, text, 258);
+AT(KilnMarkerRecord, pad, 387);  // explicit: a later field goes at 392 or above
+AT(KilnMarkerRecord, map_scale, 392);
 SIZE(KilnMarkerPeer, 48);
 SIZE(KilnMarkerEnvelope, 40);
 SIZE(KilnMarkersBridgeApi, 48);
@@ -69,6 +108,6 @@ AT(KilnMarkerEnvelope, length, 32);
 AT(KilnMarkersBridgeApi, pump, 40);
 
 int main() {
-    std::puts("PASS kiln_markers.h: 11 struct and table sizes (v1 prefixes preserved), 41 field offsets (64-bit host)");
+    std::puts("PASS kiln_markers.h: 13 struct and table sizes (v1 prefixes preserved), 65 field offsets (64-bit host)");
     return 0;
 }

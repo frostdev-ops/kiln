@@ -1,44 +1,5 @@
 # Abilities (Kiln.Abilities): part 3 of 3
 
-## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
-- `ImpactRef()`
-- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
-- `ImpactId { get; init; } -> uint` — The game's id of the instance.
-- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
-- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
-- `Self { get; init; } -> EntityId` — The entity the program runs on.
-
-## ImpactReleasedEvent `0.2.56` — Kiln put an instance on the game's end list for a mod: a track's clean-up (`ImpactReleasedEvent.Track` is that tracker) or a mod's `Impacts.Release`...
-- `Instance { get; } -> ImpactInstanceInfo` — The instance when Kiln ended it.
-- `Step { get; } -> ulong` — The step it was ended in.
-- `Track { get; } -> ImpactTracker?` — The tracker whose clean-up ended it; null for a `Impacts.Release`.
-
-## ImpactReleaseResult `0.2.56` — What `Impacts.Release` did.
-enum: Released, AlreadyEnding, Owned, EntityAlive, NotSetUp, NotFound
-
-## ImpactSignalEvent — A program called kiln.Signal(value, tag): Kiln's bridge from Impact programs to mods (fire and forget; posted in the next Pre).
-- `AsEntity { get; } -> EntityId` — `ImpactSignalEvent.Value` as an entity id (its first 4 bytes).
-- `AsFloat { get; } -> float` — `ImpactSignalEvent.Value` as a float (its first 4 bytes); 0 when it is shorter.
-- `AsInt { get; } -> int` — `ImpactSignalEvent.Value` as an int: its first 4 bytes, or a 1-byte value as that byte; 0 otherwise.
-- `Impact { get; } -> ImpactRef` — The instance whose program signalled.
-- `Site { get; } -> uint` — The call-site id of the signal in the program.
-- `Step { get; } -> ulong` — The step the program signalled in.
-- `Tag { get; } -> uint` — The tag the program passed (the second argument of `kiln.Signal`).
-- `Value { get; } -> byte[]` — The bytes of the value argument: a variable's bytes, or the raw 32-bit value.
-- `ValueTypeHash { get; } -> uint` — The value variable's type hash (0 = a raw u32).
-
-## ImpactSpawnEvent — spawnEntity ran (args: 0 the spawned entity (when connected), 5 template, 6 transform).
-- `Position { get; } -> WorldPosition` — Position of the transform argument (32.32 fixed point in the engine).
-- `Spawned { get; } -> EntityId` — The spawned entity (argument 0); none when it is not connected.
-- `Template { get; } -> Guid` — The template's GUID (argument 5); empty when it is not connected.
-- `TemplateName { get; } -> string?` — The template's name; null when there is no template or Kiln does not know it.
-
-## ImpactStartedEvent — An Impact instance was created and the game copied its config values in (observe only; one step later).
-- `Impact { get; } -> ImpactRef` — The instance that was created.
-- `Instance { get; } -> ImpactInstance` — The live instance, to read or write its variables while it exists.
-- `Step { get; } -> ulong` — The step the instance was created in.
-- `TemplateName { get; } -> string?` — The entity's template name (looked up now; null when the entity is gone).
-
 ## ImpactStartingEvent — Before an instance's first run (Forge-style "per cast" tweak): the instance exists with the game's config values and has not run yet; handlers change its variables...
 - `Cancel() -> void` `0.2.33` — Cancels the instance before its first run (the entity is destroyed), told to the Gate as this mod's write of...
 - `GetFloat(string key) -> float?` — A 4-byte variable read as a float (`key` as for `ImpactInstance.Find`); null when the program has no such variable.
@@ -255,7 +216,10 @@ enum: None, NotMapped, NotApplicable
 - `PreviewValue()`
 - `PreviewValue(double? Value, string Unit, PreviewGap Gap, string? Why)`
 - `Gap { get; init; } -> PreviewGap` — None, or why there is no number.
+- `HasBounds { get; } -> bool` `1.0.0` — True when `PreviewValue.Min` or `PreviewValue.Max` carries a proven bound.
 - `Known { get; } -> bool` — True when `PreviewValue.Value` is a number.
+- `Max { get; init; } -> double?` `1.0.0` — Exact proven upper bound when `PreviewValue.Value` is a gap (for example, at most `floor(lifetime / timer) + 1` hits...
+- `Min { get; init; } -> double?` `1.0.0` — Exact proven lower bound when `PreviewValue.Value` is a gap (for example, at least 1 hit in a bounded zone or at...
 - `Unit { get; init; } -> string` — What it counts (`damage points per hit`, `probability (0-1)`, `s`, ...).
 - `Value { get; init; } -> double?` — The number; null when `Gap` says why not.
 - `Why { get; init; } -> string?` — The reason in words; null when there is a number.
@@ -274,6 +238,17 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `PaysUsageCost { get; } -> bool` — True when a PayUsageCost event of the sequence consumes its cost item (the item used up, as a repair kit is), as...
 - `Sequence { get; } -> Guid` — The sequence (its ActorSequenceResource GUID).
 - `WhenStarted(Action paid) -> void` — Runs `paid` once the sequence has started (`SequencePlayResult.Started`), and never when it does not play: a later...
+
+## SequenceDroppedEvent `1.0.0` — A sequence triggered through `Abilities.PlaySequence` or `Abilities.TryPlaySequence` was dropped by the game one or a few simulation steps later...
+- `Actor { get; } -> EntityId` — The actor whose sequence was dropped.
+- `DisplayName { get; } -> string` — The sequence's readable name, or its GUID/id; never null or empty.
+- `Involves(EntityId entity) -> bool` — Whether this event is about `entity`.
+- `Reason { get; } -> string` — Why the game dropped the sequence.
+- `Sequence { get; } -> Guid` — The sequence GUID passed to the play call (empty if unknown).
+- `SequenceId { get; } -> uint` — FNV-1a of the ActorSequenceResource GUID.
+- `Step { get; } -> ulong` — Server step in which the drop was observed.
+- `StepsWaited { get; } -> int` — Simulation steps waited before the drop was observed.
+- `TriggerTime { get; } -> long` — The trigger's ECS time in nanoseconds.
 
 ## SequenceEndedEvent — An actor's sequence ended (replaced by none or by another sequence).
 - `Actor { get; } -> EntityId` — The actor whose sequence ended.
@@ -296,8 +271,23 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `UsedItem { get; init; } -> SequenceItem?` `0.2.61` — The item the sequence plays with, from the actor's own inventory (a bow, a staff): the trigger context's used item...
 - `UsedItemPaysCost { get; init; } -> bool` `0.2.61` — The used item is the trigger context's cost item too, as the game's hand use makes it: the sequence's PayUsageCost...
 
+## SequencePlayRecord `1.0.0` — What happened to the latest sequence played on an actor through `Abilities.PlaySequence` or `Abilities.TryPlaySequence` (`Abilities.LastSequencePlay`).
+- `SequencePlayRecord(EntityId Actor, Guid Sequence, uint SequenceId, long TriggerTime, SequencePlayStatus Status, string Reason, int StepsWaited, ulong Step)`
+- `Actor { get; init; } -> EntityId` — The actor the sequence was played on.
+- `DisplayName { get; } -> string` — The sequence's readable name, or its GUID/id; never null or empty.
+- `Reason { get; init; } -> string` — Why the game dropped the sequence (empty unless `SequencePlayStatus.Dropped`).
+- `Sequence { get; init; } -> Guid` — The sequence GUID passed to the call (empty when unknown).
+- `SequenceId { get; init; } -> uint` — FNV-1a of the ActorSequenceResource GUID.
+- `Status { get; init; } -> SequencePlayStatus` — Whether the sequence is still pending, started, or was dropped by the game.
+- `Step { get; init; } -> ulong` — Server step when the outcome was recorded.
+- `StepsWaited { get; init; } -> int` — Simulation steps waited until the outcome was decided.
+- `TriggerTime { get; init; } -> long` — The trigger's ECS time in nanoseconds.
+
 ## SequencePlayResult `0.2.61` — What `Abilities.TryPlaySequence` did.
-enum: Started, NotPlayed, Refused, NotOwnSlot, EmptySlot, OtherItem, AmmunitionNotOwnSlot, AmmunitionEmptySlot, AmmunitionOtherItem, Dead, Busy, ServerOnly, CostRefused
+enum: Started, NotPlayed, Refused, NotOwnSlot, EmptySlot, OtherItem, AmmunitionNotOwnSlot, AmmunitionEmptySlot, AmmunitionOtherItem, Dead, Busy, ServerOnly, CostRefused, RequirementsNotMet `1.0.0`
+
+## SequencePlayStatus `1.0.0` — Where a sequence started through `Abilities.PlaySequence` or `Abilities.TryPlaySequence` stands.
+enum: Pending, Started, Dropped
 
 ## SequenceStartedEvent — An actor started an action sequence (attack, spell cast, ability, hit reaction ...): its `Actor.sequenceRuntimeId` changed.
 - `Actor { get; } -> EntityId` — The actor that started the sequence.
@@ -330,6 +320,19 @@ enum: Started, NotPlayed, Refused, NotOwnSlot, EmptySlot, OtherItem, AmmunitionN
 
 ## SpecialAbilityWorld `0.2.56` — Where the game's focus update ran.
 enum: Server, Prediction
+
+## SpellAppliedEffect `1.0.0` — An effect a spell's hit puts on, listed apart from the hit's damage (kiln#166: periodic damage and debuffs are reported separately).
+- `SpellAppliedEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, SpellAppliedEffectKind Kind, PreviewValue Duration, PreviewValue TickInterval, PreviewValue DamagePerTick)`
+- `DamagePerTick { get; init; } -> PreviewValue` — For periodic damage, the damage of one tick.
+- `DisplayName { get; init; } -> string` — Its name for players, never null or empty.
+- `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `DisplayName` comes from.
+- `Duration { get; init; } -> PreviewValue` — How long it lasts, in s (the hit's own duration, else the effect's default).
+- `Id { get; init; } -> string` — Kiln's id of the effect (`game:buff_<id in hex>`, the buffs registry's).
+- `Kind { get; init; } -> SpellAppliedEffectKind` — Periodic damage, a debuff or a buff on the caster.
+- `TickInterval { get; init; } -> PreviewValue` — For periodic damage, the time between two ticks, in s.
+
+## SpellAppliedEffectKind `1.0.0` — What kind of effect a spell's hit puts on (kiln#166).
+enum: Periodic, Debuff, Buff
 
 ## SpellCastEvent `0.2.56` — A spell is released (`SpellEvents.OnCast`): one release event of the spell's sequence fires, before anything is spawned.
 - `Aim { get; } -> PlayerAim?` — Where the caster looked at the start of this step (players; null when unknown).
@@ -394,15 +397,23 @@ enum: Server, Prediction
 ## SpellCombatPreview `0.2.34` — What `CombatPreview.PreviewSpell` found: the numbers Kiln has mapped, each with its unit, and the others as gaps with their reason; the inputs it took into account...
 - `SpellCombatPreview(SpellPreviewStatus Status, string? Reason, EntityId Actor, ulong ContextRevision, ItemInstanceRef Staff, string StaffDisplayName, DisplayNameSource StaffDisplayNameSource, int StaffLevel, int StaffPower, ItemId Spell, string SpellDisplayName, DisplayNameSource SpellDisplayNameSource, int SpellLevel, int SpellPower, IReadOnlyList<SpellDamagePart> HitDamage, PreviewValue BaseHitDamage, PreviewValue CritProbability, PreviewValue CritFactor, PreviewValue CritDamage, PreviewValue ExpectedDamagePerCycle, PreviewValue CastInterval, IReadOnlyList<PreviewEffect> Effects)`
 - `Actor { get; init; } -> EntityId` — The caster.
+- `Applied { get; init; } -> IReadOnlyList<SpellAppliedEffect>` `1.0.0` — The effects the spell's hit puts on (periodic damage, debuffs, buffs on the caster), listed apart from the hit (a copy).
 - `BaseHitDamage { get; init; } -> PreviewValue` — Their sum, damage points per hit, before the caster's attributes, critical hits and the target.
 - `CastInterval { get; init; } -> PreviewValue` — The time from one legal cast start to the next.
+- `ChargeTime { get; init; } -> PreviewValue` `1.0.0` — How long the cast charges, in s: the larger of the staff's and the spell's charge time, times the caster's...
 - `ContextRevision { get; init; } -> ulong` — The context's current revision (also on a refusal: ask again with it).
 - `CritDamage { get; init; } -> PreviewValue` — The damage of a critical hit on the neutral target (for a hit with a random factor, at its lowest...
+- `CritDamageMax { get; init; } -> PreviewValue` `1.0.0` — The critical hit at the highest random factor; the same as `SpellCombatPreview.CritDamage` for a hit without one.
 - `CritFactor { get; init; } -> PreviewValue` — The game's raw critical factor (CritDamageMod): a critical hit adds (factor - 1) times the hit's base damage, so it...
 - `CritProbability { get; init; } -> PreviewValue` — The chance of a critical hit (0-1): the sum the game compares its roll against (the caster's critical chance plus...
+- `DamagePerSecond { get; init; } -> PreviewValue` `1.0.0` — The damage per second: for a channelled spell while it channels, for another spell...
 - `Effects { get; init; } -> IReadOnlyList<PreviewEffect>` — The inputs (a copy).
 - `ExpectedDamagePerCycle { get; init; } -> PreviewValue` — The expected damage of one cast on one target: `SpellCombatPreview.HitsPerCast` hits, critical hits weighted by...
+- `FireTime { get; init; } -> PreviewValue` `1.0.0` — How long the cast fires, in s: the larger of the staff's and the spell's fire time, times the caster's...
+- `Hit { get; init; } -> PreviewValue` `1.0.0` — The damage of one hit without a critical hit on the neutral target, by the game's hit formula: the hit's damage...
 - `HitDamage { get; init; } -> IReadOnlyList<SpellDamagePart>` — The hit's damage per kind (a copy).
+- `HitMax { get; init; } -> PreviewValue` `1.0.0` — The hit at the highest random factor; the same as `SpellCombatPreview.Hit` for a hit without one.
+- `HitsPerCast { get; init; } -> PreviewValue` `1.0.0` — How many direct hits one cast lands on one target: 1 for a projectile, or the explosion it ends in, whose damage...
 - `Ok { get; } -> bool` — True for `SpellPreviewStatus.Ok`.
 - `Reason { get; init; } -> string?` — Why, for anything but Ok (it starts with the status: `StaleContext: ...`).
 - `Spell { get; init; } -> ItemId` — The spell item.
@@ -483,7 +494,7 @@ enum: Hit, Heal, Buff, Landed
 - `Ran { get; init; } -> bool` — The game's effect ran (false when a handler cancelled it).
 
 ## SpellPreviewStatus `0.2.34` — How a `CombatPreview.PreviewSpell` ended.
-enum: Ok, StaleContext, StaleStaff, NotOwned, NotAStaff, NotASpell, NotAPlayer
+enum: Ok, StaleContext, StaleStaff, NotOwned, NotAStaff, NotASpell, NotAPlayer, StaleSpell `1.0.0`
 
 ## SpellReleaseKind `0.2.56` — How a spell's release spawns what it delivers (`SpellCastEvent.Kind`).
 enum: Projectile, Entity, Impact
@@ -566,3 +577,9 @@ enum: None, KilnZone, GamePermission, NotLoaded, Budget, Failed, Unsupported `0.
 - `static readonly TntT3 -> TerrainStrength` — A third-tier bomb (TNT T3): 3000, 2500, 2000, 1500, 50.
 - `static readonly TntT4 -> TerrainStrength` — A fourth-tier bomb (TNT T4): 3000, 2500, 2000, 1500, 75.
 - `VeryHard { get; init; } -> int` — Damage to very hard material (granite, iron, gold).
+
+## TriggerTargetNames `1.0.0` — Display names for `TriggerTargets`.
+- `static DisplayName(this TriggerTargets targets) -> string` — The target filter's name for players, in English, never null or empty.
+
+## TriggerTargets `1.0.0` — Which targets a hit or kill trigger runs on (since 1.0).
+enum: All, Creatures, Objects

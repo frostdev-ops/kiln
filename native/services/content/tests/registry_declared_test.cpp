@@ -301,6 +301,21 @@ static void stage_composes_and_reports() {
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text - 1) == KILN_ERR_BUFFER_TOO_SMALL &&
               h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text) == KILN_OK && out.size() == list_text,
           "a list: one byte short is refused, its length exactly is read");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].item", &out) == KILN_OK && out == R"("game:wood")",
+          "declared indexed struct leaf: inputs[0].item");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].count", &out) == KILN_OK && out == "2",
+          "declared indexed struct leaf: inputs[0].count");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0]", &out) == KILN_OK && json::parse(out)["count"] == 2,
+          "declared indexed whole element: inputs[0]");
+    out.clear();
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[9].item", &out) == KILN_ERR_UNAVAILABLE &&
+              out.find("no element 9") != std::string::npos,
+          ("declared out-of-range index reports UNAVAILABLE with element count: " + out).c_str());
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].item[0]", &out) == KILN_ERR_INVALID_ARGUMENT,
+          "declared nested list index rejected");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[-1].item", &out) == KILN_ERR_INVALID_ARGUMENT &&
+              h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[*].item", &out) == KILN_ERR_INVALID_ARGUMENT,
+          "declared malformed/wildcard index rejected");
     CHECK(h.read(2, "busy-hands:workshops", "faster-saws:kiln-saw", "slots", &out, 0) == KILN_ERR_BUFFER_TOO_SMALL, "a default value measured too");
 
     // a live change of the second mod after the stage, then its revert
@@ -573,6 +588,98 @@ static void kiln_compiled_in() {
     CHECK(h.change(1, "tools", ir, &handle, &report) == KILN_OK && handle && json::parse(report)["accepted"] == 1, report.c_str());
     CHECK(h.read(2, "kiln:playerRules", "server:diggers", "digRadius", &out) == KILN_OK && out == "3.0", "refused 3 x 2 keeps the pack value");
     CHECK(h.read(2, "kiln:playerRules", "server:diggers", "decayRadius", &out) == KILN_OK && out == "3.0", "live decayRadius 1.5 x 2");
+
+    // since 1.0 (schema 0.1.6): the flight's look by the registry's enum names (PlayerRulesRegistry.Give writes FlightPose's
+    // lowerCamel name; a name matches in any case and is kept as declared), its vertical speeds 0 or more with no upper limit
+    // (PlayerRules.Problems)
+    // (each refusal names the field's own rule, so a schema without the field, which refuses it as unknown, fails here)
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightPose", "sideways"}}}}, &why) &&
+              why.find("flightPose") != std::string::npos && why.find("\"sideways\" is not one of superman, hover, none, levitate") != std::string::npos,
+          ("flightPose takes one of the registry's names: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSpeed", -1.0}}}}, &why) &&
+              why.find("flightVerticalSpeed") != std::string::npos && why.find("is outside") != std::string::npos,
+          ("flightVerticalSpeed below 0 is refused: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSprintFactor", "fast"}}}}, &why) &&
+              why.find("flightVerticalSprintFactor") != std::string::npos && why.find("a number is expected") != std::string::npos,
+          ("the sprint factor is a number: " + why).c_str());
+    auto fliers = presets;
+    fliers["server:fliers"] = {{"flightPose", "Levitate"}, {"flightVerticalSpeed", 3.0},
+                               {"flightVerticalSprintFactor", std::numeric_limits<double>::max()}};
+    CHECK(h.provide("kiln:playerRules", "kiln", true, fliers, &why), why.c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightPose", &out) == KILN_OK && out == "\"levitate\"", ("flightPose by its declared name: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightVerticalSpeed", &out) == KILN_OK && out == "3.0", ("flightVerticalSpeed as given: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightVerticalSprintFactor", &out) == KILN_OK &&
+              json::parse(out).get<double>() == std::numeric_limits<double>::max(),
+          ("flightVerticalSprintFactor has no upper limit: " + out).c_str());
+}
+
+// since 1.0 (schema 0.1.6): characterFlight and characterFlightTakeoff by the registry's lowerCamel names (the C# enums',
+// CharacterFlightMode and CharacterFlightTakeoff), freeCrafting a switch. Each refusal names the field's own rule, so a schema
+// without the field (which refuses it as unknown) fails here. A data pack sets all six 0.1.6 fields of one preset at once.
+static void kiln_player_rules_016() {
+    Schema schema = generated_schema();
+    Host h;
+    for (const auto& [name, text] : kKilnDeclared) {
+        std::vector<std::string> errs;
+        h.declare_text(text, "kiln", std::string("kiln:schema/registry/kiln/") + name + ".json", 0, true, schema, &errs);
+    }
+    h.merge_into(&schema);
+    std::string why, out;
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"characterFlight", "sideways"}}}}, &why) &&
+              why.find("characterFlight: \"sideways\" is not one of off, unlimited, buildingArea") != std::string::npos,
+          ("characterFlight takes one of the registry's names: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"characterFlight", 1}}}}, &why) &&
+              why.find("characterFlight: one of the names is expected") != std::string::npos,
+          ("characterFlight is a name, not a number: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"characterFlightTakeoff", "hover"}}}}, &why) &&
+              why.find("characterFlightTakeoff: \"hover\" is not one of jump, flightKey") != std::string::npos,
+          ("characterFlightTakeoff takes one of the registry's names: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"freeCrafting", 1}}}}, &why) &&
+              why.find("freeCrafting: true or false is expected") != std::string::npos,
+          ("freeCrafting is a switch: " + why).c_str());
+
+    // every name the binder writes (PlayerRulesRegistry.Give: the C# name in lowerCamel) is accepted and reads back as given
+    for (const char* mode : {"off", "unlimited", "buildingArea"})
+        for (const char* takeoff : {"jump", "flightKey"}) {
+            const json entries = {{"server:fliers", {{"characterFlight", mode}, {"characterFlightTakeoff", takeoff}, {"freeCrafting", false}}}};
+            CHECK(h.provide("kiln:playerRules", "kiln", true, entries, &why), why.c_str());
+            CHECK(h.read(0, "kiln:playerRules", "server:fliers", "characterFlight", &out) == KILN_OK && out == json(mode).dump(),
+                  ("characterFlight reads back: " + out).c_str());
+            CHECK(h.read(0, "kiln:playerRules", "server:fliers", "characterFlightTakeoff", &out) == KILN_OK && out == json(takeoff).dump(),
+                  ("characterFlightTakeoff reads back: " + out).c_str());
+            CHECK(h.read(0, "kiln:playerRules", "server:fliers", "freeCrafting", &out) == KILN_OK && out == "false",
+                  ("freeCrafting reads back: " + out).c_str());
+        }
+
+    // a pack that sets all six fields 0.1.6 adds, over a preset that names only some of them; a name in any case is kept as declared
+    BaseModel base;
+    h.base_into(&base);
+    ModInput m;
+    m.id = "flight-pack";
+    std::vector<Refusal> refused;
+    std::string err;
+    const auto section = json::parse(R"({"alter": [
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "characterFlight", "op": "Unlimited"},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "characterFlightTakeoff", "op": {"set": "flightKey"}},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "freeCrafting", "op": true},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "flightPose", "op": "hover"},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "flightVerticalSpeed", "op": {"mul": 0.5}},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "flightVerticalSprintFactor", "op": 1}]})");
+    const bool parsed = lower_section(section, m.id, "1.0.0", "content/flight.json", schema, &m.batches, &refused, &err);
+    for (const Refusal& x : refused) std::printf("  refused: %s\n", x.reason.c_str());
+    CHECK(parsed && refused.empty(), ("a pack's edits of kiln:playerRules' 0.1.6 fields: " + err).c_str());
+    h.take(compose(schema, base, {}, {m}), {m});
+    const json fliers = {{"server:fliers", {{"characterFlight", "off"}, {"freeCrafting", false}, {"flightVerticalSpeed", 3.0}}}};
+    CHECK(h.provide("kiln:playerRules", "kiln", true, fliers, &why), why.c_str());
+    const std::pair<const char*, const char*> want[] = {
+        {"characterFlight", "\"unlimited\""}, {"characterFlightTakeoff", "\"flightKey\""}, {"freeCrafting", "true"},
+        {"flightPose", "\"hover\""}, {"flightVerticalSpeed", "1.5"}, {"flightVerticalSprintFactor", "1.0"}};
+    for (const auto& [field, value] : want)
+        CHECK(h.read(2, "kiln:playerRules", "server:fliers", field, &out) == KILN_OK && out == value,
+              (std::string("the pack's ") + field + ": " + out + " (want " + value + ")").c_str());
+    // the preset's own values stay below the pack's
+    CHECK(h.read(0, "kiln:playerRules", "server:fliers", "characterFlight", &out) == KILN_OK && out == "\"off\"",
+          ("the preset's characterFlight below the pack: " + out).c_str());
 }
 
 // kiln.registry.declared's C table over a Host: owners bound to mods, Kiln's own owners, callbacks, copies out.
@@ -869,10 +976,11 @@ static void review_refusals_per_mod() {
 // ==== end R5
 
 // ==== review R6
-// review-gate-g13 R6: live changes are bounded (as kiln.registry.live bounds its changes): an owner holds at most 256 (revert
-// one first), every recompose composes them all.
+// review-gate-g13 R6 + warn-not-refuse: live changes past 256 per owner warn once and continue (64 MiB total IR stays refused).
 static void review_live_bounds() {
     Host h;
+    std::vector<std::string> warnings;
+    h.set_warn([&](const std::string& w) { warnings.push_back(w); });
     std::vector<std::string> errs;
     CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared");
     h.take(Result{}, {});
@@ -883,13 +991,117 @@ static void review_live_bounds() {
         std::string rep;
         ok += h.change(42, "faster-saws", ir, &hd, &rep) == KILN_OK && hd;
     }
-    CHECK(ok == 256, "256 live changes of one owner");
-    uint64_t hd = 0;
-    std::string rep;
-    const int rc = h.change(42, "faster-saws", ir, &hd, &rep);
-    CHECK(rc == KILN_ERR_INVALID_ARGUMENT && hd == 0 && rep.find("256") != std::string::npos, ("the 257th is refused, report: " + rep.substr(0, 200)).c_str());
-    CHECK(h.change(43, "other-mod", R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "slots", "op": 3}]})", &hd, &rep) == KILN_OK,
+    CHECK(ok == 256 && warnings.empty(), "256 live changes of one owner without warning");
+    uint64_t hd257 = 0, hd258 = 0;
+    std::string rep257, rep258;
+    const int rc257 = h.change(42, "faster-saws", ir, &hd257, &rep257);
+    CHECK(rc257 == KILN_OK && hd257 != 0 && rep257.find("256") != std::string::npos && rep257.find("\"warnings\"") != std::string::npos,
+          ("the 257th warns and succeeds, report: " + rep257.substr(0, 240)).c_str());
+    const int rc258 = h.change(42, "faster-saws", ir, &hd258, &rep258);
+    CHECK(rc258 == KILN_OK && hd258 != 0 && warnings.size() == 1, "the 258th succeeds and warns only once per owner");
+    CHECK(h.change(43, "other-mod", R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": 4}]})", &hd257, &rep257) == KILN_OK,
           "another owner's change is taken");
+    // 64 MiB total IR stays refused (Class 3 OOM guard)
+    const std::string pad(15u << 20, ' ');
+    const std::string big = R"({"ir": 1, "mod": "other-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": 5}]})" + pad;
+    int big_ok = 0;
+    for (int i = 0; i < 4; ++i) {
+        uint64_t bh = 0;
+        std::string br;
+        if (h.change(43, "other-mod", big, &bh, &br) == KILN_OK && bh) ++big_ok;
+    }
+    uint64_t over_h = 0;
+    std::string over_rep;
+    const int over_rc = h.change(43, "other-mod", big, &over_h, &over_rep);
+    CHECK(big_ok == 4 && over_rc == KILN_ERR_INVALID_ARGUMENT && over_h == 0 && over_rep.find("64 MiB") != std::string::npos,
+          ("total live IR past 64 MiB stays refused: " + over_rep.substr(0, 200)).c_str());
+}
+
+static void soft_limits_warn_instead_of_refusing() {
+    // 1. doc > 4096 B and field doc > 4096 B warn and succeed; game words still refuse
+    {
+        json doc = json::parse(kWorkshops);
+        doc["doc"] = std::string(5000, 'd');
+        doc["fields"]["speed"]["doc"] = std::string(4500, 'f');
+        Declaration d;
+        std::vector<std::string> errs;
+        CHECK(parse(doc, "busy-hands", "registries/workshops.json", false, builtin(), &d, &errs) && errs.empty(), "long docs parse");
+        CHECK(any_has(d.warnings, "4096") && d.warnings.size() == 2, "both long docs warn");
+        doc["doc"] = std::string(4500, 'd') + " keen::BadType";
+        errs.clear();
+        Declaration bad;
+        CHECK(!parse(doc, "busy-hands", "registries/workshops.json", false, builtin(), &bad, &errs) && any_has(errs, "names the game's"),
+              "game words inside long doc stay refused");
+    }
+    // 2. > 512 fields warn and succeed
+    {
+        json doc = json::parse(kWorkshops);
+        for (int i = 0; i < 515; ++i)
+            doc["fields"]["f" + std::to_string(i)] = {{"type", "int"}, {"min", 0}, {"max", 10}, {"ops", "number"}, {"default", 1}};
+        Declaration d;
+        std::vector<std::string> errs;
+        CHECK(parse(doc, "busy-hands", "registries/workshops.json", false, builtin(), &d, &errs) && errs.empty(), "> 512 fields parse");
+        CHECK(d.spec.fields.size() > 512 && any_has(d.warnings, "512"), "> 512 fields warn");
+    }
+    // 3. maxItems > 4096 warns and allows composed lists > 4096 via appends, while fixedLength > 4096 and single 4097-item literals stay refused
+    {
+        json doc = json::parse(R"({"registrySchema":1,"registry":"busy-hands:lists","declaredBy":"busy-hands","version":"0.1.0",
+            "doc":"Long lists.","applies":"now","fields":{
+            "tags":{"type":"list","ops":"list","maxItems":8192,"of":{"type":"int","min":0,"max":10000}}},
+            "entries":{"busy-hands:one":{"tags":[]}}})");
+        Host h;
+        std::vector<std::string> errs;
+        CHECK(h.declare(doc, "busy-hands", "registries/lists.json", 0, false, builtin(), &errs) && errs.empty(), "maxItems 8192 declares");
+        auto found = h.find("busy-hands:lists");
+        CHECK(found && found->spec.field("tags") && found->spec.field("tags")->max_items == 8192 && any_has(found->warnings, "4096"),
+              "maxItems 8192 kept and warned");
+        Schema s = builtin();
+        h.merge_into(&s);
+        BaseModel base;
+        h.base_into(&base);
+        json arr3000 = json::array();
+        for (int i = 0; i < 3000; ++i) arr3000.push_back(i);
+        json batch_j = {{"ir", 1}, {"mod", "adder"}, {"stage", "alter"}, {"edits", {
+            {{"registry", "busy-hands:lists"}, {"select", {{"id", "busy-hands:one"}}}, {"field", "tags"}, {"list", {{"append", arr3000}}}},
+            {{"registry", "busy-hands:lists"}, {"select", {{"id", "busy-hands:one"}}}, {"field", "tags"}, {"list", {{"append", arr3000}}}}
+        }}};
+        Batch b;
+        std::vector<Refusal> refused;
+        std::string err;
+        CHECK(parse_batch(batch_j.dump(), s, &b, &refused, &err) && refused.empty(), ("two 3000-item appends parse: " + err).c_str());
+        ModInput m;
+        m.id = "adder", m.batches.push_back(b);
+        const Result r = compose(s, base, {}, {m});
+        h.take(r, {m});
+        std::string out;
+        CHECK(h.read(2, "busy-hands:lists", "busy-hands:one", "tags", &out) == KILN_OK && json::parse(out).size() == 6000,
+              "composed list grew to 6000 under maxItems 8192");
+        // fixedLength > 4096 stays refused
+        json bad_fixed = json::parse(R"({"registrySchema":1,"registry":"busy-hands:fixed","declaredBy":"busy-hands","version":"0.1.0",
+            "doc":"Fixed.","applies":"now","fields":{"a":{"type":"list","ops":"indexed","fixedLength":4097,"of":{"type":"int","min":0,"max":1}}}})");
+        errs.clear();
+        Declaration df;
+        CHECK(!parse(bad_fixed, "busy-hands", "registries/fixed.json", false, builtin(), &df, &errs) && any_has(errs, "fixedLength"),
+              "fixedLength > 4096 stays refused");
+    }
+    // 4. > 256 declared registries warns once per mod and admits all
+    {
+        Host h;
+        std::vector<std::string> warnings;
+        h.set_warn([&](const std::string& w) { warnings.push_back(w); });
+        int ok = 0;
+        for (int i = 0; i < 258; ++i) {
+            const std::string name = "busy-hands:reg" + std::to_string(i);
+            json doc = {{"registrySchema", 1}, {"registry", name}, {"declaredBy", "busy-hands"}, {"version", "0.1.0"},
+                        {"doc", "Many."}, {"applies", "now"},
+                        {"fields", {{"v", {{"type", "int"}, {"min", 0}, {"max", 10}, {"ops", "number"}, {"default", 1}}}}}};
+            std::vector<std::string> errs;
+            if (h.declare(doc, "busy-hands", "registries/reg" + std::to_string(i) + ".json", 0, false, builtin(), &errs)) ++ok;
+        }
+        CHECK(ok == 258 && h.declared("busy-hands:reg256") && h.declared("busy-hands:reg257"), "all 258 declared registries admitted");
+        CHECK(warnings.size() == 1 && warnings[0].find("256") != std::string::npos && warnings[0].find("2000") != std::string::npos,
+              "over-256 declared registries warns once per mod and notes report row cap");
+    }
 }
 // ==== end R6
 
@@ -1231,12 +1443,14 @@ int main(int argc, char** argv) {
     recompose_cost();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
     kiln_compiled_in();
+    kiln_player_rules_016();
     review_hostile_shapes();  // R1
     review_value_bound();  // R2
     review_revert_is_the_owners();  // R3
     review_unknown_refs();  // R4
     review_refusals_per_mod();  // R5
     review_live_bounds();  // R6
+    soft_limits_warn_instead_of_refusing();
     review_live_generation();  // R7
     review_overlay_after_recompose();  // R8
     kiln_fed_registries(argc > 1 ? argv[1] : nullptr);

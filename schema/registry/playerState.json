@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "playerState",
   "typeName": "CharacterState",
-  "version": "0.1.2",
-  "stability": "experimental",
-  "experimentalId": "KILNX032",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.",
   "kind": "instance",
   "key": "character",
@@ -42,15 +41,17 @@
       "max": 100000000,
       "readOnly": true,
       "doc": "What the current level needs for the next one (0 until the game has set it).",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     },
     "skillPoints": {
       "type": "int",
       "min": -100000,
       "max": 100000,
       "readOnly": true,
-      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login).",
-      "joinedClient": "now"
+      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back the levels that are not paid for).",
+      "joinedClient": "now",
+      "state": "proven"
     },
     "skillPointsTotal": {
       "type": "int",
@@ -58,18 +59,19 @@
       "max": 100000,
       "readOnly": true,
       "doc": "Skill points from the level and from skill-point knowledge.",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     },
     "nodes": {
       "type": "list",
       "of": {
         "type": "int",
-        "min": 0,
+        "min": 1,
         "max": 4294967295
       },
       "ops": "list",
       "replicates": "game",
-      "doc": "The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
+      "doc": "The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions, of one level for a node with levels (a node that is listed is not raised by it: the unlock action does that). A mod removed takes back what its list changed and leaves what the character bought or another mod's list holds; a change the game will not put back (a node another one hangs on) stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "proven",
       "save": "session",
       "joinedClient": "now"
@@ -78,12 +80,12 @@
       "type": "list",
       "of": {
         "type": "int",
-        "min": 0,
+        "min": 1,
         "max": 4294967295
       },
       "ops": "list",
       "replicates": "game",
-      "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes its own grants back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
+      "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes back what its list changed and leaves what the character earned or another mod's list holds; on a build where the game's own grants cannot be seen the list stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "proven",
       "save": "session",
       "joinedClient": "now"
@@ -98,9 +100,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Building fly mode outside bases (kiln.rules FLY_ANYWHERE).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "buildOutsideBases": {
           "type": "bool",
@@ -109,9 +111,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build outside a base's zone (BUILD_OUTSIDE_BASES).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreNoBuildZones": {
           "type": "bool",
@@ -120,9 +122,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build in no-build zones (IGNORE_NO_BUILD_ZONES).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreEnemies": {
           "type": "bool",
@@ -131,9 +133,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build with enemies nearby (IGNORE_ENEMIES).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreShroud": {
           "type": "bool",
@@ -142,9 +144,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build inside the Shroud (IGNORE_SHROUD).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreBasePermissions": {
           "type": "bool",
@@ -153,9 +155,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreTooFar": {
           "type": "bool",
@@ -164,9 +166,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build farther away than the game's reach (IGNORE_TOO_FAR, the cursor's \"too far\").",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreOccupied": {
           "type": "bool",
@@ -175,9 +177,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Place where something already is (IGNORE_OCCUPIED, the cursor's \"not enough free space\").",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreSurfaceAngle": {
           "type": "bool",
@@ -186,9 +188,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Place on surfaces of any angle (IGNORE_SURFACE_ANGLE, the cursor's \"surface angle not suitable\").",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreTerrainMaterial": {
           "type": "bool",
@@ -197,9 +199,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Place on any terrain material (IGNORE_TERRAIN_MATERIAL, the cursor's \"terrain material unsuited\").",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "ignoreWater": {
           "type": "bool",
@@ -208,9 +210,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Build in water (IGNORE_WATER, the cursor's \"cannot be placed in water\").",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "shroudFreeze": {
           "type": "bool",
@@ -219,9 +221,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "glideUnlimited": {
           "type": "bool",
@@ -230,9 +232,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Gliding costs no stamina (GLIDE_UNLIMITED).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "glideBoost": {
           "type": "bool",
@@ -241,9 +243,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Gliding like a plane (GLIDE_BOOST).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "glideSteer": {
           "type": "bool",
@@ -252,9 +254,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "The glider's pitch is steered (GLIDE_STEER).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "noGlider": {
           "type": "bool",
@@ -263,9 +265,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "The glider cannot be opened (NO_GLIDER). Since 0.2.0-dev.32.12.",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "freeCrafting": {
           "type": "bool",
@@ -274,9 +276,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Crafting pays nothing (FREE_CRAFTING).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "keepConsumables": {
           "type": "bool",
@@ -285,9 +287,9 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "flight": {
           "type": "bool",
@@ -296,7 +298,6 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "The character flies (CHARACTER_FLIGHT).",
           "joinedClient": "serverOnly",
           "state": "proven"
@@ -308,14 +309,14 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "The character moves through terrain, blocks and props (NOCLIP).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "buildCost": {
           "type": "float",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "ops": "number",
           "holds": [
             "pin",
@@ -323,14 +324,14 @@
             "max"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "x what placing takes (1 = the game's; 0 = free).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "buildRefund": {
           "type": "float",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "ops": "number",
           "holds": [
             "pin",
@@ -338,14 +339,14 @@
             "max"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "x what dismantling gives back (1 = the game's).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "digDamage": {
           "type": "float",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "ops": "number",
           "holds": [
             "pin",
@@ -353,9 +354,9 @@
             "max"
           ],
           "cadence": "step",
-          "save": "session",
           "doc": "x the damage a player's tools deal to terrain and blocks (1 = the game's).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         }
       }
     },
@@ -394,9 +395,10 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character).",
+          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game).",
           "state": "proven",
-          "joinedClient": "now"
+          "joinedClient": "now",
+          "inStep": true
         },
         "mana": {
           "transactional": true,
@@ -412,9 +414,10 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).",
+          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game).",
           "state": "proven",
-          "joinedClient": "now"
+          "joinedClient": "now",
+          "inStep": true
         },
         "bodyHeat": {
           "transactional": true,
@@ -453,11 +456,187 @@
           "joinedClient": "now"
         }
       }
+    },
+    "velocity": {
+      "type": "struct",
+      "fields": {
+        "x": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "The character's velocity along x (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "y": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "The character's velocity up (negative: falling), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. Gravity is added after that, so a falling character moves a little faster than a held value. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "z": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "The character's velocity along z (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "outsideCountdown": {
+      "type": "float",
+      "min": 0,
+      "max": 86400,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max",
+        "range"
+      ],
+      "cadence": "inline",
+      "inStep": true,
+      "save": "session",
+      "replicates": "kiln",
+      "doc": "Seconds left before the game takes a character who is outside the world's bounds back. A hold changes it only while the character is outside, inside the game's step; it takes holds only. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "pendingFallDamage": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max",
+        "range"
+      ],
+      "cadence": "inline",
+      "inStep": true,
+      "save": "session",
+      "replicates": "none",
+      "doc": "What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it). A hold changes it only while such a fall is pending, inside the game's step, and never makes one; max 0 = no fall damage. It takes holds only. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "rootMotionScale": {
+      "type": "struct",
+      "fields": {
+        "x": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": ["pin", "min", "max", "range"],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. Read without a hold: 1, or what the running animation asks for. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "y": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": ["pin", "min", "max", "range"],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at all. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "z": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": ["pin", "min", "max", "range"],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "airJumpsUsed": {
+      "type": "int",
+      "min": 0,
+      "max": 250,
+      "ops": "number",
+      "save": "session",
+      "replicates": "game",
+      "doc": "How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the ground does not count). Read any time. A write sets it: less gives jumps back, more takes them away (rules.airJumps says how many there are). The game clears it on the ground, and a write there changes nothing. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "updraftUsed": {
+      "type": "bool",
+      "ops": "set",
+      "save": "session",
+      "replicates": "game",
+      "doc": "Whether the glider's updraft is used up until the character stands on the ground again. Read any time. A write sets it: false gives the updraft back, true takes it away. Under rules.updraftsPerFlight the game keeps it set from the first updraft of the flight, and the number of updrafts given is Kiln's count: false starts that count again. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "gliderBlocked": {
+      "type": "bool",
+      "readOnly": true,
+      "save": "session",
+      "replicates": "game",
+      "doc": "Whether the game does not let the character's glider open right now. The game works it out again on every step, so it is read only: true on the ground, with no glider equipped, or while something keeps the glider closed. To close it for a while, use rules.noGlider (PlayerRules.NoGlider) or a glider action hold, and end that to give it back. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
     }
   },
   "actions": {
     "addExperience": {
-      "doc": "Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up.",
+      "doc": "Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first.",
       "arguments": {
         "amount": {
           "type": "int",
@@ -482,7 +661,7 @@
       "state": "proven"
     },
     "giveSkillPoints": {
-      "doc": "Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).",
+      "doc": "Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The receipt's given is how many the game gave. When the character or the world was gone before anyone saw them given, the answer is UNCERTAIN: they wait in the game's queue.",
       "arguments": {
         "points": {
           "type": "int",
@@ -499,7 +678,7 @@
       "state": "proven"
     },
     "respec": {
-      "doc": "Every skill node back, free, as the game's own reset at login.",
+      "doc": "Every skill node back, free, as the game's own reset at login. The receipt has only the values read after the change: none of them when the character left first.",
       "arguments": {},
       "receipt": {
         "nodes": "int"
@@ -508,7 +687,7 @@
       "state": "proven"
     },
     "unlock": {
-      "doc": "Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks.",
+      "doc": "Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The receipt has only the values read after the change: none of them when the character left first.",
       "arguments": {
         "node": {
           "type": "int",
@@ -531,7 +710,7 @@
       "state": "proven"
     },
     "lock": {
-      "doc": "Locks a skill node (or one level of it).",
+      "doc": "Locks a skill node (or one level of it). The receipt has only the values read after the change: none of them when the character left first.",
       "arguments": {
         "node": {
           "type": "int",
@@ -554,7 +733,7 @@
       "state": "proven"
     },
     "grantKnowledge": {
-      "doc": "Grants a knowledge entry through the game's knowledge path.",
+      "doc": "Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked.",
       "arguments": {
         "id": {
           "type": "int",
@@ -578,7 +757,7 @@
       "state": "proven"
     },
     "revokeKnowledge": {
-      "doc": "Takes a knowledge entry back.",
+      "doc": "Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it.",
       "arguments": {
         "id": {
           "type": "int",

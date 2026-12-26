@@ -9,7 +9,7 @@ it comes off when the mod unloads or reloads, and it is applied again at the nex
 | Layer | Where |
 |---|---|
 | Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
-| C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217))) |
+| C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217)), `item_definition_version` / `item_definitions` (1.0, [below](#c))) |
 | Native | `native/services/content/` → `kiln/services/kiln-content.dll` |
 | Managed | `managed/services/Kiln.Content/` → `kiln/host/Kiln.Content.dll` (namespace `Kiln`, class `Content`) |
 | Test | `mods/tests/content-test/` (PASS / FAIL lines) + `Observer/` (logs value changes); `mods/tests/newcontent-test/` (new items / recipes); `mods/tests/kitbash-test/` (references, texts, distribution; `syncdefs.py`: definitions in the content sync); `mods/tests/placeholder-test/` (+ `Items/`: missing content over four restarts); `mods/tests/craftmatch-test/` (a made item is what its recipe tooltip promises); `native/services/content/tests/run.sh` (`text_test.cpp`: the game's own texts over a fake lookup; near memory: the allocation policy on simulated address spaces and, under Wine, on a real fragmented one) |
@@ -104,6 +104,16 @@ too.
   `structures`, `Content.RegisterSection`), new items and recipes from `add` lists, and the `registry` section.
 - The content generation grows by one, so the [content sync](../sync.md) sends joined Kiln clients the new state, and
   `Content.OnReady` handlers and `ContentReadyEvent` run again (`Reload` true), as after any pack reload.
+- **Timing after `Mods.ReloadAsync` / `Mods.UnloadAsync`:** those tasks complete as soon as Kiln.Host has reloaded or
+  unloaded the mod's assembly. `kiln.content` re-applies data packs on its next world `Pre` tick, after which
+  `ContentReadyEvent` (`Reload` true) and `Content.OnReady` run. Wait for that event before reading reloaded pack fields
+  or item names.
+- **Added items on reload and unload:** an `items.add` item redefined in a reloaded pack answers with its new name and
+  description at the next ask once packs have re-applied. If its pack or mod is unloaded, the item is marked orphaned
+  and stays registered — and keeps its name and description in `Items.DisplayName` / `DisplayNameIn` / `DescriptionIn` —
+  until the process restarts so saved stacks stay named. A `registry` section's `add` / `remove` entries (including an
+  added item's texts) are `GameStart`-only: changing or removing them on a live reload reports `RestartRequired` and
+  keeps the start-time entry and texts until restart ([registries README](../modding/registries/README.md#entry-add-and-remove-gamestart-only)).
 - A reload of a mod without data packs re-applies nothing. Its own `Content.OnReady` handlers still run once for the new
   load (`Reload` false, no other mod's handler runs), at the next tick or the one after while kiln.content checks that no
   packs apply.
@@ -625,7 +635,8 @@ back, every layer of the owner is taken off (as `revert_owner`, fail closed) and
 report is `{"outcome": "committed" | "restored" | "revoked" | "cancelled", "fields": n, "error"?}`; `cancelled`
 (`KILN_ERR_NOT_FOUND`) means the owner's layers were taken off while it was open (revert, the owner going, the world's
 reset), so nothing is put back. One open transaction per owner, at most 64 open, tick thread. Field rules only: a
-document's `add` lists, drop rules, options and other services' sections are not covered. Kiln.Blocks' routed weapons
+document's `add` lists, drop rules, options and other services' sections are not covered; for configs a document adds,
+the list and its values roll back but not which configs the owner adds ([gamedata.md](gamedata.md), "Adding a config"). Kiln.Blocks' routed weapons
 use it (item-blocks.md, "Follow-ups"); mods do not call it. Host test: `native/services/content/tests/txn_test.sh`.
 
 ## How it runs
@@ -748,7 +759,7 @@ public override void OnLoad()   // register early: the registries take them when
         Inputs = [("Kiln_Sample_FrostShard", 3), ("Material_T1_Twigs", 2)],
         Outputs = [("Kiln_Sample_FrostEdge", 1)],
         Duration = null,                                             // the template's
-        Unlock = RecipeUnlock.Always,                                // no knowledge needed; listed once the character picked up an ingredient (see below)
+        Unlock = RecipeUnlock.Always,                                // no knowledge needed; listed once the game knows an ingredient (see below)
     });
 }
 ```
@@ -783,12 +794,40 @@ public override void OnLoad()   // register early: the registries take them when
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
   recipes show their result's), `Fields` (other `RecipeInfo` paths), `Unlock`:
-  - `Always` (default): no knowledge requirement. The game's crafting UI lists such a recipe only after the character
-    has picked up one of its ingredients in that world (its rule for recipes without a requirement). This applies to
-    recipes made only of new items too. The "crafted once" query is cleared too.
+  - `Always` (default): no knowledge requirement. The game's crafting UI lists such a recipe once the character's game
+    knows one of its ingredients (its rule for recipes without a requirement). That is not "listed from the start": the
+    game locks most raw materials until the character has picked one up (770 of 4,607 items), and knows the others from
+    the start. This applies to recipes made only of new items too. The "crafted once" query is cleared too.
   - `LikeBase`: the base recipe's requirement (EMF saw a copied requirement keep a recipe hidden: some unlocks are
     tied to the original recipe).
   The server never checks knowledge (EMF), so unlocking is only about what the client lists.
+- **`UnlockedBy`** (`"unlockedBy"`, since 1.0): the requirement in words, in place of `Unlock` (leave that `Always`; with
+  `LikeBase` it is refused).
+  - `"start"`: listed from the start.
+  - `"knowledge:<name>"`: a player who has that knowledge: your mod's (its `quests/*.json` `"knowledge"`), another mod's
+    (`"knowledge:other-mod:name"`) or any knowledge by its id (`"knowledge:0x…"`, what `Knowledge.Resolve` gives for the
+    game's own). A knowledge of a mod has to be in every player's game, as that mod is there. Check the name: a knowledge that no
+    mod defines is one nobody has, so the recipe stays hidden.
+  - `"pickup:<item>"`, `"pickup:a,b"`: a player who has picked up one of these items (name, `"0x…"` id or GUID). The game
+    keeps one record per item and character; with several items Kiln asks the client's game about each of them
+    (`kiln.knowledge` `local_watch`) and stands the requirement on one the player has. An item a mod registers counts
+    from the next start of the game (Kiln writes the record for it then).
+  `NewContent.Definitions()` reads it back (`ContentDefinition.UnlockedBy`).
+  A player whose Kiln is older than 1.0 (on a 1.0 server, or with a 1.0 data pack) ignores `unlockedBy` and lists the
+  recipe as `Always` does. A 1.0 client on an older server sees no `unlockedBy` and behaves as before.
+  ```csharp
+  Content.Recipes.Register(new RecipeDefinition
+  {
+      Guid = new("2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21"), Name = "MyMod_Flint_Axe", Station = "0xbddd74e6",
+      UnlockedBy = "pickup:Material_T1_Stone", Inputs = [("Material_T1_Stone", 3)], Outputs = [("Tool_Axe_T1", 1)],
+  });
+  ```
+  ```jsonc
+  // content/recipes.json
+  { "format": 1, "recipes": { "add": [ { "guid": "2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21", "name": "MyMod_Flint_Axe",
+      "station": "0xbddd74e6", "unlockedBy": "pickup:Material_T1_Stone",
+      "inputs": [ { "item": "Material_T1_Stone", "count": 3 } ], "outputs": [ { "item": "Tool_Axe_T1", "count": 1 } ] } ] } }
+  ```
 - **A recipe's water in code** (`RecipeDefinition.Water`, `ContentEntry.CraftingWater`; since 0.2.0-dev.30.3, mod API
   0.2.13; thanks netjunk). Typed forms of `Fields["waterCharges"]` / `Set("waterCharges", n)`, the game's own recipe
   water: **charges per craft** (one charge is 64 of the game's water units), what the recipe screen shows as its
@@ -965,7 +1004,12 @@ if (c->header.version >= 3 &&
     c->define(owner, KILN_CONTENT_ITEMS, (KilnStr){def, strlen(def)}, rep, sizeof rep, NULL) == KILN_OK) { … }
 c->definitions(buf, cap, &len);   /* JSON array: kind, guid, id, name, base, owner, source, state, worlds, … */
 ```
-`define` / `definitions` work from any thread.
+`define` / `definitions` work from any thread. `definitions` waits while a world is being built or a data pack applies.
+
+Since 1.0 (check `header.size`) two calls never wait, so a draw callback may make them: `item_definition_version(item_id, &version)`
+says whether an item has a definition here and at which version it last changed (item 0: the newest version of all), and
+`item_definitions(item_id, since, buf, cap, &len, &version)` gives the texts, icon and base of that item, or of every item that
+changed (item 0), when newer than `since`. Kiln's own item names are read this way.
 
 ### Boot generations (since 0.2.0-dev.28)
 With a boot mod on a dedicated server ([../modding/onboot.md](../modding/onboot.md)) kiln.content runs two of kiln.boot's
@@ -993,10 +1037,12 @@ collectors; both prepare before the game's entry point:
 - **Deterministic ids**: `id = FNV-1a(GUID)`. Two definitions with the same id, or a definition whose id or debug name
   is a game item's, are refused for that world (logged, `State` `error`).
 - **Mod unload** (Forge's missing mappings): the items stay registered until the process ends, so stacks of them in
-  inventories and chests stay valid and are never cut; the recipes leave their station's list (no longer listed or
-  craftable; their ids still resolve). Lab: `unload newcontent-test` → "item Kiln_Test_Emberblade stays registered
-  until the server restarts (saved stacks are kept)", "recipe … taken off its station". **Reload**: the same GUIDs
-  registered again are adopted (`State` `adopted`) and the recipes listed again. A pack's definitions follow the pack.
+  inventories and chests stay valid and are never cut; they also keep their names and descriptions in
+  `Items.DisplayName`, `DisplayNameIn` and `DescriptionIn` until restart so those stacks stay named. The recipes leave
+  their station's list (no longer listed or craftable; their ids still resolve). Lab: `unload newcontent-test` → "item
+  Kiln_Test_Emberblade stays registered until the server restarts (saved stacks are kept)", "recipe … taken off its
+  station". **Reload**: the same GUIDs registered again are adopted (`State` `adopted`) and the recipes listed again. A
+  pack's definitions follow the pack.
 - **Redefinition** (same GUID, other values, e.g. a reload with a changed mod): a new clone is built and the
   registries are re-pointed at it; the old memory stays valid. Field layers other mods had on the old clone are lost
   until their next application.
@@ -1200,7 +1246,7 @@ section 8.
 | key | what it sets | values |
 |---|---|---|
 | `model` | `item:<name>`: the whole visual setup of that item: `equipment.visualEntity` (weapons: the template the server spawns in the hand), `equipment.visualModel` and the per-body list `equipment.visualModels` (armour: the worn model), `equipment.hideMask` / `blendShapeMask`, `equipment.equipmentEntityModelSetup.*`, `iconModel` and `overridePickupModels` (the item lying on the ground), `collectionInfo.*` (the collection shelf). A model GUID: `equipmentEntityModelSetup.model` (weapons) or `visualModel` (armour, `isSet` false) | `item:<name>`, GUID |
-| `icon` | `item:<name>`: that item's icon (a prebaked UI texture the UI looks up under the item's GUID: aliased) and its `iconImage`, `iconScene`, `iconRender*`. A PNG file: registered with kiln.assets under the new item's GUID (Kiln clients draw it once kiln.assets serves it; until then, and on a server, the base's icon). An item defined while Kiln's services still load gets its icon registered when all of them are up; one that kiln.assets refuses, or can't take on this client, is named in kiln.log (once while the problem stays the same) and in the item's warnings | `item:<name>`, item GUID, `<file>.png` (relative: the mod's folder) |
+| `icon` | `item:<name>`: that item's icon (a prebaked UI texture the UI looks up under the item's GUID: aliased) and its `iconImage`, `iconScene`, `iconRender*`. A PNG file: registered with kiln.assets under the new item's GUID (Kiln clients draw it once kiln.assets serves it; until then, and on a server, the base's icon). An item defined while Kiln's services still load gets its icon registered when all of them are up; one that kiln.assets refuses, or can't take on this client, is named in kiln.log (once while the problem stays the same) and in the item's warnings | `item:<name>`, item GUID, `<file>.png` (relative: the mod's folder). `none` passes the schema, but like any other text it is neither: a warning, and the base's icon, as with no `icon` |
 | `perks` | `perkReferences[i]` and `perkIds[i]` (the id the game data pairs with that perk GUID; all 6124 perk slots of the game data have id = FNV-1a(GUID)) | list of up to 5: perk GUID, `item:<name>` (that item's perk in the same slot), `item:<name>.perkReferences[k]`, `none`, null (keep); or `"item:<name>"`: all five |
 | `weaponType` | `weaponCategoryReference` | `item:<name>`, GUID |
 | `visual`, `impact`, `program`, `animation`, `collectionModel`, `iconModel` | `equipment.visualEntity`, `equipment.impactEntity`, `equipment.program`, `equipment.equipmentEntityModelSetup.animation`, `collectionInfo.overrideModel`, `iconModel` | `item:<name>`, GUID, `none` |
@@ -1727,15 +1773,21 @@ if (materials?.PlacedBy(heldItem) is { } placed) Log.Info($"{placed.Name}: 1 {It
   selector group (one entry picked by weight) gets its stack list copied with the new stacks appended (at most 64
   entries, the game's limit; drop rules are applied to the copy again). The world's Loot Amount scales the counts as
   for any stack. `Content.Drops` shows them like the table's own stacks.
-- **Vendors**: there is no shop system; NPC traders are workshops with barter recipes (EMF re_villages: the fisher
-  trader `0xc4acc104`, the Chinese-new-year trader `0x8554479a`). A trade offer is a new recipe with
-  `"station": "0xc4acc104"`; the server's craft handler checks no workshop (docs/re/content.md 8.4), so the server side
-  works like any recipe; whether the trader's screen lists it is a client check.
+- **Vendors & NPC workshops**: there is no separate shop system; NPC traders and crafters are workshops with recipes
+  (such as the fisher trader `0xc4acc104` or the Chinese-new-year trader `0x8554479a`). A trade offer at a game trader is
+  a recipe with `"station": "0xc4acc104"`. Since 1.0, a recipe at a mod's own villager workshop (`"station": "workshop:<guid>"`
+  with `"menu"` and `"stationItem"`) may also pass `"npcWorkshop": true` (marks `WorkshopResource.isNpc = 1` on the client
+  so NPC-unlock and craftsman-missing checks run) and `"workshopNameTag": "0x…"` (sets `WorkshopResource.name` to the
+  villager's localized profession tag instead of `stationItem`'s name). Cross-version compatibility: a 33.x client
+  connected to a 1.0 server ignores the two new recipe keys and still registers the recipe and workshop named after
+  `stationItem` (`isNpc = 0`, no custom tooltip profession tag); a 1.0 client connected to a 33.x server handles recipes
+  without those keys identically to before (`isNpc = 0`, workshop named after `stationItem` or its menu workshop).
+  Verified in host tests and static client analysis; not yet tried in a live game.
 - **Knowledge**: names and descriptions show at once; a new item needs no `ItemKnowledge` record for them. Its backpack
   "new" mark does (docs/re/content.md 8.4b): Kiln adds the record, and the player object that keeps what the player looked
   at, for every item a mod registers ("New marks").
   Requirement-less recipes whose ingredients are only new items are listed once the character has picked up one
-  ingredient in that world (`Unlock = Always`). There is no item codex; collection shelves sort by `collectionInfo`,
+  ingredient in that world (`Unlock = Always`; `UnlockedBy = "start"` lists them from the start). The game has no page that lists every item; collection shelves sort by `collectionInfo`,
   which the clone has (and `model` brings).
 - C#: `ItemDefinition.Loot = new ItemLoot { Like = "...", StackMin = 2, StackMax = 4 }`,
   `Drops = [new ItemDrop("<table GUID>|like:<item>") { CountMin = 3, CountMax = 3, Chance = 1, Weight = 1 }]`.
@@ -1749,7 +1801,8 @@ name and the definition as kiln.content normalized it. It is saved with every wo
 world file on disk (also after `kill -9`, Kiln.Saves' generations).
 
 - **At world load**, right after the registries are ready (the native ready callback, before mods' `OnReady` and
-  ~10 s before the game reads the save), every recorded item that no loaded mod or pack defines gets a placeholder:
+  ~10 s before the game reads the save; in a world hosted in the game client, at the game's load step, before it makes the
+  first placed thing), every recorded item that no loaded mod or pack defines gets a placeholder:
   same GUID and id, the recorded base, field values and references (so max stacks, gear entities and looks stay
   valid), display name **`[Missing: <mod>:<item>]`** and a description that names the mod. It is inert: no recipes,
   no loot, drops or knowledge. Saved stacks of it survive in bags and chests. A recorded value that this start does not
@@ -1763,7 +1816,9 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
     not loaded and does not load with a hosted world;
   - again as a hosted world comes up, when its registries are ready: for every recorded item that nobody defines by then (a
     world that arrived since, such as from a cloud save; a mod that no longer makes an item; a server-side mod that did not
-    load).
+    load);
+  - and at the game's load step (before it makes the first placed thing), for that save's own items, perks, buffs and placed
+    things not covered already.
 
   Where two worlds recorded one GUID differently, the later save's definition is used. A record that cannot be read is a Warn line, never a stop. These placeholders live until the game closes and
   show in item lists in every world. They give way: a mod that defines the item again takes it back, a joined server's
@@ -1774,12 +1829,13 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   Should the world's registry not have a placeholder once the game has loaded the world, or none could be made, Kiln copies
   the world before its next save, as for placed things. The order is read from the game's code and tested against a model
   of the game, **not in a real hosted game yet**.
-- **Placed things get no placeholder.** A chest, station or decoration whose mod is missing is left out of the world, with
-  what is inside it. Since 0.2.0-dev.33.23 Kiln copies the world before its next save makes that final
+- **Placed things** get a template stand-in where Kiln can hold them still (since 1.0, [gamedata.md](gamedata.md), "Stand-ins
+  for placed things"): chests, decor, benches, beds, signs, doors, levers and teleporters. Factories, plants and water
+  sources get none. Kiln copies the world before its next save all the same, at the first start that keeps them
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 - kiln.log: `missing content: 3 item(s) that nothing defines in this start have a stand-in, "[Missing: ...]": stacks of
   them in bags and chests stay: placeholder-items:Kiln_PH_Sword (0x3f56132f), ...`, and for the items that place something:
-  `What was placed in the world from Big Chest has no stand-in and does not stay: ...` (until 0.2.0-dev.33.22 the line said
+  `For what was placed in the world from Big Chest, see the "missing gamedata" lines of the world's load: ...` (until 0.2.0-dev.33.22 the line said
   only `are kept as placeholders (their saved stacks stay)`). `Content.Status().Placeholders` (Kiln.Admin
   `content_status`, see the requested change), `NewContent.Placeholders()`, `info()` `placeholders`, and
   `definitions()` (`"placeholder": true`, `mod`). A placeholder's references to its mod's own templates and models stay
@@ -1935,8 +1991,8 @@ such mods (code and data packs) and every placeholder (of a hosted world: those 
 them as the "server sync" owner before it applies the values, skipping GUIDs its own mods define (a placeholder of its own
 worlds gives way), and sets them aside when it leaves (`undefine_owner`:
 items stay registered until the game closes, recipes leave their station). Texts and kitbash references travel with
-the definition; PNG icon paths are not sent (the client shows the base's or the `item:` icon; a PNG needs the mod or
-a modpack). References of game items changed by layers are sent as GUIDs with `"options": {"refs": true}`.
+the definition. A PNG icon's path is not sent: the client shows the icon the item has without it, that of the item a block's
+look is `Like`, else the base's ([blocks.md](../modding/blocks.md#a-png-icon-of-your-own)); the picture itself needs the mod. References of game items changed by layers are sent as GUIDs with `"options": {"refs": true}`.
 `"clients": "mod"` (default for `side` client / both) and `"none"` (default for server mods) send nothing.
 
 ## Lab tests (v4)

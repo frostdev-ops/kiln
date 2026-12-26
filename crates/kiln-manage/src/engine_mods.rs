@@ -3870,10 +3870,12 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
     // Two passes over these kinds: first every kind's copies the profile no longer wants go, then the wanted ones are
     // placed. A folder one kind leaves (Auto Loot Plus Lite's settings) is then free for another kind (Full's EML part)
     // in the same activation, and the files a removed copy wrote are kept before its new copy looks for them.
+    let greeneye_hosted = crate::native_hosts::host_for_profile(dirs, profile, game_dir, "greeneye").is_some();
     let kinds = || crate::own_loaders::PLACED_FOR_LOADER.into_iter().chain([ModKind::Native, ModKind::Xhl]);
     for (placing, kind) in [false, true].into_iter().flat_map(|placing| kinds().map(move |k| (placing, k))) {
         if run_folder(kind).is_some() {
-            place_run_folder(dirs, profile, game_dir, roots, kind, placing, &mut receipts, &mut rep, route);
+            let remove_all = kind == ModKind::Greeneye && greeneye_hosted;
+            place_run_folder(dirs, profile, game_dir, roots, kind, placing, remove_all, &mut receipts, &mut rep, route);
             continue;
         }
         let loader = crate::own_loaders::of_kind(loaders, kind).filter(|l| l.delivery == crate::own_loaders::Delivery::Placed);
@@ -4276,7 +4278,7 @@ fn writable_placed_files(game: &Path, receipts: &[Placement]) {
 /// that only holds files a mod wrote (no manifest, no code: [`written_files_only`]) takes Kiln's copy and keeps them.
 #[allow(clippy::too_many_arguments)]
 fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Path, roots: Roots, kind: ModKind, placing: bool,
-                    receipts: &mut Vec<Placement>, rep: &mut PlaceReport, route: &Route) {
+                    remove_all: bool, receipts: &mut Vec<Placement>, rep: &mut PlaceReport, route: &Route) {
     let root = game_dir.join(run_folder(kind).expect("a kind with a run folder"));
     let list = profile.mods.list(kind);
     let tag = |id: &str| format!("{}:{id}", kind.as_str());
@@ -4290,17 +4292,25 @@ fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir
     };
     if let Err(e) = refuse_symlink_path(game_dir, &root) {
         // nothing is read or written through a linked folder
-        for m in list.iter().filter(|m| placing && m.enabled) {
-            rep.warnings.push(format!("{}: not placed in {}: {}; it runs from the Library", tag(&m.id), root.display(), e.message));
+        if !remove_all {
+            for m in list.iter().filter(|m| placing && m.enabled) {
+                rep.warnings.push(format!("{}: not placed in {}: {}; it runs from the Library", tag(&m.id), root.display(), e.message));
+            }
         }
         return;
     }
     // add-ons (crate::addons) are no mods of their own: they go into their mod's copy
     let addons = crate::addons::in_list(dirs, kind, list);
     // Join the shared removal pass before any engine takes a folder another engine is releasing.
-    let wanted: Vec<PathBuf> = list.iter().filter(|m| m.enabled && is_game_folder_name(&m.id) && !addons.is_addon(&m.id))
-        .map(|m| root.join(&m.id)).collect();
-    for m in list.iter().filter(|m| placing && m.enabled && !addons.is_addon(&m.id)) {
+    // When remove_all is true (a native mod hosts Greeneye mods), no copies are wanted: Pass 1 removes existing Kiln
+    // copies (preserving player files in kept-mod-files, retaining modified copies) and Pass 2 places nothing.
+    let wanted: Vec<PathBuf> = if remove_all {
+        Vec::new()
+    } else {
+        list.iter().filter(|m| m.enabled && is_game_folder_name(&m.id) && !addons.is_addon(&m.id))
+            .map(|m| root.join(&m.id)).collect()
+    };
+    for m in list.iter().filter(|m| placing && !remove_all && m.enabled && !addons.is_addon(&m.id)) {
         if !is_game_folder_name(&m.id) {
             rep.warnings.push(format!("{}: not placed: the id is no folder name Windows can hold; it runs from the Library", tag(&m.id)));
             continue;
@@ -4329,7 +4339,7 @@ fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir
         }
     }
     // an add-on switched on while its mod is not: nothing to add it to
-    for (id, a) in addons.all.iter().filter(|(id, _)| placing && list.iter().any(|m| m.enabled && &m.id == *id)) {
+    for (id, a) in addons.all.iter().filter(|(id, _)| placing && !remove_all && list.iter().any(|m| m.enabled && &m.id == *id)) {
         if !list.iter().any(|m| m.enabled && m.id == a.id) {
             rep.warnings.push(format!("{}: not placed: it is an add-on for {} ({}), which is not on in this profile", tag(id), a.name, a.id));
         }
@@ -6422,6 +6432,7 @@ pub fn state_file(kind: ModKind) -> Option<&'static str> {
 /// Enshwick, shroudlink, Ember).
 pub fn status(game_dir: &Path) -> Vec<EngineStatus> {
     let view = crate::profile::read_game_profile(game_dir).ok().flatten().map(|f| crate::own_loaders::ProfileView::of_file(&f).with_file_sources(&f, game_dir));
+    let greeneye_host = view.as_ref().and_then(|v| crate::native_hosts::host_for_view(v, game_dir, "greeneye"));
     let loaders = crate::own_loaders::find(game_dir, view.as_ref());
     let notes = crate::own_loaders::notes(game_dir, &loaders, view.as_ref());
     // in kiln mode ShroudForge's own record of its startup pass (below <game>/shroudforge, with
@@ -6472,15 +6483,33 @@ pub fn status(game_dir: &Path) -> Vec<EngineStatus> {
                 }
                 effects
             });
+            // the profile says who hosts the next start; the last start's file only when there is no profile to ask
+            let hosted = greeneye_host.is_some()
+                || (view.is_none() && state.as_ref().and_then(crate::native_hosts::state_host).is_some());
+            let plugin = if k == ModKind::Greeneye {
+                state
+                    .as_ref()
+                    .and_then(|s| s.get("plugin"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| greeneye_host.as_ref().map(|h| h.id.clone()))
+                    .unwrap_or_else(|| plugin_of(k).unwrap_or_default().to_string())
+            } else {
+                plugin_of(k).unwrap_or_default().to_string()
+            };
+            let prerequisite = (k == ModKind::Greeneye && !hosted)
+                .then(|| greeneye_part(game_dir))
+                .flatten();
             Some(EngineStatus {
                 kind: k,
-                plugin: plugin_of(k).unwrap_or_default().to_string(),
+                plugin,
                 state,
                 error,
                 file: f.display().to_string(),
                 own_loader: notes.iter().find(|n| n.loader.kind == k).cloned(),
                 effects,
-                prerequisite: (k == ModKind::Greeneye).then(|| greeneye_part(game_dir)).flatten(),
+                prerequisite,
                 startup_failed: sf_startup.of(k),
                 startup_skipped: sf_startup.skip_of(k),
             })

@@ -469,13 +469,18 @@ internal static class ConfigScreens
         System.Collections.IEnumerable seq when v is not string => "[" + string.Join(", ", seq.Cast<object?>().Select(x => x switch
         {
             TimeSpan t => FormatDuration(t),
-            string s => "\"" + s + "\"",
+            string s => Quoted(s),
             IFormattable fm => fm.ToString(null, CultureInfo.InvariantCulture),
             _ => x?.ToString() ?? "",
         })) + "]",
         IFormattable fm => fm.ToString(null, CultureInfo.InvariantCulture),
         _ => v.ToString() ?? "",
     };
+
+    // a list's text as TrySet reads it back: one with a quote, a backslash or a line break in it as JSON writes it
+    internal static string Quoted(string s) => s.AsSpan().IndexOfAny('"', '\\') < 0 && !s.Any(char.IsControl)
+        ? "\"" + s + "\""
+        : System.Text.Json.JsonSerializer.Serialize(s, ConfigSchema.JsonText);
 
     private static string FormatDuration(TimeSpan t)
     {
@@ -632,7 +637,7 @@ internal static class ConfigScreens
         Backend.Current.Log(0, failed.Count > 0 ? LogLevel.Warn : LogLevel.Info,
             $"ui: config {f.Id}: {ok} change(s) saved from the Kiln menu{(failed.Count > 0 ? "; refused: " + string.Join("; ", failed) : "")}");
         // the Settings page's refusal in words (its row says it too); "Apply"'s as before
-        if (live && first is { } no) Hud.Toast(SettingsText.Reason(no.Error, f.Id, no.Path, SettingsText.Humanize(no.Path)), ToastKind.Error, 5);
+        if (live && first is { } no) Hud.Toast(SettingsText.Reason(no.Error, f.Id, no.Path, SettingsWords.Of(f).Label(no.Path)), ToastKind.Error, 5);
         else if (failed.Count > 0) Hud.Toast($"{f.Id}: {failed[0]}", ToastKind.Error, 5);
         else if (live) return;  // the Settings page shows what was saved (and a restart it waits for) itself
         else if (edits.Any(x => f.Entries.FirstOrDefault(e => string.Equals(e.Path, x.Path, StringComparison.OrdinalIgnoreCase)) is { } e && WaitsForRestart(e)))

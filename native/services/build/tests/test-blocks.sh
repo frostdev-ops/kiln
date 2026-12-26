@@ -25,6 +25,9 @@ mkdir -p "$out"
     -I"$here/../../../core/abi" "$here/prop_scale_test.cpp" -o "$out/prop-scale"
 "$out/prop-scale"
 "${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" "$here/prop_loot_test.cpp" -o "$out/prop-loot"
+"$out/prop-loot"
+"${CXX:-g++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
     "$here/placement_test.cpp" "$here/../placement.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -pthread -o "$out/placement"
 "$out/placement"

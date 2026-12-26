@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "balance",
   "typeName": "Balance",
-  "version": "0.1.5",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).",
   "ids": {
     "game": "game:balance",
@@ -461,7 +460,7 @@
       "type": "struct",
       "applies": "restart",
       "typeName": "BalanceFishing",
-      "doc": "The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.",
+      "doc": "The fishing fight per fishing difficulty: one set for each, very easy to very hard. Read at each bite, by the difficulty of the player who fishes: the one they picked in their game's options (on game builds before 1313305 the world setting fishingDifficulty, one for everybody).",
       "fields": {
         "veryEasy": {
           "type": "struct",

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.client.game_input's rules (client_game_input.h says what and how).
+// Tap or hold (tap_step) follows Air Time's gesture (gesture.h, rules.h), made general: MIT, Copyright (c) 2026 Greeneye0
+// (licenses/AirTime-LICENSE.txt, CREDITS.md).
 #include "client_game_input.h"
 
 #include <array>
@@ -40,6 +42,10 @@ const char* const kActionbarUnbound =
     "no verified action-bar selection on this game build: sigdb has no client.actionbar_input (the selection input the "
     "game's input sample fills and its action-bar update reads) for it";
 const char* const kActionbarUnchecked = "the action-bar selection was not checked against this build's reflection";
+const char* const kSwapUnbound =
+    "no verified action-bar page swap on this game build: sigdb has no client.actionbar_page (the action-bar update's "
+    "question about ActionbarSwapPage) for it";
+const char* const kSwapFailed = "hooking the action-bar update's page swap failed at the first hold (kiln.log says why)";
 const char* const kStickUnbound =
     "no verified movement stick on this game build: sigdb has no client.movement_input (the input sample's stores of "
     "keen::ecs::ClientPlayerInputData.movementStick) for it";
@@ -83,8 +89,41 @@ bool load(KilnGameInputSample* out, int64_t* at_ns) {
     return false;
 }
 
+// What the game got at the newest step (held_in_game): the action bits of the word left in its input, with the session
+// they belong to in the high half.
+std::atomic<uint64_t> g_game_word{0};
+std::atomic<int64_t> g_game_ns{0};
+
+void publish_game_held(uint32_t session, uint32_t bits) {
+    g_game_word.store((uint64_t{session} << 32) | bits, std::memory_order_release);
+    g_game_ns.store(now_ns(), std::memory_order_release);
+}
+
+// The movement input: kiln.ui.input's share for the next samples, and what the newest sample read and wrote (movement).
+// Each pair is one word, so a reader never sees half of one.
+uint64_t pair(const float* xy) {
+    uint64_t w = 0;
+    std::memcpy(&w, xy, sizeof w);
+    return w;
+}
+std::atomic<bool> g_move_wanted{false};  // a mod asked movement(): the stick is read from then on
+std::atomic<bool> g_share_move_on{false};
+std::atomic<uint64_t> g_share_move{0};
+std::atomic<uint64_t> g_move_player{0}, g_move_game{0};
+std::atomic<bool> g_move_shared{false};
+
+void publish_movement(const float* player, const float* game, bool shared) {
+    g_move_player.store(pair(player), std::memory_order_release);
+    g_move_game.store(pair(game), std::memory_order_release);
+    g_move_shared.store(shared, std::memory_order_release);
+}
+
 void clear_store() {
     publish(KilnGameInputSample{});
+    publish_game_held(0, 0);
+    const float none[2] = {};
+    publish_movement(none, none, false);
+    g_share_move_on.store(false, std::memory_order_release);
 }
 
 // ---- the gate ----
@@ -131,7 +170,11 @@ constexpr uint32_t kFirstSampleSteps = 3;
 std::atomic<uint32_t> g_client_steps{0};  // client_step calls
 
 // ---- subscriptions ----
-enum class Kind : uint8_t { Handler, Repeat, Hold, Play };
+enum class Kind : uint8_t { Handler, Repeat, Hold, Play, TapHold };
+// A tap or hold's state (tap_step): waiting for the input, down and not decided, let go before the hold time and waiting
+// for the tap's gap, decided as a hold and still down.
+enum class Tap : uint8_t { Idle, Pending, Tapped, Held };
+constexpr uint32_t kDefaultHoldMs = 250, kMaxTapMs = 10000;
 struct Slot {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
@@ -149,6 +192,11 @@ struct Slot {
     bool silent = false;   // a play that ends without calls (its owner is revoked, or its done faulted)
     bool retired = false;  // a dead play whose steps were decided (retire_locked)
     Play play;
+    // a tap or hold
+    KilnGameInputTapHold tap{};
+    KilnGameInputTapHoldFn decided = nullptr;
+    Tap phase = Tap::Idle;
+    uint64_t since_ms = 0;
 };
 std::mutex g_list_mu;  // the slots; held by a dispatch across its calls
 std::array<Slot, kMaxSubscriptions> g_slots{};
@@ -170,8 +218,12 @@ void compact_locked() {
     g_live_count.store(n, std::memory_order_release);
 }
 
+void reset_taps_locked() {
+    for (uint32_t i = 0; i < g_count; ++i) g_slots[i].phase = Tap::Idle;
+}
 void reset_repeats_locked() {
     for (uint32_t i = 0; i < g_count; ++i) g_slots[i].repeat = RepeatState{};
+    reset_taps_locked();  // the same ends: a closed gate, another session or player
 }
 
 // ---- the observer's own state (main thread only) ----
@@ -207,6 +259,7 @@ uint32_t g_play_gap = 0;
 // Samples left in which RangedCombatArm [0] and Block [1] are let go as held inputs, after Kiln's last press of them
 // (settle_aim). Main thread only.
 uint32_t g_let_go[2] = {};
+uint64_t g_down_at[KILN_GAME_ACTION_COUNT] = {};  // ms each action was last down in the game's input (a tap's gap)
 
 // ---- binding and the lazy installer ----
 std::atomic<bool> g_bound{false};
@@ -217,6 +270,15 @@ std::atomic<bool> g_install_failed{false};
 int64_t g_last_attempt_ns = 0;
 std::atomic<const char*> g_why{kUnbound};
 std::atomic<const char*> g_actionbar_why{kActionbarUnbound};  // nullptr: the action-bar hold's sigdb part is ready
+// the page swap (swap_query): what the newest sample's holds ask, and a press from a hold that is not over yet
+SwapLayout g_swap_layout{};  // written before the hook goes in
+std::atomic<bool> g_bar_asked{false}, g_swap_latched{false}, g_swap_was_down{false};
+std::atomic<const char*> g_swap_why{kSwapUnbound};
+std::atomic<SwapInstaller> g_swap_installer{nullptr};
+std::atomic<bool> g_swap_hooked{false};
+std::mutex g_swap_mu;  // the installer: once at a time
+uint32_t g_swap_attempts = 0;
+int64_t g_swap_last_ns = 0;
 std::atomic<uint64_t> g_generation{1};
 
 std::atomic<const char*> g_stick_why{kStickUnbound};  // nullptr: the stick's sigdb part is ready
@@ -224,6 +286,32 @@ std::atomic<uint64_t> g_samples{0}, g_writes{0}, g_cleared{0}, g_skipped{0}, g_f
     g_actionbar{0}, g_plays{0}, g_refused{0};
 
 void changed() { g_generation.fetch_add(1, std::memory_order_acq_rel); }
+
+// The page swap's hook, at the first action-bar hold (never before: who holds nothing gets no hook). A failure leaves
+// the hold itself as it was.
+void install_swap() {
+    if (g_swap_hooked.load(std::memory_order_acquire)) return;
+    std::lock_guard install(g_swap_mu);
+    const SwapInstaller fn = g_swap_installer.load(std::memory_order_acquire);
+    if (!fn || g_swap_hooked.load(std::memory_order_relaxed) || g_swap_why.load(std::memory_order_acquire)) return;
+    if (g_swap_attempts && now_ns() - g_swap_last_ns < kInstallRetryNs) return;
+    const char* why = nullptr;
+    Install result = Install::Failed;
+    try {  // a mod's thread: nothing the install throws leaves the call
+        result = fn(&why);
+    } catch (...) {
+        why = kInstallThrew;
+    }
+    g_swap_last_ns = now_ns();
+    ++g_swap_attempts;
+    if (result == Install::Bound)
+        g_swap_hooked.store(true, std::memory_order_release);
+    else if (result == Install::Failed || g_swap_attempts >= kInstallAttempts)
+        g_swap_why.store(why ? why : kSwapFailed, std::memory_order_release);
+    else
+        return;  // Again: a later hold tries again
+    changed();
+}
 
 enum class Ready { Bound, Pending, Off };
 Ready install_once() {
@@ -301,7 +389,7 @@ uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game&
     const uint32_t n = g_count;  // one added from inside a callback is asked from the next sample on
     for (uint32_t i = 0; i < n; ++i) {
         Slot& s = g_slots[i];
-        if (s.dead || s.kind == Kind::Play) continue;
+        if (s.dead || s.kind == Kind::Play || s.kind == Kind::TapHold) continue;
         if (unfocused && !(s.flags & KILN_GAME_INPUT_WHILE_UNFOCUSED)) {
             if (s.kind == Kind::Repeat) s.repeat = RepeatState{};
             continue;
@@ -351,6 +439,75 @@ uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game&
     t_dispatching = false;
     *hold_releases = releases;
     return holds;
+}
+
+// One sample of a tap or hold that is not decided as a hold and whose cond says so: returns the decision (0, KILN_GAME_TAP or KILN_GAME_HOLD); *block:
+// keep the source actions from the game at this sample.
+uint32_t tap_step(Slot& s, const KilnGameInputSample& sample, uint64_t now_ms, bool* block) {
+    const uint32_t source = s.tap.source;
+    const bool down = (sample.held & source) != 0;
+    if (s.phase == Tap::Idle) {
+        if ((sample.pressed & source) != source) return 0;  // the input is the player's
+        s.phase = Tap::Pending;
+        s.since_ms = now_ms;
+    }
+    *block = true;
+    if (s.phase == Tap::Pending) {
+        if (now_ms - s.since_ms >= s.tap.hold_ms) {
+            s.phase = down ? Tap::Held : Tap::Idle;
+            return KILN_GAME_HOLD;
+        }
+        if (down) return 0;
+        s.phase = Tap::Tapped;
+    }
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
+        if ((s.tap.tap & (1u << a)) && g_down_at[a] && now_ms - g_down_at[a] < s.tap.tap_gap_ms) return 0;  // queued
+    s.phase = Tap::Idle;
+    return KILN_GAME_TAP;
+}
+
+// The taps and holds, newest first: of two that share a source action the newest whose cond says so decides. *press and
+// *block: what the player's own input becomes, before the subscribers' answers.
+void run_taps_locked(const KilnGameInputSample& sample, uint64_t now_ms, const Game& g, uint32_t* press, uint32_t* block) {
+    t_dispatching = true;
+    uint32_t claimed = 0;
+    for (uint32_t i = g_count; i-- > 0;) {
+        Slot& s = g_slots[i];
+        if (s.dead || s.kind != Kind::TapHold) continue;
+        // decided as a hold: the source stays back until it is let go, whatever cond says by now (the hold itself may have
+        // changed it: the glider is open) and whoever came since; let through now it would be a second press for the game
+        if (s.phase == Tap::Held) {
+            if (sample.held & s.tap.source) {
+                *block |= s.tap.source;
+                claimed |= s.tap.source;
+                continue;
+            }
+            s.phase = Tap::Idle;
+        }
+        bool eligible = !(s.tap.source & claimed);
+        if (eligible && s.cond && !g.call_cond(s.cond, &sample, s.user, &eligible)) {
+            s.dead = true;
+            g_sub_faults.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        if (!eligible || s.dead) {  // dead: unsubscribed from inside its own cond
+            s.phase = Tap::Idle;
+            continue;
+        }
+        claimed |= s.tap.source;
+        bool blocked = false;
+        const uint32_t decision = tap_step(s, sample, now_ms, &blocked);
+        if (blocked) *block |= s.tap.source;
+        if (!decision) continue;
+        *press |= decision == KILN_GAME_TAP ? s.tap.tap : s.tap.hold;
+        if (!s.decided) continue;
+        if (!g.call_decided) s.decided(decision, &sample, s.user);
+        else if (!g.call_decided(s.decided, decision, &sample, s.user)) {
+            s.dead = true;
+            g_sub_faults.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    t_dispatching = false;
 }
 
 // KILN_GAME_HOLD_ACTIONBAR: the game's own "no selection input" (its fill's first store) over whatever the sample put in
@@ -817,6 +974,11 @@ bool make_layout(const Bits& b, Layout* out) {
     l.down[KILN_GAME_ACTION_SPRINT] = l.family[KILN_GAME_ACTION_SPRINT] = bit(b.sprint);
     l.down[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) : 0;
     l.family[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) | bit(b.special_tap) | bit(b.special_hold) : 0;
+    l.down[KILN_GAME_ACTION_GLIDE] = l.family[KILN_GAME_ACTION_GLIDE] = bit(b.glider);  // 0 without it (kNoBit)
+    // the pad's trigger here, the right mouse button's Block at a keyboard sample (sample_layout): without the record's
+    // inputMode the two cannot be told apart, and the action has no bits
+    l.down[KILN_GAME_ACTION_SECONDARY_BUTTON] = l.family[KILN_GAME_ACTION_SECONDARY_BUTTON] =
+        b.input_mode && b.keyboard_mouse != kNoBit ? bit(b.ranged_arm) : 0;
     // v3 plays: the game mapper's Hold, Tap and Release triggers of the same keys (docs/re/game-input.md "Holds, taps and
     // releases"); the other actions are Pressed triggers only. Every time not named is the mapper's default (0.6 s).
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a) {
@@ -850,6 +1012,18 @@ Layout aim_layout(const Layout& l, bool block_aims) {
     return out;
 }
 
+Layout sample_layout(const Layout& l, bool keyboard, bool item_aims) {
+    Layout out = aim_layout(l, keyboard && item_aims);
+    if (keyboard && l.down[KILN_GAME_ACTION_SECONDARY_BUTTON])
+        out.down[KILN_GAME_ACTION_SECONDARY_BUTTON] = out.family[KILN_GAME_ACTION_SECONDARY_BUTTON] =
+            l.down[KILN_GAME_ACTION_BLOCK];
+    return out;
+}
+
+uint32_t held_actions(const Layout& base, const Layout& l, uint64_t word) {
+    return (decode(base, word) & ~(1u << KILN_GAME_ACTION_SECONDARY_BUTTON)) | decode(l, word);
+}
+
 bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
     if (!types) return false;
     constexpr std::string_view kInput = "keen::ecs::PlayerInputType";
@@ -869,6 +1043,7 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
     };
     const Want optional[] = {  // absent: their action has no bits on this build (make_layout), nothing else changes
         {"SpecialAbility", &b.special}, {"SpecialAbility_Tap", &b.special_tap}, {"SpecialAbility_Hold", &b.special_hold},
+        {"Glider", &b.glider},
     };
     for (const Want& w : optional) {
         const int64_t v = game_enum::value(types, kInput, w.name);
@@ -1057,9 +1232,9 @@ Step repeat_step(RepeatState& s, bool active, uint64_t now_ms, uint32_t interval
 }
 
 namespace {
-// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
-bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
-    if (!l.input_mode || !g_item.found || (g_item.equip_slot != kSlotMidRange && g_item.equip_slot != kSlotRanged)) return false;
+// The sample's device is keyboard and mouse (the record's inputMode; false where the build has none).
+bool keyboard_sample(const Layout& l, uintptr_t record, const Game& g) {
+    if (!l.input_mode) return false;
     uint8_t mode = 0;
     if (!g.read(&mode, record + l.input_mode, sizeof mode)) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
@@ -1067,6 +1242,9 @@ bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
     }
     return mode == l.keyboard_mouse;
 }
+
+// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
+bool item_aims() { return g_item.found && (g_item.equip_slot == kSlotMidRange || g_item.equip_slot == kSlotRanged); }
 
 // Every sample's last word on the aim: `asked` the bits Kiln pressed at it, `word` the digitalInput it leaves. The player
 // can set RangedCombatArm and Block to toggle; the game then turns each press into on or off, and no release ends it. So
@@ -1121,8 +1299,8 @@ void observe(const Observation& o, const Game& g) {
         if (item_id && !g.item(item_id, &g_item)) g_item = ItemFacts{};
     }
     // the actions, with the aim of the item in hand: held by any of the game's aim keys, pressed as the one that aims it
-    const Layout l = aim_layout(base, block_aims(base, o.record, g));
-    const uint32_t held = decode(base, digital) | decode(l, digital);
+    const Layout l = sample_layout(base, keyboard_sample(base, o.record, g), item_aims());
+    const uint32_t held = held_actions(base, l, digital);
     const uint32_t pressed = same ? held & ~g_prev_held : held;
     g_prev_session = o.session;
     g_prev_entity = o.entity;
@@ -1136,6 +1314,11 @@ void observe(const Observation& o, const Game& g) {
         else ranged.present = false;  // no clock: no draw state
     }
     const int32_t kind = held_kind(item_id, g_item, ranged);
+    // the player's own movement input, read before anything of Kiln's goes over it (movement)
+    float own_move[2] = {};
+    const bool moving = l.stick && (g_move_wanted.load(std::memory_order_acquire) || g_share_move_on.load(std::memory_order_acquire)) &&
+                        !g_stick_why.load(std::memory_order_acquire) && g.read(own_move, o.record + l.stick, sizeof own_move);
+    publish_movement(own_move, own_move, false);
 
     KilnGameInputSample s{};
     s.size = sizeof s;
@@ -1153,7 +1336,10 @@ void observe(const Observation& o, const Game& g) {
     publish(s);
     g_samples.fetch_add(1, std::memory_order_relaxed);
 
-    if (!g_live_count.load(std::memory_order_acquire)) {
+    const bool shared_move = moving && s.gate == KILN_GAME_INPUT_GATE_OPEN && g_share_move_on.load(std::memory_order_acquire);
+    if (!g_live_count.load(std::memory_order_acquire) && !shared_move) {
+        g_bar_asked.store(false, std::memory_order_release);
+        publish_game_held(o.session, held);
         settle_aim(base, o.record, 0, digital, g);
         return;
     }
@@ -1165,6 +1351,7 @@ void observe(const Observation& o, const Game& g) {
     if (!lock.owns_lock()) {
         g_skipped.fetch_add(1, std::memory_order_relaxed);
         g_play_gap = KILN_GAME_REFUSED_SKIPPED;  // a play's down action was not written at this sample
+        publish_game_held(o.session, held);
         settle_aim(base, o.record, 0, digital, g);
         return;
     }
@@ -1194,6 +1381,8 @@ void observe(const Observation& o, const Game& g) {
             if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
                 end_each_step_locked(g_slots[i], why, s.gate, s.sequence);
         if (!open) {
+            g_bar_asked.store(false, std::memory_order_release);
+            publish_game_held(o.session, held);
             settle_aim(base, o.record, 0, digital, g);
             retire_locked();
             return;
@@ -1201,10 +1390,15 @@ void observe(const Observation& o, const Game& g) {
     }
     g_repeats_reset = unfocused;  // unfocused: the repeats started over (dispatch_locked)
     const uint64_t now_ms = static_cast<uint64_t>(now_ns() / 1'000'000);
+    uint32_t tap_press = 0, tap_block = 0;
+    if (unfocused) reset_taps_locked();  // they keep the focus gate, as holds do
+    else run_taps_locked(s, now_ms, g, &tap_press, &tap_block);
     uint32_t releases = 0;
     const uint32_t holds = dispatch_locked(s, now_ms, g, unfocused, &releases);
     if ((holds & KILN_GAME_HOLD_ACTIONBAR) && l.actionbar) hold_actionbar(o.record + l.actionbar, g);
-    uint64_t written = apply(l, digital, s.press, s.release);
+    g_bar_asked.store((holds & KILN_GAME_HOLD_ACTIONBAR) != 0, std::memory_order_release);  // swap_query
+    // a tap or hold changes the player's own input; the subscribers' presses and every release go over that
+    uint64_t written = apply(l, apply(l, digital, tap_press & ~releases, tap_block), s.press, s.release);
 
     // the plays, over the families of the actions they play (after the subscribers, repeats and holds)
     Frame f;
@@ -1251,6 +1445,13 @@ void observe(const Observation& o, const Game& g) {
 
     Guard guard{o.record, o.entity, o.session, o.version, written, written & ~digital};
     bool fault = false;
+    const bool play_wrote = f.clear || f.stick || f.select || f.ammo;
+    if (shared_move) {  // kiln.ui.input's movement share: over a play's stick
+        const uint64_t w = g_share_move.load(std::memory_order_acquire);
+        std::memcpy(f.stick_xy, &w, sizeof f.stick_xy);
+        f.stick = true;
+    }
+    uint64_t sent = written;  // the action word the game goes on with (held_in_game)
     if (f.stick) {
         float game_stick[2] = {};
         if (!g.read(game_stick, o.record + l.stick, sizeof game_stick) ||
@@ -1282,6 +1483,7 @@ void observe(const Observation& o, const Game& g) {
         if (!g.write(o.record + l.digital, &written, sizeof written)) {
             fault = true;
             guard.written = guard.synthetic = 0;
+            sent = digital;  // the game's own sample stays
         } else {
             g_writes.fetch_add(1, std::memory_order_relaxed);
         }
@@ -1290,7 +1492,7 @@ void observe(const Observation& o, const Game& g) {
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
         if (s.press & (1u << a)) asked |= l.down[a];
     settle_aim(base, o.record, asked & written, written, g);
-    if (f.clear || f.stick || f.select || f.ammo) g_plays.fetch_add(1, std::memory_order_relaxed);
+    if (play_wrote) g_plays.fetch_add(1, std::memory_order_relaxed);
     if (fault) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
         // this sample's accepted steps were not written as said, and its down actions not at all
@@ -1305,6 +1507,11 @@ void observe(const Observation& o, const Game& g) {
         g_pending_n = pending_from;
         if (f.down) g_play_gap = KILN_GAME_REFUSED_FAULT;
     }
+    const uint32_t sent_actions = held_actions(base, l, sent);
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
+        if (sent_actions & (1u << a)) g_down_at[a] = now_ms;
+    if (guard.stick) publish_movement(own_move, guard.stick_kiln, shared_move);
+    publish_game_held(o.session, sent_actions);
     g_pending_at = {o.record, o.entity, o.session, o.version};
     g_pending_live.store(g_pending_n, std::memory_order_release);
     guard.plays_down = f.down;
@@ -1415,8 +1622,12 @@ void session_ended(uint32_t session) {
     g_prev_session = 0;
     g_prev_entity = 0;
     g_prev_held = 0;
+    std::memset(g_down_at, 0, sizeof g_down_at);
     g_item_id = 0;
     g_item = ItemFacts{};
+    g_bar_asked.store(false, std::memory_order_release);
+    g_swap_latched.store(false, std::memory_order_release);
+    g_swap_was_down.store(false, std::memory_order_release);
     g_gate.store(KILN_GAME_INPUT_GATE_NOT_PLAYING, std::memory_order_release);
     {
         std::lock_guard lock(g_list_mu);
@@ -1460,6 +1671,69 @@ KilnResult last(const Env& env, KilnGameInputSample* out, uint32_t* out_reason) 
     *out = s;
     if (out_reason) *out_reason = reason;
     return KILN_OK;
+}
+
+KilnResult held_in_game(const Env& env, uint32_t* out_held) {
+    if (!out_held) return KILN_ERR_INVALID_ARGUMENT;
+    *out_held = 0;
+    if (!env.client_side || !env.hooks) return KILN_ERR_UNAVAILABLE;
+    if (!g_bound.load(std::memory_order_acquire) && install_once() == Ready::Off) return KILN_ERR_UNAVAILABLE;
+    const int64_t at = g_game_ns.load(std::memory_order_acquire);
+    const uint64_t word = g_game_word.load(std::memory_order_acquire);
+    const uint32_t session = static_cast<uint32_t>(word >> 32);
+    if (session && env.live_session && session == env.live_session && env.live_session > g_ended.load(std::memory_order_acquire) &&
+        now_ns() - at <= static_cast<int64_t>(KILN_GAME_INPUT_FRESH_NS))
+        *out_held = static_cast<uint32_t>(word);
+    return KILN_OK;
+}
+
+void publish_movement_share(bool on, float x, float y) {
+    const float xy[2] = {x, y};
+    g_share_move.store(pair(xy), std::memory_order_release);
+    g_share_move_on.store(on, std::memory_order_release);
+}
+
+KilnResult movement(const Env& env, KilnGameInputMovement* out) {
+    if (!out || out->size < sizeof(KilnGameInputMovement)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!env.client_side || !env.hooks || g_stick_why.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    if (!g_bound.load(std::memory_order_acquire) && install_once() == Ready::Off) return KILN_ERR_UNAVAILABLE;
+    if (g_bound.load(std::memory_order_acquire) && !stick_usable(nullptr)) return KILN_ERR_UNAVAILABLE;
+    g_move_wanted.store(true, std::memory_order_release);
+    KilnGameInputMovement m{};
+    m.size = sizeof m;
+    const int64_t at = g_game_ns.load(std::memory_order_acquire);
+    const uint32_t session = static_cast<uint32_t>(g_game_word.load(std::memory_order_acquire) >> 32);
+    if (session && session == env.live_session && env.live_session > g_ended.load(std::memory_order_acquire) &&
+        now_ns() - at <= static_cast<int64_t>(KILN_GAME_INPUT_FRESH_NS)) {
+        const uint64_t player = g_move_player.load(std::memory_order_acquire), game = g_move_game.load(std::memory_order_acquire);
+        std::memcpy(&m.player_x, &player, sizeof player);
+        std::memcpy(&m.game_x, &game, sizeof game);
+        m.flags = g_move_shared.load(std::memory_order_acquire) ? uint32_t{KILN_GAME_MOVEMENT_SHARED} : 0u;
+    }
+    *out = m;
+    return KILN_OK;
+}
+
+KilnResult tap_or_hold(const Env& env, KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                       KilnGameInputTapHoldFn decided, void* user, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!cfg || !out || cfg->size < sizeof(KilnGameInputTapHold)) return KILN_ERR_INVALID_ARGUMENT;
+    KilnGameInputTapHold c = *cfg;
+    if (!c.source || ((c.source | c.tap | c.hold) & ~kKnownActions) || c.hold_ms > kMaxTapMs || c.tap_gap_ms > kMaxTapMs ||
+        (!c.tap && !c.hold && !decided))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)  // an action without bits would swallow the input
+        if (((c.source | c.tap | c.hold) & (1u << a)) && !g_layout.down[a]) return KILN_ERR_UNAVAILABLE;
+    if (!c.hold_ms) c.hold_ms = kDefaultHoldMs;
+    Slot s;
+    s.owner = owner;
+    s.kind = Kind::TapHold;
+    s.cond = cond;
+    s.decided = decided;
+    s.user = user;
+    s.tap = c;
+    return add(s, out);
 }
 
 KilnResult subscribe(const Env& env, KilnOwner owner, KilnGameInputFn fn, void* user, KilnHandle* out) {
@@ -1640,6 +1914,7 @@ KilnResult hold(const Env& env, KilnOwner owner, const KilnGameInputHold* hold, 
     if (actionbar && g_actionbar_why.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
     if (actionbar && !actionbar_usable(nullptr)) return KILN_ERR_UNAVAILABLE;
+    if (actionbar) install_swap();  // the page swap too; without it the hold still holds the selection
     Slot s;
     s.owner = owner;
     s.kind = Kind::Hold;
@@ -1746,6 +2021,78 @@ void actionbar_refused(const char* why) {
     changed();
 }
 
+bool swap_layout(int64_t mapper, int64_t first, int64_t stride, int64_t pad, int64_t down, int64_t action, int64_t count,
+                 SwapLayout* out, const char** why) {
+    const char* bad = nullptr;
+    if (mapper < 0 || mapper > 0xffff || first < 0 || first > 0xffff)
+        bad = "sigdb client.actionbar_page's input mapper offsets are outside their objects";
+    else if (stride <= 0 || stride > 0x1000 || pad <= 0 || pad >= stride)
+        bad = "sigdb client.actionbar_page's action record is not two blocks in one stride";
+    else if (down < 0 || down >= pad || pad + down >= stride)
+        bad = "sigdb client.actionbar_page's down byte lies outside its block";
+    else if (count <= 0 || count > 0x100 || action < 0 || action >= count)
+        bad = "sigdb client.actionbar_page's swap action is not one of the mapper's actions";
+    if (bad) {
+        if (why) *why = bad;
+        return false;
+    }
+    *out = {static_cast<uint32_t>(mapper), static_cast<uint32_t>(first), static_cast<uint32_t>(stride),
+            static_cast<uint32_t>(pad),    static_cast<uint32_t>(down),  static_cast<uint32_t>(action)};
+    return true;
+}
+
+void set_swap_layout(const SwapLayout& l) { g_swap_layout = l; }
+
+bool swap_query(uintptr_t context, bool fired, const Game& g) {
+    const bool held = g_bar_asked.load(std::memory_order_acquire);
+    if (!held && !g_swap_latched.load(std::memory_order_acquire)) return fired;  // nothing of Kiln's: not even a read
+    bool down = false;
+    const SwapLayout& l = g_swap_layout;
+    uintptr_t mapper = 0;
+    if (context && g.read(&mapper, context + l.mapper, sizeof mapper) && mapper) {
+        const uintptr_t record = mapper + l.first + static_cast<uintptr_t>(l.stride) * l.action;
+        uint8_t keys = 0, pad = 0;
+        if (g.read(&keys, record + l.down, 1) && g.read(&pad, record + l.pad + l.down, 1)) down = keys || pad;
+        else g_faults.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+    }
+    const bool fresh = !g_swap_was_down.exchange(down) && down;  // a new press since the last question
+    if (held) {
+        if (down || fired) g_swap_latched.store(true, std::memory_order_release);
+        return false;
+    }
+    // the hold is over: a press that began after it is the player's own; the hold's own press is over once it is up and
+    // its action has stopped firing (a release rule fires for 250 ms after the release)
+    if (fresh || (!down && !fired)) {
+        g_swap_latched.store(false, std::memory_order_release);
+        return fired;
+    }
+    return false;
+}
+
+void set_swap_installer(SwapInstaller install) {
+    std::lock_guard lock(g_swap_mu);
+    g_swap_installer.store(install, std::memory_order_release);
+}
+
+void swap_unbound(const char* why) {
+    g_swap_why.store(why, std::memory_order_release);
+    changed();
+}
+
+bool swap_usable(const char** why, bool* hooked) {
+    const bool in = g_swap_hooked.load(std::memory_order_acquire);
+    if (hooked) *hooked = in;
+    const char* r = g_swap_why.load(std::memory_order_acquire);
+    if (!r && !actionbar_usable(&r)) {  // without the hold there is nothing to answer for
+        if (why) *why = r;
+        return false;
+    }
+    if (r && why) *why = r;
+    return !r;
+}
+
 uint32_t stick_layout(int64_t x, int64_t y, uint64_t reflected, uint32_t size, uint32_t record, const char** why) {
     const char* bad = nullptr;
     if (x <= 0 || x > 0xffff)
@@ -1819,6 +2166,7 @@ void reset_for_tests() {
     g_prev_entity = 0;
     g_prev_held = 0;
     g_repeats_reset = true;
+    std::memset(g_down_at, 0, sizeof g_down_at);
     g_sequence = 0;
     g_item_id = 0;
     g_item = ItemFacts{};
@@ -1831,7 +2179,17 @@ void reset_for_tests() {
     g_last_attempt_ns = 0;
     g_why.store(kUnbound, std::memory_order_release);
     g_actionbar_why.store(kActionbarUnbound, std::memory_order_release);
+    g_bar_asked.store(false, std::memory_order_release);
+    g_swap_latched.store(false, std::memory_order_release);
+    g_swap_was_down.store(false, std::memory_order_release);
+    g_swap_why.store(kSwapUnbound, std::memory_order_release);
+    g_swap_installer.store(nullptr, std::memory_order_release);
+    g_swap_hooked.store(false, std::memory_order_release);
+    g_swap_layout = SwapLayout{};
+    g_swap_attempts = 0;
+    g_swap_last_ns = 0;
     g_stick_why.store(kStickUnbound, std::memory_order_release);
+    g_move_wanted.store(false, std::memory_order_release);
     g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = g_actionbar = g_plays = g_refused = 0;
     changed();
     clear_store();

@@ -96,7 +96,12 @@ subfolders are allowed; absolute paths and `..` are rejected.
 - **`guid`**: a resource GUID, in .NET `Guid` text form. The GUID bytes match `Guid.ToByteArray()` = the game's
   resource-id order = the bytes of `ItemInfo.objectId`.
 - **`type`**: a qualified reflection name (`keen::UiTextureResource`) hashed FNV-1a-32, or `"0x<hash>"`.
-- **`mode`** (resource): `override` (the key must exist in the game), `new` (it must not), or omitted (either).
+- **`mode`** (resource): `override` (the game has the key, or a mod makes it), `new` (the game must not have it), or omitted (either).
+  An override that is put while a world runs (`Assets.Override`, a Gate write) counts **from the next world on** for creature templates,
+  buffs, enemy arsenals, recipes, the skill tree and the balancing table: the game asked for them in the world's first frame and keeps
+  what it got. kiln.log says so once per resource. Items, perks and action sequences are asked for just after that: an override put in
+  `OnLoad` on a dedicated server is in time, a later one counts from the next world on too, and nothing is logged. To change values in
+  the running world, change fields ([field edits](gamedata.md#field-edits-and-data-rules-on-one-resource)) or use a data rule.
 - **`patch`** (resource): writes a referenced blob's 16-byte `ContentHash` at `offset` in the resource bytes before
   serving — so a cooker need not precompute the hash; it emits the offset of the `ResourceContentReference.hash` field.
 - **`blob`** with a `file` only: a new blob (hash derived from the bytes). With a `hash`: the file is served under that hash, whether or
@@ -234,7 +239,8 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   `Kiln.Assets` call (`Register`, `Override`, `OverrideTexture`, `AddBlob`, `OverrideBlob`, `RegisterIcon`), a native call of
   `kiln.assets`, kiln.vfx's built VFX and materials, kiln.playeranim's merged graph (the pin), Kiln.Blocks' Impact programs,
   Kiln.Audio's cue overrides, and a Gate write. The **served layer** is the one the store serves: the last registration of
-  a key or hash (an owner's second registration replaces its first in place), with **two stacks** (owner decision Q1): a
+  a key or hash (an owner's second registration replaces its first in place; an override is
+  above the resource another mod made, whichever came first), with **two stacks** (owner decision Q1): a
   layer of a mod built for the Gate (generation 1) is served over every layer of an older mod (generation 0), whatever the
   load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
   takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
@@ -265,7 +271,7 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   VFX block: `<mod>:vfx/<block>`, used by its VFX resource). The namespace does not make another entry: one resource key is
   one entry. A retexture's or an icon's pixel blob is a layer of the texture or icon, not an asset of its own.
 - **The report**: `registry_json` (C: `kiln_assets.h`; C#: `Assets.RegistryJson()`, typed `Assets.Registry()` and
-  `Assets.RegistryEntry(id)`, KILNX032) lists every asset with a layer: kind, whether the game has it, where the served bytes
+  `Assets.RegistryEntry(id)`) lists every asset with a layer: kind, whether the game has it, where the served bytes
   come from (game, file, code, kiln), the winner, every layer (who, mod, the layer's generation, via, origin, source, label,
   served, state: beneath, pending until the game's resources are up, skipped or refused with the reason) and what uses it,
   plus a conflict line (`overridden`) for each asset two owners layer. These three build the whole registry when a layer
@@ -370,7 +376,7 @@ resolver calls it. `resource_data(key, &ptr, &len)` (appended last) gives a **ze
 resource's live loaded bytes (a Kiln override/new resource if registered, else the game's resident copy), valid until
 the next tick — for workers that read lots of game resource data cheaply (gamedata, abilities, creatures). Do not
 write through it. Both answer what the game gets for the key. A put the game does not take is **skipped** (an override of
-a resource the game does not have, a new resource whose key the game has; kiln.log and the registry's layer say so), and
+a resource neither the game nor a mod has, a new resource whose key the game has; kiln.log and the registry's layer say so), and
 its bytes are never returned: the read gives the resource that is served, else the game's own, else `KILN_ERR_NOT_FOUND`
 (`null` from `Assets.ReadResource`). The kiln.log line names the mod, the resource and what to put instead. An owner's next
 put of a resource it already serves is never skipped, whichever of new and override it names: it replaces the bytes (an
@@ -505,6 +511,13 @@ never drawn from the model at run time. So a mod that changes a model ships the 
   bytes. A new content blob's hash is `SHA-256(bytes)[0:12]` + the size; an override reuses the game's hash. Textures
   and models work under that key. Shader code and streamed sounds are checked against the real `ContentHash`: VFX
   cooks compute it ([docs/re/vfx.md](../../re/vfx.md) §6.3), sounds are handled as below.
+- **An override of a resource another mod made** works as one of a game resource does, in either load order: it is served in its
+  place, under the handle the game has, and the resource is listed once. Among several overrides the order is the one for a game
+  resource. The override removed, the first mod's bytes are served again; the mod that made the resource unloaded, the resource is
+  gone and the override is skipped until a mod makes it again, then it applies to that one. The registry lists the mod that made it
+  first (`beneath`) and the override above it (`served`), and kiln.log has a line that names both.
+- **What the game has read already** it keeps, for a resource of its own and for one a mod made alike: the copy stays valid and
+  unchanged, and the new bytes are used the next time the game reads the resource by its key or handle.
 - Icons registered after boot become visible within a few UI frames (kiln.assets makes the cache refill once there is
   room). Overrides of a resource the game already uploaded (a UI texture, a streamed mesh) apply at the next load/
   eviction — so put visual overrides in assets.json.

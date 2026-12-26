@@ -18,16 +18,14 @@ inline constexpr uint32_t DeadlineClocks = 300;
 // no spot in time) keeps the Falling hold for the drop: its fall record is reset, so the drop does no damage, and its
 // velocity is the game's (zeroed once, as it gets off). The hold ends when it verifies standing, or when the game
 // itself has had it on the ground, in water or holding on to something for GroundedClocks (no Kiln check of that
-// ground). FallClocks is the longest hold, for a rider whose fall the game never reports over; it frees the slot. No
+// ground). LandingClocks is the longest hold, for a rider whose fall the game never reports over; it frees the slot. No
 // real fall may outlast it: the game's top fall speed is 20 m/s and the world is 2560 m high, so a fall through all of it
 // takes 128 seconds, and the hold lasts 150.
-// All this is for a rider who leaves a creature in the air and for an exit a mod chose. A ride that ends on the ground
-// as in 0.2.0-dev.33.27 (Slot::as_before) ends as it did there: the velocity stays held, so the rider floats down slowly
-// (about 0.4 m/s in the lab) until they stand, the game has them on the ground for GroundedClocks, their protection is
-// lost, or LandingClocks have passed: a seat-height drop, not a cliff.
 inline constexpr uint32_t GroundedClocks = 15;
-inline constexpr uint32_t LandingClocks = 300;
-inline constexpr uint32_t FallClocks = 150 * 60;
+inline constexpr uint32_t LandingClocks = 150 * 60;
+// How long the game's own rescue leaves a rider alone who got off and isn't placed (in_care): a seat-height drop, not the
+// whole hold. Whoever hangs in rock after that is the game's to rescue; the fall protection goes on.
+inline constexpr uint32_t CareClocks = 300;
 // Forced off in the air, or SafeFall there: how many steps the one look at the rider's own body box may go without an
 // answer. A step whose one query went to somebody else, or ran out of its budget (Busy), is no look and doesn't count,
 // for at most LookWaits steps: as many as there can be other riders to look at.
@@ -112,9 +110,6 @@ class Recovery {
         bool outage = false;    // fall protection was out in a step of the fall
         uint32_t looks = 0;     // Looking: steps without an answer
         uint32_t waits = 0;     // Looking: steps whose query went to somebody else
-
-        // The creature stood on the ground and the end is one that 0.2.0-dev.33.27 had.
-        bool as_before() const { return !airborne && !let_go && !safe_fall; }
         Seat seat{};
         rider_identity::AdmittedRider admitted{};  // bound at begin; every later live() asks its own source
     };
@@ -155,11 +150,11 @@ class Recovery {
     std::atomic<KilnHandle>& writable(Slot& slot) { return writable_[&slot - slots_.data()]; }
 
     // Kiln still sees to where this rider ends up: on the seat, and off it until the search for a spot is over (the
-    // rider stands, or is released where it is). A rider who isn't placed gets LandingClocks to come down.
+    // rider stands, or is released where it is). A rider who isn't placed gets CareClocks to come down.
     static bool cared_for(const Slot& slot, uint32_t clock) {
         if (!slot.token) return false;
         if (!slot.detached || slot.phase != Phase::Falling) return true;
-        return !placeable(slot) && clock - slot.since < LandingClocks;
+        return !placeable(slot) && clock - slot.since < CareClocks;
     }
 
     void care(const Slot& slot, bool on) {
@@ -191,11 +186,10 @@ class Recovery {
         return game.look(slot.rider, slot.seat.parent, others.data(), count);
     }
 
-    // The velocity goes back to the game once, as soon as the rider is off and no move is coming. After an end as in
-    // 0.2.0-dev.33.27 it stays held until the hold ends.
+    // The velocity goes back to the game once, as soon as the rider is off and no move is coming.
     template <typename Game>
     void free_velocity(Slot& slot, Game& game) {
-        if (slot.freed || !slot.detached || slot.as_before()) return;
+        if (slot.freed || !slot.detached) return;
         slot.freed = true;
         game.set_falling(slot.protection, true);
     }
@@ -218,28 +212,23 @@ class Recovery {
     template <typename Game>
     void land(Slot& slot, Game& game, Live live, uint32_t clock) {
         // An outage disarms the fall book for that step: of the roster, or of what the book reads. The hold stays and
-        // protects the fall again from the next good step on. Losing protection is still a system fault, told once. An
-        // end as in 0.2.0-dev.33.27 is over with its protection, and its checks aren't told of a creature.
-        const bool before = slot.as_before();
-        const bool lost = live == Live::Same && (before || !slot.outage) && !game.protected_now(slot.protection);
-        if (lost) faulted_ = slot.outage = true;
-        const bool here = live == Live::Same && slot.detached && !(before && lost);
-        const Key left = before ? Key{} : slot.seat.parent;
+        // protects the fall again from the next good step on. Losing protection is still a system fault, told once.
+        if (live == Live::Same && !slot.outage && !game.protected_now(slot.protection)) faulted_ = slot.outage = true;
+        const bool here = live == Live::Same && slot.detached;
         if (here) free_velocity(slot, game);
-        if (here && game.standing_here(slot.rider, left, slot.airborne)) {
+        if (here && game.standing_here(slot.rider, slot.seat.parent, slot.airborne)) {
             finish(slot, game, slot.voluntary ? Outcome::Standing : Outcome::LateStanding);
             return;
         }
         // The drop is over once the game itself keeps the rider on the ground for a moment.
-        if (here && game.on_ground(slot.rider, left, slot.airborne)) {
+        if (here && game.on_ground(slot.rider, slot.seat.parent, slot.airborne)) {
             if (!slot.on_ground) slot.ground_since = clock;
             slot.on_ground = true;
         } else {
             slot.on_ground = false;
         }
         const uint32_t from = slot.voluntary ? slot.since : slot.falling_since;
-        if ((before && lost) || (slot.on_ground && clock - slot.ground_since >= GroundedClocks) ||
-            clock - from >= (before ? LandingClocks : FallClocks))
+        if ((slot.on_ground && clock - slot.ground_since >= GroundedClocks) || clock - from >= LandingClocks)
             finish(slot, game, Outcome::Released);
     }
 
@@ -543,8 +532,8 @@ public:
             slot->phase = !placeable(*slot) ? Phase::Falling : slot->airborne ? Phase::Looking : Phase::Seeking;
     }
 
-    // As detached(), and in the same step: a rider who falls gets its velocity back (free_velocity), and LetGo drops the
-    // hold.
+    // As detached(), and in the same step: a rider with no move coming gets its velocity back, so it can walk in the
+    // next one, and LetGo drops the hold.
     template <typename Game>
     void detached(KilnHandle token, Game& game) {
         detached(token);

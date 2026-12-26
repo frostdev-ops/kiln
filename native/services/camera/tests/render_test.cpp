@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.camera's render transaction (S5) without a game: the math on the reference model's vectors
 // (out/camera/evidence/test_camera_contract.py), the timeline, and the LOCAL_VISUAL backend on a fake renderer and a
-// fake clock with the real lease model: only the 52 pose bytes and xmm6 are written, Applied comes after the frame
+// fake clock with the real lease model: only the pose, clip pair and xmm6 are written, Applied comes after the frame
 // showed it, the limits and refusals, blends, expiry, End, a later writer, a fault, the world and the owner going.
 #include <cmath>
 #include <cstdio>
@@ -138,6 +138,8 @@ constexpr float kNaturalFov = 1.13446f;
 struct FakeRenderer : RendererMem {
     std::vector<uint8_t> bytes = std::vector<uint8_t>(0x469400);
     bool fault_writes = false;
+    void (*after_write)(void*) = nullptr;
+    void* after_write_user = nullptr;
     uint64_t fault_reads_from = UINT64_MAX;  // reads at or past this offset fault (the projection descriptor: the capture only)
     std::vector<std::pair<uint64_t, size_t>> writes;
     uintptr_t base() const { return reinterpret_cast<uintptr_t>(bytes.data()); }
@@ -150,13 +152,15 @@ struct FakeRenderer : RendererMem {
         writes.push_back({a - base(), n});
         if (fault_writes) return false;
         std::memcpy(reinterpret_cast<void*>(a), src, n);
+        if (after_write) after_write(after_write_user);
         return true;
     }
 };
 
 struct Env : kcam::Env {
     std::vector<std::string> lines;
-    bool call_done(KilnCameraDone fn, const KilnCameraResult& r, void* user) override { fn(&r, user); return true; }
+    bool done_ok = true;
+    bool call_done(KilnCameraDone fn, const KilnCameraResult& r, void* user) override { fn(&r, user); return done_ok; }
     bool call_changed(KilnCameraChanged fn, const KilnCameraChange& c, void* user) override { fn(&c, user); return true; }
     void log_line(const std::string& s) { lines.push_back(s); }
     void log(int32_t, const std::string&) override {}
@@ -261,6 +265,7 @@ struct Rig {
     }
     // The game's frame: extraction copies the stock pose, the selection hook runs (fov in xmm6), the store, frame
     // preparation copies the lens, the capture hook runs.
+    bool copy_planes = false, foreign_planes = false;
     void frame(double advance_ms = 16) {
         clock.ms(advance_ms);
         std::memcpy(&mem.bytes[layout.pose], &stock, kPoseValueBytes);
@@ -269,6 +274,13 @@ struct Rig {
         if (const uint64_t sel = frames.select(r)) backend.on_select(r, sel, &fov_reg);
         std::memcpy(&mem.bytes[layout.sel_fov()], &fov_reg, 4);  // the original movss
         std::memcpy(&mem.bytes[layout.proj_fov()], &fov_reg, 4);  // frame preparation's copy
+        if (copy_planes) {
+            std::memcpy(&mem.bytes[layout.proj_aspect + 4], &mem.bytes[layout.sel_near], 8);
+            if (foreign_planes) {
+                const float other[] = {2, 250};
+                std::memcpy(&mem.bytes[layout.sel_near], other, sizeof other);
+            }
+        }
         if (other_writer) mem.bytes[layout.pose] ^= 1;
         frames.capture(r);
     }
@@ -334,6 +346,42 @@ struct Rig {
         return true;
     }
 };
+
+void test_clip_planes() {
+    Rig g(KILN_CAMERA_CAP_LOCAL_FOV);
+    const float natural[] = {0.1f, 1000.f};
+    std::memcpy(&g.mem.bytes[g.layout.sel_near], natural, sizeof natural);
+    g.copy_planes = true;
+    g.frame();
+    CHECK(g.mem.writes.empty());
+    auto q = g.lens(50);
+    q.parts = KILN_CAMERA_CLIP;
+    q.lens_source = KILN_CAMERA_LENS_NONE;
+    q.fov_y_degrees = 0;
+    q.near_plane = 3;
+    q.far_plane = 240;
+    Result r;
+    CHECK(g.apply(30, q, &r));
+    g.pre();
+    g.frame();
+    float projection[2]{};
+    std::memcpy(projection, &g.mem.bytes[g.layout.proj_aspect + 4], sizeof projection);
+    CHECK(projection[0] == 3 && projection[1] == 240);
+    CHECK(!std::memcmp(&g.mem.bytes[g.layout.sel_near], natural, sizeof natural));
+    CHECK(g.mem.writes.size() == 2);
+    for (auto w : g.mem.writes) CHECK(w.first == g.layout.sel_near && w.second == 8);
+    g.pre();
+    CHECK(r.seen && r.r.ok);
+    g.foreign_planes = true;
+    g.frame();
+    const float foreign[] = {2, 250};
+    CHECK(!std::memcmp(&g.mem.bytes[g.layout.sel_near], foreign, sizeof foreign));
+    g.core.owner_retiring(30);
+    g.foreign_planes = false;
+    g.pre();
+    g.frame();
+    CHECK(g.mem.writes.size() == 3);
+}
 
 void test_lens_only() {
     // camera.local_pose off: a lens alone still works, writes only xmm6, needs no sample
@@ -1158,6 +1206,598 @@ void test_capability_lost() {
     g.pre();
     g.frame(0);
     CHECK(near(g.fov_reg, radians(40), 1e-6) && g.core.live_leases() == 1);
+}
+
+// ---- AimToo: the shown pose goes on to the player's input ---------------------------------------------------------------
+
+// kiln.client's input path as the backend sees it (kiln.internal.client.aim): the pose the next input carries, and its end.
+struct FakeAim : AimSink {
+    bool bind_ok = true, publish_ok = true;
+    bool available() const override { return true; }
+    uint64_t confirmed = 0, failed = 0;
+    Status status(uint64_t gen) override {
+        return failed == gen ? Status::Failed : confirmed == gen ? Status::Confirmed : Status::Pending;
+    }
+    void input() { confirmed = held; }
+    int binds = 0;
+    struct Pub {
+        uint32_t session = 0;
+        uint64_t gen = 0;
+        int64_t position[3] = {0, 0, 0};
+        float rotation[4] = {0, 0, 0, 0};
+        int64_t until = 0;
+    };
+    std::vector<Pub> pubs;
+    std::vector<uint64_t> clears;
+    uint64_t held = 0;  // the generation the next input would carry (0: the game's own)
+    bool bind(const char** why) override {
+        ++binds;
+        if (!bind_ok) *why = "no input observation on this build";
+        return bind_ok;
+    }
+    bool publish(uint32_t session, uint64_t gen, const int64_t position[3], const float rotation[4], int64_t until) override {
+        if (!publish_ok) return false;
+        Pub x;
+        x.session = session, x.gen = gen, x.until = until;
+        for (int i = 0; i < 3; ++i) x.position[i] = position[i];
+        for (int i = 0; i < 4; ++i) x.rotation[i] = rotation[i];
+        pubs.push_back(x);
+        held = gen;
+        return true;
+    }
+    void clear(uint64_t gen) override {
+        clears.push_back(gen);
+        if (held == gen) held = 0;
+    }
+};
+
+constexpr uint64_t kAimRows = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_AIM;
+constexpr int64_t kWindowNs = 250'000'000;  // kSnapshotValidNs
+
+KilnCameraRequest aim_too(KilnCameraRequest q) {
+    q.input_policy = KILN_CAMERA_AIM_TOO;
+    return q;
+}
+
+bool carries(const FakeAim::Pub& p, const EnginePose& shown) {
+    return std::memcmp(p.position, shown.position, sizeof p.position) == 0 && std::memcmp(p.rotation, shown.rotation, sizeof p.rotation) == 0;
+}
+
+void test_aim_pending_input() {
+    std::vector<KilnCameraKey> keys = {key(0, 1, 10, 0)};
+    int failures = 0;
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        g.apply(30, aim_too(g.path(keys, 100)), &r);
+        g.pre();
+        if (scenario == 1) std::memset(&g.mem.bytes[g.layout.proj_aspect], 0, sizeof(float));
+        g.frame();
+        const auto first = g.clock.now;
+        if (scenario == 2) g.backend.set_serving(KILN_CAMERA_CAP_LOCAL_POSE);
+        g.pre();
+        bool ok = !r.seen;
+        if (scenario == 1) ok = aim.pubs.empty() && !r.r.ok;
+        if (scenario == 2) ok = aim.pubs.empty() && r.seen && !r.r.ok;
+        if (scenario == 3) ok = aim.pubs.size() == 1 && aim.pubs.front().until <= first + 100'000'000;
+        if (!ok) {
+            const char* reason[] = {"Ok before any local input write", "invalid snapshot published", "capability lost before handover", "pose outlives lease"};
+            std::fprintf(stderr, "FAIL aim: %s\n", reason[scenario]);
+            ++failures;
+        }
+    }
+    CHECK(!failures);
+}
+
+void test_aim_interrupted_confirmation() {
+    int failures = 0;
+    for (int test = 0; test < 5; ++test) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        Result first, pending, end;
+        KilnCameraLease lease = 0;
+        const auto request = aim_too(g.path(path));
+        if (test >= 3) {
+            lease = g.apply(30, g.lens(45, 100), &first);
+            g.frame();
+            g.pre();
+            CHECK(first.r.ok && g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &request, &on_done, &pending, kOnClient) == KILN_OK);
+        } else {
+            lease = g.apply(30, request, &pending);
+        }
+        if (test != 0) {
+            g.frame();
+            g.pre();
+            CHECK(aim.held && !pending.seen);
+        }
+        if (test == 2) g.core.world_stopping(kClient, 1);
+        else if (test == 4) g.pre(100);
+        else CHECK(g.core.end(30, lease, &on_done, &end, kOnClient) == KILN_OK);
+        g.pre();
+        CHECK(pending.seen && !pending.r.ok && !aim.held);
+        if (bool(pending.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) != (test != 0)) {
+            const char* reason[] = {"before a frame", "apply End", "world stop", "update End", "holder expiry"};
+            std::fprintf(stderr, "FAIL AimToo MayHaveApplied: %s\n", reason[test]);
+            ++failures;
+        }
+    }
+    // World stop can race the very first renderer write, before the selection returns.
+    for (bool after : {false, true}) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        Result pending;
+        g.apply(30, aim_too(g.path(path)), &pending);
+        if (after) {
+            g.mem.after_write = &stop_world_1;
+            g.mem.after_write_user = &g;
+        } else {
+            g.backend.set_before_commit_for_test(&stop_world_1, &g);
+        }
+        g.frame();
+        CHECK(pending.seen && !pending.r.ok && !aim.held);
+        CHECK(g.pose_is_stock() == !after);
+        CHECK(bool(pending.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) == after);
+    }
+    CHECK(!failures);
+}
+
+void test_aim_input_receipts() {
+    for (bool confirmed : {false, true}) {  // Restart cannot outlive its holder until the new input commits.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result first, update;
+        const auto lease = g.apply(30, g.lens(45, 100), &first);
+        g.frame();
+        const auto expires = g.clock.now + 100'000'000;
+        g.pre();
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        const auto q = aim_too(g.path(path));
+        CHECK(first.r.ok && g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &q, &on_done, &update, kOnClient) == KILN_OK);
+        g.frame();
+        g.pre();
+        CHECK(aim.held && !update.seen);
+        CHECK(aim.pubs.back().until <= expires);  // input runs before the expiry Pre
+        if (confirmed) {
+            aim.input();
+            g.pre();
+            CHECK(update.seen && update.r.ok && aim.pubs.back().until == g.clock.now + kWindowNs);
+        }
+        g.pre(100);
+        if (confirmed) CHECK(aim.held && g.core.live_leases() == 1);
+        else CHECK(update.seen && !update.r.ok && !aim.held && !g.core.live_leases());
+    }
+    {   // Even a fresh frame near the end of the confirmation window cannot authorize a late input.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        Result r;
+        const auto deadline = g.clock.now + kFrameDeadlineNs;
+        g.apply(30, aim_too(g.path(path)), &r);
+        g.frame(950);
+        g.pre();
+        CHECK(aim.held && !r.seen && aim.pubs.back().until == deadline);
+        g.pre(51);
+        CHECK(r.seen && !r.r.ok && !aim.held);
+    }
+    {   // A mount mod ends its follow camera on dismount. No aim remains for the next step.
+        FakeAim aim;
+        Rig g(kAimRows | KILN_CAMERA_CAP_LOCAL_PROFILE);
+        g.backend.set_aim(&aim);
+        g.source.put(5, 4, 1, 0);
+        Result first, end;
+        const auto lease = g.apply(30, aim_too(follow_request(g, profile_of(5, 4, KILN_CAMERA_FOLLOW_HEADING))), &first);
+        g.pre();
+        g.frame();
+        g.pre();
+        aim.input();
+        g.pre();
+        CHECK(first.r.ok && aim.held);
+        CHECK(g.core.end(30, lease, &on_done, &end, kOnClient) == KILN_OK && !aim.held);
+        g.frame();
+        g.pre();
+        CHECK(g.pose_is_stock() && end.r.ok);
+    }
+    std::vector<KilnCameraKey> keys = {key(0, 1, 10, 0), key(1000, 5, 10, 0)};
+    for (int test = 0; test < 6; ++test) {
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        const auto lease = g.apply(30, aim_too(g.path(keys)), &r);
+        g.pre();
+        g.frame();
+        g.frame();
+        g.pre();
+        CHECK(aim.pubs.size() == 1 && carries(aim.pubs.back(), g.pose()) && !r.seen);
+        if (test == 0) {
+            g.pre(1001);  // no input visit (blocked writer), no false success
+            CHECK(r.seen && !r.r.ok && r.r.reason_code == KILN_CAMERA_REASON_CLIENT_CAPABILITY && !aim.held);
+        } else if (test == 1) {
+            aim.failed = aim.held;
+            g.pre();
+            CHECK(r.seen && !r.r.ok && (r.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) && !aim.held);
+        } else if (test == 2) {
+            g.core.owner_retiring(30);
+            CHECK(!aim.held);
+            g.pre();
+            CHECK(!r.seen && !g.core.live_leases());
+        } else if (test == 3) {
+            Result end;
+            CHECK(g.core.end(30, lease, &on_done, &end, kOnClient) == KILN_OK);
+            CHECK(!aim.held);
+            g.pre();
+            CHECK(r.seen && !r.r.ok && end.r.ok);
+        } else if (test == 4) {
+            aim.input();
+            g.frame();
+            g.pre();
+            CHECK(r.r.ok && r.r.frame == 2 && aim.pubs.size() == 2);
+            aim.failed = aim.held;
+            g.pre();
+            CHECK(!aim.held && !g.core.live_leases());
+        } else {
+            g.world.id = 2;
+            g.pre();
+            CHECK(!aim.held && r.seen && !r.r.ok);
+        }
+    }
+}
+
+void test_aim_too_carries_the_shown_pose() {
+    FakeAim aim;
+    Rig g(kAimRows);
+    std::vector<KilnCameraKey> keys = {key(0, 0, 10, 0, yaw_q(0.5)), key(1000, 10, 10, 0, yaw_q(1.0))};
+    const KilnCameraRequest q = aim_too(g.path(keys, 2000));
+    // no input path in this client: camera.local_aim is off and the request is unavailable, not accepted
+    CHECK(!(g.backend.caps() & KILN_CAMERA_CAP_LOCAL_AIM));
+    KilnCameraLease none = 0;
+    Result r0;
+    CHECK(g.core.apply(30, &q, &none, &on_done, &r0, kOnClient) == KILN_ERR_UNAVAILABLE && !none);
+    g.backend.set_aim(&aim);
+    CHECK(g.backend.caps() & KILN_CAMERA_CAP_LOCAL_AIM);
+    Result r;
+    const KilnCameraLease lease = g.apply(30, q, &r);
+    CHECK(lease && aim.binds == 1);  // the input path goes in at admit, before anything is drawn
+    g.pre();
+    CHECK(aim.pubs.empty() && !r.seen);  // nothing shown: nothing for the input, accepted is not applied
+    g.frame();
+    CHECK(near(g.position(), {0, 10, 0}));
+    CHECK(aim.pubs.empty() && !r.seen);  // the render path never hands the input anything: only the Pre does
+    g.pre();
+    CHECK(aim.held && !r.seen);
+    aim.input();
+    g.pre();
+    CHECK(aim.pubs.size() == 1 && r.seen && r.r.ok && r.r.commit_scope == KILN_CAMERA_COMMIT_CLIENT_FRAME && r.r.frame == 1);
+    CHECK(aim.pubs[0].session == 1 && aim.pubs[0].gen && aim.held == aim.pubs[0].gen);
+    CHECK(carries(aim.pubs[0], g.pose()));                     // what the frame showed, bit for bit
+    CHECK(aim.pubs[0].until == g.clock.now + kWindowNs);       // the capture's time plus the camera's validity window
+    const uint64_t gen = aim.pubs[0].gen;
+    // a Pre without a newer frame sends nothing again
+    g.pre();
+    CHECK(aim.pubs.size() == 1 && aim.clears.empty());
+    // each newer frame's pose goes on at the Pre after it
+    g.later(500);
+    CHECK(near(g.position(), {5, 10, 0}, 1e-9) && aim.pubs.size() == 1);
+    g.pre();
+    CHECK(aim.pubs.size() == 2 && aim.pubs[1].gen == gen && carries(aim.pubs[1], g.pose()));
+    CHECK(near(fixed_to_metres(aim.pubs[1].position[0]), 5, 1e-9));
+    // a frame read past the window is not sent: kiln.client lets the last one lapse, the plan keeps its claim
+    g.frame(0);
+    g.pre(300);
+    CHECK(aim.pubs.size() == 2 && aim.clears.empty() && aim.held == gen && g.core.live_leases() == 1);
+    g.frame(0);
+    g.pre();
+    CHECK(aim.pubs.size() == 3);
+    CHECK(g.backend.counters().aim_published == 3 && g.backend.counters().aim_cleared == 0);
+    // End without a blend out: the next frame and the next input are the game's own, at once
+    Result e;
+    CHECK(g.core.end(30, lease, &on_done, &e, kOnClient) == KILN_OK);
+    CHECK(aim.held == 0 && aim.clears == std::vector<uint64_t>{gen});
+    g.frame();
+    CHECK(g.pose_is_stock());
+    g.pre();
+    CHECK(e.seen && e.r.ok && aim.pubs.size() == 3 && aim.clears.size() == 1);
+    CHECK(g.backend.counters().aim_cleared == 1);
+}
+
+void test_aim_too_refusals() {
+    FakeAim aim;
+    Rig g(kAimRows);
+    g.backend.set_aim(&aim);
+    std::vector<KilnCameraKey> keys = {key(0, 0, 10, 0)};
+    // the input path cannot go in: refused ClientCapability with kiln.client's words, nothing drawn
+    aim.bind_ok = false;
+    Result r1;
+    g.apply(30, aim_too(g.path(keys)), &r1);
+    g.pre();
+    CHECK(r1.seen && !r1.r.ok && r1.r.reason_code == KILN_CAMERA_REASON_CLIENT_CAPABILITY && !(r1.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED));
+    CHECK(r1.text == "no input observation on this build");
+    g.frame();
+    CHECK(g.pose_is_stock() && aim.pubs.empty());
+    aim.bind_ok = true;
+    // shown, but the input path refused the pose: Rejected, MayHaveApplied (a frame showed it), never Applied
+    aim.publish_ok = false;
+    Result r2;
+    g.apply(30, aim_too(g.path(keys)), &r2);
+    g.pre();
+    g.frame();
+    CHECK(near(g.position(), {0, 10, 0}));
+    g.pre();
+    CHECK(r2.seen && !r2.r.ok && r2.r.reason_code == KILN_CAMERA_REASON_CLIENT_CAPABILITY && (r2.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED));
+    CHECK(r2.text == "the player's input did not take the camera that was shown" && g.core.live_leases() == 0);
+    g.frame();
+    CHECK(g.pose_is_stock() && aim.held == 0);
+    aim.publish_ok = true;
+    // only frames read past the window: never applied, the frame deadline ends it (a frame showed it)
+    Result r3;
+    g.apply(30, aim_too(g.path(keys)), &r3);
+    g.pre();
+    for (int i = 0; i < 4 && !r3.seen; ++i) {
+        g.frame(0);
+        g.pre(300);
+    }
+    CHECK(r3.seen && !r3.r.ok && r3.r.reason_code == KILN_CAMERA_REASON_NO_CAMERA_FRAME && (r3.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED));
+    CHECK(aim.pubs.empty() && aim.held == 0);
+    // one late frame, then a fresh one: applied from the fresh one
+    Result r4;
+    g.apply(30, aim_too(g.path(keys)), &r4);
+    g.pre();
+    g.frame(0);
+    g.pre(300);
+    CHECK(!r4.seen && aim.pubs.empty());
+    g.frame(0);
+    g.pre();
+    aim.input();
+    g.pre();
+    CHECK(r4.seen && r4.r.ok && r4.r.frame == g.frames.published() && aim.pubs.size() == 1);
+    // the input path refuses a later pose: the lease ends CapabilityLost and the input is the game's again
+    aim.publish_ok = false;
+    g.frame();
+    g.pre();
+    CHECK(g.env.lines.back().find("end=7 code=25") != std::string::npos && g.core.live_leases() == 0);
+    CHECK(aim.clears.size() == 1 && aim.clears[0] == aim.pubs[0].gen);
+    aim.publish_ok = true;
+    // a lens alone moves no pose: AimToo has nothing to carry, the lease applies as a VisualOnly one would
+    Result r5;
+    const size_t before = aim.pubs.size();
+    g.apply(30, aim_too(g.lens(40)), &r5);
+    g.pre();
+    g.frame();
+    g.pre();
+    CHECK(r5.seen && r5.r.ok && near(g.fov_reg, radians(40), 1e-6) && aim.pubs.size() == before);
+}
+
+// Every way an AimToo plan stops being drawn gives the input back to the game.
+void test_aim_too_teardown() {
+    std::vector<KilnCameraKey> keys = {key(0, 0, 10, 0)};
+    // drawn and active: one AimToo path lease, applied
+    auto start = [&](Rig& g, FakeAim& aim, KilnOwner owner, Result* r, uint32_t duration = 10000) {
+        const KilnCameraLease l = g.apply(owner, aim_too(g.path(keys, duration)), r);
+        g.pre();
+        g.frame();
+        g.pre();
+        aim.input();
+        g.pre();
+        CHECK(r->r.ok && aim.held);
+        return l;
+    };
+    for (bool takeover : {false, true}) {
+        for (bool shown : {false, true}) {
+            // A visual-only revision can already have drawn over aim before the next Pre.
+            FakeAim aim;
+            Rig g(kAimRows);
+            g.backend.set_aim(&aim);
+            Result r, pending, end;
+            auto lease = start(g, aim, 30, &r);
+            auto visual = g.lens(45, 100);
+            visual.priority = 100;
+            if (takeover) lease = g.apply(31, visual, &pending);
+            else CHECK(g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &visual, &on_done, &pending, kOnClient) == KILN_OK);
+            if (shown) g.frame();
+            CHECK(g.core.end(takeover ? 31 : 30, lease, &on_done, &end, kOnClient) == KILN_OK);
+            g.pre();
+            CHECK(pending.seen && pending.r.reason_code == KILN_CAMERA_REASON_CANCELLED);
+            CHECK(bool(pending.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) == shown);
+            CHECK(bool(aim.held) == (takeover && !shown));
+        }
+    }
+    {   // expiry
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r, 500);
+        const uint64_t gen = aim.held;
+        g.later(600);
+        g.pre();
+        CHECK(g.env.lines.back().find("end=2") != std::string::npos && aim.held == 0 && aim.clears.back() == gen);
+    }
+    {   // End with a blend out: the input follows the blended pose until Released, then is the game's
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        KilnCameraRequest q = aim_too(g.path(keys));
+        q.blend_out_ms = 200;
+        Result r, e;
+        const KilnCameraLease l = g.apply(30, q, &r);
+        g.pre();
+        g.frame();
+        g.pre();
+        aim.input();
+        g.pre();
+        CHECK(r.r.ok && aim.pubs.size() == 1);
+        CHECK(g.core.end(30, l, &on_done, &e, kOnClient) == KILN_OK);
+        CHECK(aim.held);  // the blend out is still drawn
+        g.pre();
+        g.frame(1);
+        g.frame(100);
+        g.pre();
+        CHECK(aim.held && aim.pubs.size() == 2 && carries(aim.pubs.back(), g.pose()));
+        g.frame(150);
+        CHECK(g.pose_is_stock());
+        g.pre();
+        CHECK(e.seen && e.r.ok && aim.held == 0 && aim.clears.size() == 1);
+    }
+    {   // The owner goes. Neither a handed-over pose nor a drawn frame survives until the next input.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r);
+        const size_t sent = aim.pubs.size();
+        g.frame();  // drawn and confirmed before the retirement: in the outcome ring, not handed over yet
+        CHECK(!g.pose_is_stock());
+        g.core.owner_retiring(30);
+        CHECK(!aim.held);
+        g.frame();
+        CHECK(g.pose_is_stock());
+        g.pre();
+        CHECK(aim.held == 0 && aim.clears.size() == 1 && aim.pubs.size() == sent);  // nothing new was handed over
+        // a later mod is another owner and its lease another generation: the old one's end does not touch it
+        Result r2;
+        start(g, aim, 31, &r2);
+        CHECK(aim.held && aim.held != aim.clears[0] && aim.pubs.size() == sent + 1);
+    }
+    {   // retired while staged: a frame showed it, nothing goes to the input, it is never applied
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        g.apply(30, aim_too(g.path(keys)), &r);
+        g.pre();
+        g.frame();
+        g.core.owner_retiring(30);
+        g.pre();
+        CHECK(aim.pubs.empty() && aim.held == 0 && g.core.live_leases() == 0 && !(r.seen && r.r.ok));
+    }
+    {   // superseded by another owner's VisualOnly lens: the input is the game's once the new one applies
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result a, b;
+        start(g, aim, 30, &a);
+        KilnCameraRequest q = g.lens(40);
+        q.priority = 5;
+        g.apply(40, q, &b);
+        g.pre();
+        g.frame();
+        g.pre();
+        CHECK(b.r.ok && aim.held == 0 && aim.clears.size() == 1);
+    }
+    {   // superseded by another AimToo: the newer generation replaces the pose, no gap
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result a, b;
+        start(g, aim, 30, &a);
+        const uint64_t first = aim.held;
+        std::vector<KilnCameraKey> other = {key(0, 3, 4, 5)};
+        KilnCameraRequest q = aim_too(g.path(other));
+        q.priority = 5;
+        g.apply(40, q, &b);
+        g.pre();
+        g.frame();
+        g.pre();
+        CHECK(!b.seen && aim.held != first && aim.confirmed == first);
+        aim.input();
+        g.pre();
+        CHECK(b.r.ok && aim.held && aim.held != first && carries(aim.pubs.back(), g.pose()));
+        CHECK(near(fixed_to_metres(aim.pubs.back().position[0]), 3, 1e-9));
+    }
+    {   // an update to VisualOnly gives the input back when it applies; back to AimToo takes it again
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r, u1, u2;
+        const KilnCameraLease l = start(g, aim, 30, &r);
+        KilnCameraRequest plain = g.path(keys);
+        CHECK(g.core.update(30, l, 0, &plain, &on_done, &u1, kOnClient) == KILN_OK);
+        g.pre();
+        CHECK(aim.held);  // the older revision still holds it until the new one is shown
+        g.frame();
+        g.pre();
+        CHECK(u1.r.ok && aim.held == 0 && aim.clears.size() == 1);
+        const KilnCameraRequest again = aim_too(g.path(keys));
+        CHECK(g.core.update(30, l, 0, &again, &on_done, &u2, kOnClient) == KILN_OK);
+        g.pre();
+        g.frame();
+        g.pre();
+        aim.input();
+        g.pre();
+        CHECK(u2.r.ok && aim.held && aim.pubs.size() == 2);
+    }
+    {   // camera.local_aim goes off (kiln.client lost its input path): CapabilityLost
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r);
+        g.backend.set_serving(KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE);
+        g.pre();
+        CHECK(g.env.lines.back().find("end=7 code=25") != std::string::npos && aim.held == 0 && aim.clears.size() == 1);
+    }
+    {   // a write fault ends it: the input goes back with the view
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r);
+        g.mem.fault_writes = true;
+        g.frame();
+        g.pre();
+        CHECK(g.env.lines.back().find("end=11 code=18") != std::string::npos && aim.held == 0 && aim.clears.size() == 1);
+    }
+    {   // A host mod also has server callbacks. A fault there retires its aim before any client Pre.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r, unknown;
+        start(g, aim, 30, &r);
+        g.core.world_started(kServer, 1);
+        CHECK(g.core.end(30, 999, &on_done, &unknown, kOnServer) == KILN_OK);
+        g.env.done_ok = false;
+        g.core.pre(kServer);
+        CHECK(unknown.seen && !aim.held);
+        g.frame();
+        CHECK(g.pose_is_stock());
+        g.pre();
+        CHECK(!g.core.live_leases());
+    }
+    {   // A new world can start without STOPPING. Its first Pre can already have a fresh request.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r);
+        g.core.world_started(kClient, 2);
+        g.frames.world_started(2, kWorld);
+        Result fresh;
+        start(g, aim, 30, &fresh);
+        CHECK(aim.pubs.back().session == 2 && aim.clears.size() == 1);
+    }
+    {   // the world stops: its plan and its pose are forgotten; the next world starts from the game's input
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r);
+        g.core.world_stopping(kClient, 1);
+        g.core.world_started(kClient, 2);
+        g.frames.world_started(2, kWorld);
+        g.pre();
+        CHECK(aim.held == 0 && aim.clears.size() == 1);
+        g.frame();
+        g.pre();
+        CHECK(aim.pubs.size() == 1);  // nothing of the old world goes to the new one
+    }
 }
 
 // Should-fix 5: more frames than the outcome ring holds between two Pres: the newest are read, the request is applied.
@@ -3020,6 +3660,40 @@ void test_kick_edges() {
 
 }  // namespace
 
+// AimToo with everything that sways the picture at once: a turn's lean, the tremble of full speed and a push now and then.
+// The player aims by the same view without them, and that view is the last frame's, as ever.
+void test_aim_without_sway() {
+    FakeAim aim;
+    FeelRig g(kFeel | KILN_CAMERA_CAP_LOCAL_AIM);
+    g.backend.set_aim(&aim);
+    KilnCameraRequest q = aim_too(g.trembling(0.2f));
+    q.tilt = KilnCameraTilt{4.0f / 90, 5, 350, 0};
+    Result r;
+    const KilnCameraLease lease = g.apply(30, q, &r);
+    g.pre(), g.frame(0), g.pre();
+    aim.input();
+    g.pre();
+    CHECK(r.seen && r.r.ok && aim.held);
+    CHECK(carries(aim.pubs.back(), g.pose()));  // a hover: nothing sways, so it is the frame's own pose, bit for bit
+    double yaw = 0, swayed = 0, leaned = 0;
+    for (int i = 0; i < 400; ++i) {
+        if (i % 50 == 20) CHECK(g.kick(lease, {0.1, -0.3, 0}, 100, 300) == 0);
+        const Vec3 stood = g.creature + Vec3{0, 1.5, 0};
+        const Quat looked = g.look;
+        yaw += 90 * 0.016;
+        g.look = about_y(yaw);
+        g.head(yaw, 45);
+        aim.input();
+        const FakeAim::Pub& p = aim.pubs.back();
+        const Vec3 at{fixed_to_metres(p.position[0]), fixed_to_metres(p.position[1]), fixed_to_metres(p.position[2])};
+        const Quat turned{p.rotation[0], p.rotation[1], p.rotation[2], p.rotation[3]};
+        CHECK(near(at, stood - rotate(looked, {0, 0, 8}), 1e-4));
+        for (const Vec3& axis : {Vec3{1, 0, 0}, Vec3{0, 0, 1}}) CHECK(near(rotate(turned, axis), rotate(looked, axis), 1e-6));
+        swayed = std::fmax(swayed, length(g.arm() + rotate(g.look, {0, 0, 8}))), leaned = std::fmax(leaned, std::fabs(g.lean()));
+    }
+    CHECK(swayed > 0.3 && leaned > 3.9 && aim.pubs.size() > 390);
+}
+
 int main(int argc, char** argv) {
     // with a name: only that test (the red-first runs)
     const struct {
@@ -3062,6 +3736,7 @@ int main(int argc, char** argv) {
                  {"tremble", test_tremble},
                  {"kick", test_kick},
                  {"kick_edges", test_kick_edges},
+                 {"aim_sway", test_aim_without_sway},
                  {"pre_teardown", test_follow_pre_teardown},
                  {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};
@@ -3077,6 +3752,7 @@ int main(int argc, char** argv) {
     }
     test_math();
     test_timeline();
+    test_clip_planes();
     test_lens_only();
     test_path_writes_only_the_pose();
     test_frame_must_confirm();
@@ -3091,6 +3767,12 @@ int main(int argc, char** argv) {
     test_follow_camera();
     test_follow_refusals();
     test_shake_through_the_transaction();
+    test_aim_pending_input();
+    test_aim_interrupted_confirmation();
+    test_aim_input_receipts();
+    test_aim_too_carries_the_shown_pose();
+    test_aim_too_refusals();
+    test_aim_too_teardown();
     for (const auto& t : named) t.fn();
     std::printf("camera render: PASS (%d checks)\n", checks);
     return 0;

@@ -2,13 +2,13 @@
 // Kiln.CreatureAttackSpeed's state: each mod's value per creature body (ModContext; the body is kiln.world's lifetime
 // ledger incarnation captured at Set), their product (the effective rate), the native table (kiln.combat.speed's creature
 // members, which apply it). Hosts present only a matching live authority record in the native clock.
-// No joined presentation until a peer CREATE can be tied to the body that produced it.
+// A joined client plays the attack starts its server names (CreatureAttackSpeedRelay.cs, since 1.0).
 namespace Kiln;
 
 internal static unsafe class CreatureAttackSpeedState
 {
     public const string Capability = "combat.creature_speed";
-    internal const string JoinedReason = "a joined client uses game timing because the replica tracker cannot verify the body at creation";
+    internal const string JoinedReason = "a joined client sets no creature attack speeds: the host or the server decides them";
     public const string ClientCapability = "combat.creature_speed.client";
 
     private readonly record struct Value(uint Incarnation, ulong Serial, double Multiplier);
@@ -46,9 +46,10 @@ internal static unsafe class CreatureAttackSpeedState
     {
         get
         {
-            var s = CreatureSpeedNative.Read();
+            if (CreatureSpeedNative.Read() is not { } v || (v.Parts & CreatureSpeedNative.Presentation) == 0) return false;
+            if (IsJoinedClient()) return true;  // it plays what the server names; it has no server world of its own
             const uint required = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger | CreatureSpeedNative.Presentation;
-            return !Stopping && !IsJoinedClient() && s is { } v && (v.Parts & required) == required;
+            return !Stopping && (v.Parts & required) == required;
         }
     }
 
@@ -73,6 +74,15 @@ internal static unsafe class CreatureAttackSpeedState
         return reasons.Count == 0 ? null : string.Join("; ", reasons);
     }
 
+    /// <summary>What a joined client is told: it sets nothing, and whether it can play the server's rates.</summary>
+    public static string JoinedWhy()
+    {
+        if (CreatureSpeedNative.Read() is { } v && (v.Parts & CreatureSpeedNative.Presentation) != 0) return JoinedReason;
+        var detail = CreatureSpeedNative.Read() is { } s ? CreatureSpeedNative.Detail(s) : "";
+        return $"{JoinedReason}; this game client cannot play them at the server's rate (combat.creature_speed.client)" +
+            (detail.Length > 0 ? $": {detail}" : "");
+    }
+
     /// <summary>The effective multiplier of the creature's body now: every mod's value for this body multiplied; 1.0 when
     /// none, for a player, a gone body, or on a joined client (the server decides there).</summary>
     public static double Get(EntityRef creature)
@@ -87,7 +97,7 @@ internal static unsafe class CreatureAttackSpeedState
             foreach (var values in ByMod.Values)
                 if (values.TryGetValue(e, out var v) && v.Incarnation == now)
                 {
-                    if (creature.HasSerial && v.Serial != creature.Serial) return 1.0;
+                    if (creature.HasSerial && !SameBody(v, creature.Serial)) return 1.0;
                     p.Multiply(v.Multiplier);
                 }
             // A queued stage can fail after Set returned. A ledger hit by itself
@@ -127,6 +137,8 @@ internal static unsafe class CreatureAttackSpeedState
         }
         if (!TrySerial(creature, out var serial)) return;
         var mod = ModContext.CurrentMod;
+        // a gone mod's late call changes no creature; the retired instance keeps the refusal below (1.0)
+        if (mod is not { Alive: false } && ModContext.LateCall("CreatureAttackSpeed.Set", mod)) return;
         EnsureWatchers();
         lock (Gate)
         {
@@ -201,19 +213,28 @@ internal static unsafe class CreatureAttackSpeedState
             throw new ArgumentException($"CreatureAttackSpeed.{api}: {creature.Id} is a player; a player's attacks are ActionSpeed's", nameof(creature));
     }
 
-    // Only the tick thread may ask the spawn source. Keep the stamp for Get on worker threads.
+    // Only the tick thread may ask the spawn source. Keep the stamp for Get on worker threads. A ref with a serial keeps its
+    // own while EntityRef.Of names the same entity, also when kiln.world has no answer for Of this time (1.0: a creature the
+    // save loaded is known by kiln.world's incarnation; IsAlive's rule); one without takes the serial Of gives now.
     private static bool TrySerial(EntityRef creature, out ulong serial)
     {
         try
         {
-            serial = EntityRef.Of(creature.Id).Serial;
+            var now = EntityRef.Of(creature.Id);
+            serial = creature.HasSerial ? creature.Serial : now.Serial;
+            return !creature.HasSerial || IdentitySources.SameEntity(creature, now);
         }
         catch (KilnUnavailableException)
         {
             serial = 0;
+            return !creature.HasSerial;
         }
-        return !creature.HasSerial || serial == creature.Serial;
     }
+
+    // The body a read names: a ref with kiln.world's incarnation names it by that incarnation, the one this table keeps per
+    // value (the same ledger), also when the value was set from a ref without a serial; any other serial by the one kept.
+    private static bool SameBody(in Value v, ulong serial) =>
+        IdentitySources.IsIncarnationStamp(serial) ? (uint)serial == v.Incarnation : v.Serial == serial;
 
     internal static int Incarnation(uint entity, out uint incarnation)
     {
@@ -358,8 +379,8 @@ internal static unsafe class CreatureAttackSpeedState
 
     private static void Watch(ModContext? mod)
     {
-        if (mod is null || !Watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        if (mod is null || Watched.Contains(mod)) return;
+        if (mod.TryOnRetiring(() => Retire(mod))) Watched.Add(mod);
     }
 
     /// <summary>A mod unloads: its values go.</summary>
@@ -380,6 +401,7 @@ internal static unsafe class CreatureAttackSpeedState
             if (_stopping is not null && _tick is not null) return;
             // Both registrations belong to Combat, including when the first Set runs inside a mod callback.
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;
             try
             {
@@ -416,6 +438,7 @@ internal static unsafe class CreatureAttackSpeedState
             _applied = new Dictionary<uint, (uint, double)>();
             _session = -1;
             Interlocked.Exchange(ref _stoppedSession, -1);
+            CreatureAttackSpeedRelay.Reset();
             _warnedNative = false;
             _stopping?.Dispose();
             _tick?.Dispose();

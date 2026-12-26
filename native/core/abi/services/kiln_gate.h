@@ -42,7 +42,7 @@
  * the same mod keeps its holds through the reload.
  *
  * Threads:
- *  - resolve, status, result, journal_json, report_json, read_json of a published value: any thread;
+ *  - resolve, status, result, journal_json, report_json, hold_status, read_json of a published value: any thread;
  *  - read: any thread (the last turn's published value); on the field's world thread: live through its binder;
  *  - write, hold, release, set_removal, txn_*, request, subscribe, unsubscribe, declare_generation, bind_foreign: any
  *    thread (they queue; the Gate applies at the next turn of the field's world, on that world's thread);
@@ -134,9 +134,12 @@ enum {
     KILN_GATE_F_LIST = 1u << 5,              /* a list: read_json, list ops in KilnGateWrite.json */
     KILN_GATE_F_ACTION = 1u << 6,            /* an action (KILN_GATE_ACTION only; arguments in json) */
     KILN_GATE_F_LAYERED = 1u << 7,           /* writes become its binder's layers (definitions): no hold */
-    KILN_GATE_F_RESTORE = 1u << 8            /* its binder keeps the value itself (no game memory behind it, nothing the
+    KILN_GATE_F_RESTORE = 1u << 8,           /* its binder keeps the value itself (no game memory behind it, nothing the
                                                 game saves): at a world's load the Gate writes a saved ONCE record's
                                                 value back (a list: its JSON), not only its journal row */
+    KILN_GATE_F_IN_STEP = 1u << 9            /* since 1.0: a hold may ask KILN_GATE_CADENCE_INLINE, and Kiln then applies
+                                                it inside the game's own step, between the game's reads of the value. A
+                                                field whose own cadence is INLINE takes holds only, no write() */
 };
 
 /* KilnGateKey.kind. a and b are the binder's (each registry's docs say what they hold); the forms below are Kiln's. */
@@ -207,7 +210,9 @@ enum {
     KILN_GATE_RESULT_SAME_TURN = 1u << 0, /* another owner wrote the field in the same turn (report: sameTurn) */
     KILN_GATE_RESULT_TXN = 1u << 1,       /* the result of a whole transaction (txn_commit's ticket) */
     KILN_GATE_RESULT_HOLD = 1u << 2,      /* the result of a hold (hold()'s ticket: its first application) */
-    KILN_GATE_RESULT_REQUEST = 1u << 3    /* a client request answered by the server */
+    KILN_GATE_RESULT_REQUEST = 1u << 3,   /* a client request answered by the server */
+    KILN_GATE_RESULT_IN_PLACE = 1u << 4   /* since 1.0: another mod declared (declare_in_place) that its own code writes
+                                             this field in the game's step; reason names it when nothing else did */
 };
 
 typedef struct KilnGateResult {
@@ -311,8 +316,10 @@ typedef struct KilnGateApi {
      * "loaders", "gate" sections are made from it). Any thread */
     KilnResult(KILN_CALL* journal_json)(KilnStr ref, char* buf, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* report_json)(char* buf, size_t cap, size_t* out_len);
-    /* results as notices (mask: bit (1u << outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre. fn and
-     * user stay valid until unsubscribe returned and a call running on another thread finished */
+    /* results as notices (mask: bit (1u << outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre.
+     * unsubscribe never waits: fn and user stay valid until it returned and a call running on another thread finished.
+     * The owner's revoke (an unload) does wait for that call, so the callback must return and must not wait for the
+     * thread that unloads */
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, uint32_t mask, KilnGateNoticeFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle h);
     /* ---- multiplayer ----
@@ -327,7 +334,21 @@ typedef struct KilnGateApi {
      * revoking the host revokes it */
     KilnResult(KILN_CALL* declare_generation)(KilnOwner owner, uint32_t generation);
     KilnResult(KILN_CALL* bind_foreign)(KilnOwner host, KilnStr loader, KilnStr package, KilnOwner* out);
+    /* since 1.0: KILN_OK while the Gate holds this hold of the owner's (from hold() on, also while its key is away);
+     * KILN_ERR_NOT_FOUND once it is over: released, replaced by a newer hold of the field, its thing gone, the world
+     * stopped; KILN_ERR_REVOKED when the owner is gone. Any thread, cheap enough to ask each step */
+    KilnResult(KILN_CALL* hold_status)(KilnOwner owner, KilnHandle hold);
+    /* since 1.0: the owner says, once, that its own code writes this field inside the game's own step (a hook of its own,
+     * a native system). Nothing is applied and nothing is put back: the Gate names the owner among the field's writers
+     * ("in place") in journal_json and report_json, and a hold or write of another owner of that field says so
+     * (KILN_GATE_RESULT_IN_PLACE). ref: a field, with a key ("playerState[c:...].attributes.stamina"), with the key left
+     * open ("playerState[*].attributes.stamina" or "playerState.attributes.stamina"). It ends with the owner. Declaring
+     * the same again is KILN_OK. KILN_ERR_NOT_FOUND: no such field or key; KILN_ERR_INVALID_ARGUMENT: not an instance
+     * field; KILN_ERR_BUFFER_TOO_SMALL: the owner declared KILN_GATE_IN_PLACE_MAX fields already. Any thread */
+    KilnResult(KILN_CALL* declare_in_place)(KilnOwner owner, KilnStr ref);
 } KilnGateApi;
+
+#define KILN_GATE_IN_PLACE_MAX 256u /* declarations of one mod (kiln-game-value: not a game value: Kiln's own bound) */
 
 #ifdef __cplusplus
 }
@@ -366,7 +387,7 @@ KILN_GATE_ASSERT(sizeof(KilnGateStatus) == 88 && offsetof(KilnGateStatus, world_
     offsetof(KilnGateStatus, hold_lag_max) == 60 && offsetof(KilnGateStatus, side) == 64 &&
     offsetof(KilnGateStatus, flags) == 68 && offsetof(KilnGateStatus, journal_dropped) == 72 &&
     offsetof(KilnGateStatus, refused) == 80, "KilnGateStatus v1");
-KILN_GATE_ASSERT(sizeof(KilnGateApi) == 200 && offsetof(KilnGateApi, status) == 8 && offsetof(KilnGateApi, resolve) == 16 &&
+KILN_GATE_ASSERT(sizeof(KilnGateApi) == 216 && offsetof(KilnGateApi, status) == 8 && offsetof(KilnGateApi, resolve) == 16 &&
     offsetof(KilnGateApi, read) == 24 && offsetof(KilnGateApi, read_json) == 32 && offsetof(KilnGateApi, write) == 40 &&
     offsetof(KilnGateApi, hold) == 48 && offsetof(KilnGateApi, release) == 56 && offsetof(KilnGateApi, set_removal) == 64 &&
     offsetof(KilnGateApi, result) == 72 && offsetof(KilnGateApi, txn_begin) == 80 && offsetof(KilnGateApi, txn_commit) == 88 &&
@@ -376,6 +397,7 @@ KILN_GATE_ASSERT(sizeof(KilnGateApi) == 200 && offsetof(KilnGateApi, status) == 
     offsetof(KilnGateApi, journal_json) == 144 && offsetof(KilnGateApi, report_json) == 152 &&
     offsetof(KilnGateApi, subscribe) == 160 && offsetof(KilnGateApi, unsubscribe) == 168 &&
     offsetof(KilnGateApi, request) == 176 && offsetof(KilnGateApi, declare_generation) == 184 &&
-    offsetof(KilnGateApi, bind_foreign) == 192, "KilnGateApi v1");
+    offsetof(KilnGateApi, bind_foreign) == 192 && offsetof(KilnGateApi, hold_status) == 200 &&
+    offsetof(KilnGateApi, declare_in_place) == 208, "KilnGateApi v1");
 #undef KILN_GATE_ASSERT
 #endif

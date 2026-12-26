@@ -94,12 +94,14 @@ public static partial class Audio
     /// });
     /// </code></example>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod, when it subscribes on a thread of its own
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose handler this is
     public static IDisposable OnGameSound(Action<GameSoundEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return GameSounds.Add(ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ??
-            ModAttribution.Calling("Audio.OnGameSound", Assembly.GetCallingAssembly()), handler);
+        // as OnGamepadVibration: a late call adds nothing; a live mod's own thread is that mod's
+        return ModContext.TryCaller("Audio.OnGameSound", Assembly.GetCallingAssembly(), out var mod, handler)
+            ? GameSounds.Add(mod, handler)
+            : GameSounds.Nothing(mod);
     }
 }
 
@@ -153,9 +155,18 @@ internal static unsafe class GameSounds
         var sub = new Sub(mod, handler);
         lock (Lock)
         {
+            if (mod is not null && !Watched.Contains(mod))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (!mod.TryOnRetiring(() => Retire(mod)))
+                {
+                    ModContext.LateCall("Audio.OnGameSound", mod);
+                    sub.Removed = true;
+                    return sub;
+                }
+                Watched.Add(mod);
+            }
             _subs = [.. _subs, sub];
-            if (mod is not null && Watched.Add(mod))
-                mod.Retiring += () => Retire(mod);
         }
         if (mod is { Alive: false })
         {
@@ -165,6 +176,9 @@ internal static unsafe class GameSounds
         Sync();
         return sub;
     }
+
+    /// <summary>What a late call gets: a handle that holds nothing (disposing it does nothing).</summary>
+    internal static IDisposable Nothing(ModContext? mod) => new Sub(mod, static _ => { }) { Removed = true };
 
     private static void Remove(Sub sub)
     {

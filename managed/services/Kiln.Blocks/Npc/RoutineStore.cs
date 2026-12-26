@@ -21,6 +21,17 @@ internal sealed class SavedRoutine
     [JsonInclude] public ulong Revision { get; set; }
 }
 
+/// <summary>A station's job whose effect began and has not ended (since 1.0): replayed with the same id in a later session.
+/// Kept for the effect only: a job at work before its effect is not saved (a restart ends it without one).</summary>
+internal sealed class SavedJob
+{
+    [JsonInclude] public Guid Id { get; set; }
+    [JsonInclude] public string Mod { get; set; } = "";
+    [JsonInclude] public string Station { get; set; } = "";
+    [JsonInclude] public uint NpcId { get; set; }
+    [JsonInclude] public int Spot { get; set; }
+}
+
 /// <summary>The routines of one world.</summary>
 internal sealed class RoutineBook
 {
@@ -36,6 +47,8 @@ internal sealed class RoutineBook
     /// <summary>Villagers whose owner removed their routine: an NPC block's routine is not given to them again at the next
     /// world start (the owner's removal sticks). A later assignment takes the villager off this list.</summary>
     [JsonInclude] public List<uint> RemovedByOwner { get; set; } = [];
+    /// <summary>Since 1.0: station jobs whose effect began and has not ended. Absent in older data: none.</summary>
+    [JsonInclude] public List<SavedJob> Jobs { get; set; } = [];
 
     public SavedRoutine? Find(uint npcId) => Assignments.FirstOrDefault(a => a.NpcId == npcId);
 
@@ -84,11 +97,15 @@ internal enum RoutineRestore
     VersionNotBumped,
     /// <summary>The plan is defined with a lower version: refused, the assignment stays saved and suspended.</summary>
     Downgrade,
-    /// <summary>The owner mod is not loaded, the plan is not defined, or the book is another world's: removed, at the next revision.</summary>
+    /// <summary>The owner mod is not loaded: the assignment stays saved as it is and waits for the mod. No event.</summary>
+    Wait,
+    /// <summary>The owner mod is loaded and the plan is not defined: refused, the assignment stays saved and suspended.</summary>
+    NotDefined,
+    /// <summary>The book is another world's: removed, at the next revision.</summary>
     Remove,
     /// <summary>The plan is not defined, and its mod is here with a block that is broken or left out in this start (LeftOut.cs):
     /// the row stays saved as it is and nothing is bound. No event.</summary>
-    Wait,
+    LeftOut,
 }
 
 /// <summary>The decision for one saved assignment.</summary>
@@ -99,8 +116,8 @@ internal enum RoutineRestore
 /// <param name="Reason">For the event and the log; null for a plain rebind.</param>
 internal readonly record struct RoutineRestoreDecision(RoutineRestore Action, RoutineAssignmentState State, RoutinePlan? Plan, bool NewRevision, string? Reason)
 {
-    /// <summary>An event tells subscribers: every outcome that changed something.</summary>
-    public bool Announced => Action is not (RoutineRestore.Rebind or RoutineRestore.Wait);
+    /// <summary>An event tells subscribers: every outcome but the plain rebind and the two that wait, which change nothing.</summary>
+    public bool Announced => Action is not (RoutineRestore.Rebind or RoutineRestore.Wait or RoutineRestore.LeftOut);
 }
 
 internal static class RoutineStore
@@ -115,12 +132,13 @@ internal static class RoutineStore
     /// owner mod could not make all its blocks in this start, so a plan that is not defined may be back in the next.</summary>
     public static RoutineRestoreDecision Decide(SavedRoutine saved, bool ownerLoaded, RoutinePlan? current, bool blocksMissing = false)
     {
-        if (ownerLoaded && current == null && blocksMissing && RoutineIdentity.ModOf(saved.Key) == saved.Owner)
-            return new(RoutineRestore.Wait, AfterRestart, null, false, ReasonDefinitionMissing);
-        if (!ownerLoaded) return new(RoutineRestore.Remove, RoutineAssignmentState.Removed, null, true, ReasonOwnerMissing);
+        // a mod that is missing once (an update, a Kiln too old for it, a switched-off mod) must not cost its villagers their work
+        if (!ownerLoaded) return new(RoutineRestore.Wait, RoutineAssignmentState.PendingSpawn, null, false, ReasonOwnerMissing);
+        if (current == null && blocksMissing && RoutineIdentity.ModOf(saved.Key) == saved.Owner)
+            return new(RoutineRestore.LeftOut, AfterRestart, null, false, ReasonDefinitionMissing);
         // a key of another mod under this owner cannot be bound: the service refuses it, so it is as if not defined
         if (current == null || RoutineIdentity.ModOf(current.Key) != saved.Owner || current.Key != saved.Key)
-            return new(RoutineRestore.Remove, RoutineAssignmentState.Removed, null, true, ReasonDefinitionMissing);
+            return new(RoutineRestore.NotDefined, RoutineAssignmentState.VersionMismatch, null, false, ReasonDefinitionMissing);
         if (current.Version > saved.PlanVersion) return new(RoutineRestore.Migrate, AfterRestart, current, true, ReasonMigrated);
         if (current.Version < saved.PlanVersion) return new(RoutineRestore.Downgrade, RoutineAssignmentState.VersionMismatch, null, false, ReasonDowngrade);
         if (!string.Equals(current.ContentHash, saved.ContentHash, StringComparison.Ordinal))
@@ -133,13 +151,15 @@ internal static class RoutineStore
     // Restore never clears, and the assignment made from the row at world-ready (S5) carries it back to ManualSuspended.
     private const RoutineAssignmentState AfterRestart = RoutineAssignmentState.PendingSpawn;
 
-    /// <summary>Decides every assignment of a book against the definitions of now and applies it to the book: removed rows
-    /// go, migrated rows take the new version, hash and revision. Returns each row (as it was saved) with its decision, in
+    /// <summary>Decides every assignment of a book against the definitions of now and applies it to the book: another world's
+    /// rows go, migrated rows take the new version, hash and revision, every other row stays as it is. Returns each row (as it was saved) with its decision, in
     /// the book's order. <paramref name="world"/>: the world's id now; a book of another world loses all its rows.</summary>
     public static IReadOnlyList<(SavedRoutine Saved, RoutineRestoreDecision Decision)> Restore(RoutineBook book, string? world, Func<string, bool> ownerLoaded, Func<string, RoutinePlan?> definition,
         Func<string, bool>? blocksMissing = null)
     {
         var otherWorld = book.World != null && world != null && !string.Equals(book.World, world, StringComparison.Ordinal);
+        book.Jobs ??= [];
+        if (otherWorld) book.Jobs.Clear();
         var results = new List<(SavedRoutine, RoutineRestoreDecision)>(book.Assignments.Count);
         foreach (var saved in book.Assignments.ToList())
         {

@@ -178,6 +178,11 @@ public sealed class UiTheme : IDisposable
     public bool IsDisposed => _disposed;
 
     internal ModContext? Owner { get; }
+    /// <summary>Its mod defined it with no mod on the thread, which 33.x filed as "kiln:&lt;name&gt;": the player may have picked
+    /// it under that id (<see cref="UiThemes.Find"/>). Under the registry's lock.</summary>
+    internal bool FiledAsKilns;
+    /// <summary>Counts up with each Define (the registry's lock): the last one of a name had it on 33.x.</summary>
+    internal long Defined;
     internal volatile bool Offer;
     internal ulong Handle;  // kiln.ui's theme (0: none here); swapped when the mod defines the name again
     private volatile bool _disposed;
@@ -224,6 +229,7 @@ internal static unsafe partial class UiThemes
     private static readonly object Lock = new();
     private static readonly Dictionary<string, UiTheme> Themes = new(StringComparer.Ordinal);
     private static readonly List<UiFontFile> Fonts = [];
+    private static long _defined;
     private static readonly Regex NameRule = new("^[a-z0-9._-]{1,64}$", RegexOptions.CultureInvariant);
 
     /// <summary>The look's role colours in the order of kiln_ui.h's KILN_UI_ROLE_*.</summary>
@@ -241,7 +247,11 @@ internal static unsafe partial class UiThemes
         if (spec.Rounding is { } r && !(r >= 0 && r <= 64)) throw new ArgumentException("Rounding is 0 to 64 pixels", nameof(spec));
         foreach (var (k, v) in spec.Vars)
             if (!float.IsFinite(v.X) || !float.IsFinite(v.Y)) throw new ArgumentException($"Vars[{k}] is not a number", nameof(spec));
-        var owner = UiModCalls.Caller;
+        // a late call: a theme Kiln does not keep, which draws nothing of its own and is never offered (it never takes the
+        // place of Kiln's own theme of that name)
+        if (!UiModCalls.TryCaller("Ui.Themes.Define", out var owner))
+            return new UiTheme(ModId(owner) + ":" + name, name, null) { DisplayName = spec.Name ?? name, Base = spec.Base };
+        var filedAsKilns = ModContext.FiledAsKilns(owner);
         UiModCalls.Watch(owner);
         UiModCalls.RequireAlive(owner);
         var id = ModId(owner) + ":" + name;
@@ -277,6 +287,8 @@ internal static unsafe partial class UiThemes
             theme.DisplayName = spec.Name ?? name;
             theme.Base = spec.Base;
             theme.Offer = spec.OfferToPlayer;
+            theme.FiledAsKilns |= filedAsKilns;
+            theme.Defined = ++_defined;
         }
         if (old != 0 && t != null && t->ThemeFree != null) t->ThemeFree(old);
         PlayerLook.ThemesChanged();
@@ -304,17 +316,29 @@ internal static unsafe partial class UiThemes
         lock (Lock) return Themes.Values.Where(t => t.OfferedToPlayer).OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
     }
 
+    /// <summary>The theme a saved pick names (kiln.json's <c>ui.theme</c>): the one with that id, else for "kiln:&lt;name&gt;" the
+    /// theme of that name a live mod defined with no mod on the thread, as 33.x filed it (the last one defined, which had the
+    /// name there). Null when it is not defined now.</summary>
     internal static UiTheme? Find(string id)
     {
-        lock (Lock) return Themes.TryGetValue(id, out var t) && !t.IsDisposed ? t : null;
+        const string kilns = "kiln:";
+        lock (Lock)
+        {
+            if (Themes.TryGetValue(id, out var t) && !t.IsDisposed) return t;
+            if (!id.StartsWith(kilns, StringComparison.Ordinal)) return null;
+            return Themes.Values.Where(x => x.FiledAsKilns && !x.IsDisposed && id.AsSpan(kilns.Length).SequenceEqual(x.Name)).MaxBy(x => x.Defined);
+        }
     }
+
+    /// <summary>The id a saved pick has now (<see cref="Find"/>); the saved one while its theme is not defined.</summary>
+    internal static string IdNow(string saved) => Find(saved)?.Id ?? saved;
 
     internal static UiFontFile? LoadFont(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         var t = UiNative.Looks;
         if (t == null || t->FontLoad == null || bytes.Length == 0) return null;
-        var owner = UiModCalls.Caller;
+        if (!UiModCalls.TryOwner("Ui.LoadFont", out var owner)) return null;  // a late call loads nothing, not even as Kiln's own
         UiModCalls.Watch(owner);
         ulong h;
         fixed (byte* p = bytes) h = t->FontLoad(UiModCalls.OwnerId(owner), p, (nuint)bytes.Length);
@@ -407,7 +431,8 @@ public static partial class Ui
         /// <param name="name">1 to 64 of <c>a-z 0-9 . _ -</c>; the theme's <see cref="UiTheme.Id"/> is <c>&lt;mod id&gt;:&lt;name&gt;</c>.</param>
         /// <param name="spec">What it looks like.</param>
         /// <returns>The theme, owned by the calling mod. On a dedicated server, or where the overlay does not draw, it draws
-        /// nothing of its own and is never offered.</returns>
+        /// nothing of its own and is never offered; the same for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// whose theme Kiln does not keep (since 1.0).</returns>
         /// <exception cref="ArgumentException">A bad name, a base other than Game or Kiln, a value out of range.</exception>
         [AnyThread]
         public static UiTheme Define(string name, UiThemeSpec spec)
@@ -427,8 +452,9 @@ public static partial class Ui
 
     /// <summary>A TrueType or OpenType font (TTF or OTF) for your own windows (a theme's <see cref="UiThemeSpec.Font"/>, or
     /// <see cref="UiDraw.ModFont(UiFontFile)"/>). Null when it is no font, on a server or without drawing, or past Kiln's font
-    /// budget (8 mod fonts at once, 8 MiB each, 24 MiB together; kiln.log says why). It joins the overlay's font atlas at the
-    /// next frame. Since 0.2.0-dev.29.16.</summary>
+    /// budget (8 mod fonts at once, 8 MiB each, 24 MiB together; kiln.log says why), and for a late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) (since 1.0). It joins the overlay's
+    /// font atlas at the next frame. Since 0.2.0-dev.29.16.</summary>
     [AnyThread]
     public static UiFontFile? LoadFont(byte[] ttf)
     {
@@ -442,7 +468,8 @@ public static partial class Ui
     public static UiFontFile? LoadFont(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!UiModCalls.TryOwner("Ui.LoadFont", out var mod)) return null;  // a late call reads and loads nothing
+        var full = UiModCalls.FileOf(mod, path);
         var info = new FileInfo(full);
         if (!info.Exists || info.Length > 8 << 20) return null;
         return LoadFont(File.ReadAllBytes(full));

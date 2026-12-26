@@ -351,7 +351,12 @@ void own_override() {
     check(h && put(100, k, "TWO-LONGER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER" && read(k) == "TWO-LONGER",
           "an override by its owner: new bytes, the same handle (" + read(k) + ")");
     check(listed().size() == 1577 && budget().reserved == 2, "listed once, no more room taken");
-    check(put(101, k, "OTHER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER", "another owner's override of it is skipped and hides nothing");
+    check(named_put(101, k, "other.mod", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "COOKED" && listed().size() == 1577 && budget().reserved == 2,
+          "another owner's override of it is served under its handle and takes no room");
+    report_vfx_omissions(registrations(), "synthetic final omission");
+    check(fault("other.mod", k, "synthetic") && logged(0, "<unknown> owner 100 resource " + key_str(k), "synthetic"), "one the game's list leaves out is reported for both owners");
+    const KilnAssetKey kk = ak(k);
+    check(op_resource_remove(101, &kk) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER", "it gone, the first owner's is served again");
     g_fake_vfx_readable = false;
     check(put(100, k, "REFUSED", 0) == KILN_ERR_UNAVAILABLE && handle(k) == h && by_handle(h) == "TWO-LONGER", "a refused second put leaves the first as it is");
     g_fake_vfx_readable = true;
@@ -439,6 +444,54 @@ void trim() {
     hook_list(); listed();
     check(lines("not loaded") == 1 && kiln::boot::g_faults.size() == 1, "and only once");
 }
+// Another mod's overrides of a mod's effects: the places stay with the mod that made them, so neither the mods' order nor which mod is
+// left out changes, and both mods hear of a left-out one, one line each.
+void trim_overridden() {
+    check(op_vfx_set_capacity(100, 4096) == KILN_OK, "kiln.vfx records the larger table");
+    check(mod_effects("mod.a", 20000, 300) == 300 && mod_effects("mod.b", 30000, 200) == 200, "two mods are admitted");
+    for (uint32_t i = 0; i < 3; ++i)
+        check(named_put(201, vk(30000 + i), "mod.over", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "a third overrides three effects of the second");
+    check(named_put(201, vk(20000), "mod.over", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && budget().reserved == 500, "and one of the first; no more room is taken");
+    check(op_vfx_set_live_capacity(100, 2048) == KILN_OK, "the game's table holds 2048");
+    g_S = 1; on_resource_system_ready(1);
+    const auto keys = hook_list();
+    check(keys.size() == 1875 && listed_of(keys, 20000, 300) == 300 && listed_of(keys, 30000, 200) == 0,
+          "the first mod is listed whole, the overridden effect with it; the second is left out whole");
+    check(lines("assets: mod.b: 200 effect(s) not loaded: the game's effect table has room for 473 and 173 are left.") == 1 &&
+              lines("assets: mod.over: 3 override(s) of another mod's effects not loaded, as that mod's are not: ") == 1 && lines("not loaded") == 2,
+          "one line for the mod left out and one for the mod with overrides of it");
+    check(kiln::boot::g_faults.size() == 2 && fault("mod.b", vk(30000), "200 effect(s) not loaded") && fault("mod.over", vk(30000), "3 override(s)"),
+          "each is reported to kiln.boot once");
+    hook_list(); listed();
+    check(lines("not loaded") == 2 && kiln::boot::g_faults.size() == 2, "and only once");
+}
+// The same with a chain (two mods over one effect) and with the mod's own code over an effect Kiln built from its files, which is another
+// owner of the same mod: that mod is not told of "another mod's effects".
+void trim_overridden_chain() {
+    set_owner_names([](KilnOwner o) {
+        OwnerNameRec r;
+        if (o == 202) r.mod = "mod.b";
+        return r;
+    });
+    check(op_vfx_set_capacity(100, 4096) == KILN_OK, "kiln.vfx records the larger table");
+    check(named_put(201, vk(30000), "mod.over", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "an override comes before the effect it is of");
+    check(mod_effects("mod.a", 20000, 300) == 300 && mod_effects("mod.b", 30000, 200) == 200, "two mods are admitted");
+    check(named_put(203, vk(30000), "mod.last", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "a third mod overrides the same effect");
+    for (uint32_t i = 0; i < 2; ++i)
+        check(put(202, vk(30000 + i), "OWN CODE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "the mod's own code overrides two of its effects");
+    check(budget().reserved == 500, "no more room is taken");
+    check(op_vfx_set_live_capacity(100, 2048) == KILN_OK, "the game's table holds 2048");
+    g_S = 1; on_resource_system_ready(1);
+    const auto keys = hook_list();
+    check(keys.size() == 1875 && listed_of(keys, 20000, 300) == 300 && listed_of(keys, 30000, 200) == 0, "the overridden mod is left out whole, and only it");
+    check(lines("assets: mod.b: 200 effect(s) not loaded: ") == 1 && lines("assets: mod.over: 1 override(s) of another mod's effects") == 1 &&
+              lines("assets: mod.last: 1 override(s) of another mod's effects") == 1 && lines("not loaded") == 3,
+          "one line for the mod and one for each other mod over it; none for its own code");
+    check(kiln::boot::g_faults.size() == 3, "and as many reports to kiln.boot");
+    hook_list(); listed();
+    check(lines("not loaded") == 3, "and only once");
+    set_owner_names(nullptr);
+}
 struct Room {
     uint32_t answer = 4096;
     std::atomic<uint32_t> calls{0};
@@ -478,6 +531,18 @@ void room(uint32_t answer) {
         check(named_put(200, vk(40000), "mod.b") == KILN_ERR_UNAVAILABLE && r.calls == 1, "and not asked again");
         check(logged(0, "owner 200 resource", "VFX capacity exhausted"), "the refusal says why");
     }
+}
+void room_copies() {
+    static Room r;
+    check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
+    check(store_vfx_need_room(473) == 2048 && !r.calls, "there is room for 473 copies");
+    check(store_vfx_need_room(474) == 4096 && r.calls == 1 && r.need == 2049 && r.unlocked, "copies request the larger table");
+    uint32_t bytes = 0;
+    store_vfx_data_notify({"mod"}, {"one"}, 256);
+    store_vfx_set_data_sink([](KilnStr, KilnStr, uint32_t size, void* user) { *static_cast<uint32_t*>(user) += size; }, &bytes);
+    store_vfx_data_notify({"mod"}, {"two"}, 1024);
+    store_vfx_set_data_sink(nullptr, nullptr);
+    check(bytes == 1280, "reports both early and late copies exactly once");
 }
 void room_late() {
     static Room r;
@@ -579,7 +644,7 @@ int main(int argc, char** argv) {
     if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" ? 2048 :
                                           mode == "originals" ? 1575 : mode == "concurrent" ? 1600 :
                                           mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : mode == "server" ? vfx_start_capacity(false, 0) :
-                                          mode == "ordinary" || mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode == "held" ||
+                                          mode == "ordinary" || mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode.rfind("trim-overridden", 0) == 0 || mode == "held" ||
                                                   mode.rfind("room", 0) == 0 ? 2048 : 1576);
 #endif
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
@@ -603,7 +668,10 @@ int main(int argc, char** argv) {
     else if (mode == "live-full") live_full();
     else if (mode == "server") server();
     else if (mode == "trim") trim();
+    else if (mode == "trim-overridden") trim_overridden();
+    else if (mode == "trim-overridden-chain") trim_overridden_chain();
     else if (mode == "room") room(4096);
+    else if (mode == "room-copies") room_copies();
     else if (mode == "room-stock") room(2048);
     else if (mode == "room-late") room_late();
     else if (mode == "room-revoked") room_revoked();

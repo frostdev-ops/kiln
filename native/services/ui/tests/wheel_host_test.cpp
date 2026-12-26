@@ -2,10 +2,12 @@
 // Runs the real radial wheel (wheel.cpp) on a headless Dear ImGui context, with OS stand-ins, under ASan/UBSan: the open
 // refusals, a pick by click, cancel by Esc and by right click, the hold key (a flick, a hold, a tap), paging with the mouse
 // wheel, wheel_close (also against an ending frame), the overlay turning off, a callback that opens another wheel, that windows below get no pointer, and that drawing makes
-// geometry without tripping ImGui's asserts.
+// geometry without tripping ImGui's asserts; and wheel_open_tree: its refusals, rings opening and closing, back, picks.
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <future>
@@ -27,13 +29,30 @@ static uint64_t g_now = 1000;
 static bool g_attached = true, g_swapchain = true;
 static bool g_held[256];
 static std::vector<std::string> g_errors;
+static std::vector<std::pair<int, std::string>> g_logs;
 uint64_t now_ms() { return g_now; }
-void logf(int, const char*, ...) {}
+void logf(int level, const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    g_logs.emplace_back(level, buf);
+}
+static std::vector<KilnOwner> g_log_owners;  // of the lines written in a mod's name
+static void KILN_CALL log_as(KilnOwner owner, int32_t level, KilnStr text) {
+    g_log_owners.push_back(owner);
+    g_logs.emplace_back(level, std::string(text.ptr, text.len));
+}
+static const KilnApi g_fake_api = [] { KilnApi a{}; a.size = sizeof a; a.log = log_as; return a; }();
+const KilnApi* g_api = &g_fake_api;
 void set_error(const char* fmt, ...) { g_errors.push_back(fmt); }
 bool fail_open_allocation = false;
 KilnHandle next_handle() { if (fail_open_allocation) throw std::bad_alloc{}; static std::atomic<KilnHandle> h{1}; return h++; }
 bool input_attached() { return g_attached; }
 bool input_key_held(uint32_t vk) { return vk < 256 && g_held[vk]; }
+static bool g_rings = true;  // kiln.json "ui": {"wheelRings": ...}
+bool chat_kiln_json_live(LiveSetting&) { return g_rings; }
 void key_name(uint32_t vk, char* out, size_t cap) { std::snprintf(out, cap, "Key%u", vk); }
 void vk_status(KilnUiStatus* out) {
     out->width = 1920;
@@ -65,6 +84,16 @@ static void frame() {
     if (kui::wheel_active()) kui::wheel_frame(W, H, 1.0f);
     ImGui::Render();
     g_vertices = ImGui::GetDrawData()->TotalVtxCount;
+}
+// How far the last frame's drawing leaves the screen, in pixels (Dear ImGui drops a glyph that is all outside, never one
+// that crosses the edge).
+static float outside(float w, float h) {
+    float most = 0;
+    const ImDrawData* dd = ImGui::GetDrawData();
+    for (int i = 0; i < dd->CmdListsCount; ++i)
+        for (const ImDrawVert& v : dd->CmdLists[i]->VtxBuffer)
+            most = std::max({most, -v.pos.x, v.pos.x - w, -v.pos.y, v.pos.y - h});
+    return most;
 }
 static void at(float deg, float r) {
     float dx, dy;
@@ -250,6 +279,37 @@ int main() {
     frame();
     kui::g_now += 100;
     kui::g_held[0x10] = false;
+    kui::wheel_on_key(key(0x10, false));
+    frame();
+    CHECK(g_results.empty() && kui::wheel_active());
+    at(90, 220);
+    frame();
+    click();
+    CHECK(g_results == std::vector<int>{1});
+
+    // ... the key's down reaches the wheel just after it opened (the opener knew of the key first): hold mode all the
+    // same, so the release over an entry picks
+    g_results.clear();
+    kui::g_held[0x10] = false;
+    CHECK(kui::wheel_open(7, &held, on_result, nullptr, &h) == KILN_OK);
+    kui::g_now += 20;
+    CHECK(!kui::wheel_on_key(key(0x10, true)));  // the game gets the key too
+    at(200, 220);
+    frame();
+    kui::g_now += 500;
+    kui::wheel_on_key(key(0x10, false));
+    frame();
+    CHECK(g_results == std::vector<int>{2});
+
+    // ... a press of that key long after the opening is not: the wheel stays open for a click
+    g_results.clear();
+    CHECK(kui::wheel_open(7, &held, on_result, nullptr, &h) == KILN_OK);
+    at(0, 10);
+    frame();
+    kui::g_now += 600;
+    kui::wheel_on_key(key(0x10, true));
+    frame();
+    kui::g_now += 600;
     kui::wheel_on_key(key(0x10, false));
     frame();
     CHECK(g_results.empty() && kui::wheel_active());
@@ -511,6 +571,435 @@ int main() {
             render.join();
             closer.join();
             CHECK(close_f.get() == KILN_ERR_NOT_FOUND);
+        }
+    }
+
+    // ---- sub-entries (wheel_open_tree): Pets{Wolf{Call, Dismiss}, Bear, Fox}, Tools{Axe}, Orders ----
+    {
+        g_results.clear();
+        const KilnUiWheelItem tree[] = {{S("Pets"), -1, 0}, {S("Tools"), -1, 0}, {S("Orders"), -1, 0}, {S("Wolf (level 3)"), 0, 0},
+                                        {S("Bear"), 0, 0},  {S("Fox"), 0, 0},    {S("Axe"), 1, 0},     {S("Call"), 3, 0},
+                                        {S("Dismiss"), 3, 0}};
+        KilnUiWheelTree t{};
+        t.size = sizeof t;
+        t.title = S("Summons");
+        t.items = tree;
+        t.count = 9;
+        t.item_size = sizeof(KilnUiWheelItem);
+        // refusals: a parent that is itself or later, a fourth ring, reserved, a bad label, the size, flags
+        KilnUiWheelItem wrong[9];
+        KilnUiWheelTree bt = t;
+        bt.items = wrong;
+        std::memcpy(wrong, tree, sizeof wrong);
+        wrong[3].parent = 3;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        wrong[3].parent = 8;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        wrong[3].parent = -2;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        std::memcpy(wrong, tree, sizeof wrong);
+        wrong[8].parent = 7;  // Dismiss under Call: a fourth ring
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        std::memcpy(wrong, tree, sizeof wrong);
+        wrong[2].flags = 1;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        wrong[2] = {KilnStr{nullptr, 3}, -1, 0};
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        bt = t;
+        bt.size = 16;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        bt = t;
+        bt.flags = 2;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        bt = t;
+        bt.reserved = 1;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        for (uint32_t bad_size : {0u, 16u, 23u, 28u}) {
+            bt = t;
+            bt.item_size = bad_size;
+            CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        }
+        bt = t;
+        bt.count = 0;
+        CHECK(kui::wheel_open_tree(7, &bt, on_result, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(kui::wheel_open_tree(7, &t, nullptr, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT && !kui::wheel_active());
+
+        const kwheel::RingSet rs = kwheel::ring_set(W, H, 1.0f, 3);
+        const float r0 = (rs.r[0] + rs.r[1]) / 2, r1 = (rs.r[1] + rs.r[2]) / 2, r2 = (rs.r[2] + rs.r[3]) / 2;
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK && kui::wheel_active() && kui::capturing());
+        at(240, r0);  // Orders: one ring
+        frame();
+        const int one_ring = g_vertices;
+        at(0, r0);  // Pets: its three show
+        frame();
+        const int two_rings = g_vertices;
+        CHECK(two_rings > one_ring);
+        click();  // a click on an entry with sub-entries picks nothing
+        CHECK(g_results.empty() && kui::wheel_active());
+        frame();  // the button's release (ImGui hands out a button event and a pointer move in separate frames)
+        at(-36, r1);  // Wolf: the third ring
+        frame();
+        CHECK(g_vertices > two_rings);
+        // Esc closes the third ring, and it stays closed with the pointer still on Wolf
+        CHECK(kui::wheel_on_key(key(VK_ESCAPE, true)));
+        frame();
+        CHECK(g_results.empty() && kui::wheel_active());
+        frame();
+        CHECK(g_vertices < two_rings + (two_rings - one_ring) && kui::wheel_active());
+        // over Bear and back onto Wolf, out to Dismiss (the second of two, a fourteenth of the circle each): entry 8
+        at(0, r1);
+        frame();
+        at(-36, r1);
+        frame();
+        at(-36 + 360.0f / 28, r2);
+        frame();
+        click();
+        CHECK(g_results == std::vector<int>{8} && !kui::wheel_active() && !kui::capturing());
+
+        // a right click steps back, then cancels
+        g_results.clear();
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+        at(0, r0);
+        frame();
+        at(0, r1);
+        frame();
+        io.AddMouseButtonEvent(1, true);
+        frame();
+        io.AddMouseButtonEvent(1, false);
+        CHECK(g_results.empty() && kui::wheel_active());
+        frame();
+        io.AddMouseButtonEvent(1, true);
+        frame();
+        io.AddMouseButtonEvent(1, false);
+        CHECK(g_results == std::vector<int>{-1} && !kui::wheel_active());
+
+        // the hold key: let go on Pets leaves the wheel open, a click on Fox then picks entry 5
+        g_results.clear();
+        kui::g_held['Q'] = true;
+        t.hold_key = 'Q';
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+        at(0, r0);
+        frame();
+        kui::g_now += 2000;
+        kui::g_held['Q'] = false;
+        kui::wheel_on_key(key('Q', false));
+        frame();
+        CHECK(g_results.empty() && kui::wheel_active());
+        at(36, r1);
+        frame();
+        click();
+        CHECK(g_results == std::vector<int>{5} && !kui::wheel_active());
+        // held: let go on Bear picks entry 4
+        g_results.clear();
+        kui::g_held['Q'] = true;
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+        at(0, r0);
+        frame();
+        at(0, r1);
+        frame();
+        kui::g_now += 2000;
+        kui::g_held['Q'] = false;
+        kui::wheel_on_key(key('Q', false));
+        frame();
+        CHECK(g_results == std::vector<int>{4} && !kui::wheel_active());
+        // three rings with long names, on the screens and at the interface scales Kiln has: all of it stays on the screen
+        {
+            const std::string longest(250, 'W');
+            std::vector<KilnUiWheelItem> many;
+            for (int i = 0; i < 9; ++i) many.push_back({KilnStr{longest.data(), longest.size()}, -1, 0});
+            const std::string both = std::string(120, 'W') + " (" + std::string(120, 'M') + ")";
+            for (int i = 0; i < 9; ++i) many.push_back({KilnStr{both.data(), both.size()}, 0, 0});
+            for (int i = 0; i < 9; ++i) many.push_back({KilnStr{both.data(), both.size()}, 9, 0});
+            KilnUiWheelTree lt = t;
+            lt.items = many.data();
+            lt.count = static_cast<uint32_t>(many.size());
+            const float font_was = ImGui::GetStyle().FontScaleMain;
+            const struct { float w, h, scale; } screens[] = {{1280, 800, 0.8f}, {1280, 800, 1}, {1280, 800, 2}, {1920, 1080, 0.8f},
+                                                             {1920, 1080, 1}, {1920, 1080, 2}, {3840, 2160, 1}, {3840, 2160, 2}, {3840, 2160, 4}};
+            for (const auto& sc : screens) {
+                g_results.clear();
+                lt.hold_key = 'Q';
+                kui::g_held['Q'] = true;  // the longest help text
+                CHECK(kui::wheel_open_tree(7, &lt, on_result, nullptr, &h) == KILN_OK);
+                io.DisplaySize = ImVec2(sc.w, sc.h);
+                ImGui::GetStyle().FontScaleMain = 16.0f / 13.0f * sc.scale;
+                const kwheel::RingSet r = kwheel::ring_set(sc.w, sc.h, sc.scale, 3);
+                auto step = [&](float deg, float radius) {
+                    float dx, dy;
+                    kwheel::polar(deg * kwheel::kPi / 180.0f, radius, &dx, &dy);
+                    io.AddMousePosEvent(sc.w / 2 + dx, sc.h / 2 + dy);
+                    kui::g_now += 16;
+                    ImGui::NewFrame();
+                    kui::wheel_frame(sc.w, sc.h, sc.scale);
+                    ImGui::Render();
+                    const float out = outside(sc.w, sc.h);
+                    if (out > 1.5f) std::printf("  %.0fx%.0f scale %.1f at %.0f degrees: %.0f pixels outside\n", sc.w, sc.h, sc.scale, deg, out);
+                    CHECK(out <= 1.5f);
+                };
+                step(0, (r.r[0] + r.r[1]) / 2);
+                step(-18 - 36 * 3, (r.r[1] + r.r[2]) / 2);  // the first of the second ring: its nine open to the lower left
+                step(-18 - 36 * 3, (r.r[2] + r.r[3]) / 2);
+                CHECK(kui::wheel_active() && kui::wheel_close(h) == KILN_OK);
+                kui::g_held['Q'] = false;
+            }
+            io.DisplaySize = ImVec2(W, H);
+            ImGui::GetStyle().FontScaleMain = font_was;
+        }
+        // a mod built with a later header, whose items have grown: this kiln.ui reads the part it knows
+        {
+            struct Later { KilnUiWheelItem item; uint64_t icon; } later[3] = {
+                {{S("Pets"), -1, 0}, ~0ull}, {{S("Wolf"), 0, 0}, ~0ull}, {{S("Orders"), -1, 0}, ~0ull}};
+            KilnUiWheelTree lt = t;
+            lt.items = &later[0].item;
+            lt.count = 3;
+            lt.item_size = sizeof(Later);
+            lt.hold_key = 0;
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &lt, on_result, nullptr, &h) == KILN_OK);
+            const kwheel::RingSet two = kwheel::ring_set(W, H, 1.0f, 2);
+            at(0, (two.r[0] + two.r[1]) / 2);
+            frame();
+            at(0, (two.r[1] + two.r[2]) / 2);
+            frame();
+            click();
+            CHECK(g_results == std::vector<int>{1} && !kui::wheel_active());
+            frame();
+        }
+        // labels that are not UTF-8, empty or null, and thousands of entries: copied, drawn, closed
+        {
+            const std::string junk = "\xFF\xC3\x80\xF0\x9F (\x80)", tail(400, '\x80');
+            std::vector<KilnUiWheelItem> lots;
+            for (int i = 0; i < 6000; ++i)
+                lots.push_back({i % 3 == 0 ? KilnStr{junk.data(), junk.size()} : i % 3 == 1 ? KilnStr{tail.data(), tail.size()} : KilnStr{nullptr, 0}, i == 0 ? -1 : 0, 0});
+            KilnUiWheelTree lt = t;
+            lt.items = lots.data();
+            lt.count = static_cast<uint32_t>(lots.size());
+            lt.hold_key = 0;
+            const kwheel::RingSet two = kwheel::ring_set(W, H, 1.0f, 2);
+            CHECK(kui::wheel_open_tree(7, &lt, on_result, nullptr, &h) == KILN_OK);
+            at(0, (two.r[0] + two.r[1]) / 2);
+            frame();
+            for (float deg : {-126.0f, -90.0f, -54.0f, -18.0f, 18.0f}) {
+                at(deg, (two.r[1] + two.r[2]) / 2);
+                frame();
+            }
+            CHECK(kui::wheel_active() && kui::wheel_close(h) == KILN_OK);
+        }
+        // two owners one after the other: the second waits its turn, and an owner that goes takes its wheel with it, uncalled
+        {
+            g_results.clear();
+            KilnUiWheelTree lt = t;
+            lt.hold_key = 0;
+            KilnHandle second = 0;
+            CHECK(kui::wheel_open_tree(7, &lt, on_result, nullptr, &h) == KILN_OK);
+            CHECK(kui::wheel_open_tree(8, &lt, on_result, nullptr, &second) == KILN_ERR_UNAVAILABLE);
+            at(0, r0);
+            frame();
+            at(-36, r1);
+            frame();  // three rings open
+            kui::wheel_owner_retired(8);
+            CHECK(kui::wheel_active());
+            kui::wheel_owner_retired(7);
+            CHECK(!kui::wheel_active() && !kui::capturing() && g_results.empty());
+            CHECK(kui::wheel_open_tree(8, &lt, on_result, nullptr, &second) == KILN_OK);
+            at(0, r0);
+            frame();
+            kui::wheel_cancel_undrawable();  // the overlay turns off with an outer ring open: one -1
+            CHECK(g_results == std::vector<int>{-1} && !kui::wheel_active());
+            kui::wheel_cancel_undrawable();
+            CHECK(g_results.size() == 1);
+        }
+        // wheel_close serves it as it does wheel_open's
+        g_results.clear();
+        t.hold_key = 0;
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK && g_results.empty());
+
+        // the player's switch off (kiln.json "ui": {"wheelRings": false}): one ring of the entries without sub-entries, in
+        // the rings' order (Call, Dismiss, Bear, Fox, Axe, Orders); a pick is still the index into the caller's array
+        CHECK(kui::wheel_rings_shown());
+        kui::g_rings = false;
+        CHECK(!kui::wheel_rings_shown());
+        const kwheel::RingSet one = kwheel::ring_set(W, H, 1.0f, 1);
+        const float rf = (one.r[0] + one.r[1]) / 2;
+        const int want[][2] = {{0, 7}, {60, 8}, {120, 4}, {180, 5}, {240, 6}, {300, 2}};
+        for (const auto& w : want) {
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+            at(static_cast<float>(w[0]), rf);
+            frame();
+            click();
+            CHECK(g_results == std::vector<int>{w[1]} && !kui::wheel_active());
+            frame();
+        }
+        const auto labels_of = [](size_t i) {
+            const kui::Wheel& w = *kui::g_wheel;
+            return kwheel::with_group(w.groups[i].nearest, w.items[i]) + " | " + kwheel::with_group(w.groups[i].all, w.items[i]);
+        };
+        g_results.clear();
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+        CHECK(labels_of(0) == "Wolf (level 3): Call | Pets: Wolf (level 3): Call" && labels_of(2) == "Pets: Bear | Pets: Bear" &&
+              labels_of(5) == "Orders | Orders");
+        // the switch goes back on: this wheel stays as it is, the next one has its rings
+        kui::g_rings = true;
+        at(60, rf);
+        frame();
+        CHECK(kui::g_wheel->rings == 1);
+        click();
+        CHECK(g_results == std::vector<int>{8} && !kui::wheel_active());
+        frame();
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK && kui::g_wheel->rings == 3 && kui::g_wheel->groups.empty());
+        // and off while rings are open: they stay
+        kui::g_rings = false;
+        at(0, r0);
+        frame();
+        at(0, r1);
+        frame();
+        click();
+        g_results.erase(g_results.begin());
+        CHECK(g_results == std::vector<int>{4} && !kui::wheel_active());
+        frame();
+        // cancel: Esc and a right click end the one ring at once (no ring to step back to)
+        for (const bool esc : {true, false}) {
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+            at(0, rf);
+            frame();
+            if (esc) CHECK(kui::wheel_on_key(key(VK_ESCAPE, true)));
+            else io.AddMouseButtonEvent(1, true);
+            frame();
+            io.AddMouseButtonEvent(1, false);
+            CHECK(g_results == std::vector<int>{-1} && !kui::wheel_active());
+            frame();
+        }
+        // the hold key: let go over a slice picks it; a tap leaves the wheel open for a click
+        t.hold_key = 'Q';
+        for (const bool tap : {false, true}) {
+            g_results.clear();
+            kui::g_held['Q'] = true;
+            CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+            if (tap) at(0, 0);
+            else at(240, rf);
+            frame();
+            kui::g_now += tap ? 50 : 2000;
+            kui::g_held['Q'] = false;
+            kui::wheel_on_key(key('Q', false));
+            frame();
+            if (tap) {
+                CHECK(g_results.empty() && kui::wheel_active());
+                at(240, rf);
+                frame();
+                click();
+            }
+            CHECK(g_results == std::vector<int>{6} && !kui::wheel_active());
+            frame();
+        }
+        t.hold_key = 0;
+        // 300 entries in 3 groups (more than Lua's 256 and a flat wheel of 64), two of them with the same text, one group
+        // whose entries have no text: every page picks the caller's index
+        {
+            std::vector<std::string> text;
+            for (int i = 0; i < 303; ++i) text.push_back(i == 0 ? "Pets" : i == 1 ? "Mounts" : i == 2 ? "Blank" : i % 3 == 2 ? "" : "Wolf");
+            std::vector<KilnUiWheelItem> many;
+            for (int i = 0; i < 303; ++i) many.push_back({S(text[static_cast<size_t>(i)].c_str()), i < 3 ? -1 : i % 3, 0});
+            KilnUiWheelTree mt = t;
+            mt.items = many.data();
+            mt.count = 303;
+            for (const int shown : {0, 7, 8, 64, 100, 199, 200, 257, 299}) {  // by group: 100 each, in the caller's order
+                g_results.clear();
+                CHECK(kui::wheel_open_tree(7, &mt, on_result, nullptr, &h) == KILN_OK);
+                CHECK(kui::g_wheel->items.size() == 300);
+                CHECK(labels_of(0) == "Pets: Wolf | Pets: Wolf" && labels_of(100) == "Mounts: Wolf | Mounts: Wolf" && labels_of(200) == "Blank | Blank");
+                at(0, 0);
+                frame();
+                for (int p = 0; p < shown / 8; ++p) {
+                    io.AddMouseWheelEvent(0, -1);
+                    frame();
+                }
+                frame();
+                const int on_page = shown / 8 == 299 / 8 ? 300 % 8 : 8;
+                at(360.0f / static_cast<float>(on_page) * static_cast<float>(shown % 8), rf);
+                frame();
+                click();
+                CHECK(g_results == std::vector<int>{3 + shown % 100 * 3 + shown / 100} && !kui::wheel_active());
+                frame();
+            }
+        }
+        // kiln-emf's group wheel (emf.wheel_group with two sections): the sections' titles, their entries, a group in one
+        {
+            const KilnUiWheelItem group[] = {{S("Pets"), -1, 0}, {S("Tools"), -1, 0}, {S("Wolf (out)"), 0, 0}, {S("Dismiss"), 2, 0},
+                                             {S("Attack"), 2, 0}, {S("Bear"), 0, 0}, {S("Axe"), 1, 0}};
+            KilnUiWheelTree gt = t;
+            gt.items = group;
+            gt.count = 7;
+            const char* const slices[] = {"Wolf (out): Dismiss | Pets: Wolf (out): Dismiss", "Wolf (out): Attack | Pets: Wolf (out): Attack",
+                                          "Pets: Bear | Pets: Bear", "Tools: Axe | Tools: Axe"};
+            const int picks[] = {3, 4, 5, 6};
+            for (int i = 0; i < 4; ++i) {
+                g_results.clear();
+                CHECK(kui::wheel_open_tree(7, &gt, on_result, nullptr, &h) == KILN_OK && labels_of(static_cast<size_t>(i)) == slices[i]);
+                at(90.0f * static_cast<float>(i), rf);
+                frame();
+                click();
+                CHECK(g_results == std::vector<int>{picks[i]});
+                frame();
+            }
+        }
+        // the longest labels, Latin and not, on a Steam Deck: the path under the wheel stays on the screen
+        for (const char* letter : {"W", "\xE9\xAD\x94"}) {
+            std::string longest;
+            while (longest.size() + std::strlen(letter) <= 250) longest += letter;
+            KilnUiWheelItem deep[3];
+            for (int i = 0; i < 3; ++i) deep[i] = {KilnStr{longest.data(), longest.size()}, i - 1, 0};
+            KilnUiWheelTree dt = t;
+            dt.items = deep;
+            dt.count = 3;
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &dt, on_result, nullptr, &h) == KILN_OK);
+            io.DisplaySize = ImVec2(1280, 800);
+            io.AddMousePosEvent(640, 400 - (one.r[0] + one.r[1]) / 2 * 800 / H);
+            kui::g_now += 16;
+            ImGui::NewFrame();
+            kui::wheel_frame(1280, 800, 1.0f);
+            ImGui::Render();
+            CHECK(outside(1280, 800) <= 1.5f);
+            io.DisplaySize = ImVec2(W, H);
+            CHECK(kui::wheel_active() && kui::wheel_close(h) == KILN_OK);
+        }
+        g_results.clear();
+        kui::g_rings = true;
+
+        // U05: wheel_open_tree warns once per owner when a title (> 64 B) or label (> 256 B) is cut; wheel_open stays silent
+        {
+            kui::g_logs.clear();
+            kui::g_log_owners.clear();  // cases above cut labels too
+            const std::string long_title(80, 'T');
+            const std::string long_label(300, 'L');
+            const KilnUiWheelItem cut_items[] = {{KilnStr{long_label.data(), long_label.size()}, -1, 0}, {S("Short"), -1, 0}};
+            KilnUiWheelTree ct = t;
+            ct.title = KilnStr{long_title.data(), long_title.size()};
+            ct.items = cut_items;
+            ct.count = 2;
+            ct.hold_key = 0;
+            CHECK(kui::wheel_open_tree(19, &ct, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK);
+            CHECK(kui::wheel_open_tree(19, &ct, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK);
+            size_t title_warns = 0, label_warns = 0;
+            for (const auto& [lvl, msg] : kui::g_logs) {
+                if (lvl == KILN_LOG_WARN && msg.find("title") != std::string::npos && msg.find("64") != std::string::npos) ++title_warns;
+                if (lvl == KILN_LOG_WARN && msg.find("label") != std::string::npos && msg.find("256") != std::string::npos) ++label_warns;
+            }
+            CHECK(title_warns == 1 && label_warns == 1);
+            CHECK((kui::g_log_owners == std::vector<KilnOwner>{19, 19}));  // in the mod's name
+            // wheel_open is untouched (no truncation warning logged)
+            kui::g_logs.clear();
+            const KilnStr flat_items[] = {KilnStr{long_label.data(), long_label.size()}};
+            KilnUiWheel flat = def(flat_items, 1);
+            flat.title = KilnStr{long_title.data(), long_title.size()};
+            CHECK(kui::wheel_open(20, &flat, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK);
+            size_t flat_warns = 0;
+            for (const auto& [lvl, msg] : kui::g_logs)
+                if (lvl == KILN_LOG_WARN) ++flat_warns;
+            CHECK(flat_warns == 0);
+            kui::wheel_owner_retired(19);
         }
     }
 

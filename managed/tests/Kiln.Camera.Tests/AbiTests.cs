@@ -21,7 +21,7 @@ public sealed unsafe class AbiTests
         Assert.Equal(16, sizeof(CameraNative.Closer));
         Assert.Equal((16, 280), (sizeof(CameraNative.SpeedRow), sizeof(CameraNative.Motion)));
         Assert.Equal((16, 24), (sizeof(CameraNative.Tilt), sizeof(CameraNative.KickPush)));
-        Assert.Equal(440, sizeof(CameraNative.Request));
+        Assert.Equal(448, sizeof(CameraNative.Request));
         Assert.Equal(72, sizeof(CameraNative.Result));
         Assert.Equal(72, sizeof(CameraNative.Change));
         Assert.Equal(128, sizeof(CameraNative.Visual));
@@ -67,6 +67,28 @@ public sealed unsafe class AbiTests
             (c.BallMetres, c.LeastMetres, (float)c.In.TotalMilliseconds, (float)c.Out.TotalMilliseconds));
     }
 
+    [Fact]
+    public void The_lease_read_is_appended_as_the_header_says()
+    {
+        // KilnCameraLeaseInfo (abi_asserts.h) and the table's two slots after transport_ended (88 and 96, version 1; checked above)
+        Assert.Equal(504, sizeof(CameraNative.LeaseInfo));
+        CameraNative.LeaseInfo info = default;
+        var start = (byte*)&info;
+        Assert.Equal(20, (int)((byte*)&info.Flags - start));
+        Assert.Equal(24, (int)((byte*)&info.Owner - start));
+        Assert.Equal(32, (int)((byte*)&info.Lease - start));
+        Assert.Equal(40, (int)((byte*)&info.Revision - start));
+        Assert.Equal(48, (int)((byte*)&info.ElapsedMs - start));
+        Assert.Equal(56, (int)((byte*)&info.Request - start));
+        var h = HeaderValues();
+        Assert.Equal((h["LEASE_PENDING"], h["LEASE_ACTIVE"], h["LEASE_ENDING"]),
+            ((long)CameraLeaseState.Pending, (long)CameraLeaseState.Active, (long)CameraLeaseState.Ending));
+        Assert.Equal((h["LEASE_PENDING"], h["LEASE_ACTIVE"], h["LEASE_ENDING"]),
+            ((long)CameraNative.LeasePending, (long)CameraNative.LeaseActive, (long)CameraNative.LeaseEnding));
+        Assert.Equal(h["LEASE_UPDATE_PENDING"], (long)CameraNative.LeaseUpdatePending);
+        Assert.Equal(3, Enum.GetValues<CameraLeaseState>().Length);
+    }
+
     private static Dictionary<string, long> HeaderValues()
     {
         var text = Header();
@@ -109,6 +131,7 @@ public sealed unsafe class AbiTests
         Assert.Equal(h["CAP_RENDERED_SNAPSHOT"], (long)CameraCapability.RenderedSnapshot);
         Assert.Equal(h["CAP_REMOTE"], (long)CameraCapability.Remote);
         Assert.Equal(h["CAP_RESOURCE_PROFILE"], (long)CameraCapability.ResourceProfile);
+        Assert.Equal(h["CAP_LOCAL_AIM"], (long)CameraCapability.LocalAim);
         Assert.Equal(h["CAP_LOCAL_CLOSER"], (long)CameraCapability.LocalCloser);
         Assert.Equal((h["CAP_LOCAL_MOTION"], h["CAP_LOCAL_MOTION"]), ((long)CameraCapability.LocalMotion, (long)CameraWireAbi.CapLocalMotion));
         Assert.Equal((h["CAP_LOCAL_KICK"], h["CAP_LOCAL_KICK"]), ((long)CameraCapability.LocalKick, (long)CameraWireAbi.CapLocalKick));

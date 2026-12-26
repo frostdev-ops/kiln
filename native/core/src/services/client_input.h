@@ -39,7 +39,8 @@ struct Site {
 // One visit at the observation point (the link's handler; the client's main thread): `input` is the client game's input
 // object, `record` the ClientPlayerInput the writer just filled and `entity` its entity. Reads the step through guarded
 // copies (a fault skips the visit and is counted), hands the selected (local) player's visit to the game input consumer
-// first (it reads the game's own sample before anything changes it) and goes on to observe().
+// first (it reads the game's own sample before anything changes it), then the skill consumer, observe() (building
+// input) and last the aim consumer.
 void visit(uintptr_t input, uintptr_t record, KilnEntity entity, const Site& site);
 
 // The second reader and writer of the local input: kiln.client.game_input (client_game_input.h), given at its first use.
@@ -51,15 +52,24 @@ void set_consumer(Consumer consumer);
 // for the selected player only, after the game input consumer (which reads the game's own sample first) and before
 // building input; it writes only ClientPlayerInput.data.unlockSkillAction, which neither of the others touches.
 void set_skill_consumer(Consumer consumer);
+// The last: kiln.internal.client.aim's mailbox (client_aim.h), given when its first user binds. Called from visit() for
+// the selected player only, after building input (observe()); it writes only ClientPlayerInput.data.camera's position
+// and rotation, which none of the others write, so each of them still sees the record as the game's writer left it.
+void set_aim_consumer(Consumer consumer);
 
 // The observation link itself (client.cpp): one kiln.hooks mid link at client/InputObserved, installed at the first need
-// of either consumer (building input's first submit, game input's first use) and never removed. observation_ready():
+// of a consumer (building, skill, game input or aim) and never removed. observation_ready():
 // the build has the point and the local player can be known (the reason when not, a static string). ensure_link():
 // installs it once; Again: refused because some thread could not be checked (nothing written; a later call tries again);
 // Failed: final for the process. Both from any thread.
 enum class Link { Bound, Again, Failed };
 bool observation_ready(const char** why);
 Link ensure_link(const char** why);
+// The existing InputMessageCopy guard in client_game_input_service.cpp. Neither consumer starts the other.
+bool message_ready(const char** why);
+Link ensure_message(const char** why);
+void aim_message(uintptr_t record, KilnEntity entity, uint32_t session, uint32_t step);
+void aim_disabled(KilnHandle);  // Gate removed one of the two links after a callback fault
 
 struct Stats {
     uint64_t visits;  // visits at the observation point

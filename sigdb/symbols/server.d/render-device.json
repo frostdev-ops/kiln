@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Game functions other loaders' mods call or hook, for kiln.gate.functions. Found on client 27410447 and server 27410843.",
+  "symbols": {
+    "render/MemoryAllocateStrict": {
+      "comment": "Takes memory from the renderer's pool and never from anywhere else; null when the pool is full. Called from all kinds of threads, at 224 places on the client.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 40 48 8B 01 4C 8D 54 24 30 4D 8B D8"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

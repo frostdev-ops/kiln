@@ -2,6 +2,7 @@
 // Compile the real manifest reader and ownership decision on the host; discard unused game-memory paths at link time.
 #include "../refs.cpp"
 #include "../held_warning.h"
+#include "moved_lists.h"  // an item's visual models list in near memory, noted for its header
 #include <array>
 #include <cstdarg>
 #include <map>
@@ -26,7 +27,9 @@ std::string lower(std::string s) {
     return s;
 }
 // What resolve() reaches on the host: no game memory (rd refuses), no assets service, no schema fields.
-// Kiln's near memory for visualModels' list (visual_models_cap)
+uint32_t fnv1a(const void* data, size_t n) { uint32_t h=2166136261u; for(size_t i=0;i<n;++i)h=(h^static_cast<const uint8_t*>(data)[i])*16777619u; return h; }
+bool rd(uintptr_t, void*, size_t) { return false; }
+// Kiln's near memory for visualModels' list (visual_models_noted)
 alignas(16) uint8_t test_near[16384];
 size_t test_near_used = 0;
 void* near_alloc(uintptr_t, size_t n) {
@@ -35,8 +38,7 @@ void* near_alloc(uintptr_t, size_t n) {
     test_near_used += (n + 15) & ~size_t(15);
     return p;
 }
-uint32_t fnv1a(const void* data, size_t n) { uint32_t h=2166136261u; for(size_t i=0;i<n;++i)h=(h^static_cast<const uint8_t*>(data)[i])*16777619u; return h; }
-bool rd(uintptr_t, void*, size_t) { return false; }
+void* near_alloc_between(uintptr_t target, uintptr_t, uintptr_t, size_t n) { return near_alloc(target, n); }
 const KilnAssetsApi* test_assets = nullptr;  // null: no assets service (every test but served_impact_programs)
 const KilnAssetsApi* assets_api() { return test_assets; }
 // The fields a case gives the item schema (perk_references); empty: none, as the other cases expect.
@@ -374,36 +376,6 @@ void placeholder_programs() {
     test_assets = nullptr;
 }
 
-// "visualModels": up to 256 entries, a list of its own in Kiln's near memory. Hair combining Female, Hat and Hood with
-// Jaw01..16 is 135 of them (since 0.2.0-dev.33.34; the cap was 64).
-void visual_models_cap() {
-    using namespace kc;
-    test_fields.clear();
-    Field model;
-    model.path = "equipment.visualModel", model.type_name = "keen::ObjectReference<keen::RenderModelResource>", model.offset = 0x40;
-    model.bytes = 16, model.ref = true;
-    test_fields.push_back(model);
-    Schema s;
-    s.special["equipment.visualModels"] = 0x60;
-    alignas(16) static uint8_t item[0x80] = {};
-    const uintptr_t self = reinterpret_cast<uintptr_t>(item);
-    const ItemFind none = [](const std::string&) -> uintptr_t { return 0; };
-    Pools p;
-    json many = json::array();
-    for (uint32_t i = 0; i < 135; ++i) many.push_back({{"mask", i + 1u}, {"model", "none"}});
-    KitbashOut ko_many;
-    visual_models(s, many, none, p, &ko_many, self);
-    check(ko_many.problems.empty() && ko_many.blobs.size() == 1 && ko_many.blobs[0].data && ko_many.blobs[0].count == 135,
-          "135 visual models (over the old 64 cap) succeed in Kiln's near memory");
-    json too_many = json::array();
-    for (uint32_t i = 0; i < 257; ++i) too_many.push_back({{"mask", i + 1u}, {"model", "none"}});
-    KitbashOut ko_over;
-    visual_models(s, too_many, none, p, &ko_over, self);
-    check(ko_over.blobs.empty() && ko_over.problems.size() == 1 && ko_over.problems[0].find("256") != std::string::npos,
-          "257 visual models are refused with the 256 cap message");
-    test_fields.clear();
-}
-
 // 0.2.0-dev.32.37: a kitbash item's "perks" naming a mod's PerkBlocks: by the clone's GUID before any world registered it, by block
 // name (the item's own mod), by "<mod>:<name>" and by clone name; a name nothing has is a problem a retry looks at again.
 void perk_references() {
@@ -450,6 +422,48 @@ void perk_references() {
 #endif
 }
 
+// "visualModels": the item's per-body models, a list of its own built once in Kiln's near memory, is noted for the item's
+// equipment.visualModels header (moved_lists.h), so a view of the item's resource reads the list the header then names
+void visual_models_noted() {
+    using namespace kc;
+    test_fields.clear();
+    Field model;
+    model.path = "equipment.visualModel", model.type_name = "keen::ObjectReference<keen::RenderModelResource>", model.offset = 0x40;
+    model.bytes = 16, model.ref = true;
+    test_fields.push_back(model);
+    Schema s;
+    s.special["equipment.visualModels"] = 0x60;
+    alignas(16) static uint8_t item[0x80] = {};
+    const uintptr_t self = reinterpret_cast<uintptr_t>(item);
+    const ItemFind none = [](const std::string&) -> uintptr_t { return 0; };
+    Pools p;
+    const moved_lists::Recording moved;
+    KitbashOut ko;
+    visual_models(s, json::array({{{"mask", 1u}, {"model", "none"}}, {{"mask", 2u}, {"model", "none"}}}), none, p, &ko, self);
+    check(ko.problems.empty() && ko.blobs.size() == 1 && ko.blobs[0].data && ko.blobs[0].count == 2,
+          "two visual models: one list of the item's own in Kiln's near memory");
+    check(!ko.blobs.empty() && moved_lists::in_block(self + 0x60, ko.blobs[0].data, 2 * kEquipmentModelSize),
+          "that list is noted for the item's visualModels header (a view of the item's resource reads it)");
+
+    // Since 1.0: up to 256 visualModels entries (e.g. Hair combining Female/Hat/Hood with Jaw01..16 = 135 entries).
+    json many = json::array();
+    for (uint32_t i = 0; i < 135; ++i) many.push_back({{"mask", i + 1u}, {"model", "none"}});
+    KitbashOut ko_many;
+    visual_models(s, many, none, p, &ko_many, self);
+    check(ko_many.problems.empty() && ko_many.blobs.size() == 1 && ko_many.blobs[0].data && ko_many.blobs[0].count == 135,
+          "135 visual models (over old 64 cap) succeed in Kiln's near memory");
+    check(!ko_many.blobs.empty() && moved_lists::in_block(self + 0x60, ko_many.blobs[0].data, 135 * kEquipmentModelSize),
+          "135-entry list is noted for the item's visualModels header");
+
+    json too_many = json::array();
+    for (uint32_t i = 0; i < 257; ++i) too_many.push_back({{"mask", i + 1u}, {"model", "none"}});
+    KitbashOut ko_over;
+    visual_models(s, too_many, none, p, &ko_over, self);
+    check(ko_over.blobs.empty() && ko_over.problems.size() == 1 && ko_over.problems[0].find("256") != std::string::npos,
+          "257 visual models are refused with the 256 cap message");
+    test_fields.clear();
+}
+
 // 0.2.0-dev.32.37: newcontent.cpp's held warning of a "perks" reference not there yet, on a fake clock: nothing before 20 s,
 // once at 20 s, never again; only "perks[...]" problems a retry may resolve are held.
 void held_warning() {
@@ -472,6 +486,7 @@ void held_warning() {
 int main(int argc, char** argv) {
     try {
         perk_references();
+        visual_models_noted();
         held_warning();
         table_references();
     pool_references_need_their_binding();
@@ -479,7 +494,6 @@ int main(int argc, char** argv) {
         served_impact_programs();
         served_terrain_models();
         placeholder_programs();
-        visual_models_cap();
         if (argc != 2) throw std::runtime_error("provide a new fixture directory");
         own_mod_models(argv[1]);
         std::printf("refs-test: %d checks passed, 0 failed\n", checks);

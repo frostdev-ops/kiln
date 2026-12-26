@@ -284,6 +284,23 @@ public sealed record KnowledgeNpc(int Index, string DebugName, uint NpcId, uint 
     /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
     public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, DebugName, null, language).Name;
 
+    /// <summary>The loca tag of the NPC's profession / workshop label (<c>NpcResource.workshopLabel</c>); 0 for none
+    /// (or on an older native <c>kiln.knowledge</c>). Since 1.0.</summary>
+    public uint WorkshopLabelTag { get; init; }
+
+    /// <summary>The NPC's profession / workshop label players see (such as <c>"Blacksmith"</c> or <c>"Baker"</c>), never
+    /// empty when <see cref="WorkshopLabelTag"/> is non-zero; null when <see cref="WorkshopLabelTag"/> is 0. Resolved
+    /// from <see cref="WorkshopLabelTag"/> like <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string? WorkshopLabel => WorkshopLabelTag == 0 ? null : DisplayNames.OfTag(WorkshopLabelTag, DebugName).Name;
+
+    /// <summary>Where <see cref="WorkshopLabel"/> comes from; <see cref="DisplayNameSource.Derived"/> when
+    /// <see cref="WorkshopLabelTag"/> is 0 or its text is not loaded. Since 1.0.</summary>
+    public DisplayNameSource WorkshopLabelSource => WorkshopLabelTag == 0 ? DisplayNameSource.Derived : DisplayNames.OfTag(WorkshopLabelTag, DebugName).Source;
+
+    /// <summary>The profession / workshop label in <paramref name="language"/> (<c>"de-de"</c>; null or <c>""</c> for
+    /// the game's text language), as <see cref="WorkshopLabel"/>; null when <see cref="WorkshopLabelTag"/> is 0. Since 1.0.</summary>
+    public string? WorkshopLabelIn(string? language) => WorkshopLabelTag == 0 ? null : DisplayNames.OfTag(WorkshopLabelTag, DebugName, null, language).Name;
+
     /// <summary>The NPC's debug name and id, its unlock requirement and whether it is unlocked.</summary>
     public override string ToString() => $"{DebugName} (0x{NpcId:x8}) unlock {Unlock}: {(Unlocked is null ? "?" : Unlocked.Value ? "unlocked" : "locked")}";
 }
@@ -673,14 +690,21 @@ public static unsafe partial class Knowledge
             var count = t->CatalogCount(1);
             var list = new List<KnowledgeNpc>((int)count);
             var buf = stackalloc byte[256];
+            var labelTable = KnowledgeNative.NpcLabel(t);
             for (uint i = 0; i < count; i++)
             {
                 KnowledgeNative.Npc n = default;
                 n.Size = (uint)sizeof(KnowledgeNative.Npc);
                 nuint len = 0;
                 if (t->Npc(i, &n, buf, 256, &len) is not (KnowledgeNative.Ok or KnowledgeNative.BufferTooSmall)) continue;
+                uint labelTag = 0;
+                if (labelTable != null && labelTable->NpcWorkshopLabel != null)
+                    _ = labelTable->NpcWorkshopLabel(i, &labelTag);
                 list.Add(new KnowledgeNpc((int)i, KnowledgeNative.Text(buf, 256), n.NpcId, n.Name, n.Workshop, n.Item,
-                    KnowledgeNative.FromNative(n.Unlock), n.Unlocked == 0xff ? null : n.Unlocked != 0, n.CraftingAssistant != 0));
+                    KnowledgeNative.FromNative(n.Unlock), n.Unlocked == 0xff ? null : n.Unlocked != 0, n.CraftingAssistant != 0)
+                {
+                    WorkshopLabelTag = labelTag,
+                });
             }
             return list;
         }

@@ -132,6 +132,32 @@ public sealed unsafe class GameTreeEditTests
     }
 
     [Fact]
+    public void Inactive_picture_is_independent_on_nodes_edits_and_pool_assignments()
+    {
+        WithFake(() =>
+        {
+            var active = Guid.NewGuid();
+            var grey = Guid.NewGuid();
+            var node = new GameNodeDefinition
+            {
+                Guid = Guid.NewGuid(), Name = "ember", Entry = true, Position = (7000, 4300),
+                Icon = active, IconInactive = grey, Pool = "utility",
+            };
+            GameTree.Define(node);
+            var row = JsonNode.Parse(Sent[^1])!["nodes"]![0]!;
+            Assert.Equal(active.ToString(), (string?)row["icon"]);
+            Assert.Equal(grey.ToString(), (string?)row["iconInactive"]);
+            Assert.Equal("utility", (string?)row["pool"]);
+            GameTree.Edit(0x81d8b64f, e => e.IconInactive = grey);
+            Assert.Equal(grey.ToString(), (string?)LastEdit()["iconInactive"]);
+            Assert.False(LastEdit().ContainsKey("icon"));
+            GameTree.Edit(0x81d8b64f, e => e.IconFile = "icons/old.png");
+            Assert.False(LastEdit().ContainsKey("iconInactiveFile"));
+            Assert.False(LastEdit().ContainsKey("iconInactive"));
+        });
+    }
+
+    [Fact]
     public void Link_colour_is_preserved_when_baking_nodes_and_edits()
     {
         GameTree.Baking = true;
@@ -350,6 +376,26 @@ public sealed unsafe class GameTreeEditTests
         return SkillsNative.Ok;
     }
 
+    private static ulong _newestStrip;
+
+    // records after+1.._newestStrip, oldest first, as many as fit
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStrips(ulong after, SkillsNative.Strip* o, uint cap, uint* n)
+    {
+        var left = after >= _newestStrip ? 0 : (uint)(_newestStrip - after);
+        *n = left;
+        for (uint i = 0; i < left && i < cap; ++i)
+        {
+            o[i] = default;
+            o[i].Seq = after + 1 + i;
+            o[i].Entity = 5;
+            o[i].Count = 1;
+            o[i].Ids[0] = (uint)(after + 1 + i);
+            o[i].Levels[0] = 2 << 5;
+        }
+        return left > cap ? SkillsNative.BufferTooSmall : SkillsNative.Ok;
+    }
+
     private static void WithFakeEx(Action body)
     {
         var table = (SkillsNative.TableEx*)NativeMemory.AllocZeroed((nuint)sizeof(SkillsNative.TableEx));
@@ -361,6 +407,7 @@ public sealed unsafe class GameTreeEditTests
         table->Base.ShadowSet = &FakeShadowSet;
         table->DisconnectedNative = &FakeDisconnectedNative;
         table->BridgeState = &FakeBridgeState;
+        table->Base.Strips = &FakeStrips;
         FakeShadowTable.Clear();
         ShadowSets.Clear();
         _remoteBridgeCalls = 0;
@@ -378,6 +425,20 @@ public sealed unsafe class GameTreeEditTests
             NativeMemory.Free(table);
         }
     }
+
+    [Fact]
+    public void Every_login_guard_record_is_read_however_many_players_joined() => WithFakeEx(() =>
+    {
+        _newestStrip = 0;
+        GameTree.TakeStrips();
+        _newestStrip = 70;  // three whole trees and more, between two reads
+        var all = GameTree.TakeStrips();
+        Assert.Equal(70, all.Count);
+        Assert.Equal(Enumerable.Range(1, 70).Select(i => ((uint)i, 2)), all.Select(e => e.Nodes.Single()));
+        Assert.Empty(GameTree.TakeStrips());
+        // a level given back is not a node the tree does not know
+        Assert.Equal($"1 node(s) or level(s) of the skill tree of entity {new EntityId(5)} given back", all[0].ToString());
+    });
 
     [Fact]
     public void Bridge_state_and_disconnected_native_work_when_native_exposes_table_ex() => WithFakeEx(() =>
@@ -588,5 +649,41 @@ public sealed unsafe class GameTreeEditTests
         Assert.Equal(2u, BitConverter.ToUInt32(leveled[1].Data, 8));
         Assert.Equal(99u, BitConverter.ToUInt32(leveled[1].Data, 12));
         Assert.Equal(3u, BitConverter.ToUInt32(Skills.GameNodeComponents(0xa598792e, 3, 7)[1].Data, 8));  // at most the node's last
+    }
+
+    // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it)
+    // defines and edits nothing, neither under the gone mod's owner nor as Kiln's own: each node's or edit's report says so
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_and_edits_nothing()
+    {
+        WithFake(() =>
+        {
+            var old = HostAccess.CreateContext(new ModInfo("late-tree", "Late", "1", Path.GetTempPath()), 4345, Path.GetTempPath());
+            var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            Func<int> sent = () => { lock (Sent) return Sent.Count; };
+            var node = new GameNodeDefinition { Guid = Guid.Parse("6f2a0d11-3c4b-4e5f-8a9b-0c1d2e3f4a5b"), Name = "late_node" };
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var r = GameTree.Define(node);
+                answers.Enqueue($"define {r.Count} {r[0].Name} {r[0].State} {r[0].Error}");
+            }, sent);
+            Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"json {GameTree.DefineJson("{\"nodes\":[]}").Count}"), sent);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var e = GameTree.Edit(0x81d8b64f, n => n.Cost = 2);
+                answers.Enqueue($"edit {e.Node:x8} {e.State} {e.Error}");
+            }, sent);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var h = GameTree.Hide(0x81d8b64f);
+                answers.Enqueue($"hide {h.Count} {h[0].State} {h[0].Hidden}");
+            }, sent);
+            Assert.Equal(12, answers.Count);
+            Assert.Equal(3, answers.Count(a => a.StartsWith("define 1 late_node error ", StringComparison.Ordinal) && a.EndsWith("has unloaded", StringComparison.Ordinal)));
+            Assert.Equal(3, answers.Count(a => a == "json 0"));
+            Assert.Equal(3, answers.Count(a => a.StartsWith("edit 81d8b64f error ", StringComparison.Ordinal) && a.EndsWith("has unloaded", StringComparison.Ordinal)));
+            Assert.Equal(3, answers.Count(a => a == "hide 1 error True"));
+            Assert.Equal(0, sent());
+        });
     }
 }

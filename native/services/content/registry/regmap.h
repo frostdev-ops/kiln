@@ -34,7 +34,8 @@ enum class RowState : uint8_t { Mapped, Unproven, Unmapped };
 // Kiln answers through hooks of its own (limits.h); each row's path names one of those values. Arrays: several game sources
 // (EntrySource::sources), every element of each one's array member an entry. LoreNotes: the game's lore notes, listed by
 // model::lore_notes from two resource types (sources names both, so the cache follows a change of either); no fields.
-enum class EntryKind : uint8_t { Resource, Array, Single, Hooks, Arrays, LoreNotes };
+// Resources: whole resources of several types (sources), each one an entry (fishing: catch and spot templates, spawn tables).
+enum class EntryKind : uint8_t { Resource, Array, Single, Hooks, Arrays, LoreNotes, Resources };
 // Unproven (kilnctl regproof): nothing is wrong that the proof can see, but the lab gave no evidence for the row on this build
 // (the record's "reasons" says what is missing); kept off like Changed, with that reason instead of "a Kiln update is needed".
 enum class BuildRow : uint8_t { Ok, Changed, Unmapped, Unproven };
@@ -45,11 +46,14 @@ inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time"
                                          "ref",     "refList", "formula", "impactConfig", "list",          "stackCount",
                                          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag",
                                          "configMap", "hasComponent", "nodeLinks", "toolWear", "knowledgeKind", "knowledgeRewards",
-                                         "tooltipRow", "actionSpeed"};
+                                         "tooltipRow", "actionSpeed", "visibilityRange", "fishingCatchCount"};
 // A Kiln-valued row (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items'
 // per-use debit through kiln.internal.toolwear); such a row has no paths. The conv names its one registry and back-end.
 // attr-gear: items.attackSpeed (conv actionSpeed) is one too: kiln.combat's per-item action speed (kiln.internal.actionspeed).
-inline bool is_kiln_valued(const std::string& conv) { return conv == "toolWear" || conv == "actionSpeed"; }
+// 1.0: creatures.visibilityRange (conv visibilityRange) is held by kiln.world.relevance.
+inline bool is_kiln_valued(const std::string& conv) {
+    return conv == "toolWear" || conv == "actionSpeed" || conv == "visibilityRange" || conv == "fishingCatchCount";
+}
 // attr-gear: a tooltip row's number format, as the game names it (keen::ImpactValueNumberFormat): Normal 0, Percentage 1, Duration 2,
 // DurationMilliseconds 3, Float 4. false: not one of them.
 inline bool row_format_of(const std::string& name, uint8_t* out) {
@@ -94,8 +98,15 @@ struct Row {
     // as a resource patch's clear, append and replace do (boot_bridge.cpp); without it a list is written in place only
     bool resize = false;
     // a hasComponent row (dev.32 R3c, storage.craftingStock): the components a template must hold to be given its component
-    // ("needs": an inventory for the crafting stock); the boot back-end refuses the entry otherwise
+    // ("needs": an inventory for the crafting stock); the boot back-end refuses the entry otherwise. A Kiln-valued row of a
+    // kind resources registry: the components a template must hold to have the value at all (fishing.catchCountFactor)
     std::vector<std::string> needs;
+    // kind Resources: the one source type whose resources have this value ("resourceType"; empty: any); an entry of
+    // another type reads it as null
+    std::string resource_type;
+    // a list row the back-end keeps sorted by this member of its elements ("sortBy": "item"): the game walks the list in
+    // step with another one in that order (a spawn table's fish with a bait's boosts)
+    std::string sort_by;
     // a boot row's live overlay ("live": "baseStock"; see kLiveOverlays): empty for every other row
     std::string live;
     // a ref row whose one path is a whole number, not a reference (EMBER Q1a, items.placedMaterial / placedTerrain:
@@ -150,9 +161,20 @@ struct EntrySource {
     // the first chest that uses the table, which a game update does not move the way an index moves). The 32-bit number
     // of such an entry is element_num(); an element nothing uses has no stable name and is not an entry.
     // randomLoot: the creature/container label tables and the world's scene tables.
+    // kind Resources: the sources are whole resources, each with its own resource_type, name, unnamed and with_component.
+    // named_by: a resource of the source is named name_prefix + the name of an earlier source's entry whose member at that
+    // path refers to it (a spawn table by its fishing spot), the smallest such name when several do.
     std::vector<EntrySource> sources;
     std::string used_by_array, used_by_index, used_by_id;  // a source without an id member: what names its elements
+    std::string named_by, name_prefix;
 };
+// The registry's entries include resources of this root type (its one type; kind Resources: one of its sources').
+inline bool holds_type(const EntrySource& e, const std::string& type) {
+    if (e.kind != EntryKind::Resources) return e.resource_type == type;
+    for (const EntrySource& s : e.sources)
+        if (s.resource_type == type) return true;
+    return false;
+}
 // The 32-bit number of an element without an id member (kind Arrays): FNV-1a over its resource's 16 GUID bytes (the game's
 // byte order), mixed with its key (the used_by_id that names it). kiln.content's live registry and the stage's id table
 // must agree on it.
@@ -226,6 +248,10 @@ struct RegMap {
     // mapped, unmapped or changed row, an unverified or other-common record, and a field the evidence does not name for
     // this exe keep their own reason. *evidence gets the row's evidence text.
     bool not_read_here(const std::string& registry, const std::string& field, std::string* evidence) const;
+    // Why this build's verified record keeps a field off, in the words mapping() puts in an edit's refusal (Kiln words, for mod
+    // authors): the record's own reason for an unproven, unmapped or changed row, else the common row's while the record has the
+    // row ok. Empty for a field that applies, a row no reason is recorded for, and a build without a verified record.
+    std::string row_reason(const std::string& registry, const std::string& field) const;
     // True when the row is mapped and marked read "never": Kiln takes the edit and logs once per field in kiln.log.
     bool field_never_read(const std::string& registry, const std::string& field) const;
 };

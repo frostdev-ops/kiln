@@ -1,55 +1,5 @@
 # Api (Kiln.Api): part 4 of 4
 
-## LibraryVote `0.2.64` — Response of one decision listener.
-enum: Pass, Allow, Deny
-
-## LibraryWorld `0.2.64` — A world token belongs to one owner and one live role.
-- `Equals(LibraryWorld other) -> bool` — Compares the issuing owner, epoch, role and status.
-- `static operator !=(LibraryWorld left, LibraryWorld right) -> bool` — Whether the tokens differ in issuer, epoch, role or capture status.
-- `static operator ==(LibraryWorld left, LibraryWorld right) -> bool` — Compare token identity without checking whether either token is still usable.
-- `Role { get; } -> LibraryRole` — The world role for which the token was issued.
-- `Status { get; } -> LibraryStatus` — Result of capturing the token.
-
-## Lifecycle — Current lifecycle state, for mods that load late (hot reload) and missed the events.
-- `static IsServerRunning { get; } -> bool` — True while the world is live (`ServerPhase.Running`).
-- `static ModsLoaded { get; } -> bool` — True once `ModsLoadedEvent` fired (all mods found at start-up are loaded).
-- `static Phase { get; } -> ServerPhase` — Where the server is in its life now.
-- `static StartedAtStep { get; } -> ulong` — Server-world step at which `ServerStartedEvent` fired (0 before).
-
-## Logger — Writes to `kiln/logs/kiln.log`, tagged with the mod's id.
-- `Debug(string message) -> void` — Writes a `LogLevel.Debug` line.
-- `Error(Exception e, string message) -> void` — Writes an `LogLevel.Error` line: the message, then the exception (its type, message and stack).
-- `Error(string message) -> void` — Writes an `LogLevel.Error` line.
-- `Info(string message) -> void` — Writes an `LogLevel.Info` line.
-- `Warn(string message) -> void` — Writes a `LogLevel.Warn` line.
-- `Write(LogLevel level, string message) -> void` — Writes a line at `level`.
-
-## LogLevel — How severe a log line is: from `LogLevel.Error` (1, the most severe) to `LogLevel.Trace` (5, the finest detail).
-enum: Error, Warn, Info, Debug, Trace
-
-## LoopWait — A wait of the engine's event loop, about to happen (`Pacing.OnLoopWait`).
-- `LoopWait()`
-- `LoopWait(int Milliseconds, long LeftNanoseconds, LoopWaitKind Kind = LoopWaitKind.Handles)`
-- `Kind { get; init; } -> LoopWaitKind` — Which wait.
-- `LeftNanoseconds { get; init; } -> long` — The time left before the loop's deadline.
-- `Milliseconds { get; init; } -> int` — What the game will wait: the time left, truncated to whole milliseconds.
-
-## LoopWaitHandler — Runs on the thread that waits, just before the event loop waits.
-- `Invoke(in LoopWait wait) -> void`
-
-## LoopWaitKind — Which wait of the event loop.
-enum: Handles, Messages
-
-## Mod — Base class of a Kiln mod.
-- `Context { get; } -> ModContext` — The mod's view of Kiln.
-- `Log { get; } -> Logger` — Shortcut for `Context.Log`.
-- `virtual OnBoot(BootContext boot) -> void` `0.2.3` — The mod's boot phase (its kiln.mod.json says `"boot": true` or `"required"`): called once per process, on the boot...
-- `virtual OnLoad() -> void` — Called once after the mod is loaded.
-- `virtual OnUnload() -> void` — Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).
-- `Text(string key, params object?[] args) -> string` — A text of the mod, in the game's language (`Game.Language`): `Text("shop.buy")`, `Text("shop.price", 12)` for `{0}`...
-- `TextIn(string language, string key, params object?[] args) -> string` — Like `Mod.Text` in another language (e.g. one a player chose in your own settings).
-- `WorldConfig<T>(string? name = null) -> WorldConfig<T>` — The mod's settings for the world that is open: `WorldConfig<MySettings>().Value.Difficulty`.
-
 ## ModChangelogEntry `0.2.50` — One version's notes from the mod's `kiln.mod.json "changelog"`.
 - `ModChangelogEntry(string Version, string? Date, IReadOnlyList<string> Notes)`
 - `Date { get; init; } -> string?` — The release day as written (`yyyy-MM-dd`); null when the entry has none.
@@ -117,6 +67,7 @@ enum: Handles, Messages
 - `Directory { get; init; } -> string` — The installed folder or `.kiln` filename.
 - `Exports { get; init; } -> IReadOnlyList<string>` — Assemblies (file names) that dependent mods compile against and share at run time.
 - `Features { get; init; } -> IReadOnlyList<string>` — Kiln features the mod requires (`Game.HasFeature`).
+- `Icon { get; init; } -> string?` `1.0.0` — The full path of the icon the mod's `kiln.mod.json` names (`"icon"`, a PNG in the mod folder: 256 x 256 px, sRGB...
 - `Id { get; init; } -> string` — Unique id (`[a-z0-9][a-z0-9._-]*`, at most 64 characters).
 - `License { get; init; } -> string?` — The license the manifest names; null when it names none.
 - `Name { get; init; } -> string` — Display name.
@@ -147,6 +98,9 @@ enum: Handles, Messages
 - `Subscribe<T>(LibraryDecision<T> key, Func<T, LibraryVote> vote, PointOrder? order = null) -> LibrarySubscription` — Register an ordered voter during setup.
 - `Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) -> LibrarySubscription` — Listen for a declared provider's facts.
 - `World { get; } -> LibraryWorld` — Capture a token for this owner and current role.
+
+## ModLoader `1.0.0` — Which mod loader runs a mod Kiln knows about.
+enum: Unknown, Kiln, Native, Plugin, Emf, Eml, ShroudForge, Set, Greeneye, Flame, Shroudtopia, Enshwick, ShroudLink, Ember, DllMod
 
 ## ModLocale — A mod's strings in the languages it ships: one JSON file per language in `locales/` beside `kiln.mod.json` (`en.json`, `de.json`, `pt-BR.json`).
 - `Directory { get; } -> string` — The `locales` folder (it need not exist).
@@ -183,11 +137,15 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.79" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "1.0.0" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
+- `static FindKnown(string id, ModLoader? loader = null) -> KnownModInfo?` `1.0.0` — Finds a mod Kiln sees across any loader (or restricted to `loader`).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.
+- `static IsEnabled(string id, ModLoader? loader = null) -> bool` `1.0.0` — True when a mod with `id` (optionally for `loader`) is installed and switched on for this process.
+- `static IsInstalled(string id, ModLoader? loader = null) -> bool` `1.0.0` — True when a mod with `id` (optionally for `loader`) is installed on disk, whether switched on or off.
 - `static IsLoaded(string id) -> bool` — True when the mod with this id is loaded.
+- `static Known { get; } -> IReadOnlyList<KnownModInfo>` `1.0.0` — Every mod Kiln sees across every loader (Kiln, native, plugins, EMF, EML, ShroudForge, SET, Greeneye, Flame...
 - `static Load(string folder, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static LoadAsync(string folder) -> Task<ModOperationResult>` — Loads a mod folder or `.kiln` filename beneath `kiln/mods/` at the start of the next step.
 - `static Reload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
@@ -195,8 +153,11 @@ enum: Handles, Messages
 - `static RuntimeApiVersion { get; } -> string` — The Kiln mod API version of the Kiln that is running (for example `0.2.37`); a manifest's `apiVersion` is checked...
 - `static Send(string targetId, string method, object? payload = null) -> bool` — Sends an inter-mod message (Forge's `InterModComms.sendTo`).
 - `static Side { get; } -> ModSide` — The side this process runs as (from the core: dedicated server or client).
+- `static SkippedStarts { get; } -> IReadOnlyList<SkippedStart>` `1.0.0` — The mods Kiln skips on this side because the game crashed in their start, or because their start was cut off twice...
+- `static TryAgain(string kind, string id) -> bool` `1.0.0` — "Try again" for one of `Mods.SkippedStarts`: takes it off the list, so it starts at the next start.
 - `static Unload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static UnloadAsync(string id) -> Task<ModOperationResult>` — Unloads a mod (and its dependents) at the start of the next step.
+- `static VersionOf(string id, ModLoader? loader = null) -> string?` `1.0.0` — The declared version of `id` (optionally for `loader`), or null when the mod is not known or declares no version.
 
 ## ModSide — Where a mod runs.
 enum: Server, Client, Both
@@ -220,6 +181,12 @@ enum: Pending, Loaded, Disabled, Failed, Skipped, Unloaded
 - `RecentFaults { get; init; } -> int` — The faults inside the fault policy's time window (`mods.fault_window_s`); the mod is disabled when this reaches...
 - `Steps { get; init; } -> long` — The steps the mod's Pre handlers have run in since it was loaded.
 - `TotalMs { get; init; } -> double` — The time spent in its handlers, Pre and Post together, in milliseconds.
+
+## NamedCodeInfo `1.0.0` — One piece of code registered by name (a creature brain, a target or attack picker, a rule condition or action, a sense filter, a map action or a map offer provider, a...
+- `DisplayName { get; init; } -> string` — Whose and which, for a player or an admin: "\<holder>: \<name>", the holder being the mod's name (its id when the...
+- `Mine { get; init; } -> bool` — The mod whose code reads registered it (the same mod load; a mod loaded again starts without the old load's entries).
+- `Mod { get; init; } -> string?` — The id of the loaded mod it is filed under; null when no mod's code registered it (Kiln itself).
+- `Name { get; init; } -> string` — The name as Kiln keeps it, and as data files, rules and calls name it: the name given (a sense filter a mod...
 
 ## OverrideInfo — One claim in force (`Overrides.Active`).
 - `OverrideInfo(string Mod, string Target, string Detail)`
@@ -360,6 +327,15 @@ enum: Kept, Changed, Refused
 ## PointVerdict — What a link does with the answer it is shown.
 enum: Pass, Set, Refuse
 
+## PreviewImageAttribute `1.0.0` — Kiln's Settings inspector shows a local PNG image (or an animated frame from a PNG sprite sheet) under this setting's description in Setting details.
+- `PreviewImageAttribute(string path)` — A static PNG preview image, relative to the declaring mod's folder.
+- `PreviewImageAttribute(string path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond)` — An animated PNG sprite-sheet preview, relative to the declaring mod's folder.
+- `FrameCount { get; set; } -> int` — Total frames in the sprite sheet; 0 for a static image.
+- `FrameHeight { get; set; } -> int` — Height of one sprite-sheet frame in pixels; 0 for a static image.
+- `FramesPerSecond { get; set; } -> double` — Playback rate in frames per second; 0 for a static image.
+- `FrameWidth { get; set; } -> int` — Width of one sprite-sheet frame in pixels; 0 for a static image.
+- `Path { get; } -> string` — The mod-relative PNG path as given.
+
 ## RangeAttribute — Allowed range of a number (config entry, command argument).
 - `RangeAttribute(double min, double max)`
 - `RangeAttribute(double min, double max, double step)` `0.2.17` — A range whose config slider moves in steps of `step` from `min` (`min`, `min + step`, `min + 2 * step`, ... up to...
@@ -368,6 +344,7 @@ enum: Pass, Set, Refuse
 - `SoftMax { get; set; } -> bool` `0.2.26` — The high end is soft (mod API 0.2.26): the config slider stops at `RangeAttribute.Max`, but a value above it is kept...
 - `SoftMin { get; set; } -> bool` `0.2.26` — The low end is soft (mod API 0.2.26): the config slider stops at `RangeAttribute.Min`, but a value below it, typed...
 - `Step { get; } -> double?` `0.2.17` — The slider step given to the three-argument constructor, as given; null for `[Range(min, max)]`.
+- `Unit { get; set; } -> string?` `1.0.0` — The unit of a number entry, written after its value wherever Kiln's settings form shows it ("m" shows 180 m, "%"...
 
 ## Reflected — Components by name with the game's own field layout, and checked writes (kiln.world + kiln.types).
 - `static All(string component) -> IReadOnlyList<EntityId>` — Every entity that has the component (loaded entities only).
@@ -412,7 +389,46 @@ enum: Pass, Set, Refuse
 - `this[string path] { get; set; } -> object?` — A scalar field by path: bool, long, ulong or double; a nested struct as a `ReflectedValue` copy.
 - `Type { get; } -> GameType` — The type of the value.
 
+## RegistryContext `1.0.0` — The host-owned frame of Mod.OnRegistry.
+- `EntryPoint { get; } -> RegistryEntryPoint` — The chosen application point.
+- `Identity { get; } -> string` — Hash of code, point, pass, world and observed settings.
+- `ModId { get; } -> string` — The author's mod id.
+- `OffTick { get; } -> bool` — True when this pass runs off the world tick (`RegistryPassKind.ReauthoredOffTick`): a tick-thread API is refused...
+- `Pass { get; } -> RegistryPassKind` — Which pass this is and where it runs: the point's own (`RegistryPassKind.Point`), or one `Registries.Reauthor` asked...
+- `Phase { get; } -> RegistryPhase` — The current all-mod pass.
+- `World { get; } -> RegistryWorld?` — The world's identity, or null before one exists.
+
+## RegistryContextError `1.0.0` — Why a registry context cannot be used.
+enum: Closed, Unloaded, WrongThread, WorldSettingsUnavailable, WorldChanged, ReadOnly, RuntimeExportUnavailable
+
+## RegistryContextException `1.0.0` — A closed, retired, wrong-thread or otherwise invalid registry context.
+- `RegistryContextException(RegistryContextError code, string message)` — Creates a typed context error.
+- `Code { get; } -> RegistryContextError` — The machine-readable reason.
+
+## RegistryEntryPoint `1.0.0` — When registry edits run.
+enum: GameStart, ModLoad, WorldLoad, HotReload, Manual
+
+## RegistryEntryPointsAttribute `1.0.0` — Declares the automatic points of a Mod subclass without executing its code.
+- `RegistryEntryPointsAttribute(RegistryEntryPoint points)` — Declares one or more automatic points.
+- `Points { get; } -> RegistryEntryPoint` — The constant flags in the declaration.
+
+## RegistryPassKind `1.0.0` — Which pass of an entry point a callback is, and on which thread Kiln runs it (since 0.2.0-dev.32).
+enum: Point, ReauthoredOnTick, ReauthoredOffTick
+
+## RegistryPhase `1.0.0` — The registry's all-mod passes.
+enum: Add, Alter, Final
+
+## RegistryReadyPhase `1.0.0` — Completed registry snapshot readiness, separate from an author's Add/Alter/Final passes.
+enum: Start, WorldLoad
+
 ## RegistryThreadOnlyAttribute `0.2.17` — Use only on the owning registry callback's thread.
+
+## RegistryWorld `1.0.0` — A Kiln-owned world token and its save identity, when known.
+- `RegistryWorld()`
+- `RegistryWorld(ulong Token, WorldKind Kind, string? Id)`
+- `Id { get; init; } -> string?` — The world's save folder name, when Kiln knows it and it is bound to this world; else null.
+- `Kind { get; init; } -> WorldKind` — Whether it is a server or a client world.
+- `Token { get; init; } -> ulong` — Kiln's process-local number for the world; never a game address.
 
 ## RenderThreadAttribute — Call this on the game's render thread only (client).
 
@@ -465,10 +481,22 @@ enum: Booting, Starting, Running, Stopping, Idle
 ## ServerWaitHandler — Runs on the thread that waits (the server loop, once a pass): `waitNanoseconds` is what the loop picked; set it to change it.
 - `Invoke(ref long waitNanoseconds) -> void`
 
+## SkippedStart `1.0.0` — A mod Kiln does not start because the game crashed in its last start, or because its start was cut off twice in a row (`SkippedStart.CrashSeen` says which).
+- `CrashSeen { get; } -> bool` — True: Kiln saw the game crash in that start.
+- `Id { get; } -> string` — The mod's id within its kind.
+- `Kind { get; } -> string` — Whose mod it is, as Kiln wrote it down: `"kiln"`, `"native"`, `"dllmod"`, `"greeneye"`, `"emf"`, `"set"`, `"flame"`...
+- `Loader { get; } -> ModLoader` — The loader, or `ModLoader.Unknown` for a kind of a native host's own.
+- `Name { get; } -> string` — The mod's display name; may be empty.
+- `Since { get; } -> DateTimeOffset?` — When the start that did not return began (UTC), when known.
+
 ## SubscribeAttribute — Marks a method of a `Mod` (or of an object passed to `Events.Register`) as an event handler.
 - `SubscribeAttribute(EventPriority priority = EventPriority.Normal)` — Marks the method as a handler that runs at `priority`.
 - `Priority { get; } -> EventPriority` — Where the handler runs among the handlers of the event.
 - `ReceiveCanceled { get; init; } -> bool` — Also run for events an earlier handler canceled.
+
+## SwatchAttribute `1.0.0` — Kiln's settings form shows this option of an enum config entry as a colour swatch.
+- `SwatchAttribute(string color)`
+- `Color { get; } -> string` — The colour as given (`#RRGGBB`).
 
 ## SyncedAttribute — Marks an entry (or a whole section) of a server or common config that clients must know (Forge: a server config synced at login).
 

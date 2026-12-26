@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Offline validation of a cooked RenderModel: decode with tools/kfc and compare with the input and a vanilla model."""
 import math
+import struct
 
 from kfc import mesh as kmesh
 from kfc.archive import ResourceKey
@@ -190,6 +191,39 @@ def _check_chains(d, checks, problems, report):
     report["chains"] = {"chains": n, "joints": nphys, "worst_rest_error_codes": worst}
 
 
+def _check_half(d, blob, checks, problems, report):
+    """The P/8/none meshes of a model with a material on effect Grid, read back as that pipeline's vertex shader reads them: two u32 words per vertex at
+    (vertexData.start + vertexDataByteOffset + 8 x vertex) / 4, low half x, high half y, then z, and a fourth half that is 1. Every mesh of a Grid material is one,
+    and every mesh of another material keeps the game's PNTCT/24/x21y21z21 (docs/re/shaders.md 2)."""
+    effects = [m["renderEffectId"] for m in d["materials"]]
+    want = {i for i, e in enumerate(effects) if e in RM.HALF_EFFECTS}
+    paired = True
+    for i, ms in enumerate(d["meshes"]):
+        half = (ms["vertexFormat"], ms["vertexStride"], ms["positionQuantization"]) == ("P", 8, "none")
+        pbr = (ms["vertexFormat"], ms["vertexStride"], ms["positionQuantization"]) == ("PNTCT", 24, "x21y21z21_unorm")
+        if (ms["materialIndex"] in want and not half) or (ms["materialIndex"] not in want and not pbr):
+            paired = False
+            problems.append(f"mesh {i}: material {ms['materialIndex']} ({effects[ms['materialIndex']]}) with vertices {ms['vertexFormat']}/{ms['vertexStride']}/{ms['positionQuantization']}")
+    checks["grid_material_meshes_are_p8_half"] = paired
+    finite = w_one = aligned = True
+    n = 0
+    for i, ms in enumerate(d["meshes"]):
+        if ms["vertexFormat"] != "P":
+            continue
+        at = d["vertexData"]["start"] + ms["vertexDataByteOffset"]
+        aligned = aligned and at % 8 == 0 and at + 8 * ms["vertexCount"] <= d["vertexData"]["start"] + d["vertexData"]["count"]
+        for v in range(ms["vertexCount"]):
+            lo, hi = struct.unpack_from("<II", blob, at + 8 * v)
+            x, y, z, w = struct.unpack("<4e", struct.pack("<II", lo, hi))
+            finite = finite and all(math.isfinite(c) for c in (x, y, z))
+            w_one = w_one and w == 1.0
+            n += 1
+    checks["half_positions_finite"] = finite
+    checks["half_positions_w_is_one"] = w_one
+    checks["half_groups_aligned_8"] = aligned
+    report["transparent"] = {"materials": sorted(want), "half_vertices": n}
+
+
 # what differs between the looks of one mesh; everything else of a model has to be equal for one look's mesh checks to count for another
 LOOK_FIELDS = ("materials", "debugName")
 
@@ -261,6 +295,7 @@ def _roundtrip(d, blob, m, gltf_docs, palette):
     sc = d["positionScale"]
     step = max(sc["x"], sc["y"], sc["z"]) / ((1 << 21) - 1)
     worst_p, worst_n, worst_uv, worst_m = 0.0, 1.0, 0.0, 0.0
+    worst_h = 0.0  # P/8/none meshes: beyond what an f16 keeps (about 1 part in 2048)
     known = {n.lower(): n for n in kmesh.BLEND_SHAPES}
     for li, doc in enumerate(gltf_docs):
         rh = kmesh.to_rh(kmesh.triangles(m, li))
@@ -271,20 +306,25 @@ def _roundtrip(d, blob, m, gltf_docs, palette):
                 got["raw_joints"] = [blob[st + 8 * v:st + 8 * v + 4] for v in range(ms["vertexCount"])]
                 got["raw_weights"] = [blob[st + 8 * v + 4:st + 8 * v + 8] for v in range(ms["vertexCount"])]
         for src, got in zip(doc["primitives"], rh.submeshes):
-            for a, b in zip(src["positions"], got["positions"]):
-                x, y, z = abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])
-                x = y if y > x else x
-                x = z if z > x else x
-                if x > worst_p:
-                    worst_p = x
-            if src.get("normals"):
+            half = "normals" not in got  # format P: positions only
+            if half:
+                for a, b in zip(src["positions"], got["positions"]):
+                    worst_h = max(worst_h, max(abs(a[i] - b[i]) - abs(a[i]) / 2048 - 2 ** -24 for i in range(3)))
+            else:
+                for a, b in zip(src["positions"], got["positions"]):
+                    x, y, z = abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])
+                    x = y if y > x else x
+                    x = z if z > x else x
+                    if x > worst_p:
+                        worst_p = x
+            if src.get("normals") and not half:
                 for a, b in zip(src["normals"], got["normals"]):
                     x, y, z = b[0], b[1], b[2]
                     ln = math.sqrt(sum((x * x, y * y, z * z))) or 1
                     dot = sum((a[0] * x, a[1] * y, a[2] * z)) / ln
                     if dot < worst_n:
                         worst_n = dot
-            if src.get("uvs"):
+            if src.get("uvs") and not half:
                 for a, b in zip(src["uvs"], got["uvs"]):
                     x, y = abs(a[0] - b[0]), abs(a[1] - b[1])
                     if x > worst_uv:
@@ -311,7 +351,8 @@ def _roundtrip(d, blob, m, gltf_docs, palette):
     checks["normals_match"] = worst_n > 0.995
     checks["uvs_match_f16"] = worst_uv < 2e-3
     checks["morphs_match_f16"] = worst_m < 1e-6
-    report = {"max_position_error_m": worst_p, "quantization_step_m": step,
+    checks["half_positions_match_f16"] = worst_h <= 0
+    report = {"max_position_error_m": worst_p, "quantization_step_m": step, "max_half_position_error_beyond_f16_m": worst_h,
               "min_normal_dot": worst_n, "max_uv_error": worst_uv, "max_morph_error_beyond_f16_m": worst_m}
     return checks, problems, report
 
@@ -343,7 +384,10 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
         mth = types.get("keen::RenderMaterialResource")["hash"]
         checks["materials_exist_in_game"] = all(x["material"] in own_materials or kfc.has(ResourceKey(x["material"], mth, 0)) for x in d["materials"])
     w, away, vertices, triangles = memo.once("lod0", lambda: _lod0(m))
-    checks["has_normals"] = w is not None
+    # A transparent surface's meshes (vertex format "P") carry no normals to hold the winding to, and its pipeline culls nothing.
+    lod0 = d["lods"][0] if d["lods"] else {"meshOffset": 0, "meshCount": len(d["meshes"])}
+    all_half = all(ms["vertexFormat"] == "P" for ms in d["meshes"][lod0["meshOffset"]:lod0["meshOffset"] + lod0["meshCount"]])
+    checks["has_normals"] = w is not None or all_half
     report = {"checks": checks, "problems": problems, "lods": len(d["lods"]), "meshes": len(d["meshes"]),
               "vertices_lod0": vertices, "triangles_lod0": triangles,
               "ccw_agree_game_space": w, "faces_away": away, "bounding_box": d["boundingBox"]}
@@ -353,6 +397,9 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
         checks.update(more_checks)
         problems.extend(more_problems)
         report.update(more_report)
+    effects = tuple(x["renderEffectId"] for x in d["materials"])
+    if any(ms["vertexFormat"] == "P" for ms in d["meshes"]) or not RM.HALF_EFFECTS.isdisjoint(effects):
+        add(memo.once(("half", effects), lambda: _section(_check_half, d, blob)))  # the only check that a look's materials decide with its mesh
     if d["skinningData"]["count"]:
         add(memo.once("skin", lambda: _section(lambda *out: _check_skin(d, blob, target, *out, palette=palette, groups_decoded=m.groups))))
     if d["chain"]:

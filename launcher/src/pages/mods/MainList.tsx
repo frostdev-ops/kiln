@@ -31,7 +31,7 @@ import { RecentAddsButton } from "../../shell/importResult";
 import { outsideText } from "../../shell/outsideMods";
 import { ConfigEditor } from "../../components/ConfigEditor";
 import { cookAgain } from "../../shell/cook";
-import { CookingTrack, useCookingAhead } from "../../shell/cookAhead";
+import { BackgroundPrepBanner, CookingTrack, useCookingAhead } from "../../shell/cookAhead";
 import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
@@ -43,6 +43,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
+import { BackAfterFailure, DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -270,6 +271,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const [busy, setBusy] = useState<string | null>(null);
   // update notices (shell/modUpdates.tsx): words and a link per mod, shared with the Catalog page
   const updates = useModUpdates();
+  // installing updates (../../modInstall): null in a build that installs none, and until the check has answered
+  const mi = useModInstall(game, mods);
   const [checking, setChecking] = useState(false);
   const [source, setSource] = useState<{ kind: ModKind; id: string; name: string } | null>(null);
   const [replaceConfirm, setReplaceConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
@@ -318,9 +321,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const rowsByKey = useMemo(() => new Map(mods.rows.map((x) => [x.key, x])), [mods.rows]);
   const updatesMap = useMemo(() => {
     const m = new Map<string, ReturnType<typeof statusOf>>();
-    for (const s of updates.data?.mods ?? []) m.set(`${s.libraryRef.kind}:${s.libraryRef.id}`, s);
+    // (until the profile is there no row knows which version it has, and every mod looks like one of the Library alone)
+    if (!mods.loading) for (const s of updates.data?.mods ?? []) m.set(`${s.libraryRef.kind}:${s.libraryRef.id}`, s);
     return m;
-  }, [updates.data]);
+  }, [updates.data, mods.loading]);
   const updateOf = (k: ModKind | null | undefined, id: string) => (k ? updatesMap.get(`${k}:${id}`) : undefined);
   const kinds = useMemo(() => kindsOf(visibleRows), [visibleRows]);
   const many = newLook || !!text || visibleRows.length > FILTER_FROM;
@@ -332,9 +336,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const sideCount = useMemo(() => sideCounts(named), [named]);
   // a row with an update offered for it (or for its paired settings companion): what "Updates · N" keeps
   const offered = useMemo(() => {
-    const has = (r: ModRow | null | undefined) => !!(r?.lib && availableUpdate(r.kind ? updatesMap.get(`${r.kind}:${r.id}`) : undefined, r.entry?.version));
+    const has = (r: ModRow | null | undefined) => !!(r?.lib && (mi && r.entry ? mi.offered(r)
+      : availableUpdate(r.kind ? updatesMap.get(`${r.kind}:${r.id}`) : undefined, r.entry?.version)));
     return (r: ModRow) => has(r) || has(r.pairedCompanion);
-  }, [updatesMap]);
+  }, [updatesMap, mi]);
   const updatesHere = useMemo(() => named.filter(offered).length, [named, offered]);
   const updatesAll = useMemo(() => visibleRows.filter(offered).length, [visibleRows, offered]);
   const updatesNow = many && updatesOnly;
@@ -361,7 +366,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     // ask made again is a new address
     const show = params.get("show"), inspect = params.get("inspect");
     if (show === "updates") { setText(""); setKind(""); setSide(""); setUpdatesOnly(true); }
-    if (inspect) setPendingInspect(inspect);
+    // (its row must not be filtered away)
+    if (inspect) { setKind(""); setSide(""); setUpdatesOnly(false); setPendingInspect(inspect); }
     if (show || inspect) {
       const next = new URLSearchParams(params);
       next.delete("show");
@@ -772,9 +778,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(r.kind === "kiln" && r.on && cookable.has(r.id) ? [{ label: t("mods.list.cookAgain"), disabled: running, title: runningHint,
         onSelect: () => { const reread = () => void qc.invalidateQueries({ queryKey: ["cook_plan"] }); void cookAgain(game.id, r.id, labelOf(r), reread).then(reread); } }] : []),
       ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, title: notYet, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
-      // an earlier version an update kept, with its settings (shell/rollback.ts)
-      ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
+      // an earlier version an update kept, with its settings (shell/rollback.ts); the one the update list goes back to
+      // is that list's own entry
+      ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).filter((v) => { const back = mi?.back(r); return !back || back.version !== v.version || back.hash !== v.hash; }).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
         onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
+      ...(mi ? mi.menu(r) : []),
       ...details,
       ...folderItems(offerOf(r), inInspector && newLook),
       ...(r.kind && r.lib ? [{ label: t("mods.list.updates"), onSelect: () => setSource({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
@@ -914,6 +922,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...inMenu.map((l): MenuItem => (l === "updates"
       ? { label: linkText(l), disabled: checking, title: t("mods.list.checkUpdatesHint"), onSelect: runUpdates }
       : { label: linkText(l), onSelect: () => navigate(to[l]) })),
+    ...historyItems(mi, t),
     ...bulkItems,
     ...sets.map((s, i) => restoreItem(s, i === 0)),
     ...(hiddenClashes > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: hiddenClashes }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
@@ -1072,13 +1081,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compIssue = comp ? companionIssueNote(r, comp) : null;
     const rowUpdate = r.lib ? updateOf(r.kind, r.id) : undefined;
     const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
-    const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
+    const install = mi && r.entry ? mi : null;
+    const rowHasUpdate = install ? rowSays(install, r) : !!(r.lib && noticeable(rowUpdate, r.entry?.version));
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
     // a mod's cook, and its companion's: under way in the background, or failed
     const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
     const cookingNow = cookIds.some((id) => cookingAhead.has(id));
     const notCooked = cookingNow ? undefined : cookIds.map((id) => cookable.get(id)).find((j) => j?.reason === "lastFailed");
-    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || r.outside || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
+    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || r.beta || r.outside || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
       || cookingNow || notCooked);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
@@ -1165,8 +1175,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                   {r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}
                 </button>
               )}
-              {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
-              {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />}
+              {install ? <RowUpdate mi={install} mod={r} part={newLook ? "note" : undefined} />
+                : !newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
+              {/* a settings companion's update: in the row only while its mod has nothing of its own to say */}
+              {comp && (mi && comp.entry ? !rowSays(mi, r) && <RowUpdate mi={mi} mod={comp} />
+                : compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />)}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
               {cookingNow && <CookingTrack gameId={game.id} label={t("mods.list.cooking")} />}
               {notCooked && <span className="k-tone-warn" data-testid="mod-not-cooked" title={notCooked.last?.error ?? undefined}>{t("mods.list.notCooked")}</span>}
@@ -1184,7 +1197,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 </button>
               )}
               {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
+              <BackAfterFailure mi={mi} mod={r} />
               {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
+              {r.beta && <span className={`k-tone-${r.beta.tone}`} title={r.beta.title} data-testid="beta-built">{r.beta.text}</span>}
               {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
               {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}
               {r.note?.link?.to ? <Link className="k-link" to={r.note.link.to} title={r.note.link.title}>{r.note.link.label}</Link> : r.note?.link && (
@@ -1233,10 +1248,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             </span>
           )}
         </span>
-        {newLook && rowHasUpdate && (!detailMod || availableUpdate(rowUpdate, r.entry?.version)) && (
+        {newLook && (install ? rowButton(install, r) : rowHasUpdate && (!detailMod || availableUpdate(rowUpdate, r.entry?.version))) && (
           <span className="k-d6-row-upd">
             {detailMod ? (
               <span className="k-d6-upd-arrow" title={t("mods.list.updates")}><ArrowUp size={15} aria-hidden /></span>
+            ) : install ? (
+              <RowUpdate mi={install} mod={r} part="side" />
             ) : (
               <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />
             )}
@@ -1284,6 +1301,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               )}
             </div>
             <div className="k-d6-load-tools">
+              <UpdateAll mi={mi} in="header" />
               {(!detailMod || searchExpanded || !!text) ? (
                 <div className="k-d6-search">
                   <Search size={15} aria-hidden />
@@ -1384,6 +1402,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               </div>
             )}
             <div ref={actsEl} className="k-mods-acts">
+              {/* without the side-filter row below, Update all stands here */}
+              {!(many && sides.length > 1) && <UpdateAll mi={mi} in="bar" />}
               {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
               <FolderNotesButton gameId={game.id} />
               <RecentAddsButton />
@@ -1396,9 +1416,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}
             </div>
           </div>
-          {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} />}
+          {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")}
+            end={<UpdateAll mi={mi} in="sides" />} />}
         </>
       )}
+      <BackgroundPrepBanner gameId={game.id} />
       {undoHere && (
         <div className={"k-mods-undo" + (undoHere.warn ? " k-mods-companion" : "")} role="status" data-testid={undoHere.warn ? "companion-off-notice" : undefined}>
           <span className="k-mods-undo-text">{undoHere.text}</span>
@@ -1429,6 +1451,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           {selNote && <span className="k-hint">{selNote}</span>}
         </div>
       )}
+      <UpdateNews mi={mi} />
       {mods.error ? (
         <div className="k-mods-empty" role="alert">
           <p>{t("mods.list.notReadable")}</p>
@@ -1479,6 +1502,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 menu: () => menu(detailMod, true),
               } : undefined}
               companion={detailCompanion(detailMod)}
+              modUpdate={mi && (detailMod.entry || mi.sourceMoved(detailMod)) ? {
+                panel: <DetailsUpdate mi={mi} mod={detailMod} />,
+                companion: detailMod.pairedCompanion && <DetailsUpdate mi={mi} mod={detailMod.pairedCompanion} />,
+              } : undefined}
               folders={offerOf(detailMod)}
               onClose={() => closeDetails(true)}
             />

@@ -10,7 +10,7 @@ using Xunit;
 
 namespace MapTests;
 
-public sealed class MapControlTests : MapTestBase
+public sealed class MapControlTests : MapTestBase, IDisposable
 {
     internal MapStateData? StateData;
     internal readonly List<MapNative.Request> Asked = new();

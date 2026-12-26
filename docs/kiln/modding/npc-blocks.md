@@ -131,6 +131,9 @@ the transition and the velocity isn't touched, so a mod can have as many looks a
 - one looping state per look, each with its own `blendIn` and **without root motion**: flap, hard flap, glide, bank left and
   right, climb, dive, brake, hover, turn left and right. **Keep the joint `root` still in every flight clip:** a clip that
   moves the body by its root can take over while it moves it, and Kiln's velocity orders don't count then;
+- or a few states that are blends over numbers of your mod, such as a turn and a climb, with
+  [blends inside blends](animations.md): bank, climb and dive then flow into each other. The mod holds the numbers with
+  [`ActorAnimations.HoldGraphInput`](animations.md#a-creatures-numbers-from-c);
 - no big lean in the clips of a creature that carries a rider: the rider's place is fixed to the body and doesn't follow the
   clip. Tilt the body instead, with [`FlightVelocity.Attitude`](../services/creature-control.md#tilting-the-body);
 - the ground states as for a ground creature;
@@ -225,6 +228,53 @@ The point's origin is the animated joint. Its local axes are the cooked game-spa
 the offset once for the unit-scale animated frame. A [creature visual](creature-attachments.md#choose-a-point-and-fit-the-model)
 on a named point needs that very graph, not a copy of it under another guid. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
 
+#### Joint-attached hit shapes (since 1.0)
+
+`hitShapes` places combat hit boxes, capsules (aligned along the joint's local X axis by default), and spheres directly
+on any joints of an authored body's skeleton without consuming any of the 36 attachment slots. Multiple shapes may share
+a joint and a creature may declare as many parts as it needs (for example a long body with a tail, eight limbs and claws,
+or a shelled body whose shell counts differently from its head). A body without `hitShapes` stays unchanged.
+
+```json
+{
+  "model": "models/creature.glb",
+  "hitShapes": [
+    { "joint": "shell", "shape": "box", "center": [0, 0.3, 0], "halfSize": [0.9, 0.5, 1.1], "name": "shell", "damageFactor": 0.25 },
+    { "joint": "head", "shape": "capsule", "radius": 0.35, "halfLength": 0.45, "name": "head", "damageFactor": 2.0 },
+    { "joint": "claw_L", "shape": "sphere", "radius": 0.25, "name": "guard", "damageFactor": 0, "enabled": false }
+  ]
+}
+```
+
+Each entry takes `joint`, `shape` (`box`, `capsule`, or `sphere`), optional `center` (metres in unscaled joint-local
+game axes), `halfSize` (box) or `radius` (capsule/sphere) plus optional `halfLength` (capsule), optional `orientation`
+quaternion `[x, y, z, w]`, optional free `name` (multiple shapes may share a name), optional `damageFactor` (default 1,
+any finite value `>= 0`), and optional initial `enabled` (default `true`). Shapes follow both the body's initial scale
+and runtime scale changes, sync parent faction changes (such as taming), snap cleanly across teleports, and despawn with
+the creature on death, distance despawn, or world close without ever being saved to the world or counted in spawn tracking
+or creature queries. If the mod unloads while creatures live, their child shapes stay active (and any disabled shapes are
+re-enabled) so those creatures remain hittable; reloading the mod replaces them cleanly.
+
+**Damage order and hooks.** `damageFactor` multiplies the hit's damage **after** the creature's resistances
+(`DamageSusceptibility`) and armour, rounded half-away-from-zero, and **before** `EntityHurtEvent` handlers run. When a
+single swing, shot, or blast touches several shapes, the game keeps one hit (the largest factored damage, or the first on
+a tie) — never double damage. `damageFactor: 0` deals 0 damage when no `EntityHurtEvent` handler runs, and still raises
+`EntityHurtEvent` with `Amount = 0` so a handler can override it. Heals pass through unchanged, and bodies without
+`hitShapes` compute identically to before.
+
+**Server authority, hosted worlds, and clients.** All combat hit detection (arrows, melee swings, spells, and area
+blasts) runs on the server world — both on a dedicated server and in a hosted world's in-process server. Because
+`hitShapes` requires an authored `model`, connecting clients already load the mod (`clients: "mod"`) and receive the
+replicated child collider entities (`ClientCollider`) for cursor/reticle alignment. On a game build where the joint-export
+hook is unavailable, Kiln logs one warning, keeps the body's root combat collider intact instead of stripping it, and
+spawns no child hit shapes so creatures remain fightable.
+
+Read the static definitions from `CreatureHandle.HitShapes`, and toggle or inspect live shapes on a spawned creature with
+`CreatureHitShapes.SetEnabled`, `CreatureHitShapes.IsEnabled`, `CreatureHitShapes.Get` (or the `CreatureRef` extensions
+`SetHitShapeEnabled`, `IsHitShapeEnabled`, `GetHitShapes`). Hits report `HitShapeName` and `HitShapeDamageFactor` on
+`EntityHurtEvent`, `EntityKnockbackEvent`, and `EntityDamagedEvent`; `EntityHurtEvent` handlers can still change `Amount`
+or cancel (including when `damageFactor` is `0`).
+
 #### Visual bounds
 
 An authored or stock body can declare `visualBounds` for a camera. `min` and `max` are `[x, y, z]` in unscaled metres relative
@@ -257,6 +307,29 @@ content is ready and wins). The game's creature stays as it is, so no resource p
 In C#: `AddComponents = ["SlopeAlignment"]`, `Tweak = { ... }`. A graph with [`feet`](animations.md#foot-solvers) brings `GenericFeetIKComponent` by itself.
 A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
 Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
+Template-level replication flags written through `tweak` (`farCulling`, `omitTransformReplication`) are mirrored into the
+live world's `TemplateInfo` automatically ([gamedata.md](../services/gamedata.md#what-follows-a-change)), so setting
+`"farCulling": true` on an authored creature takes effect at 200 m without extra work.
+
+### Visibility range (`visibilityRange`, since 1.0)
+Set `VisibilityRange` on a `CreatureBlock` (JSON `"visibilityRange": 350`, in metres) to control how far horizontally
+the server replicates that creature to players. Server-only (`clients` stays `none` on a game body) and works with
+unmodified and older clients. `0` or omitted leaves the game's own rule (100 m normal, 200 m with `farCulling`, or
+infinite with `alwaysRelevant`). A `creatures.visibilityRange` registry edit takes precedence over a block's value.
+Read back the active range for a template with `World.GetTemplateVisibilityRange`, or for a live creature with
+`CreatureRef.VisibilityRange` / `CreatureRef.VisibilityRangeInfo`.
+
+Kiln imposes no upper cap: values above 400 m log one warning per owner, and 50+ live custom creatures or 400+
+creature × player pairs log one warning per world, while running as asked. `visibilityRange` does not keep creatures
+alive past the game's own lifetime limits (scene-placed creatures still unload with their 256 m cell once all four
+corners are over 258 m from every player — roughly 258–620 m depending on position in the cell — and
+`ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; `World.KeepAreaLoaded` without a player
+keeps scene cells and prevents despawn, but does not keep 128 m voxel tiles or flight running; dynamically spawned
+creatures survive cell unloads, but once their 256 m cell unloads — roughly 258–620 m from every player — the server's
+area sleeps so AI and flight pause). Volumetric fog fades contrast around 350 m, and keeping many creatures replicated far away scales replication
+bandwidth and client animation CPU by creature count × players (50 far creatures × 16 players can use roughly
+1.2–3.8 MB/s server upload and 1.5–4 ms/frame on each client;
+[limits](limits.md#known-to-work-and-above-it), [world.md](../services/world.md#per-template-visibility-range-since-10)).
 
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
@@ -343,6 +416,24 @@ is off for that creature, and with it the game's perception: `NpcControl` sees f
 rule; `Target`, the nearest). `MoveTo`, `Stop`, `Face`, `Attack(name)`, `Pose(state)`, `Effect(...)`; `Creature` for its values. `Tick` runs on the tick
 thread every step. You lose what the game's combat states did; a creature still takes hits and plays its sequences.
 
+**Which names are registered** (API contract, section 5; since 1.0). `Blocks.FindBrain(name)`, `Blocks.FindTarget(name)`
+and `Blocks.FindAttackPicker(name)` say whose the code under a name is, never the code: a `NamedCodeInfo` with `Name`,
+`Mod` (the registering mod's id; null for Kiln's own), `Mine` (the calling mod's) and `DisplayName` ("holder: name").
+`Blocks.Brains`, `Blocks.Targets` and `Blocks.AttackPickers` list every name, by name. A name is one table's: a brain
+and a target picker may share one. The last registration of a name is the one kept, and the read says whose that is.
+Null (and not listed) for a name nothing registered, once its mod unloaded, and for a late call (code of a mod that
+already unloaded). A name registered in `OnLoad` reads back at once, before the other mods have loaded. Any thread: from
+the mod's own thread or task, `Mine` is still its own. `Blocks.Condition` and `Blocks.Action` register in kiln.creatures:
+read those back with `Arsenals.FindCondition` and `Arsenals.FindAction`
+([creatures.md](../services/creatures.md#read-it-back)).
+
+**Read it back** (API contract, section 5; since 1.0). `npc.PoseState` is the state the game holds in the creature's
+animation state input now (what `Pose` writes), read from the world at each call, on the tick thread: the state this
+brain last posed when the input holds its id, else the engine's state of that id (`AnimState.Walk`, ...), else the
+game's state by its id (`"0x9a3f00c1"`). `npc.Pose(npc.PoseState)` writes the same id back. It needs no control of the
+body, so it answers even after a `Pose` that did nothing (the brain no longer drives him) and shows what another writer
+put there. Null when the input can't be read: the creature is gone, or this build's field is not known.
+
 `MoveTo` is not pathfinding: each step it turns the creature toward the point and walks straight at it, into a wall if
 one is in the way. For a route around terrain and buildings, ask the game's path search with `Queries.FindPath`
 ([queries.md](../services/queries.md#paths)) and give the brain its copied points one after another, each with
@@ -386,11 +477,11 @@ gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `O
 error (`behaviour.perception`) on a behaviour without a brain: the game's own AI sees as the game decides.
 
 ## AI
-`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius; `Sight`, `Aggro`, and `Leash` are known to work up to 1,000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
+`Sight`, `SightAngle`, `Aggro`, `Leash` (how far from its home it chases a target: [The leash](npc-ai.md#the-leash); `Sight`, `Aggro`, and `Leash` are known to work up to 1,000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). `Flight` tunes how it flies ([Flying creatures](#flying-creatures)). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
-An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`. Give a villager
-[a combat body](#a-combat-body-for-one-villager) to let it take orders.
+On an `NpcBlock` villager, `ai` and `behaviour` tune the enemy brain of his
+[combat body](#a-combat-body-for-one-villager) and need one: [AI and behaviour for a villager](#ai-and-behaviour-for-a-villager).
 `Sight` is how far it sees a target by day (`combatCommitmentSetup.view.range`, the field the game's sight check reads; at night times the AI's
 `nightRangeFactor`, the Vukah's 0.6: 18 m by day, 11 m at night), `SightAngle` half its view cone (`combatCommitmentSetup.view.coneHalfAngle`), `Aggro`
 the distance within which a target it sees is engaged at once (`combatCommitmentSetup.gain.inRange.range`). `aggroSetup` is not its sight on this game
@@ -476,6 +567,71 @@ villagers do (the body's own when not set).
 
 A `quests/*.json` of the mod's own that names the same NPC wins over both. Players need the mod.
 
+### A workshop, profession label, and preview model of its own (since 1.0)
+
+Set `OwnWorkshop = true` (`"ownWorkshop": true` in `blocks/*.json`) on `RosterBlock` to give a cloned villager a crafting workshop and menu of its own, leaving the base NPC (such as the Fisher) unchanged. Put the villager in `blocks/*.json` with `"clients": "mod"` in `kiln.mod.json` so it is active on the first start on both dedicated servers and clients:
+
+```jsonc
+{
+  "format": 1,
+  "npcs": {
+    "baker": {
+      "name": "Bram",
+      "body": "fisher",
+      "roster": {
+        "ownWorkshop": true,
+        "profession": { "en": "Baker", "de": "Bäcker" },
+        "menu": { "like": "kitchen" },
+        "previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"
+      }
+    }
+  },
+  "items": {
+    "sourdough": {
+      "name": "Sourdough Loaf",
+      "recipe": { "station": "baker", "needs": { "Material_T1_Plant_Fibre": 2 } }
+    }
+  }
+}
+```
+
+The same shape works in C# (written to the data folder for the next start):
+
+```csharp
+var baker = Blocks.Define("baker", new NpcBlock
+{
+    Name = "Bram",
+    Body = Bodies.Fisher,
+    Roster = new RosterBlock
+    {
+        OwnWorkshop = true,
+        Profession = UiText.Of(("en", "Baker"), ("de", "Bäcker")),
+        Menu = new MenuBlock { Like = StationKind.Kitchen },
+        PreviewModel = "item:NPC_Townsfolk_Male_Villager_01_Blacksmith",
+    },
+});
+Blocks.Define("sourdough", new ItemBlock
+{
+    Name = "Sourdough Loaf",
+    Recipe = new RecipeBlock
+    {
+        Station = baker,                          // handle or "baker" (cross-mod: "my-mod:baker"); instant, no Seconds needed
+        Needs = { ["Material_T1_Plant_Fibre"] = 2 },
+    },
+});
+```
+
+Any item, tool (such as a glider), weapon, shield, or armor block can point `Recipe.Station` at the villager by handle or name (`"baker"`, or `"my-mod:baker"` from another mod). That one `OwnWorkshop` field does all three steps: gives the villager its own deterministic workshop and client crafting menu (marked as an NPC workshop with the summon tool's portrait and profession label so craftsman requirements work), updates the villager's roster entry, and points the cloned villager's crafting interaction at that workshop.
+
+- **Profession label (`RosterBlock.Profession`):** localized like `UiText` (a plain string or `{ "en": "...", "de": "..." }`). Omitting it with `OwnWorkshop = true` defaults to the villager's own localized name so it never shows the base body's label (`"Fisher"`).
+- **Menu tabs (`RosterBlock.Menu`):** borrows tabs and icons from a game menu (`MenuBlock.Like`, or any game workshop id via `MenuBlock.Workshop`, defaulting to the body's workshop), or defines custom tabs with `MenuBlock.Tabs` (recipes named by `RecipeBlock.MenuKey`) and run-time overlays via `StationMenus.DefineForNpc` / `StationMenus.LayersForNpc` (`StationMenus.Find` reads both station and villager layers).
+- **Vendor wares (`NpcBlock.Vendor`):** when `VendorBlock.Workshop` is omitted and `RosterBlock.OwnWorkshop` is `true`, vendor wares register at the villager's own workshop instead of the base body's.
+- **Sharing a game workshop (`RosterBlock.Workshop`):** pass an existing non-zero game `"0x…"` id (mutually exclusive with `OwnWorkshop = true`) to share that workshop as before.
+- **Placement preview model (`RosterBlock.PreviewModel`):** sets the summon tool's placement ghost (`equipment.cursorModel` / `equipment.cursorSkinnedModel`) to `"item:<name>"`, `"item:<name>.<field>"`, a model GUID, or a `.glb`/`.gltf` file in the mod's folder (`kiln cook` picks up `.glb`/`.gltf` paths from `blocks/*.json` automatically).
+- **Reads:** `NpcHandle` exposes `HasOwnWorkshop`, `WorkshopId`, `WorkshopGuid`, `Profession`, `ProfessionDisplayName` (never null or empty), `ProfessionDisplayNameIn(language)`, `WorkshopLabelTag`, and `PreviewModel`. At runtime, `Knowledge.Npcs` exposes `Workshop`, `WorkshopLabelTag`, `WorkshopLabel`, `WorkshopLabelSource`, and `WorkshopLabelIn(language)`.
+- **Players without the mod and saves without the mod:** an NPC block requires `clients: mod` (every player's game builds roster entries and cloned templates at start). Removing the mod from a save leaves the villager with no stand-in (Kiln backs up the world before first save and logs the missing villager; crafted items and summon tools in inventories get item placeholders and restore when the mod returns); a manual station with `OwnWorkshop` keeps a stand-in built from its vanilla starter template.
+- **Not yet tried in a running game:** villager own workshops, localized profession labels in the Survivors list and Summoning Staff tooltip, craftsman-missing recipe tooltips, and placement preview ghosts are verified by static client/server analysis and automated boot-build/host tests, and have not yet been checked in a live client or dedicated server.
+
 ### A combat body for one villager
 
 Set `combat` on the NPC to give just that clone the ability to fight. This example leaves the original
@@ -500,6 +656,163 @@ An empty `"combat": {}` uses the companion brain and sword and shield. The
 Use a game villager on the player's skeleton, such as `Bodies.Villager` or `Bodies.Fisher`.
 An authored `body.model` uses its own graph and cannot take these moves. A clone of an original that already
 has a combat body inherits it once. Omit `combat` in that case or choose the same brain.
+
+### AI and behaviour for a villager
+
+`ai` and `behaviour` work on every villager. What they can do depends on `combat`:
+
+| | Without `combat` | With `combat` |
+| --- | --- | --- |
+| `ai` | His side, how far he wanders, whether he walks about or goes to places of work, and any field of his own components | All of it, as on a creature, for the time he fights. The exceptions are listed below |
+| `behaviour` | A brain of yours drives him whenever nothing else wants him | A brain, attacks, rules, phases and an attack picker, while he fights |
+| A field that needs a fighter | An error that names the field and says to add `combat` | Works |
+
+His day, dialogue, wares, roster entry, summoning, inventory and saves are unchanged either way, and so is the npc file
+the game's start-up build reads. Only the server runs `ai` and `behaviour`.
+
+#### Without combat
+
+```json
+"mara": {
+  "name": "Mara", "body": "villager",
+  "ai": { "roam": { "fromHome": 25 } },
+  "behaviour": { "brain": "mara-greeter" }
+}
+```
+
+```csharp
+Blocks.Brain("mara-greeter", () => new Greeter());
+Blocks.Define("mara", new NpcBlock
+{
+    Name = "Mara", Body = Bodies.Villager,
+    AI = new AIBlock { Roam = new RoamBlock { FromHome = 25 } },
+    Behaviour = new BehaviourBlock { BrainName = "mara-greeter" },
+});
+```
+
+| Setting | What he does |
+| --- | --- |
+| `ai.faction` | His side, all the time. |
+| `ai.roam.fromHome` | How far from home he wanders, in metres. 0: he doesn't wander. A range that is saved with him goes before it: one a player chose for him in the game, or the `wanderRadius` of `NpcCopies.Spawn`. kiln.log says so. |
+| `ai.moves: false` | He stands where he is: no wandering, no walks to a place of work or a seat. He still goes to bed, steps out of water, answers a neighbour's call for a chat, goes where a command or a routine sends him, and walks home after a talk. |
+| `ai.enable`, `ai.disable` | `Roaming` (wandering), `Interact` (walks to places of work) and `Move` (both, and seats). |
+| `ai.like: "still"` | The same as `moves: false`. |
+| `ai.tune` | Any field of a component he has, with the component's name: `"ActiveNpcState.decisionSetup.sitWeight": "9"`. A field he doesn't have, or a value it doesn't take, is named in kiln.log and stays as his body has it. Don't set `ActiveNpcState.roamingSetup.maxRadiusFromSpawn` to 0: the game then drops every walk of his at once, a `GoTo` too. |
+| `behaviour.brain` | Your brain drives him: it moves, turns and poses him through `NpcControl`. |
+| `behaviour.perception`, `ai.sight` | How that brain sees (`NpcControl.Seen`). Without a brain they are an error, since his own brain looks for no one. |
+
+**When the brain has him.** Everything else goes first: a talk with a player, a command (`GoTo`, `Teleport`, a player's
+summon), `Follow`, `Stay`, `HoldAt`, `WalkTo`, and a [fight order](../services/villager-combat.md) if his body can fight.
+The brain stops (`Stop`) when one of them starts, and a new one starts (`Start`) when it is over. So keep what it has to remember
+outside the brain. A routine never lets go of him, so a brain together with `routine` is an error.
+However often a player talks to him or a mod sends him somewhere, his brain has him again right after.
+If a brain loses him within 10 seconds and Kiln finds nobody who wanted him, the next one starts after 1 second. When that
+happens again and again, he goes on with his day and Kiln waits twice as long each time, up to a minute. kiln.log says so once.
+The same goes for a brain whose movement lease ends that soon, with 5 seconds as the shortest wait.
+
+- While the brain drives him, his own day rests. He doesn't work, sit, go to bed, avoid water or step aside for a player who
+  builds, unless your brain does it.
+- A villager no player has been near since the world loaded is not started by the game yet. His brain starts once a player
+  comes near.
+- When the brain's mod unloads, when the brain throws, or when the server can't give it his movement, he goes on with his day.
+  kiln.log says why. A brain that threw is not started on him again until the NPC is defined again or the world loads again.
+- `NpcControl.Attack` is always false and `NpcControl.Effect` throws: attacks and the effects of rules need `combat`. To run an effect
+  from his place, call `Abilities.RunImpact`.
+
+None of this has been watched in a running game yet. It follows from the game's code and data
+([evidence](../../re/villager-combat.md#17-a-villager-without-a-combat-body-what-his-own-brain-reads-static)).
+
+#### With combat
+
+A villager who can fight has [two brains](../services/villager-combat.md#the-two-brains). His villager worker runs his day: talk,
+work, sleep, his `routine` and the way home. The enemy brain of his combat body runs only while a mod's
+[order](../services/villager-combat.md) makes him fight. With `combat`, `ai` and `behaviour` tune that
+second brain as they tune a creature's. A clone that inherits its original's combat body names it with `combat` and the same brain.
+
+```json
+"tobin": {
+  "name": "Tobin", "body": "fisher", "combat": {},
+  "ai": { "like": "companion", "sight": 25, "aggro": 6, "pickTarget": "nearest-raider", "pickEvery": 0.5 },
+  "behaviour": { "attacks": [ { "name": "jab", "sequence": "<a game sequence GUID>", "range": 3 } ], "pickAttack": "tobin-jabs" }
+}
+```
+
+```csharp
+Blocks.Define("tobin", new NpcBlock
+{
+    Name = "Tobin", Body = Bodies.Fisher, Combat = new NpcCombat(),
+    AI = AIs.Companion with { Sight = 25, Aggro = 6, PickTargetName = "nearest-raider", PickEvery = 0.5 },
+    Behaviour = new BehaviourBlock { Attacks = [new AttackBlock { Name = "jab", Sequence = jab, Range = 3 }], PickAttackName = "tobin-jabs" },
+});
+```
+
+The server applies these settings once it finds the live villager and its combat body.
+
+| Part | On a villager |
+| --- | --- |
+| `ai` values and feature switches | Sight, sight angle, night sight, hearing, threat, roaming, flee distances and duration, `Tune`, `Enable` and `Disable` use per-entity layers. `Moves = false` turns off Move, Roaming, Patrol and Run. A field a fight order also writes (aggro, guard distances, post radius, health scale, ranged spacing, arsenal) goes on once his order does not hold it now: the style's arsenal while he has any order, health scale and ranged spacing when that order's options set them, an Escort's guard distances and a Hold's or Watch's post radius and aggro while he fights. A quiet Watch, a downing or another kind of order therefore lets them on. Later orders take precedence over them until they end or calm down. |
+| `ai.Faction`, `ai.PickTarget` | Apply while the fighter is ready. An explicit Attack order keeps its own target. On other orders, returning no target releases the picker's preference. The game can still remember threats. |
+| `ai.Relations`, `ai.SenseFilter` | Set the villager's relations and filter individual candidates through [npcai](npc-ai.md). Each NPC has its own owner for these settings. A custom brain uses its own perception for `NpcControl.Seen`. |
+| `behaviour.Brain` | Runs when the worker has yielded and the movement lease is active. An active walk, follow or position hold takes precedence. A refused lease leaves control with the game. Without control, movement, attacks and poses through `NpcControl` stop and its `Creature` accessor throws. The brain's layers end with its control. |
+| `behaviour.Attacks`, `behaviour.Rules`, `behaviour.Phases` | Go on the arsenal his fight order gives him. The server writes an arsenal of his own that starts from his fight style's moves (or their reach variant for a range band) and adds his attacks and rules after them: one per base arsenal, written the first time an order of his needs it. Shared styles and other villagers are unchanged. The game's selection picks his attacks as it picks his style's moves: within `Range` and `MinRange`, after `Cooldown` since his last attack, by `Chance` and `Style`. His rules run only while the enemy brain runs, that is while he fights. `setPhase` and phase conditions use the behaviour's phases. Effects and casts run as on a creature. If the game's arsenal writer refuses his additions, the server warns once and he fights with his style's moves alone; the order stands. A new definition or a new body sets his order's arsenal again before the old one goes. |
+| `behaviour.PickAttack` | The game's brain asks for a move through [Choosing each attack](../services/villager-combat.md#choosing-each-attack). The picker is asked as the mod that supplied it, so when that mod also gave the order it chooses first. It answers only under the fight order the mind has taken up: an ask from before a new or reissued order, or before the mind's next look at it, leaves the choice to the game. The picker can name one of the behaviour's attacks; Kiln checks its `Range`, `MinRange`, `Cooldown` and `Chance`, not its `Style` (the game's selection's). A missing target, unknown distance, failed check or null answer leaves the choice open. For the picker, `Cooldown` counts from the last of his picked attacks that actually started (a refused cost or guard starts none); the game's own moves in between are not counted. A custom brain can call `NpcControl.Attack` directly, which bypasses the picker and these checks. |
+
+**How far he goes after an enemy.** `ai.leash` is a limit of his own, in metres. On a `Hold` or an alarmed `Watch` it counts from
+the post, and on an `Escort` from the player, wherever the player is. A `Hold` has a leash too
+([The leash](../services/villager-combat.md#the-leash)): the shorter of the two counts. An `Attack` order names its one enemy
+and has no leash. An enemy that leaves the leash is let go and is his again when it comes back, as that page says. `0` is no
+limit of his own. `"like": "heavy"` brings 40 m. To set where his walk home ends, use `tune` with `homeZoneSetup.radius`.
+
+`behaviour.pickEvery` takes precedence over `ai.pickEvery` for both pickers. The default is 0.25 seconds.
+The attack picker can reuse an answer during that interval for the same order and target. A changed order,
+target or body invalidates the answer. A callback runs as the mod that supplied it. If that mod unloads,
+the server retires the dependent mind. Define the NPC again to bind replacement callbacks.
+
+The compiler reports unsupported settings at their fields.
+
+- `ai.template` must match the brain selected by `combat.brain` at startup. Changing the combat body needs a restart.
+- Combat orders control when the villager fights. `ai.fights = false` and Combat in `ai.disable` are rejected because the
+  game reads the order's switch first, so they would change nothing. Combat in `ai.enable` is rejected because his villager
+  brain and his enemy brain write the same movement and animation: only an order hands him from one to the other.
+- An arsenal starts from one other, and his starts from his fight style's moves, so `behaviour.template` is rejected.
+  For one attack of a creature, give an attack that creature's `sequence`.
+- The game keeps 32 attacks and 32 rules for each creature. The style's moves take up to 4 of the attacks, so a behaviour
+  has at most 28. `ai.flee.below` is one of the 32 rules. So is the rule that takes him back after running away, whatever
+  made him run.
+- An attack Kiln makes (no `sequence`) plays a state of his graph. Give `plays` a game state's GUID, such as one of the
+  player's melee states his styles bring. A state of your own animation is rejected: his graph does not have it.
+- A picker needs attacks. Custom perception needs a custom brain.
+
+**Motions of his enemy brain.** The game's data says which of them his graph can play
+([states](../../re/villager-combat.md#16-his-graph-and-the-enemy-brains-motions-data)). None has been seen in a real game yet.
+Once he is in the world, the server reads his sequences and his graph from the running game. It names in kiln.log each attack, and
+each motion the block turns on, whose state his graph does not have. So after a game update the log is right and this table may not be.
+
+| Setting | On a villager |
+| --- | --- |
+| Sleep, idle turn, block | His graph has these states. `Enable` and a rule's `enableFeature` take them. |
+| Running away: `ai.flee.below`, a rule's `flee` | His brain's own flee state is missing, so he uses his own walk, which becomes a run at speed. To choose another state, set `tune["fleeSetup.fleeAnimation"]`. When he stops, the game's brain would wait in `WaitAfterFlee` until something hits him, so the server adds a rule (`<block id>.afterFlee`) that ends the wait: he fights on, or goes back to his post. This is so for a villager of any mod, whatever mod API it is made for. To decide that yourself, write a rule with `WaitAfterFlee` in its `when`, not negated: the server then adds none, whatever your rule does there. To end the wait, the rule raises the state condition `IsFinished` (`Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))`); a rule that does something else keeps him waiting until he is hit or a rule ends it. |
+| Taunt, call for help (`callsForHelp`), the companion brain's spawn show | Taken, but he shows no motion and kiln.log warns. To show one, set `tune` to a game sequence his graph can play: `tauntSetup.tauntSequence`, `callForHelpSequence` or `spawnSequence`. |
+| Interact | Taken. The place he interacts with names the motion. |
+
+A rule may turn Combat off and on again. The game asks for it only when he is about to go into a fight: turning it off does
+not end the fight he is in, it keeps him out of the next one. The rule that turns it on again cannot wait for `InCombat`, since
+he is not fighting then. His order stands meanwhile, and the next order that makes him fight turns Combat on.
+
+**Whom his attacks hit.** An attack Kiln makes (no `sequence`) hits only through its delivery, and a delivery reaches enemies
+unless it says `affects`. Who is an enemy comes from the factions of the two: a villager is on the players' side, so by default
+his attacks pass through players, other villagers and the players' allies. They do reach them with `affects` set to friends, or
+when `ai.faction` puts him on another side while he fights. `ai.relations`, `ai.senseFilter` and `Factions.RelatePair` decide
+whom he goes for, not whom a hit reaches: an animal he ignores is still hurt when it stands in the way, and a player he was made
+hostile to is not. The world's faction table (`Factions.Relate`) counts for both. An attack with a game `sequence` lands that
+sequence's own hits, and Kiln does not change whom they reach.
+
+A custom brain's `NpcControl.Effect` runs the effects his behaviour's rules name: the compiler builds their programs from
+those rules.
+
+A new definition replaces the previous mind. Cleanup runs on the server tick. The next incarnation receives
+fresh settings. A missing combat body causes a warning and the mind waits. A brain that throws stops. A picker
+that throws logs once and leaves the decision to the game on each failure.
 
 ### Authored roster bodies and motions
 
@@ -553,10 +866,10 @@ publication. The prepared material bridge is still required before that closure 
 graph replacement is supported; body resources belong to the process's boot generation. `clients: mod` and
 `side: both` are required. Never override a vanilla template GUID to bypass content admission.
 
-On a dedicated server the cook makes no renderer output, so there is no `<model>.model.json` next to the graph. There
-the NPC block takes the model's GUID from the `keen::RenderModel` row of `assets/cooked/npc-bodies.v1.json` that is
-marked `skippedOnServer` (its file is `assets/cooked/<model path with / as _>.bin`), and it skips the bounds check:
-each player's game checks the bounds against its own cooked model. A game client always reads the sidecar.
+On a dedicated server the cook makes no model, but it writes the `<model>.model.json` next to the graph all the same: the
+model's GUID, skeleton and bounds, which the NPC block checks there as each player's game does. A server that cooked the mod
+with a Kiln before 0.2.0-dev.33.28 has no such file. There the block takes the GUID from the `keen::RenderModel` row of
+`assets/cooked/npc-bodies.v1.json` that is marked `skippedOnServer`, and it skips the bounds check. Cook the mod again to get the file.
 
 #### Is the body there? `NpcBodies.Status`
 

@@ -26,6 +26,7 @@
 #include <unordered_map>
 
 #include "look_logic.h"  // kiln#283: a node's "color"
+#include "services/kiln_assets.h"
 #include "tooltip_values.h"
 
 namespace kiln::skills {
@@ -85,9 +86,17 @@ uint32_t text_tag(const uint8_t guid[16], int slot) {
     return id ? id : 1;
 }
 
-void icon_guid(const uint8_t guid[16], uint8_t out[16]) {
+void NodeIcon::check_cache(int32_t state) {
+    // A game texture has no Kiln registration. Once the cache has identified a mod's key,
+    // it needs to serve that key even on a later build where the mod withdrew its picture.
+    if (state != KILN_ICON_NONE) registered = true;
+    if (registered) ready = state == KILN_ICON_SERVED;
+}
+
+void icon_guid(const uint8_t guid[16], uint8_t out[16], bool inactive) {
     std::memcpy(out, guid, 16);
     out[8] ^= 0x69;  // 'i'
+    if (inactive) out[8] ^= 0x80;  // separate variant, not the next node's sequential GUID
     out[15] ^= 0x2a;
 }
 
@@ -229,6 +238,31 @@ bool attribute_shorthand(const json& j, bool has_like_or_program, std::vector<st
     return true;
 }
 
+bool parse_icon(const json& j, const char* key, const char* file_key, NodeIcon& icon, std::string* why) {
+    if (auto it = j.find(key); it != j.end()) {
+        if (!it->is_string() || !guid_parse(it->get<std::string>(), icon.guid)) {
+            *why = std::string("\"") + key + "\" must be a UiTexture GUID (\"" + file_key + "\" takes a PNG)";
+            return false;
+        }
+        icon.ready = true;
+    }
+    if (auto it = j.find(file_key); it != j.end() && it->is_string()) icon.file = it->get<std::string>();
+    icon.given = icon.ready || !icon.file.empty();
+    return true;
+}
+
+void write_icons(uint8_t* node, const uint8_t* donor, const NodeIcon* active, const NodeIcon* inactive) {
+    // A single picture supplies both slots. An explicitly requested but unavailable second picture
+    // falls back to the donor, never to a coloured icon that would make the node look learned.
+    if (!inactive || !inactive->given) inactive = active;
+    auto write = [&](size_t field, const NodeIcon* picture) {
+        if (picture && picture->ready) std::memcpy(node + field, picture->guid, 16);
+        else if (donor) std::memcpy(node + field, donor + field, 16);
+    };
+    write(F::icon_act, active);
+    write(F::icon_in, inactive);
+}
+
 bool link_color(const json& j, json* out, std::string* why) {
     if (!j.contains("linkColor")) return true;
     look::Paint tint;
@@ -296,11 +330,8 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         d->has_program = true;
     }
     if (!id_map(j, "configs", &d->configs, why) || !id_map(j, "scales", &d->scales, why)) return false;
-    if (j.contains("icon")) {
-        if (!guid_parse(str("icon"), d->icon)) return *why = "\"icon\" must be a UiTexture GUID (\"iconFile\" takes a PNG)", false;
-        d->has_icon = true;
-    }
-    d->icon_file = str("iconFile");
+    if (!parse_icon(j, "icon", "iconFile", d->icon, why) ||
+        !parse_icon(j, "iconInactive", "iconInactiveFile", d->icon_inactive, why)) return false;
     if (j.contains("texts")) {
         if (!j["texts"].is_object()) return *why = "\"texts\" must be {\"en\": {\"name\", \"description\", \"perLevel\"}, ...}", false;
         d->texts = j["texts"];
@@ -329,6 +360,16 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         d->color = j["color"];
     }
     if (!link_color(j, &d->link_color, why)) return false;
+    if (j.contains("pool")) {  // kiln#393
+        if (j["pool"].is_null()) {
+            d->pool.clear();
+        } else if (j["pool"].is_string()) {
+            d->pool = j["pool"].get<std::string>();
+            if (d->pool.size() >= 64) return *why = "\"pool\" must be shorter than 64 bytes", false;
+        } else {
+            return *why = "\"pool\" must be a pool id string (or null)", false;
+        }
+    }
     if (d->type == kRoot) {
         // kiln#355: a mod's root is a start like the game's twelve: the game never takes a root (it is never in a character's list,
         // and its neighbours count it as unlocked from the start), so nothing about taking one applies to it
@@ -361,7 +402,8 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         return *why = "\"node\" must be the game node's \"0x<id>\" (a Kiln node changes through its own definition)", false;
     static const char* const kKnown[] = {"node", "position", "move", "cost", "maxLevel", "type", "class", "like", "program", "configs",
                                          "scales", "refs", "attribute", "amount", "texts", "displayName", "description", "perLevel",
-                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "linkColor", "comment"};
+                                         "icon", "iconFile", "iconInactive", "iconInactiveFile", "unlocksAbility", "links", "addLinks",
+                                         "removeLinks", "hidden", "color", "linkColor", "pool", "comment"};
     for (auto& [k, _] : j.items()) {
         bool known = false;
         for (const char* n : kKnown) known |= k == n;
@@ -412,11 +454,8 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         if (j.contains("perLevel")) t["perLevel"] = j["perLevel"];
         d->texts = json{{"*", t}};
     }
-    if (j.contains("icon")) {
-        if (!guid_parse(str("icon"), d->icon)) return *why = "\"icon\" must be a UiTexture GUID (\"iconFile\" takes a PNG)", false;
-        d->has_icon = true;
-    }
-    d->icon_file = str("iconFile");
+    if (!parse_icon(j, "icon", "iconFile", d->icon, why) ||
+        !parse_icon(j, "iconInactive", "iconInactiveFile", d->icon_inactive, why)) return false;
     if (j.contains("unlocksAbility")) {
         if (j["unlocksAbility"].is_null() || (j["unlocksAbility"].is_string() && j["unlocksAbility"].get<std::string>().empty())) {
             d->ability = 0;
@@ -439,6 +478,18 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         look::NodeColor c;
         if (!look::parse_node_color(j["color"], &c, why)) return false;
         d->color = j["color"];
+    }
+    if (j.contains("pool")) {  // kiln#393
+        if (j["pool"].is_null()) {
+            d->has_pool = true;
+            d->pool.clear();
+        } else if (j["pool"].is_string()) {
+            d->has_pool = true;
+            d->pool = j["pool"].get<std::string>();
+            if (d->pool.size() >= 64) return *why = "\"pool\" must be shorter than 64 bytes", false;
+        } else {
+            return *why = "\"pool\" must be a pool id string (or null)", false;
+        }
     }
     return link_color(j, &d->link_color, why);
 }
@@ -665,8 +716,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         std::map<uint32_t, double> configs, scales;
         std::map<uint32_t, std::vector<uint8_t>> refs;
         json texts;
-        bool has_icon = false;
-        uint8_t icon[16] = {};
+        const NodeIcon *icon = nullptr, *icon_inactive = nullptr;
         std::map<std::string, EditDef*> by;  // field -> the edit that set it last
         int level_index = -1;                // a node edited into levels: its new slot
     };
@@ -703,7 +753,9 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         for (auto& [id, val] : e->scales) m.scales[id] = val;
         for (auto& [id, g] : e->refs) m.refs[id] = g;
         if (e->texts.is_object() && !e->texts.empty()) m.texts = e->texts, set_by("texts");
-        if (e->has_icon) m.has_icon = true, std::memcpy(m.icon, e->icon, 16), set_by("icon");
+        if (e->icon.ready) m.icon = &e->icon, set_by("icon");
+        if (e->icon_inactive.ready) m.icon_inactive = &e->icon_inactive, set_by("iconInactive");
+        else if (e->icon_inactive.given && !m.icon_inactive) m.icon_inactive = &e->icon_inactive;
         e->state = kInTree;
     }
     std::set<uint32_t> hidden;
@@ -1169,7 +1221,8 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
     // what an edit changes (a node whose edits set nothing is not edited)
     for (auto& [id, m] : M)
         if (m.has_pos || m.has_move || m.cost >= 0 || m.max_level >= 0 || m.type >= 0 || m.cls >= 0 || m.ability >= 0 || m.hidden == 1 ||
-            m.effect || !m.configs.empty() || !m.scales.empty() || !m.refs.empty() || (texts_ok && m.texts.is_object()) || m.has_icon)
+            m.effect || !m.configs.empty() || !m.scales.empty() || !m.refs.empty() || (texts_ok && m.texts.is_object()) ||
+            m.icon || (m.icon_inactive && m.icon_inactive->ready))
             R.edited.insert(id);
     for (const GLink& l : glinks)
         if (!l.vanilla) {
@@ -1373,13 +1426,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             std::memcpy(n + F::ability_ref, nd.ability, 16);
             wr32(n + F::ability_id, fnv1a(nd.ability, 16));
         }
-        if (nd.has_icon) {
-            std::memcpy(n + F::icon_in, nd.icon, 16);
-            std::memcpy(n + F::icon_act, nd.icon, 16);
-        } else if (eff) {
-            std::memcpy(n + F::icon_in, eff + F::icon_in, 16);
-            std::memcpy(n + F::icon_act, eff + F::icon_act, 16);
-        }
+        write_icons(n, eff, &nd.icon, &nd.icon_inactive);
         if (nd.has_program) std::memcpy(n + F::impact, nd.program, 16);
         else if (eff) std::memcpy(n + F::impact, eff + F::impact, 16);
         std::set<uint32_t> used;
@@ -1463,13 +1510,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             if (eff != src || !ui_changes.empty()) copy_ui(no, eff, ui_changes);
         }
         n = o.b.data() + no;
-        if (m.has_icon) {
-            std::memcpy(n + F::icon_in, m.icon, 16);
-            std::memcpy(n + F::icon_act, m.icon, 16);
-        } else if (eff != src) {
-            std::memcpy(n + F::icon_in, eff + F::icon_in, 16);
-            std::memcpy(n + F::icon_act, eff + F::icon_act, 16);
-        }
+        write_icons(n, eff, m.icon, m.icon_inactive);
         uint8_t g[16];
         edit_guid(id, g);
         const bool own_texts = texts_ok && m.texts.is_object() && !m.texts.empty();
@@ -1612,6 +1653,103 @@ json summary(const uint8_t* p, size_t len) {
     }
     j["levelMax"] = lm;
     return j;
+}
+
+json base_tree_snapshot(const uint8_t* p, size_t len) {
+    json out = json::object();
+    const Parsed P = parse_header(p, len);
+    if (!P.ok) {
+        out["error"] = P.why;
+        return out;
+    }
+    auto type_name = [](uint8_t t) -> const char* {
+        switch (t) {
+        case kRoot: return "Root";
+        case kAttribute: return "Attribute";
+        case kActive: return "ActiveSkill";
+        case kPassive: return "PassiveSkill";
+        default: return "Unknown";
+        }
+    };
+    auto class_name = [](uint8_t c) -> const char* {
+        switch (c) {
+        case 0: return "Warrior";
+        case 1: return "Mage";
+        case 2: return "Ranger";
+        default: return "Neutral";
+        }
+    };
+    json links_arr = json::array();
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> link_ends;
+    for (uint32_t k = 0; k < P.lc; ++k) {
+        const uint8_t* l = p + P.links_off + k * kLink;
+        const uint32_t lid = rd32(l);
+        // kiln-game-value: kiln.types SkillTreeNodeLink.source
+        const uint32_t src = rd32(l + 4);
+        // kiln-game-value: kiln.types SkillTreeNodeLink.target
+        const uint32_t dst = rd32(l + 8);
+        const bool bidir = l[12] != 0;
+        link_ends[lid] = {src, dst};
+        links_arr.push_back({{"id", hex32(lid)}, {"from", hex32(src)}, {"to", hex32(dst)}, {"bidirectional", bidir}});
+    }
+    json nodes_arr = json::array();
+    json roots_arr = json::array();
+    for (uint32_t i = 0; i < P.nc; ++i) {
+        const uint8_t* n = p + P.nodes_off + i * kNode;
+        const uint32_t id = rd32(n + F::id);
+        float x = 0.0f, y = 0.0f;
+        std::memcpy(&x, n + F::pos, 4);
+        std::memcpy(&y, n + F::pos + 4, 4);
+        const uint32_t name_tag = rd32(n + F::name);
+        const uint32_t desc_tag = rd32(n + F::desc);
+        uint16_t cost = 0;
+        std::memcpy(&cost, n + F::cost, 2);
+        const uint8_t type = n[F::type];
+        const uint8_t cls = n[F::cls];
+        const uint8_t max_lvl = n[F::max_level];
+        const uint8_t lvl_idx = n[F::level_index];
+
+        auto read_ends = [&](size_t field) {
+            json arr = json::array();
+            const uint32_t cnt = rd32(n + field + 4);
+            const int64_t t = target(n, field);
+            if (!t || !cnt) return arr;
+            const int64_t abs = static_cast<int64_t>(n - p) + t;
+            if (abs < 0 || static_cast<uint64_t>(abs) + static_cast<uint64_t>(cnt) * 4 > len) return arr;
+            for (uint32_t k = 0; k < cnt; ++k) {
+                const uint32_t lid = rd32(p + abs + k * 4);
+                auto it = link_ends.find(lid);
+                if (it == link_ends.end()) continue;
+                const uint32_t other = (it->second.first == id) ? it->second.second : it->second.first;
+                arr.push_back(hex32(other));
+            }
+            return arr;
+        };
+
+        if (type == kRoot) roots_arr.push_back(hex32(id));
+        nodes_arr.push_back({
+            {"index", i},
+            {"id", hex32(id)},
+            {"type", type_name(type)},
+            {"class", class_name(cls)},
+            {"cost", cost},
+            {"maxLevel", max_lvl},
+            {"levelIndex", max_lvl ? static_cast<int>(lvl_idx) : -1},
+            {"x", x},
+            {"y", y},
+            {"nameTag", hex32(name_tag)},
+            {"descTag", hex32(desc_tag)},
+            {"icon", guid_str(n + F::icon_act)},
+            {"iconInactive", guid_str(n + F::icon_in)},
+            {"isRoot", type == kRoot},
+            {"in", read_ends(F::in)},
+            {"out", read_ends(F::out)},
+        });
+    }
+    out["nodes"] = std::move(nodes_arr);
+    out["links"] = std::move(links_arr);
+    out["roots"] = std::move(roots_arr);
+    return out;
 }
 
 json verify(const uint8_t* v, size_t vlen, const uint8_t* n, size_t nlen, const std::set<uint32_t>* edited) {

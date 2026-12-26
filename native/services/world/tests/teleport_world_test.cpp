@@ -22,10 +22,42 @@ bool seh_teleport_cb(KilnTeleportFn cb, const KilnTeleportResult* result, void* 
     return true;
 }
 
-// Failing a stale request may neither inspect nor mutate the new entity.
-bool exists(KilnEntity) { std::abort(); }
-KilnResult position(KilnEntity, KilnVec3*) { std::abort(); }
-const void* component(KilnEntity, uint32_t, uint32_t*) { std::abort(); }
+// Failing a stale request may neither inspect nor mutate the new entity. Only the landing wait's cases have one to look at.
+bool in_world = false, game_teleport = false;
+uint8_t teleport_count = 3;
+bool exists(KilnEntity) {
+    if (!in_world) std::abort();
+    return true;
+}
+KilnResult position(KilnEntity, KilnVec3* out) {
+    if (!in_world) std::abort();
+    *out = {};
+    return KILN_OK;
+}
+const void* component(KilnEntity, uint32_t hash, uint32_t* size) {
+    if (!in_world) std::abort();
+    assert(hash == kTeleport || hash == kTeleportCount);
+    if (size) *size = hash == kTeleport ? 80 : 1;
+    if (hash == kTeleportCount) return &teleport_count;
+    return game_teleport ? &game_teleport : nullptr;
+}
+
+// The landing wait (wait.cpp has it, wait_test.cpp tests it): what it says about the entity.
+bool holding = false, stayed = false, broken_off = false;
+unsigned forgotten = 0;
+uint32_t wait_parts() { return KILN_WORLD_TRAVEL_WAIT; }
+void wait_want() {}
+bool wait_place() { std::abort(); }
+bool wait_arm(KilnEntity, wait::Source, uint32_t, bool, double) { std::abort(); }
+void wait_forget(KilnEntity entity, wait::Source source) {
+    assert(entity == 16 && source == wait::Source::Kiln);
+    ++forgotten;
+}
+bool wait_holding(KilnEntity) { return holding; }
+bool wait_stayed(KilnEntity, bool* broken) {
+    if (broken) *broken = broken_off;
+    return stayed;
+}
 void* queue_push(KilnProgramCtx*, uint8_t, uint32_t, KilnEntity) { std::abort(); }
 bool allow_removal = false;
 unsigned removals = 0;
@@ -99,6 +131,74 @@ static void a_teleported_rider_leaves_the_seat() {
         assert(teleport_pushed(16) == (state == PUSHED && !guarded) && !teleport_pushed(17));
         g_active.clear();
     }
+}
+
+// A teleport that waits for its destination: how it ends, and what is left of it when the mod that asked unloads.
+static void a_waiting_teleport() {
+    using namespace kw;
+    struct Told {
+        unsigned calls = 0;
+        uint32_t status = 0, flags = 0;
+        std::string reason;
+    } mine, gone;
+    KilnTeleportRequest req{};
+    req.size = sizeof req;
+    req.entity = 16;
+    req.flags = KILN_TELEPORT_WAIT_FOR_GROUND;
+    req.wait_ms = 600000;
+    req.callback = [](const KilnTeleportResult* r, void* user) {
+        auto& t = *static_cast<Told*>(user);
+        ++t.calls;
+        t.status = r->status;
+        t.flags = r->flags;
+        t.reason.assign(r->reason.ptr, r->reason.len);
+    };
+    const auto pushed = [&](KilnOwner owner, Told& told) {  // a minute ago
+        req.user = &told;
+        uint64_t id = 0;
+        assert(teleport(owner, &req, &id) == KILN_OK && id);
+        Request& q = *g_incoming.back();
+        q.state = PUSHED;
+        q.armed = true;
+        q.baseline = teleport_count;
+        q.t_push = now_ms() - 60000;
+    };
+    KilnTickInfo tick{};
+    tick.step = 1;
+    covered = in_world = game_teleport = holding = true;
+
+    // while it waits the 10 s watchdog does not run
+    pushed(1, mine);
+    teleport_pre(&tick);
+    assert(!mine.calls && teleports_pending() == 1 && g_active.front()->state == PUSHED);
+    // the time is up: over once the game dropped the move, and the hold stays until then
+    holding = false, stayed = true;
+    teleport_pre(&tick);
+    assert(!mine.calls && teleports_pending() == 1);
+    game_teleport = false;
+    teleport_pre(&tick);
+    assert(mine.calls == 1 && mine.status == KILN_TELEPORT_FAILED && (mine.flags & KILN_TELEPORT_NOT_LOADED) && !forgotten);
+    // dead meanwhile: another reason, and not "did not load"
+    broken_off = true;
+    pushed(1, mine);
+    teleport_pre(&tick);
+    assert(mine.calls == 2 && mine.status == KILN_TELEPORT_FAILED && !(mine.flags & KILN_TELEPORT_NOT_LOADED) &&
+           mine.reason.find("died") != std::string::npos && forgotten == 1);
+
+    // a mod unloads while its teleports wait, one of them not seen by a step yet: they go on, nobody calls it back
+    holding = true, stayed = broken_off = false;
+    pushed(7, gone);
+    pushed(1, mine);
+    teleport_pre(&tick);
+    pushed(7, gone);
+    teleport_owner_retiring(7);
+    assert(teleports_pending() == 3);
+    holding = false;
+    ++teleport_count;
+    teleport_pre(&tick);
+    assert(!gone.calls && mine.calls == 3 && mine.status == KILN_TELEPORT_MOVED && !teleports_pending());
+    in_world = false;
+    std::puts("PASS a teleport that waits for its destination, and the mod that asked unloading");
 }
 
 static uint32_t process_side;
@@ -243,4 +343,5 @@ int main(int argc, char**) {
         assert(callbacks == prior + 1 && !teleports_pending());
     }
     std::puts("PASS busy retry and valid watchdog removal with and without lifetime coverage");
+    a_waiting_teleport();
 }

@@ -4,7 +4,7 @@
 
 The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json "gameSettings" keys, as Kiln's settings service names them. Kiln's settings service (kiln.settings) reports these bounds as each setting's own range (Min/Max) without limiting a mod's value to them (since 0.2.0-dev.32); for a value a mod sets outside them it widens the bound as that mod's own layer here (stage final, source kiln.settings), from the next start, so the game keeps the value: see docs/kiln/services/settings.md. Each bound reaches what its value's type holds (a factor's float32, a duration's 64-bit nanoseconds in whole seconds, flameLevelFogRemoval's byte; since 0.1.1), so any value a mod sets is kept after a restart. The game's admin menu and the launcher's server settings keep the game's bounds.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.DifficultyEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.DifficultyEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -109,7 +109,9 @@ Groups of fields:
 
 - Add (stage add, id `<your mod id>:<name>`): no.
 - Remove: no.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
+
+A start-time raw edit written in this registry that no mapped Kiln field covers is allowed; Kiln records a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) and writes one startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed, so back up saves first.
 
 ## Edit it from a data pack
 

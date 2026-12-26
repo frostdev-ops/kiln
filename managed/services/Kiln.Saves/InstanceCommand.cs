@@ -14,7 +14,7 @@ internal static class InstanceCommand
     internal const string Name = "instances";
 
     /// <summary>The command's arguments, as registered and as every usage error repeats them.</summary>
-    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record> | " +
+    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> [reason] | discard <record|kept offer> [reason] | " +
                                       "entities [mod] [page] | discard entities <mod>";
 
     /// <summary>What every "no parked record" error adds: what a record id looks like and where to find one.</summary>
@@ -77,6 +77,7 @@ internal static class InstanceCommand
             ModContext.CurrentMod = null;  // Kiln's command, not the calling mod's: it stays when that mod unloads
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 register.Invoke(null, [Name, handler, admin, UsageText,
                     "instance data: what is attached to items, what waits and what is set aside, per mod; put a parked record on an item, or drop it; " +
                     "entities: the entity data still waiting for its entity",
@@ -157,6 +158,9 @@ internal static class InstanceCommand
             lines = SavesRuntime.Store.Instances.Listing(entity: e).Concat(SavesRuntime.Store.Instances.Listing(character: c).Skip(1)).ToList();
         }
         else lines = SavesRuntime.Store.Instances.Listing(entity: entity);
+        // carried offers this world kept (Persist.Carried): their values are the set-aside records above
+        if (SavesRuntime.Ensure() && (args.Count == 0 || character is not null))
+            lines = lines.Concat(SavesRuntime.Store.Carried.Listing(character)).ToList();
         foreach (var line in lines) _reply!.Invoke(context, [line]);
         if (args.Count == 0 && SavesRuntime.Ensure() && SavesRuntime.Store.Entities.UnresolvedCount is > 0 and var waiting)
             _reply!.Invoke(context, [$"entity data: {Records(waiting)} waiting for {(waiting == 1 ? "its" : "their")} entity (/{Name} entities)"]);
@@ -181,23 +185,44 @@ internal static class InstanceCommand
     /// <summary>A record id's shape: 16 hex characters (8 random bytes).</summary>
     internal static bool LooksLikeRecordId(string text) => text.Length == 16 && text.All(char.IsAsciiHexDigit);
 
-    /// <summary>/instances claim &lt;record&gt; &lt;player|holder entity&gt; &lt;flat slot&gt; and /instances discard &lt;record&gt;:
-    /// every mod's values of the record (an admin acts for all of them).</summary>
+    /// <summary>/instances claim &lt;record&gt; &lt;player|holder entity&gt; &lt;flat slot&gt; [reason] and /instances discard
+    /// &lt;record|kept offer&gt; [reason]: every mod's values of the record (an admin acts for all of them). A record of a
+    /// carried offer this world kept (a dispute: the player's values against this world's) needs the reason, which the
+    /// log keeps; its claim follows the carried rules (InstanceStore.CarriedClaimRefusal). A kept offer whose bytes do not
+    /// read is discarded by its own id, one offer at a time.</summary>
     internal static IReadOnlyList<string> ClaimOrDiscard(IReadOnlyList<string> args)
     {
         var claim = args[0] == "claim";
         if (args.Count < (claim ? 4 : 2))
-            throw Usage(claim ? $"usage: /{Name} claim <record> <player|holder entity> <flat slot>" : $"usage: /{Name} discard <record>");
+            throw Usage(claim ? $"usage: /{Name} claim <record> <player|holder entity> <flat slot> [reason]" : $"usage: /{Name} discard <record|kept offer> [reason]");
         if (!SavesRuntime.Ensure()) return ["kiln.saves is not loaded"];
         if (!claim && (args[1] == "entities" || args[1].StartsWith("e-", StringComparison.Ordinal))) return DiscardEntity(args);
         var store = SavesRuntime.Store.Instances;
+        var reason = string.Join(' ', args.Skip(claim ? 4 : 2)).Trim();
+        var by = reason.Length == 0 ? "an admin (/instances)" : $"an admin (/instances: {reason})";
         if (store.FindRecord(args[1]) is not { } found)
-            throw Usage($"no parked record '{args[1]}': {RecordIdHint}");
-        var by = "an admin (/instances)";
+        {
+            if (SavesRuntime.Store.Carried.FindOffer(args[1]) is not { } at)
+                throw Usage($"no parked record '{args[1]}': {RecordIdHint}");  // (a kept offer's id looks the same and is listed too)
+            var (character, offer) = at;
+            if (offer.Records.Count > 0)
+                throw Usage($"kept carried offer {offer.Id} of character {character} holds record(s) {string.Join(", ", offer.Records)}: " +
+                            $"{(claim ? "claim" : "discard")} each by its record id");
+            if (claim) throw Usage($"kept carried offer {offer.Id} {(offer.Snapshot is null ? "does not read as carried values" : "has no values")}: " +
+                                   "it cannot be claimed, only discarded");
+            if (reason.Length == 0) throw Usage($"a kept carried offer is discarded with a reason: /{Name} discard {offer.Id} <reason>");
+            return SavesRuntime.Store.Carried.DiscardOpaque(character, offer.Id, by)
+                ? [$"kept carried offer {offer.Id} of character {character} discarded", SavesRuntime.Store.Carried.EffectElsewhere(character, offer)]
+                : [$"kept carried offer {offer.Id} is no longer kept"];
+        }
+        var kept = found.Holder.Key.Kind == HolderKind.Player ? SavesRuntime.Store.Carried.OfferOfRecord(found.Holder.Key.Character, found.Record.Id) : null;
+        if (kept is not null && reason.Length == 0)
+            throw Usage($"record {found.Record.Id} holds values of kept carried offer {kept.Id} (a dispute of character {found.Holder.Key.Character}): " +
+                        $"give a reason after the command ({(claim ? $"/{Name} claim {found.Record.Id} {args[2]} {args[3]} <reason>" : $"/{Name} discard {found.Record.Id} <reason>")})");
         if (!claim)
         {
             var gone = store.DiscardRecord(found.Holder, found.Record, null, by);
-            return [$"record {found.Record.Id} discarded: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}"];
+            return [$"record {found.Record.Id} discarded: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}", .. Elsewhere()];
         }
         var w = store.RequireWorld();
         EntityId holder;
@@ -210,12 +235,15 @@ internal static class InstanceCommand
         if (item.Ref.IsNone) throw Usage($"entity {holder} has no item with a stamp at flat slot {slot}");
         try
         {
-            return [store.ClaimRecord(found.Holder, found.Record, null, item.Ref, null, by).ToString()];
+            var result = store.ClaimRecord(found.Holder, found.Record, null, item.Ref, null, by);
+            return result.Ok ? [result.ToString(), .. Elsewhere()] : [result.ToString()];
         }
         catch (ArgumentException e)
         {
             throw Usage(e.Message);
         }
+
+        IReadOnlyList<string> Elsewhere() => kept is null ? [] : [SavesRuntime.Store.Carried.EffectElsewhere(found.Holder.Key.Character, kept)];
     }
 
     /// <summary>/instances entities [mod] [page]: every mod's entity data that waits for its entity.</summary>

@@ -101,6 +101,53 @@
     {"name": "maxHealth", "types": ["sint32"], "dir": "in", "doc": "the target's Health_Max (fetchOptionalAttribute; 0: none, nothing is added)"},
     {"name": "spec", "types": ["uint32"], "dir": "in", "doc": "the share's id, which Kiln.Blocks gave when it compiled the effect"}
    ]
+  },
+  {
+   "name": "kiln.HasMovement",
+   "hash": "0x5a8dce18",
+   "argc": 1,
+   "returns": "1: a player or an entity with the game's Movement component; 0: anything else, or already gone",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 1.0. What a hit or kill trigger with \"targets\": \"creatures\" or \"objects\" (OnHitBlock.Targets, Kiln.Blocks) asks about the entity that was hit, or that hit. Registered by the core (owner 0); typed.",
+   "args": [
+    {"name": "entity", "types": ["ecs.EntityId"], "dir": "in", "doc": "who was hit (onHit, onKill) or who hit (onHitTaken)"}
+   ]
+  },
+  {
+   "name": "kiln.AreaProps",
+   "hash": "0xf5895480",
+   "argc": 5,
+   "returns": "1: the burst is queued; 0: nothing to do (no caster, no place or an unknown spec). Pop it",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 1.0. What an area, around, cone, zone or beam block with \"hitProps\" calls once per effect with damage: Kiln.Blocks queues the burst, finds the breakable props inside the shape on the server's tick thread and deals the damage through the game's applyDamage with the caster as root. Registered by the core (owner 0); typed.",
+   "args": [
+    {"name": "caster", "types": ["ecs.EntityId"], "dir": "in", "doc": "who deals the damage (the program's root)"},
+    {"name": "place", "types": ["WorldTransform"], "dir": "in", "doc": "where the shape is, and its heading"},
+    {"name": "damage", "types": ["impact.DamageSetup"], "dir": "in", "doc": "the effect's damage setup"},
+    {"name": "attackMod", "types": ["float32"], "dir": "in", "doc": "the hit's factor (1: as written)"},
+    {"name": "spec", "types": ["uint32"], "dir": "in", "doc": "the shape's id, which Kiln.Blocks gave when it compiled the effect"}
+   ]
+  },
+  {
+   "name": "kiln.AreaPropNext",
+   "hash": "0x7acab52a",
+   "argc": 8,
+   "returns": "1: the next hit was written; 0: the batch is done, nothing written",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 1.0. Kiln.Blocks' own prop-hit program (kiln.blocks.area_props) takes its batch's hits one by one with it and hands each to applyDamage. A mod's program has no batch to pass. Registered by the core (owner 0); typed.",
+   "args": [
+    {"name": "batchId", "types": ["uint32"], "dir": "in", "doc": "the batch, which Kiln.Blocks gave the program as a config"},
+    {"name": "target", "types": ["ecs.EntityId"], "dir": "out", "doc": "the prop"},
+    {"name": "damage", "types": ["impact.DamageSetup"], "dir": "out", "doc": "the damage it takes"},
+    {"name": "attackMod", "types": ["float32"], "dir": "out", "doc": "the hit's factor"},
+    {"name": "scale", "types": ["AttributeReference"], "dir": "out", "doc": "the attribute the damage scales with"},
+    {"name": "category", "types": ["impact.AttackCategoryMask"], "dir": "out", "doc": "the attack's kind"},
+    {"name": "push", "types": ["impact.PushBackForce"], "dir": "out", "doc": "the push"},
+    {"name": "reaction", "types": ["impact.HitReactionType"], "dir": "out", "doc": "the hit reaction"}
+   ]
   }
  ]
 }

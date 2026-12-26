@@ -499,6 +499,10 @@ pub struct OwnModDiff {
     /// In the version (None: only the profile has it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack: Option<String>,
+    /// It is the settings part of this mod (the Library's pair): the line says so, and with the mod's own line the two
+    /// are one mod that differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_for: Option<crate::manifest::SettingsFor>,
 }
 
 /// How a profile's mods differ from a version of its pack: by kind and id, a mod only one side has or the two at another
@@ -517,15 +521,39 @@ pub fn own_diff(profile: &crate::profile::Profile, ix: &pack::PackIndex) -> Vec<
     for m in &ix.mods {
         let name = m.name.clone().unwrap_or_else(|| m.id.clone());
         match mine.remove(&(m.kind, m.id.clone())) {
-            None => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: None, pack: Some(m.version.clone()) }),
-            Some((v, h)) if h != m.hash => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: Some(v), pack: Some(m.version.clone()) }),
+            None => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: None, pack: Some(m.version.clone()), settings_for: None }),
+            Some((v, h)) if h != m.hash => out.push(OwnModDiff { kind: m.kind, id: m.id.clone(), name, profile: Some(v), pack: Some(m.version.clone()), settings_for: None }),
             Some(_) => {}
         }
     }
     for ((kind, id), (v, _)) in mine {
-        out.push(OwnModDiff { kind, name: id.clone(), id, profile: Some(v), pack: None });
+        out.push(OwnModDiff { kind, name: id.clone(), id, profile: Some(v), pack: None, settings_for: None });
     }
     out
+}
+
+/// A mod and its settings part (the Library's companion links, [crate::companions::link]) in the list of differences:
+/// both there on one side only are one line, the mod's, as they are one row of the Mods list. Any other difference of the
+/// settings part keeps its line, after the mod's when that has one: its versions are in no other line.
+fn with_pairs(dirs: &DataDirs, mut differs: Vec<OwnModDiff>) -> Vec<OwnModDiff> {
+    if differs.is_empty() {
+        return differs;
+    }
+    let Ok(library) = crate::library::list(dirs, None) else { return differs };
+    for e in &library {
+        // the gameplay side of a pair: the link of a version that declares no target of its own
+        let Some(part) = e.versions.iter().filter(|v| v.settings_for.is_none()).find_map(|v| v.companion.as_ref()) else { continue };
+        let Some(at) = differs.iter().position(|d| d.kind == part.kind && d.id == part.id) else { continue };
+        let mut settings = differs.remove(at);
+        let game = differs.iter().position(|d| d.kind == e.kind && d.id == e.id);
+        let sides = |d: &OwnModDiff| (d.profile.is_some(), d.pack.is_some());
+        if game.is_some_and(|g| sides(&settings) != (true, true) && sides(&settings) == sides(&differs[g])) {
+            continue;
+        }
+        settings.settings_for = Some(crate::manifest::SettingsFor { engine: e.kind, id: e.id.clone() });
+        differs.insert(game.map_or(at, |g| g + 1), settings);
+    }
+    differs
 }
 
 /// The Studio source a version of a pack was made from on this PC, with its profile (None: the player did not make it
@@ -545,7 +573,7 @@ pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex
             continue;
         }
         let Ok(p) = crate::profile::get(dirs, &s.profile) else { continue };
-        return Ok(Some(OwnPack { studio: s.id, differs: own_diff(&p, ix), profile: p.id, profile_name: p.name }));
+        return Ok(Some(OwnPack { studio: s.id, differs: with_pairs(dirs, own_diff(&p, ix)), profile: p.id, profile_name: p.name }));
     }
     Ok(None)
 }
@@ -574,6 +602,7 @@ pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256
     if !brings_nothing_new(dirs, &ix)? {
         return Err(err(ErrorCode::Refused, format!("That file has mods your Library does not have, so it may be another creator's pack named like {}: install it as a copy instead.", s.name)));
     }
+    pack::needs_this_kiln(&ix)?;
     pack::update_own(dirs, &s.profile, zip_file, sha256, progress)
 }
 

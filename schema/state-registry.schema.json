@@ -350,7 +350,10 @@
               "experienceCurve",
               "baseLimits",
               "listShape",
-              "creatureLevel"
+              "creatureLevel",
+              "skillTree",
+              "settingsRange",
+              "rawStart"
             ]
           },
           "decision": {
@@ -1337,7 +1340,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "description": "once, action, list, or hold:<pin|min|max|range>."
+                  "description": "once, action, list, hold:<pin|min|max|range>, or inPlace (since 1.0: the mod declared that its own code writes the field in the game's step; Kiln applies and puts back nothing, keys is 0)."
                 },
                 "generation": {
                   "enum": [
@@ -1363,6 +1366,10 @@
                     "inline"
                   ],
                   "description": "A hold's: re-applied every step, when the value changes, or inline in the binder."
+                },
+                "removed": {
+                  "const": true,
+                  "description": "Since 1.0: the mod was removed (or reloaded) and nothing of it is in the value any more. The row says what it did. Absent while the mod's value or hold stands."
                 }
               }
             }

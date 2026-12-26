@@ -199,17 +199,26 @@ player's own copy. Edits (in `cook.json` `clone` steps, or `impact.py clone --gu
 | config binding | `{"config": "$NoiseRange::value", "id": "mymod.Noise"}` (`"0"` unbinds) |
 | new variable | `{"var": "var $tag uint32 = 7"}` |
 | swap a native (same argc) | `{"swap": "triggerNoise", "with": "kiln.Signal", "nth": 0}` (`"all"` for every call) |
+| named label at a base pc (since 1.0) | `{"label": "after_hit", "at": {"pc": 221}}` (or `{"label": "after_hit", "pc": 221}`; snippets can branch to `after_hit`) |
 | insert code | `{"insert": "ecall kiln.Log($x)\npop", "after": {"native": "getSelf"}}` or `{"insert": {"file": "x.kpatch"}, "before": {"pc": 134}}` |
-| replace a call statement | `{"replace": {"native": "triggerNoise"}, "code": "…"}` |
-| remove a call statement | `{"remove": {"native": "getSelf"}}` (only when its result is popped) |
+| replace a call statement or range | `{"replace": {"native": "triggerNoise"}, "code": "…"}` or (since 1.0) `{"replace": {"pc": 120, "to": 125}, "code": "…"}` |
+| remove a call statement or range | `{"remove": {"native": "getSelf"}}` or (since 1.0) `{"remove": {"pc": 120, "to": 125}}` |
 | header | `{"streams": "OnCollision"}`, `{"stack": 256}` |
 
 - **Anchors:** `{"native": n, "nth": k, "section": "code"}` is a call statement: its argument pushes, the ecall and a
-  following pop. `{"pc": n}` is an instruction of the *base* program (pcs from `impact.py dis`). `{"label":
-  "start"|"end"}` also works.
+  following pop. `{"pc": n}` is an instruction of the *base* program (pcs from `impact.py dis`); since 1.0,
+  `{"pc": n, "to": m}` (or `{"from": n, "to": m}`) is an inclusive range of base instructions starting at pc `n`
+  through the instruction at pc `m`, and `remove`/`replace` work on any range whose resulting control flow balances
+  the stack (a trailing `pop` is no longer required). `{"label": "start"|"end"|"<name>"}` anchors at the start, before
+  the trailing `halt`, or (since 1.0) at a label placed by a `label` edit.
 - **Jumps:** every jump is relocated. Jumps that targeted an anchored statement enter code inserted `before` it.
-- **Snippets:** inserted code uses the program's `$variables` (the names `dis` shows) and its own local labels. A label
-  on the last line means "the code after the insert".
+- **Snippets:** inserted or replaced code uses the program's `$variables` (the names `dis` shows), its own local
+  labels, base pcs written as `@<pc>` (since 1.0: for example `br @221` or `brt @103`, relocated like the base
+  program's own jumps), and named labels placed by a `label` edit (in either edit order). A local label on the last
+  line means "the code after the insert".
+- **Checks (since 1.0):** `clone` refuses a jump into the middle of an instruction, a jump into a removed or replaced
+  range, or an edit whose control flow leaves the stack unbalanced, underflowing or overflowing on some path (naming
+  the pc and path).
 
 ## Kiln natives (the contract with kiln.abilities)
 kiln.abilities states the same contract from the runtime side in docs/kiln/services/abilities.md.
@@ -314,6 +323,14 @@ kiln.abilities states the same contract from the runtime side in docs/kiln/servi
     `impact.DamageSetup hit` and adds the share of `sint32 maxHealth` (the target's `Health_Max`, read with the game's
     `fetchOptionalAttribute` just before) that the block's `uint32 spec` names for the `ecs.EntityId target`'s rank (boss,
     elite, ordinary). Kiln registers it when a block with a share compiles; a mod's program has no spec to pass. Pushes 1.
+  - `kiln.HasMovement(entity)` (`0x5a8dce18`, since 1.0) is what `"targets": "creatures"` or `"objects"` on a hit or kill
+    trigger compiles to: 1 for a player or an `ecs.EntityId` with the game's `Movement` component, 0 for anything else
+    ([kiln.abilities](../services/abilities.md#kilnhasmovement-since-10)). Kiln registers it when a block with such a
+    trigger compiles.
+  - `kiln.AreaProps(caster, place, damage, attackMod, spec)` (`0xf5895480`) and `kiln.AreaPropNext(batchId, target,
+    damage, attackMod, scale, category, push, reaction)` (`0x7acab52a`), both since 1.0, are what `"hitProps"` on an area
+    compiles to ([kiln.abilities](../services/abilities.md#kilnareaprops-and-kilnareapropnext-since-10)). Kiln's blocks
+    call them for you; a mod's program has no spec or batch to pass.
 
 ## Packaging (one pipeline: kiln.assets)
 ```

@@ -97,20 +97,24 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 
 | Member | Component (field) | Notes (lab, svn 1285601, player-free) |
 |---|---|---|
-| `Level` | `Level.dataStorage[0]` (clamped 1..`Level_Max`) + `DynamicEnemyScaling.nextUpdateTime = 0` | the game's `enemy_scaling` re-scales health (and damage) within a step: 119 → 417 at 10 (`NetworkLevel` follows), 1031 at 20, back to 119 on revert |
+| `Level` | `Level.dataStorage[0]` (clamped 1..`Level_Max`) + `DynamicEnemyScaling.nextUpdateTime = 0` | the game's `enemy_scaling` re-scales health (and damage) within a step: 119 → 417 at 10 (`NetworkLevel` follows), 1031 at 20, back to 119 on revert; values above `Level_Max` keep the game's clamp and warn once (raise `creatures.levelMax` in the registry to go higher) |
 | `Faction` | `Faction.faction` (keen::FactionType) | PlayerAlly (11) = fights on the players' side |
 | `Scale` | `ScaleComponent.uniformScale` + `CurrentTransform.scale` | both read back; how a client draws it: client checklist |
 | `XpFactor` | `ExperienceSource.xpMod` | since 0.2.0-dev.33.31 held between 0 and 10,000,000 (past it the experience of a kill does not fit the game's number), with one warning per mod |
 | `SpeedFactor` | `Movement` speed slots (sneak, walk, run, sprint, combat, custom, patrol, flee, swim/dive) × factor of the values before the first change | walk 2.4 → 1.2 at 0.5 |
+| `TopSpeed` (since 1.0, nullable) | the same speed slots: sprint = the top speed, no other above it, `SpeedFactor` on the result | [below](#a-creatures-top-speed-and-its-feet-since-10); null when no mod set one |
 | `DamageFactor` | `DamageMod_Multiplier`, `DamageMod` recomputed (base × multiplier + adder) | holds across `enemy_scaling` updates |
 | `Resistance[kind]` | `DamageSusceptibility` slot (19: Physical, Cut, Pierce, Blunt, …, Fire 15, Fog, Ice, Lightning) | Physical/Cut/Pierce/Blunt are clamped 0..100 by the attribute; Magical is computed from its base/multiplier/adder |
-| `Loot.Labels` / `.Slots` / `.Disabled` | `RandomLoot.defaultLabels`, `RandomLootSlotCount`, `RandomLoot.disableRandomLoot` | used when the game rolls the death loot (needs a player near: client checklist). `Disabled` is the game's own switch for the **random** part only: what the creature's own drop table gives still comes. For an empty body cancel its `EntityDropsEvent` ([combat.md](combat.md)), which removes the container with everything in it |
-| `Loot.Level` / `.Node` / `.Tier` (dev.32.37+, nullable) | not on the creature: put on each container it drops (`Level`, `SceneLootNodeId` or `RandomLootContainer.parentNodeId`; a tier picks a node) through `EntityDropsEvent`, at the latest as a player first opens it | the death container takes the creature's level and the area's tier group unless set; see combat.md "What a container fills with". Managed layers (newest mod wins; a node and a tier: the newer; `Reset` and unloading drop them); settable until the loot appears (an `EntityDeathEvent` handler too); the container must not have filled yet |
+| `c.Loot.Labels` / `.Slots` / `.Disabled` | `RandomLoot.defaultLabels`, `RandomLootSlotCount`, `RandomLoot.disableRandomLoot` | used when the game rolls the death loot (needs a player near: client checklist). `Disabled` is the game's own switch for the **random** part only: what the creature's own drop table gives still comes. For an empty body cancel its `EntityDropsEvent` ([combat.md](combat.md)), which removes the container with everything in it |
+| `c.Loot.Level` / `.Node` / `.Tier` (dev.32.37+, nullable) | not on the creature: put on each container it drops (`Level`, `SceneLootNodeId` or `RandomLootContainer.parentNodeId`; a tier picks a node) through `EntityDropsEvent`, at the latest as a player first opens it | the death container takes the creature's level and the area's tier group unless set; see combat.md "What a container fills with". Managed layers (newest mod wins; a node and a tier: the newer; `Reset` and unloading drop them); settable until the loot appears (an `EntityDeathEvent` handler too); the container must not have filled yet |
 | `Features.Enable/Disable` | `DynamicEnemy01BehaviorState.enabledFeatures` / `disabledFeatures` (EnemyFeature bits) | the template mask stays shared |
 | `Home` / `Command.MoveTo` | `DynamicEnemy01BehaviorState.homeZonePosition` | roaming and return-home use it |
+| `VisibilityRange`, `VisibilityRangeInfo` (since 1.0, read-only) | `kiln.world.relevance` (`world.relevance_range`) | effective horizontal replication range in metres (`100`, `200`, custom metres, or `+∞` for `alwaysRelevant`), plus `CreatureVisibilityRange` source and hook state; set per template via `creatures.visibilityRange` or `CreatureBlock.VisibilityRange` ([world.md](world.md#per-template-visibility-range-since-10)) |
 
 The C table has the same as `set(owner, entity, KILN_CF_*, index, value)` / `get` / `reset`; owner 0 writes without a
-layer (nobody reverts it).
+layer (nobody reverts it). Values outside the tested ranges for scale, speed, damage and resistance warn once and
+write as asked ([limits](../modding/limits.md#known-to-work-and-above-it)); queued creature and NPC commands past 256
+warn once and grow, while fixed worker-to-tick AI/rule queues log once with the dropped count if saturated.
 
 **Maximum health** is Kiln.Combat's (since 0.2.0-dev.32.11): `Combat.RaiseMaxHealth(creature.Entity, atLeast)` raises it
 through the game's own max-health modifier (vanilla players see it), never lowers a stronger creature, keeps the current
@@ -150,6 +154,51 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 
 Within a few percent these differences are small: at 106 % a hit at the very edge of the body can miss by a few
 centimetres. For a creature that has to be much larger, expect them to show.
+
+## A creature's top speed, and its feet (since 1.0)
+
+A mod with mounts, chases or heavy beasts can set how fast one creature goes over the ground, in metres a second, and ask
+what carries it.
+
+```csharp
+[ServerOnly]
+public static void Urge(CreatureRef horse, float wanted)
+{
+    if (!Capabilities.Is("kiln.creatures")) return;
+    horse.TopSpeed = wanted;   // its sprint is now this; null takes it back
+}
+
+[ServerOnly]
+public static bool MayRear(CreatureRef horse) => horse.Footing == BodyFooting.Standing;
+```
+
+**`CreatureRef.TopSpeed`.** The creature's sprint is this speed, and no other speed of it is above it: walk, run and the
+rest stay its own where they are below. It can be above the creature's own sprint, and 0 holds the creature in place.
+
+- **A jump keeps it.** The game's jump takes a fast body down to a few metres a second. A creature with a top speed keeps
+  the speed it left the ground with, up to the top speed. It still steers, and up and down stay the game's. A walk off a
+  ledge, an attack that moves the body by its clip, flight, swimming and riding something are left as they are.
+- **It is yours.** null takes it back. It ends when your mod unloads, when the creature dies or goes, and on
+  `CreatureRef.Reset()`. With two mods the newest counts, then the one before. The read is the one that counts.
+- **It is not saved.** After a restart, and for a creature that comes back with its place, set it again.
+- **With `SpeedFactor`:** the factor multiplies the result, yours or another mod's, so a slow still slows.
+- **With `CreatureAttackSpeed`:** nothing. That changes how fast attacks play, not these speeds.
+- **With `RideSeats` and ground orders:** a walk, run or sprint there is the creature's own, so it follows. Order
+  `GroundGait.Sprint` for the top speed itself: a run stays the creature's own run where that is slower.
+- **With the server's flight:** nothing. A velocity order has its own speed, and a take-off without limits of its own
+  flies at the creature's own run speed (its template's), not at your top speed.
+- **The game can write over it.** Some enemies' attack lists set their speeds, and a hit can too. Then the game's speed
+  counts on the ground until you set yours again. This was read from the game's code, not tried.
+- Above 30 m/s is used, with one warning. Server only; players need nothing new.
+
+`CreatureRef.Footing` (and `Creatures.FootingOf` for any body, a player's too, on the server and on a player's game) says
+`Standing`, `InAir`, `Swimming` or `Unknown`, from the game's own state of the body. `Unknown` also means dead, climbing,
+hanging on a hook or riding something, so it is never a guess. The mount of a rider reads as any other body.
+A villager who stands is `Unknown` too: the game raises no flag for that on one. A flying creature that Kiln
+[walks along the ground](creature-control.md#walking-an-order-that-stays-on-the-ground) is `InAir`, because to the game it
+flies: ask `FlightReading.Walk` there. On a player's game it is a step behind the server.
+
+Not yet seen in the game: how a jump at speed looks, and the footing on a player's game.
 
 ## Private template settings (`CreatureRef.Ai`)
 
@@ -242,7 +291,10 @@ A variant = a base template (a vanilla template or a kiln.content clone, by name
 
 kiln.content hands a pack's `"creatures"` section to `Creatures.ApplyJson(json, owner, source)` (registered with
 `Content.RegisterSection` when Kiln.Creatures loads; sections that arrived earlier are replayed). Applying the same
-owner/source again replaces what it added; `RevertJson(owner, source?)` removes it (owner-wide: its layers too).
+owner/source again replaces what it added; `RevertJson(owner, source?)` removes it (owner-wide: its layers too). A call
+of a mod that already unloaded (its own thread, a timer, or an await that resumes after the unload) adds and removes
+nothing, under no owner: `ApplyJson` answers one error that says so, `RevertJson` 0 (since 1.0). A late `Content.Apply`
+never gets here: Content refuses it before any section runs.
 
 ```json
 { "creatures": {
@@ -301,10 +353,146 @@ commands too).
 | `Stay()` | StopGuarding + Kiln's order ends + `Home` = where it stands | |
 | `MoveTo(pos)` | `Home` = pos (roaming/return-home walk it there; the enemy AI has no path command). It is not pathfinding: the game's own AI decides how it gets there, or whether. For a route, `Queries.FindPath` ([queries.md](queries.md#paths)) | home moved |
 | `Heal(seconds)` | `RestoreEnemyHealthEvent` → `enemy01_pre_update` | a hurt, ready creature's health did not change in 6 s; use `Combat.Heal` |
-| `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target`: the creature becomes the controller of `target` (its `ControlCombatTarget`), kept only while the action it runs now continues (an idle creature: until it starts one); meanwhile a target with enemy AI is in `ControlledByAttack` (14). `None` lets go; no effect on a creature without the component. The game sends it only from a player's attack: it is no companion order (to make a creature fight X, `Attack` or `PreferTarget`) | not observed in a lab; read from the game's code (13 builds) |
+| `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target`: the creature becomes the controller of `target` for a short hold (below) | not yet observed live (1.0 end-phase lab); the game's code: [docs/re/creatures.md 2.7](../../re/creatures.md) |
+
+**`ControlTarget` is a short hold, not a combat target.** The game sends this event itself only from a player's own
+attacks (`player_control_action_sequence`): the player holds the enemy while that attack runs. It stores the target in
+the creature's own `ControlCombatTarget` and keeps it only while the action the creature was running when the event
+landed keeps running (an idle creature: until it starts one), so in a fight it lasts about one attack. While it holds, a
+target with enemy AI is in `EnemyState.ControlledByAttack`. `ControlTarget(EntityId.None)` releases. Creatures without
+the component, or without `Actor` beside it (animals, wildlife, villagers and 13 enemy templates), ignore it: the game's
+program iterates only the two together. The call still succeeds, as it always has. Guard orders, `AiEnabled`, factions
+and companion status do not change the hold. To make a companion fight a target, use `Attack(target)` or
+`CreatureRef.PreferTarget` and read it back with `CreatureRef.Target`. Read the hold back with
+`CreatureRef.ControlledTarget` (since 1.0): a `ControlledTargetInfo` (the creature, the target, `Pending` while the
+game's field does not show the command yet, the target's `DisplayName`), or null when it holds none, the target
+despawned, the creature cannot hold one, or no server world runs (a joined client: the field is host-only, the game does
+not send it). Where kiln.creatures cannot read it (missing, older than 1.0, a build without the field) it throws
+`KilnUnavailableException`, as `Inspect` does, rather than reading null.
 
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).
+
+### Noise (`Creatures.MakeNoise`, since 1.0)
+
+`Creatures.MakeNoise(position, range, source, awareness, sneaking)` emits the game's own `NoiseEvent` at a world
+position on the next simulation step, so nearby creatures that hear it turn and investigate as they do for footsteps,
+broken props or weapons.
+
+```csharp
+// Draw idle guards within 18 m toward a stone tossed by the player, then read back what one heard.
+Creatures.MakeNoise(stonePos, range: 18f, source: player);
+if (Creatures.Of(guard).LastNoise is { } heard)
+    Log.Info($"{heard.DisplayName} heard noise at {heard.Position} (source {heard.Source})");
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `position` | — | World position in metres (must be finite and within `+/- 1,000,000 m`; NaN, infinity or out-of-range coordinates throw `ArgumentException`) |
+| `range` | — | Hearing range in metres (> 0, finite); each creature scales this by its own `listenRangeFactor` (and sleeping factor) and applies weather/occlusion. Game data uses up to **50 m** (`OnDestroy.noiseRange`, with footsteps 3–25 m and sequences 3–7 m); values above 50 m log one warning per world and still emit |
+| `source` | `EntityId.None` | Optional entity that made the noise; if live, Kiln copies its `EntityTagContainer` tags into the event on the tick thread, and the game skips notifying the source itself or its guarded entity |
+| `awareness` | `Creatures.DefaultNoiseAwareness` (`0.1f`) | Awareness gain added to listeners (`>= 0`, finite; `0.1f` is the game's default, game data uses up to `0.2`, full enemy awareness bar is `1.0`). Values above `1.0` log one warning per world and still emit |
+| `sneaking` | `false` | Sets `NoiseEventFlag.IsSneaking` on the emitted event |
+
+**When to use which:**
+
+| Goal | Use | What the game does |
+|---|---|---|
+| Alert or distract idle/roaming creatures to look at a spot without forcing a fight | `Creatures.MakeNoise(position, range, source)` | Emits `NoiseEvent`; listeners raise awareness and may enter `EnemyState.ReactToNoise` / `Investigate` (`CreatureStateEvent` with `StateCondition.NoiseHeard`) |
+| Force a creature to fight a specific entity | `CreatureRef.Command.Attack(target)` or `CreatureRef.PreferTarget(target, seconds)` | Adds threat (`AddThreatTargetEvent`) or holds `SelectedTargets` so the creature enters `EnemyState.Combat` |
+| Hold a target during a single attack sequence | `CreatureRef.Command.ControlTarget(target)` | Registers `ControlCombatTarget` for the current action (`EnemyState.ControlledByAttack`) |
+
+**Reading it back (`CreatureRef.LastNoise`).** Returns a `CreatureNoiseInfo` (`Creature`, `Position`, `ReactPosition`,
+`Source`, `IsLatestSuspicion`, `DisplayName`) read from `DynamicEnemy01BehaviorState` via runtime reflection, or `null`
+when the creature has heard no noise, has no `DynamicEnemy01BehaviorState`, or no server world is running. To react
+when a creature hears a noise and switches state, subscribe to `CreatureStateEvent` and check
+`StateCondition.NoiseHeard` / `EnemyState.ReactToNoise`.
+
+- **Lifetime and despawned sources.** Each `MakeNoise` call queues a one-shot `NoiseEvent` emitted in the next
+  simulation step (never stays active across steps; any pending noises are cleared when a server world stops or starts).
+  After the noise's source entity despawns, `CreatureRef.LastNoise` still returns the last heard `Position` (and
+  `ReactPosition` if recorded), with `Source == EntityId.None` and a `"Noise at (...)"` `DisplayName`.
+- **Wildlife and villagers.** The game's `DynamicWildlife` component stores no separate heard-noise position or source
+  entity, and villagers have no `DynamicEnemy01BehaviorState`, so `CreatureRef.LastNoise` returns `null` for wildlife,
+  villagers and players.
+- **Capabilities, older Kiln and clients.** Server tick thread only; late calls after a mod unloads return without
+  acting (`null` for `LastNoise`). `Creatures.MakeNoise` requires `creatures.commands` (through its dedicated
+  `kiln_creatures_noise` ECS program so an absent `NoiseEvent` leaves other creature commands working) and
+  `creatures.reflection` (`NoiseEvent` layout). `CreatureRef.LastNoise` requires only `creatures.reflection`
+  (`DynamicEnemy01BehaviorState` noise fields) and works without `creatures.commands`. Vanilla and 0.2.0-dev.33.x
+  clients see creatures turn and walk to investigate normally because all AI state replicates from the server. On an
+  older native `kiln.creatures` table (size below 592 bytes) or when the required reflection/program is unavailable,
+  `MakeNoise` and `LastNoise` throw `KilnUnavailableException`. Verified by native and managed unit tests against
+  shifted reflection layouts and server binary disassembly; live in-game creature hearing and investigation reactions
+  have not been run yet.
+
+### Circle orders (`CreatureRef.Circle`, since 1.0)
+
+The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
+other. The Young Dragon circles its lair with it, and its fight attacks from that circle. A circle order writes those
+numbers, so the creature keeps its own AI, flight, animations and attacks. It does not take the body over: a
+[creature-control.md](creature-control.md) lease turns the AI off, which also turns the attacks off.
+
+```csharp
+CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
+    Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
+
+CircleResult Hunt(EntityId dragon, EntityId player) =>                    // the circle follows the player, and it attacks
+    Creatures.Of(dragon).Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
+
+CircleResult PerchAt(EntityId dragon, WorldPosition perch) =>             // there, hovering, without attacks
+    Creatures.Of(dragon).FlyTo(perch);
+
+bool LetItBe(EntityId dragon) => Creatures.Of(dragon).StopCircling();     // back to its own ways
+
+string Report(EntityId dragon) =>
+    Creatures.Of(dragon).Circling is { } c ? $"{c.DisplayName}. {c.Detail}" : "no enemy AI";
+```
+
+| Call | Does |
+|---|---|
+| `Circle(order)` | Puts the order on the creature. `Center` (a place) or `Around` (a living entity, followed every step); `Radius`, `Height` and `Direction` stay the creature's own when null |
+| `FlyTo(place, holdFire: true)` | A circle of 0.5 m at the height of the place |
+| `StopCircling()` | Takes this mod's order off: its circle and switches come back, and its AI decides again |
+| `Circling` | The circle as it is now, ordered or its own: phase, centre, radius, height, direction, whether it is in the air, the game's AI state, why it waits, and whether the order is yours (`Mine`) |
+
+- **With and without fighting.** Without `HoldFire` it fights as it likes (`Phase` is `Fighting`). Only a creature whose
+  fight uses the circle (`FightUsesCircle`; the Young Dragon's does) then attacks from around your centre. With
+  `HoldFire` Kiln switches its Combat feature off; a creature that already fights finishes its attack or block and then
+  leaves. Players can still hit it. When hold fire ends, it notices the player it has in view as if they had just come.
+- **The newest order wins**, across mods, and nobody is told: the mod whose order was replaced reads `Mine` as false. An
+  order ends with `StopCircling`, `Reset`, the mod's unload, and the creature's death or despawn. A creature whose area
+  unloads (no player near) comes back as another entity without the order, and an order is not saved with the world. A
+  mod's later order replaces its earlier one; values it no longer gives go back.
+- **What comes back at the end:** the circle's centre, radius, height, direction and step as the game last wrote them, and
+  the Combat switch. A creature the order put into Circling goes to Idle, where its AI decides again; one that circled by
+  itself goes on.
+- **Next to other calls.** A [`CreatureControl`](creature-control.md) lease wins: a new order is refused while one holds
+  the body, and a running order waits until the body is free again. `AiEnabled = false` does the same. `Features.Enable` or `Disable(Combat)` set during `HoldFire`, by a mod, a
+  variant or another loader through the Gate, counts from the order's end on.
+- **The one it circles goes away** (a player logs off, a creature despawns): the last place stays the centre and
+  `TargetLost` is true, for good: order again when they are back. A dead player who is still there counts, and so does one
+  who rides; the centre goes where they go, also to the place they respawn at.
+- **The fight's own numbers.** A boss's attack rules set radius and height per phase. A value your order gives wins
+  while the order holds; a value it leaves null is the boss's.
+- **Refused** (`Ok` false, `Reason` in words): no enemy AI (pets, animals, villagers without a combat body, players,
+  objects; drive those with `CreatureControl`), dead, its AI off, its body under a `CreatureControl` lease or another
+  loader, or a game build whose circling values Kiln can't read. A creature that is gone throws
+  `KeyNotFoundException`; a number that is none, a negative radius or the creature itself as `Around` throws
+  `ArgumentException`.
+- **Waiting** (`Phase` is `Waiting`, `Detail` says it): it is still appearing, stunned, asleep, hit, fleeing or landing,
+  finishing an attack, or a flyer that stands on the ground. A flyer takes off first: Kiln sends it the event the game
+  sends when it lets a flyer on the ground circle, and again after 50 steps if it is still there.
+- **Home and leash stay where they were.** A fight far from home can end with the creature going home. Set
+  `CreatureRef.Home` near your centre too when the two are far apart.
+- **Numbers.** The game's own dragon circles up to 70 m from the centre and 75 m up. More logs one warning per world and is
+  written as asked ([limits](../modding/limits.md#known-to-work-and-above-it)).
+- **Who sees it.** The server runs the AI and replicates the movement, so players with Kiln, with 0.2.0-dev.33.x and
+  without Kiln see it circle. Server world and tick thread only.
+- **Not tried in a running game.** Built from the game's code and data on server 27410843 (field and enum names checked
+  against client 27410447 too); covered by native and C# tests against a stand-in world. Open: the take-off, whether it
+  fights again at once when hold fire ends, how closely a flyer keeps to a moving centre, which way `Left` and `Right`
+  turn on the map, whether `SpeedFactor` changes how fast it circles, and what a creature that walks makes of the state. Evidence: [docs/re/creatures.md](../../re/creatures.md).
 
 ### Guard orders (follow and defend)
 
@@ -426,7 +614,9 @@ pass a delegate to that side:**
 A condition or action that throws is logged once and counts as false. Each table update happens in Pre, when no job runs, and swaps one pointer.
 
 `[AdvancedApi]` `Is.Job`, `Act.Job` and `Arsenals.JobHandler` are the one exception, for a hot path you have measured: an
-`[UnmanagedCallersOnly]` function on the job thread. Native plugins get the same through `rules_job_handler`.
+`[UnmanagedCallersOnly]` function on the job thread. Native plugins get the same through `rules_job_handler`. A handler's id is any
+number but 0, and one mod's: another mod's handler for the same id is refused while the first is there, so pick numbers others won't.
+`Arsenals.FindJobHandler(id)` says whose an id is now, and `Arsenals.JobHandlers` lists them all (since 1.0; any thread).
 
 ### Conditions and actions
 
@@ -449,7 +639,8 @@ A condition or action that throws is logged once and counts as false. Each table
 
 Every condition has `.Not()`. A list means all of them; say any-of with `Is.Custom`.
 
-Limits: 32 attacks and 32 rules per arsenal (the dynamic state's per-creature tables), 256 custom conditions per process. A rule's
+Limits: 32 attacks and 32 rules per arsenal (the dynamic state's per-creature tables). Custom conditions and job handlers have no
+limit of Kiln's. A rule's
 `Chance` becomes the game's `RandomChanceConstrain`: its rule walker does not read `settings.chance`. `AttackDesscription`'s other
 fields go in `ArsenalAttack.Fields` by the game's names. An attack's `Cooldown` constraint is `CooldownConstrain`, time since the creature's
 last attack of any kind; a cooldown of its own takes a group from the template's `combatSetup.cooldownGroups`.
@@ -488,6 +679,7 @@ c.PreferTarget(other, 5);    // holds this combat target for 5 s, then the game 
 c.ForgetTarget(other);       // since 0.2.0-dev.33.2: forgets one target (threat memory and pick) in the next step; not a ban: pair it with Factions.RelatePair(.., Relation.Neutral, ..)
 c.AiEnabled = false;         // the game's AI switch, a layer of this mod
 ```
+To distract or alert creatures toward a location without forcing combat, use [`Creatures.MakeNoise`](#noise-creaturesmakenoise-since-10) instead of `PreferTarget` or `Command.Attack`.
 
 **Every start path holds.** An attack becomes a creature's selected attack in `SetCurrentAttack`, from two places: `BeginAttack`, after a
 selection, and the combo path inside AttackExecution, where a sequence's follow-up that names another attack starts it with no selection at
@@ -568,7 +760,7 @@ creature.
 | `/creature set <entity> <field> <value>` | `level`, `faction`, `scale`, `xp`, `speed`, `damage`, `home`, `loot-labels`, `loot-slots`, `loot-off`, `feature-on`, `feature-off`, `arsenal`, `resist:<kind>`; since 0.2.0-dev.32.37 `health <n>`, `max-health <n>` or `x<N>` (`off` releases), `min-health <n>` [`refill`] (`off`), `invulnerable on|off` ([Health from commands](#health-from-commands-since-020-dev3237)) |
 | `/creature ai <entity> <path> [value]` | reads / sets a private AI setting |
 | `/creature reset <entity>` | drops what /creature changed |
-| `/creature spawn <template> [count] [player]` / `<template> [count] <x y z>` | spawns 1 or `count` (1..100) creatures from a variant id, template name, display name, or GUID near you, `<player>` (name, prefix, SteamID64, `#entityId`, or `@s`), or at `x y z`, spreading groups around the anchor (tag `admin`: `Spawn.CleanupTracked("admin")` removes them) |
+| `/creature spawn <template> [count] [player]` / `<template> [count] <x y z>` | spawns 1 or `count` creatures (tested up to 100; higher counts warn and spawn as asked) from a variant id, template name, display name, or GUID near you, `<player>` (name, prefix, SteamID64, `#entityId`, or `@s`), or at `x y z`, spreading groups around the anchor (tag `admin`: `Spawn.CleanupTracked("admin")` removes them) |
 | `/creature variants`, `/creature catalog <filter>` | variants and rules; catalog search |
 | `/creature cmd <entity> attack|guard|stopguard|stay|heal|moveto [...]` | commands; `guard [target] [eventonly] [nocatchup] [nodefend]` |
 | `/creature watch <entity> [seconds]` | logs its AI state, position, guard distance, path walker state and Kiln guard order every ~0.4 s (`Kiln.Creatures: watch ...`; 0 stops) |
@@ -588,7 +780,7 @@ creature.
   it spawned with, whatever its level: there is no game recompute for Kiln to start. The reply says so; set health with
   `max-health`.
 - **`health <n>`** is `Combat.SetHealth` (clamped to 0..max). **`max-health <n>`** (or **`x<N>`**, N times the creature's
-  own maximum: `x10`) is `Combat.RaiseMaxHealth`: never lower than the creature's own, the current health keeps its share,
+  own maximum: `x10`; 1 to `int.MaxValue`, above 1,000,000,000 warns) is `Combat.RaiseMaxHealth`: never lower than the creature's own, the current health keeps its share,
   and Kiln's share follows its level; `max-health off` releases it, and the creature's maximum is its own again (the
   template's value, the current health keeping its share). A `max-health` below the creature's own changes nothing (the
   reply says so). Session only (the game does not save health).
@@ -651,7 +843,7 @@ summon (`_Summon_`), deprecated or work in progress, with a word that starts wit
 (`Elite_Melee`, `EliteArmored01`; not `FireElite`: a miss leaves a creature stunnable, a wrong match would make an ordinary one immune).
 33 of the 705 shipped templates match (nine are `Base_` ones). A prop or an item named `EliteGuardRoom` is no creature template and never
 matches. A mod puts the list right with `CreatureRanks.AddElite(pattern)` and `CreatureRanks.AddNotElite(pattern)` (a template name, `*` for
-any run of characters, any case; `AddNotElite` wins over `AddElite`, both win over the rule). Each returns a handle that removes the entry, and
+any run of characters, any case; patterns over 200 characters warn once; `AddNotElite` wins over `AddElite`, both win over the rule). Each returns a handle that removes the entry, and
 a mod's entries go when it unloads. A status block's `"stunImmune": "elite"` asks this.
 
 Since 0.2.0-dev.33.23 `CreatureRanks.Of(entity)` reads a creature's rank in one word: `CreatureRank.Boss` (its template has the
@@ -701,11 +893,19 @@ see it; VillagerCombat holds its downed poses with it. Since 0.2.0-dev.33, appen
 post, a null post ends it: [villager-combat.md](villager-combat.md#native)). Since 0.2.0-dev.33.2, appended after `villager_return_to_post`
 (check `header.size`): `target_forget(owner, entity, target)` (tick; the creature forgets one target through kiln.world's ai.target
 binder, one claim under `owner`: [villager-combat.md](villager-combat.md#native); `CreatureRef.ForgetTarget`,
-`VillagerCombat.ClearTarget`). Game-state functions return
-`KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
+`VillagerCombat.ClearTarget`). Since 1.0, appended after `target_forget` (check `header.size`): `control_target(entity,
+&out)` (tick; what the creature holds through `KILN_CREATURE_CMD_CONTROL`: `KilnCreatureControlTarget {size, target,
+flags}`, the game's `ControlCombatTarget.targetId` by reflection, or the command Kiln queued or sent that the field does
+not show yet (`KILN_CREATURE_CT_PENDING`); `KILN_CREATURE_CT_HOLDS` when the creature has the component and `Actor`; a
+despawned target reads 0 with `KILN_CREATURE_CT_GONE`; `NOT_FOUND` with no server world; `CreatureRef.ControlledTarget`).
+Since 1.0, appended after `control_target` (`header.size` >= 456): `rules_job_handler_get(id, &out)` and
+`rules_job_handlers(out, capacity, &count)` (any thread; whose a job handler id is: `KilnRuleJobHandlerInfo {size, id,
+owner}`, never the function or user; a list counts every handler in `*count` and writes `min(capacity, count)` by id at
+stride `out[0].size`; a revoked owner's handlers are gone at the revoke; `Arsenals.FindJobHandler`, `Arsenals.JobHandlers`).
+Game-state functions return `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins:
+`api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
-**The graph numbers (since 0.2.0-dev.33.28).** Appended after `target_forget`; the three rows between, `control_target`,
-`rules_job_handler_get` and `rules_job_handlers`, are 1.0's and answer `KILN_ERR_UNAVAILABLE` in this release.
+**The graph numbers (since 0.2.0-dev.33.28).** Appended after `rules_job_handlers`.
 `header.size` >= 512: `graph_input_hold`, `graph_input_set`, `graph_input_release`, `graph_input_hold_state` (tick; a
 number a mod holds in a creature's graph, written behind the game's own by the same After stage as the held states),
 `graph_input_get`, `graph_state_get` and `graph_of` (tick; what the graph got in the last step, and which graph it is);
@@ -713,6 +913,17 @@ number a mod holds in a creature's graph, written behind the game's own by the s
 536, on a game client, any thread: `graph_input_show`, `graph_input_hide` and `graph_screen_get`, the same for one
 screen's own copy, by a Before stage on `client_update_animation_graph_2`. In C#: `ActorAnimations`
 ([animations.md](../modding/animations.md#a-creatures-numbers-from-c)).
+Since 1.0, appended after `hit_shapes_status` (`header.size` >= 592): `make_noise(&request)` (offset 576;
+tick; queues a `keen::ecs::NoiseEvent` for the next `kiln_creatures_noise` step, snapshotting sender `EntityTagContainer` tags
+on the tick thread) and `last_noise(entity, &out)` (offset 584; tick; reads `DynamicEnemy01BehaviorState` noise fields
+by runtime reflection into `KilnCreatureLastNoise`; `Creatures.MakeNoise` and `CreatureRef.LastNoise`).
+Since 1.0, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
+`graph_screen_time_get(entity, &out)` (offset 624; a client world's thread): where in its clip a creature is, as
+`KilnCreatureClipTime` (`status`, `share`, `length`, `state`, `node`, `flags`). They only read the creature's own
+animation instance and graph (`anim_time.cpp`, sigdb `creatures.animation_time`,
+[docs/re/animation-graph-time.md](../../re/animation-graph-time.md)); nothing is sent, so a server and each player's game
+answer about their own copy, whatever Kiln the other has. In C#: `ActorAnimations.TimeOf` and `ScreenTimeOf`
+([animations.md](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
@@ -733,6 +944,9 @@ lookup per Pre (despawn check) plus one slot lookup per private copy.
 Graph numbers and held states: nothing until a mod holds one; then a look through the entity ids of each slice of
 `locomotion_animation`, and the game's iterator only over slices with such a creature. The same goes on a game client for
 the creatures a mod shows a number on or asks about with `graph_screen_get`.
+Where in its clip (`graph_time_get`, `graph_screen_time_get`): nothing until asked, and nothing kept. A call is about 15
+guarded reads for each node on the way down (17 more for each state machine): some 65 for a clip right under the root, a
+hundred or two for a usual creature, plus one resource lookup and one singleton lookup. Counted, not timed.
 
 ## Test
 
@@ -747,7 +961,8 @@ tools/lab/lab.sh start <lab>; grep -a creatures-test <lab>/kiln/logs/kiln.log   
 It spawns transient Vukahs 60 m from the base and destroys them; it unloads and reloads `elite-vukah` once.
 
 Without a game: `native/services/creatures/tests/run.sh` (Linux, sanitizers; `stats_values_test.cpp` is the formula
-values' reader) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
+values' reader, `anim_time_test.cpp` where in its clip a creature is; `anim_time_sigdb_test.py --exe <copy> ...` its
+signatures) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
 exe copies: the probes, the values and their scope on each pinned build).
 
 `mods/tests/npc-rules-test/` and its `Companion/` build the same way (`NpcRulesTest.csproj` to `$KILN_OUT/mods/npc-rules-test`, `Companion/NpcRulesCompanion.csproj` to `$KILN_OUT/mods/npc-rules-companion`), and need the
@@ -878,5 +1093,25 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
 - `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
 - `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
+- `CreatureRef.Command.ControlTarget(target)` → `CreatureRef.ControlledTarget` (since 1.0; host only: a joined client
+  reads null).
+- `Creatures.MakeNoise(position, range, source, ...)` → `CreatureRef.LastNoise` (since 1.0; enemies with
+  `DynamicEnemy01BehaviorState`; also `CreatureStateEvent` with `StateCondition.NoiseHeard`).
+- `creatures.visibilityRange` / `CreatureBlock.VisibilityRange` → `CreatureRef.VisibilityRange`,
+  `CreatureRef.VisibilityRangeInfo` and `World.GetTemplateVisibilityRange` (since 1.0; server only).
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
 - `Arsenals.Timing` can be read as well as set (new).
+- `Arsenals.Condition(name, check)` → `Arsenals.FindCondition(name)` and `Arsenals.Conditions` (since 1.0), and
+  `Arsenals.Action(name, run)` → `Arsenals.FindAction(name)` and `Arsenals.Actions`: whose the code under a name is, never
+  the code (a `NamedCodeInfo`: `Name`, `Mod`, `Mine` for the calling mod's, `DisplayName`). `Blocks.Condition` and
+  `Blocks.Action` register here too. A name a rule gives but nothing registered is not there (it is false until it is), nor
+  is an unloaded mod's; a late call (code of a mod that already unloaded) reads nothing, on any thread, and never throws. A
+  name registered in `OnLoad` reads back at once. Tick thread: off it, a live mod's read throws `InvalidOperationException`
+  (a hosting client runs `OnLoad` off the tick, so read there from the tick, e.g. in `Tick.Pre`).
+- `Arsenals.JobHandler(id, function, user)` → `Arsenals.FindJobHandler(id)` and `Arsenals.JobHandlers` (since 1.0): whose
+  a handler id is, never its function or user (a `JobHandlerInfo`: `Id`, `Mod`, `Mine` for the calling mod's, `DisplayName`
+  such as `Wolf Pack: job handler 17`). Every handler kiln.creatures holds is listed by id, a native plugin's too (`Mod`
+  null, `DisplayName` `Native plugin: job handler <id>`). An id a rule names without a handler is not there, nor one
+  `JobHandler(id, 0)` removed, nor an unloaded mod's; a handler registered in `OnLoad` reads back at once. Any thread:
+  kiln.creatures reads its handlers under their own lock (native: `rules_job_handler_get` and `rules_job_handlers`). A late
+  call reads null or empty and never throws, and so does a kiln.creatures older than 1.0.

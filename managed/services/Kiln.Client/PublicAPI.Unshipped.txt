@@ -1,1 +1,106 @@
 #nullable enable
+static Kiln.GameInput.IsHeldInGame(Kiln.GameAction action) -> bool
+Kiln.LocalCharacter
+Kiln.LocalCharacter.ClientWorldSession.get -> uint
+Kiln.LocalCharacter.ClientWorldSession.init -> void
+Kiln.LocalCharacter.Deconstruct(out System.Guid Id, out string! Name, out uint ClientWorldSession) -> void
+Kiln.LocalCharacter.DisplayName.get -> string!
+Kiln.LocalCharacter.Equals(Kiln.LocalCharacter other) -> bool
+Kiln.LocalCharacter.Id.get -> System.Guid
+Kiln.LocalCharacter.Id.init -> void
+Kiln.LocalCharacter.LocalCharacter() -> void
+Kiln.LocalCharacter.LocalCharacter(System.Guid Id, string! Name, uint ClientWorldSession) -> void
+Kiln.LocalCharacter.Name.get -> string!
+Kiln.LocalCharacter.Name.init -> void
+const Kiln.Client.CharacterCapability = "characters.local" -> string!
+override Kiln.LocalCharacter.GetHashCode() -> int
+~override Kiln.LocalCharacter.ToString() -> string
+~override Kiln.LocalCharacter.Equals(object obj) -> bool
+static Kiln.Client.TryGetCharacter(out Kiln.LocalCharacter character) -> bool
+static Kiln.LocalCharacter.operator !=(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
+static Kiln.LocalCharacter.operator ==(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
+Kiln.ClientPlayer
+Kiln.ClientPlayer.<Clone>$() -> Kiln.ClientPlayer!
+Kiln.ClientPlayer.ClientPlayer(Kiln.EntityId Entity, string! Name, bool IsLoaded, Kiln.WorldPosition? Position) -> void
+Kiln.ClientPlayer.Deconstruct(out Kiln.EntityId Entity, out string! Name, out bool IsLoaded, out Kiln.WorldPosition? Position) -> void
+Kiln.ClientPlayer.DisplayName.get -> string!
+Kiln.ClientPlayer.Entity.get -> Kiln.EntityId
+Kiln.ClientPlayer.Entity.init -> void
+Kiln.ClientPlayer.Equals(Kiln.ClientPlayer? other) -> bool
+Kiln.ClientPlayer.IsLoaded.get -> bool
+Kiln.ClientPlayer.IsLoaded.init -> void
+Kiln.ClientPlayer.Name.get -> string!
+Kiln.ClientPlayer.Name.init -> void
+Kiln.ClientPlayer.Position.get -> Kiln.WorldPosition?
+Kiln.ClientPlayer.Position.init -> void
+const Kiln.Client.PlayersCapability = "characters.client_players" -> string!
+override Kiln.ClientPlayer.Equals(object? obj) -> bool
+override Kiln.ClientPlayer.GetHashCode() -> int
+override Kiln.ClientPlayer.ToString() -> string!
+static Kiln.Client.TryGetOtherPlayers(out System.Collections.Generic.IReadOnlyList<Kiln.ClientPlayer!>! players) -> bool
+static Kiln.ClientPlayer.operator !=(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
+static Kiln.ClientPlayer.operator ==(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
+Kiln.GameAction.Glide = 9 -> Kiln.GameAction
+Kiln.GameAction.SecondaryButton = 10 -> Kiln.GameAction
+Kiln.GameMovement
+Kiln.GameMovement.Deconstruct(out System.Numerics.Vector2 Player, out System.Numerics.Vector2 Game, out bool Shared) -> void
+Kiln.GameMovement.Equals(Kiln.GameMovement other) -> bool
+Kiln.GameMovement.Game.get -> System.Numerics.Vector2
+Kiln.GameMovement.Game.init -> void
+Kiln.GameMovement.GameMovement() -> void
+Kiln.GameMovement.GameMovement(System.Numerics.Vector2 Player, System.Numerics.Vector2 Game, bool Shared) -> void
+Kiln.GameMovement.Player.get -> System.Numerics.Vector2
+Kiln.GameMovement.Player.init -> void
+Kiln.GameMovement.Shared.get -> bool
+Kiln.GameMovement.Shared.init -> void
+Kiln.GameTapOrHoldDecision
+Kiln.GameTapOrHoldDecision.Hold = 2 -> Kiln.GameTapOrHoldDecision
+Kiln.GameTapOrHoldDecision.Tap = 1 -> Kiln.GameTapOrHoldDecision
+Kiln.GameTapOrHoldOptions
+Kiln.GameTapOrHoldOptions.Decided.get -> System.Action<Kiln.GameTapOrHoldDecision>?
+Kiln.GameTapOrHoldOptions.Decided.init -> void
+Kiln.GameTapOrHoldOptions.GameTapOrHoldOptions() -> void
+Kiln.GameTapOrHoldOptions.Hold.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.GameTapOrHoldOptions.Hold.init -> void
+Kiln.GameTapOrHoldOptions.HoldTime.get -> System.TimeSpan
+Kiln.GameTapOrHoldOptions.HoldTime.init -> void
+Kiln.GameTapOrHoldOptions.Source.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.GameTapOrHoldOptions.Source.init -> void
+Kiln.GameTapOrHoldOptions.Tap.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.GameTapOrHoldOptions.Tap.init -> void
+Kiln.GameTapOrHoldOptions.TapGap.get -> System.TimeSpan
+Kiln.GameTapOrHoldOptions.TapGap.init -> void
+Kiln.GameTapOrHoldOptions.When.get -> System.Func<bool>?
+Kiln.GameTapOrHoldOptions.When.init -> void
+override Kiln.GameMovement.GetHashCode() -> int
+static Kiln.GameInput.Movement.get -> Kiln.GameMovement?
+static Kiln.GameInput.TapOrHold(Kiln.GameTapOrHoldOptions! options) -> System.IDisposable!
+static Kiln.GameMovement.operator !=(Kiln.GameMovement left, Kiln.GameMovement right) -> bool
+static Kiln.GameMovement.operator ==(Kiln.GameMovement left, Kiln.GameMovement right) -> bool
+~override Kiln.GameMovement.Equals(object obj) -> bool
+~override Kiln.GameMovement.ToString() -> string
+Kiln.ClientActivity
+Kiln.ClientActivity.AreaLoaded.get -> bool?
+Kiln.ClientActivity.AreaLoaded.init -> void
+Kiln.ClientActivity.ClientActivity() -> void
+Kiln.ClientActivity.ClientActivity(Kiln.ClientActivityKind Kind, bool? AreaLoaded) -> void
+Kiln.ClientActivity.Deconstruct(out Kiln.ClientActivityKind Kind, out bool? AreaLoaded) -> void
+Kiln.ClientActivity.DisplayName.get -> string!
+Kiln.ClientActivity.Equals(Kiln.ClientActivity other) -> bool
+Kiln.ClientActivity.Kind.get -> Kiln.ClientActivityKind
+Kiln.ClientActivity.Kind.init -> void
+Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Dead = 7 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Loading = 2 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.MainMenu = 1 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Map = 6 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Menu = 5 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Playing = 3 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Typing = 4 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Unknown = 0 -> Kiln.ClientActivityKind
+override Kiln.ClientActivity.GetHashCode() -> int
+~override Kiln.ClientActivity.ToString() -> string
+~override Kiln.ClientActivity.Equals(object obj) -> bool
+static Kiln.Client.Activity.get -> Kiln.ClientActivity
+static Kiln.ClientActivity.operator !=(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool
+static Kiln.ClientActivity.operator ==(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool

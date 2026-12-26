@@ -80,6 +80,11 @@ enum: None, R4G4UnormPack8, R4G4B4A4UnormPack16, B4G4R4A4UnormPack16, R5G6B5Unor
 - `static Encode(ReadOnlySpan<byte> rgba, int width, int height, GamePixelFormat format) -> byte[]` — Encodes RGBA8 pixels (`width * height * 4` bytes) to `format`.
 - `static MipOffset(GamePixelFormat format, int width, int height, int mip) -> int` — Where level `mip` of a mip chain starts: the sum of `GameTexture.ByteSize` of the larger levels.
 
+## GameTreeContext `1.0.0` — Context for `Mod.OnGameTree`: runs once per process right after the game's base `SkillTreeResource` (including any changes from ShroudForge, EML, or other loaders) is...
+- `ModId { get; } -> string` — The mod's id.
+- `Open { get; } -> bool` — True while `Mod.OnGameTree` is running; false once it has returned.
+- `Side { get; } -> ModSide` — The side this process runs as (server or client).
+
 ## GameType — One of the game's reflected types (about 11,000 on the server, 12,600 in the game).
 - `Alignment { get; } -> int` — The type's alignment in bytes.
 - `AllFields { get; } -> IEnumerable<GameField>` — Every field, base classes first.
@@ -159,6 +164,10 @@ enum: None, Bool, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64, Enum, Bitmask8
 ## IResultEvent — An event with an `EventResult`; see `ResultEvent`.
 - `Result { get; set; } -> EventResult` — The decision so far; `EventResult.Default` until a handler sets one.
 
+## ItemIconAttribute `1.0.0` — Kiln's settings form shows this option of an enum config entry as a game item in an item slot (the game's icon, tinted by the item's rarity when Kiln knows it).
+- `ItemIconAttribute(string item)`
+- `Item { get; } -> string` — The item as given: a debug name or an id.
+
 ## ItemId — An item type: FNV-1a-32 of the item's 16 GUID bytes, as the game computes it (and the dashboard catalog uses).
 - `ItemId()`
 - `ItemId(uint Value)`
@@ -175,6 +184,10 @@ enum: None, Bool, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64, Enum, Bitmask8
 - `IsNone { get; } -> bool` — True when this refers to no item entity.
 - `Item { get; init; } -> ItemId` — The item's type.
 - `static readonly None -> ItemInstanceRef` — No item.
+
+## ItemPickerAttribute `1.0.0` — The entry holds one of the game's items, or a list of them, and Kiln's settings form picks it from the game's items instead of having the player type a name: the...
+- `ItemPickerAttribute(params string[] categories)`
+- `Categories { get; } -> IReadOnlyList<string>` — The item categories the picker offers, as given; empty: every item.
 
 ## KilnEvent — Base class of every event on Kiln's event bus (`Events`).
 
@@ -279,6 +292,16 @@ enum: None, Queued, Running, Completed, Faulted, Cancelled
 - `KilnUnavailableException(string capability, string? reason = null, Exception? innerException = null)` — A new exception for `capability`.
 - `Capability { get; } -> string` — The capability that is off.
 - `Reason { get; } -> string?` — Why it is off; null when unknown.
+
+## KnownModInfo `1.0.0` — One mod Kiln knows about across any loader (installed, switched on for this process, and version).
+- `Aliases { get; init; } -> IReadOnlyList<string>` — Alternate ids the mod is known by (for example a folder name or profile id differing from its manifest id).
+- `DisplayName { get; init; } -> string` — Display name of the mod; never null or empty (falls back to `KnownModInfo.Id`).
+- `Id { get; init; } -> string` — The mod's id as its loader or profile knows it.
+- `IsEnabled { get; init; } -> bool` — True when the mod is installed and switched on for this process (side and profile taken into account).
+- `IsInstalled { get; init; } -> bool` — True when the mod's files are present on disk.
+- `Loader { get; init; } -> ModLoader` — Which loader runs this mod.
+- `LoaderName { get; init; } -> string` — Canonical lowercase loader name (for example `"kiln"`, `"shroudforge"`, `"eml"`).
+- `Version { get; init; } -> string` — Reported version string, or empty when the mod declares none.
 
 ## `LibraryAnswer<T>` `0.2.64` — A provider can answer a request or refuse it.
 - `static Accept(T value) -> LibraryAnswer<T>` — Return a value for Kiln to validate against the reply contract.
@@ -401,3 +424,55 @@ enum: Unavailable, Success, Rejected, Pending, UnauthorizedOrigin, EffectViolati
 
 ## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
 enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale
+
+## LibraryVote `0.2.64` — Response of one decision listener.
+enum: Pass, Allow, Deny
+
+## LibraryWorld `0.2.64` — A world token belongs to one owner and one live role.
+- `Equals(LibraryWorld other) -> bool` — Compares the issuing owner, epoch, role and status.
+- `static operator !=(LibraryWorld left, LibraryWorld right) -> bool` — Whether the tokens differ in issuer, epoch, role or capture status.
+- `static operator ==(LibraryWorld left, LibraryWorld right) -> bool` — Compare token identity without checking whether either token is still usable.
+- `Role { get; } -> LibraryRole` — The world role for which the token was issued.
+- `Status { get; } -> LibraryStatus` — Result of capturing the token.
+
+## Lifecycle — Current lifecycle state, for mods that load late (hot reload) and missed the events.
+- `static IsServerRunning { get; } -> bool` — True while the world is live (`ServerPhase.Running`).
+- `static ModsLoaded { get; } -> bool` — True once `ModsLoadedEvent` fired (all mods found at start-up are loaded).
+- `static Phase { get; } -> ServerPhase` — Where the server is in its life now.
+- `static StartedAtStep { get; } -> ulong` — Server-world step at which `ServerStartedEvent` fired (0 before).
+
+## Logger — Writes to `kiln/logs/kiln.log`, tagged with the mod's id.
+- `Debug(string message) -> void` — Writes a `LogLevel.Debug` line.
+- `Error(Exception e, string message) -> void` — Writes an `LogLevel.Error` line: the message, then the exception (its type, message and stack).
+- `Error(string message) -> void` — Writes an `LogLevel.Error` line.
+- `Info(string message) -> void` — Writes an `LogLevel.Info` line.
+- `Warn(string message) -> void` — Writes a `LogLevel.Warn` line.
+- `Write(LogLevel level, string message) -> void` — Writes a line at `level`.
+
+## LogLevel — How severe a log line is: from `LogLevel.Error` (1, the most severe) to `LogLevel.Trace` (5, the finest detail).
+enum: Error, Warn, Info, Debug, Trace
+
+## LoopWait — A wait of the engine's event loop, about to happen (`Pacing.OnLoopWait`).
+- `LoopWait()`
+- `LoopWait(int Milliseconds, long LeftNanoseconds, LoopWaitKind Kind = LoopWaitKind.Handles)`
+- `Kind { get; init; } -> LoopWaitKind` — Which wait.
+- `LeftNanoseconds { get; init; } -> long` — The time left before the loop's deadline.
+- `Milliseconds { get; init; } -> int` — What the game will wait: the time left, truncated to whole milliseconds.
+
+## LoopWaitHandler — Runs on the thread that waits, just before the event loop waits.
+- `Invoke(in LoopWait wait) -> void`
+
+## LoopWaitKind — Which wait of the event loop.
+enum: Handles, Messages
+
+## Mod — Base class of a Kiln mod.
+- `Context { get; } -> ModContext` — The mod's view of Kiln.
+- `Log { get; } -> Logger` — Shortcut for `Context.Log`.
+- `virtual OnBoot(BootContext boot) -> void` `0.2.3` — The mod's boot phase (its kiln.mod.json says `"boot": true` or `"required"`): called once per process, on the boot...
+- `virtual OnGameTree(GameTreeContext context) -> void` `1.0.0` — Called once per process right after the game's base `SkillTreeResource` (including changes from ShroudForge, EML, or...
+- `virtual OnLoad() -> void` — Called once after the mod is loaded.
+- `virtual OnRegistry(RegistryContext context) -> void` `1.0.0` — Authors registry edits at the declared points (default: GameStart).
+- `virtual OnUnload() -> void` — Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).
+- `Text(string key, params object?[] args) -> string` — A text of the mod, in the game's language (`Game.Language`): `Text("shop.buy")`, `Text("shop.price", 12)` for `{0}`...
+- `TextIn(string language, string key, params object?[] args) -> string` — Like `Mod.Text` in another language (e.g. one a player chose in your own settings).
+- `WorldConfig<T>(string? name = null) -> WorldConfig<T>` — The mod's settings for the world that is open: `WorldConfig<MySettings>().Value.Difficulty`.

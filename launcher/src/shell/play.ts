@@ -15,8 +15,9 @@ function clearStop(id: string) {
   useStops.setState((m) => ({ notices: Object.fromEntries(Object.entries(m.notices).filter(([g]) => g !== id)), dismissed: s ? { ...m.dismissed, [id]: stopKey(s) } : m.dismissed }));
 }
 import * as api from "../api/commands";
-import type { GameInstall, LaunchMode, StartTimeline } from "../api/commands";
-import { acceptStatus, invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
+import { kilnOldIn } from "../crucible/KilnOld";
+import type { GameInstall, KilnError, LaunchMode, StartTimeline } from "../api/commands";
+import { acceptStatus, invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline, type RuntimeChange } from "../api/hooks";
 import { runTask, toast } from "../ui";
 import { bootSnapshotBeforeOnce, canceledWaiting, cookBeforePlay, cookingNotice } from "./cook";
 import { notifyLibraryChanged } from "./libraryChanged";
@@ -27,8 +28,10 @@ import { gameState, playState, runStarted, type GameStateView } from "./gameStat
 import { featureRead } from "./partialMode";
 import { notifyActivation, notifyActivationOf, notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
-import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
+import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
+import { displayStepLabel, isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
 import { t } from "../i18n";
+import { beforePlay as applyModUpdates } from "../modInstall";
 // the warning before Play
 import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
 import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning, onGameStopped } from "./gameActive";
@@ -247,7 +250,7 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
   const liveView = state.view.word === "safeIdle" && launchData && featureRead(launchState).error != null
     ? gameState(s, { ...launchData, boot: null }, false, now) : state.view;
   const view: GameStateView = stoppedStart ? { phase: running ? "running" : "stopped", label: t("shell.play.stoppedStart"), word: "stoppedStart", tone: "warn", pulse: false, detail: stoppedStart.reason } : exception ? state.view
-    : running_ ? { phase: "starting", label: t("shell.gameState.starting"), word: "starting", tone: "ember", pulse: true, detail: progress!.running != null ? progress!.steps[progress!.running].label : t("shell.play.waitingForKiln") }
+    : running_ ? { phase: "starting", label: t("shell.gameState.starting"), word: "starting", tone: "ember", pulse: true, detail: progress!.running != null ? displayStepLabel(progress!.steps[progress!.running]) : t("shell.play.waitingForKiln") }
     : quiet ? { phase: "running", label: t("shell.play.noWord"), word: "noWord", tone: "warn", pulse: true, detail: quietText(quiet), detailKiln: quietIsKiln(quiet) }
     : tl?.phase === "idle" && running && liveView.word !== "safeIdle" ? { phase: "running", label: t("shell.gameState.safeIdle"), word: "safeIdle", tone: "warn", pulse: true, detail: tl.why ?? t("shell.play.hookedNothing"), detailKiln: tl.why == null ? true : undefined }
     : tl?.phase === "failed" && running ? { phase: "running", label: t("shell.play.kilnStopped"), word: "kilnStopped", tone: "warn", pulse: true, detail: tl.why ?? t("shell.play.couldNotGoOn"), detailKiln: tl.why == null ? true : undefined }
@@ -398,14 +401,23 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
 /** (dev.29) After a switch back from a test build, the game's Kiln is the beta's and this launcher ships an older one
  *  (InstallState.switchBack): a start with Kiln (not vanilla) installs the launcher's own first, through the ordinary
  *  install (its receipt, its backup, its refusals: a running game, Steam updating, a folder that is not Kiln's). When it
- *  cannot, the start goes on with the Kiln the game has and says why. Resolves true when it installed. */
+ *  cannot, the start goes on with the Kiln the game has and says why. That Kiln may have to be downloaded first: it is
+ *  the game's runtime change while it runs, so the Deck shows it as well, with its Cancel, which starts the game with the
+ *  Kiln it has (a Cancel while it still waits for a cook of the game ends the start instead). An install that stopped halfway and could not put everything back (halfInstalled) leaves the game without a
+ *  whole Kiln: then the start ends, and the failure stays on Runtime; so it does when the next try is canceled or fails,
+ *  until one goes through. Resolves true when it installed. */
 export async function switchBackFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
   if (req.mode === "vanilla") return false;
   const back = await api.gameStatus(gameId).then((s) => s.runtime.switchBack ?? null).catch(() => null);
   if (!back) return false;
   if (!(await confirmRollbackVoxelSafety(gameId, back.to))) throw canceledStart();
+  const { put, clear, last } = useRuntimeChanges.getState();
+  const before = last[gameId]?.error; // what the game has now may be an earlier try's half
+  const change: RuntimeChange = { what: t("shell.runtimeChange.rollbackTo", { version: back.to }), version: back.to, taskId: null, state: "running", error: null, at: Date.now() };
+  put(gameId, change);
+  let half: KilnError | null = null;
   try {
-    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, back.to, {}, true), {
+    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, back.to, {}, true); put(gameId, { ...change, taskId }); return taskId; }, {
       done: t("shell.play.kilnInstalled", { version: back.to }), detail: () => t("shell.play.switchBackDetail", { from: back.from }), quiet: true,
     });
     notifyInstall(r);
@@ -413,9 +425,20 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
   } catch (e) {
     // a DLL Windows refused (an antivirus, inbox 92): its plain words before the raw error
     const err = api.toKilnError(e), blocked = blockedLine(err, undefined);
-    if (canceledWaiting(err)) throw canceledStart();
-    toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.switchBackFailed", { to: back.to, from: back.from }));
+    const title = t("shell.play.switchBackFailed", { to: back.to, from: back.from });
+    half = halfInstalled(err) ? err : before && halfInstalled(before) ? before : null;
+    if (half) {
+      toast.error(half, t("shell.play.halfInstalled"));
+      throw canceledStart();
+    }
+    if (canceledWaiting(err)) throw canceledStart(); // canceled while it waited for a cook: nothing was tried, the start ends
+    if (err.code === "canceled") toast.info(title); // the player's own Cancel: what it means for this start, not an error
+    else toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, title);
     return false;
+  } finally {
+    // how it ended is said in its notice, and the start goes on
+    if (half) put(gameId, { ...change, state: "failed", error: half });
+    else clear(gameId);
   }
 }
 
@@ -423,9 +446,11 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
  *  (ResolvePreview.runtimeParts: the admin part, Kiln.Admin, for Kilnwarden on a game client that hosts its world) go in
  *  first, through the ordinary install of the game's own Kiln version with InstallOptions.add (its receipt, backup and
  *  refusals; a hand copy of the part's own mod is backed up and replaced, a player's own mod in its folder refuses).
- *  The install reads only the runtime zip already in the launcher's data folder (no download, offline as well). The
- *  player sees it: a notice while it runs, one when it is done. When it cannot be done, the start stops and says why
- *  (a game started without the part would run the mods that need it half set up). Resolves true when it installed. */
+ *  The install reads the runtime zip in the launcher's data folder; it downloads one only when that zip is gone and this
+ *  launcher's own runtime is the game's version. The player sees it: a notice when it starts, one when it is done, and it is
+ *  the game's runtime change meanwhile, so a download has its progress and its Cancel on the Deck too. When it cannot be
+ *  done, the start stops and says why (a game started without the part would run the mods that need it half set up); after
+ *  the player's own Cancel it just stops. Resolves true when it installed. */
 export async function partsFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
   if (req.mode !== "profile" && req.mode !== "once") return false;
   const s = await api.gameStatus(gameId).catch(() => null);
@@ -437,21 +462,32 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
   if (!parts.length) return false;
   const names = parts.join(", ");
   const version = receipt.runtime.version;
-  const notice = toast.info(t("shell.play.partsAdding", { parts: names }), t("shell.play.partsAddedDetail"), { ms: 0 });
+  // a short notice: one that stays is a dialog on the Deck, over the progress and its Cancel
+  const notice = toast.info(t("shell.play.partsAdding", { parts: names }), t("shell.play.partsAddedDetail"));
+  const { put, clear, last } = useRuntimeChanges.getState();
+  // an earlier try that left the game half installed: this one, when it does not go through, leaves it so
+  const earlier = last[gameId];
+  const wasHalf = earlier?.state === "failed" && halfInstalled(earlier.error);
+  const change: RuntimeChange = { what: t("shell.play.partsAdding", { parts: names }), version, taskId: null, state: "running", error: null, at: Date.now() };
+  put(gameId, change);
+  let half: KilnError | null = null;
   try {
-    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, version, { add: parts }, true), {
+    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, version, { add: parts }, true); put(gameId, { ...change, taskId }); return taskId; }, {
       done: t("shell.play.partsAdded", { parts: names }), detail: () => t("shell.play.partsAddedDetail"), quiet: true,
     });
     notifyInstall(r);
     return true;
   } catch (e) {
-    const err = api.toKilnError(e), blocked = blockedLine(err, undefined);
-    if (canceledWaiting(err)) throw canceledStart();
-    toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.partsFailed", { parts: names }));
+    const got = api.toKilnError(e), err = wasHalf ? asHalfInstalled(got) : got, blocked = blockedLine(err, undefined);
+    if (halfInstalled(err)) half = err;
+    if (err.code !== "canceled") toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.partsFailed", { parts: names }));
     // the start ends here, said once (the canceled start is not toasted again)
     throw canceledStart();
   } finally {
     toast.dismiss(notice);
+    // the player's Cancel of a try over a half-installed game: what Runtime said of the earlier try stays
+    if (half) put(gameId, half.code === "canceled" && wasHalf ? earlier! : { ...change, state: "failed", error: half });
+    else clear(gameId);
   }
 }
 
@@ -460,13 +496,15 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
  *  (boot_snapshot_run: it cooks nothing); vanilla and without mods, nothing. Resolves whatever happened: neither step
  *  stops a start, except a Cancel while it waits for another cook of the game (it ends as a canceled start). */
 export async function beforeStart(gameId: string, req: api.LaunchRequest, qc?: QueryClient): Promise<void> {
-  if (req.mode === "profile") { await applyQueuedBeforePlay(gameId, qc); await cookBeforePlay(gameId, cookingNotice); }
+  // what waited for the game goes in before anything reads its mods: a modpack's update, then mod updates
+  if (req.mode === "profile") { await applyQueuedBeforePlay(gameId, qc); await applyModUpdates(gameId, qc); await cookBeforePlay(gameId, cookingNotice); }
   else if (req.mode === "once" && req.profileId) await bootSnapshotBeforeOnce(gameId, req.profileId);
 }
 
 /** (owner 12-06) A pack update pressed while the game ran waits for the game to close (kiln_manage pack::queue): the
  *  next Play applies it first (pack_apply_queued: the loaded profiles of this game), then cooks and starts. Nothing
- *  waits: no task. It never stops a start: a failed apply leaves the old version, which starts, and says so. */
+ *  waits: no task. It never stops a start: a failed apply leaves the old version, which starts, and says so (one that needs
+ *  a newer Kiln than this launcher brings by now names it, and waits no longer). */
 export async function applyQueuedBeforePlay(gameId: string, qc?: QueryClient): Promise<void> {
   let waiting: [api.ProfileId, api.PackQueued][] = [];
   try { waiting = await api.packQueued(); } catch { return; }
@@ -474,7 +512,10 @@ export async function applyQueuedBeforePlay(gameId: string, qc?: QueryClient): P
   try {
     const done = await runTask<api.PackUpdateOutcome[]>(() => api.packApplyQueued(gameId), { quiet: true });
     for (const o of done) for (const a of o.activated) void notifyActivation(a);
-  } catch (e) { toast.error(e, t("shell.play.queuedFailed")); }
+  } catch (e) {
+    const old = kilnOldIn(e);
+    toast.error(old ? { ...api.toKilnError(e), message: old } : e, t("shell.play.queuedFailed"));
+  }
   // the pack's banner, its line in Settings and the waiting note follow (crucible/state.ts refreshCrucible's keys)
   for (const k of [["pack_queued"], ["pack_instances"], ["crucible_updates"], ["crucible_update_plan"], ["pack_lacking"], qk.profiles]) void qc?.invalidateQueries({ queryKey: k });
 }

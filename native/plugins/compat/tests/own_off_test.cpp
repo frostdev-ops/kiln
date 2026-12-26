@@ -172,6 +172,13 @@ int main() {
         EXPECT(!oo::off_entry(client, "server-tool", {"server-tool"}).runs);
         EXPECT(oo::off_entry(kgreeneye::greeneye_own_loader(game, true, 2), "server-tool", {"server-tool"}).runs);
 
+        // API 3 came with Greeneye Loader 1.2.4: whether the copy that is there has it, Kiln does not know
+        write(gd / "api-three" / "mod.json", R"({"id":"api-three","api":3})");
+        write(gd / "api-three" / "api-three.dll", "MZ");
+        v = oo::off_entry(kgreeneye::greeneye_own_loader(game, false, 3), "api-three", {"api-three"});
+        show("greeneye: API 3", v);
+        EXPECT(v.found && !v.runs && has(v.reason, "Kiln cannot tell whether") && has(v.reason, "\"enabled\": false"));
+
         write(gd / "no-dll" / "mod.json", R"({"id":"no-dll"})");
         v = oo::off_entry(client, "no-dll", {"no-dll"});
         EXPECT(v.found && !v.runs && has(v.reason, "missing"));

@@ -119,6 +119,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime",
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Observe",
         "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked",

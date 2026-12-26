@@ -6,6 +6,7 @@
 // Portable on purpose: no Windows, no game memory, no Kiln API. kiln-vfx.dll runs it at boot (boot.cpp) and tools/vfxcook/native builds
 // the same code as kiln-vfxcook, so what the offline tests prove about the bytes holds for what the game is served.
 #pragma once
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -42,12 +43,18 @@ constexpr uint32_t kTypeMesh = 0x8e2c1e03u;     // keen::VfxMeshResource
 constexpr uint32_t kTypeTexture = 0x3002d39du;  // keen::RenderTextureResource
 constexpr uint32_t kTypeGpc = 0x647628d6u;      // keen::GpcResource
 constexpr uint32_t kTypeMaterial = 0xaee1894bu; // keen::RenderMaterialResource
+constexpr uint32_t kTypeDecal = 0x519eff77u;    // keen::RenderDecal
 
 // ---- limits ------------------------------------------------------------------------------------------------------------------
 constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest. More warns, up to kEntrySlots
 constexpr uint32_t kEntrySlots = 64;        // the game starts an effect with two fixed lists of 64 and ends the game past them (docs/re/vfx.md 12)
 constexpr uint32_t kMaxAlive = 798914;      // one entry's maxCount: more never fits kParticleMemory (72 B of state and 12 B of lists each)
 constexpr uint64_t kParticleMemory = 0x4000000;  // the particle memory every effect in the world shares, at most (docs/re/vfx.md 12)
+// DecalSurfaces: the game's DecalMaterialData.decalLayerMask bits (Terrain 1, Buildings 2, Roofs 4, Props 8, Characters 16,
+// BuildingDecorations 32, ScatterDecorations 64; 128 is VFX models, which no name here has).
+constexpr uint32_t kDecalSurfacesAll = 127, kDecalSurfaceTerrain = 1, kDecalSurfaceCharacters = 16, kDecalSurfacesDefault = kDecalSurfacesAll & ~kDecalSurfaceCharacters;
+constexpr float kDecalRoughness = 0.7f;     // what the game's lighting takes without a roughness map (metallic: 0)
+constexpr float kDecalMaxSlope = 66.0f;     // normalFade 0.8, the game's own
 constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4 (hard format ceiling)
 constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322 warning threshold for particle textures (hard format ceiling is kMaxTextureFormatSide)
 constexpr uint32_t kMinTextureSide = 4;     // a BC7 block
@@ -63,15 +70,22 @@ constexpr ContentHash kGameSpriteModules[] = {
     {25472, 2458470088u, 2128813632u, 3226514388u},  // client 26430625 (svn 1287369)
 };
 
-// ---- budget (docs/re/vfx.md 4.3; capacities are immediates in VfxSystemCreate 0x198590) ------------------------------------------
-// Overflow of any of these is fatal in the game ("too many vfx resources", "too many vfx meshes", "out of vfx mesh memory", ...), so a
-// mod that would overflow gets nothing registered.
+// ---- budget (docs/re/vfx.md 4.3, 5.1; capacities are immediates in VfxSystemCreate 0x198590 and RenderInit 0x103678) --------------
+// Overflow of VFX, meshes, mesh memory, sounds, curves, decals or streamed textures is fatal in the game ("too many vfx resources",
+// "too many streamed textures", ...), so a mod that would overflow those gets nothing registered. Overflowing Pbr materials (4,096) or
+// Grid transparent materials (128) is not fatal (docs/re/vfx.md 5.1: MaterialAcquire 0xcf540 / MaterialUpdate 0xd1490 put excess
+// materials into state 4 so their models do not draw; nothing aborts), so those warn and admit the mod.
 struct GameCounts {
     // vfx, meshes and mesh_bytes: client 27410447 (svn 1326332). The counts are the fallback for a game whose directory can't be read.
     uint32_t vfx = 1611, meshes = 655, curves = 8, sounds = 6;
     uint64_t mesh_bytes = 17789548;  // the sum of every VfxMeshResource blob, all loaded at init. Not in the directory's tables: measured per build
-    uint32_t materials = 3403;            // RenderMaterialResources on the Pbr effect: the directory's count less kOtherEffectMaterials
-    uint32_t streamed_textures = 13930;   // svn 1287369: distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
+    // Client 27410447 / kfc 1326332 (tools/vfxcook/tests/test_material.py WithTheGame counts both; svn 1287369 had 3,403 and 13,930).
+    uint32_t materials = 3471;            // RenderMaterialResources on the Pbr effect: the directory's 3,526 less kOtherEffectMaterials
+    uint32_t streamed_textures = 14169;   // distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
+    // RenderMaterialResources on the Grid effect in the archive: none (client 27410447 / kfc 1326332). The game makes Grid records by code at run time
+    // (the building grid) from the same pool, so what is left of it while a world runs is not known here (Budget::grid_room_known).
+    uint32_t grid_materials = 0;
+    uint32_t decals = 52;                 // RenderDecal resources (client 27410447 / kfc 1326332)
 };
 struct Capacity {
     uint32_t vfx = 2048, meshes = 1024, curves = 16, sounds = 16;
@@ -79,8 +93,10 @@ struct Capacity {
     uint64_t mesh_margin = 16384;  // kept free: the allocator's own needs were not read
     uint32_t materials = 4096;            // Pbr materials alive at once (render system create, 0x103695). Over it a model silently doesn't draw
     uint32_t streamed_textures = 16383;   // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0)
+    uint32_t grid_materials = 128;        // the Grid effect's pool (renderer init, client 27410447 0x104dd8). Over it a model with one doesn't draw (state 4)
+    uint32_t decals = 2048;               // the decal material table (app init parameters): every RenderDecal loaded takes one
 };
-constexpr uint32_t kOtherEffectMaterials = 55;  // svn 1287369: TerraformingCursor 48, SkyTexture 7
+constexpr uint32_t kOtherEffectMaterials = 55;  // TerraformingCursor 48, SkyTexture 7 (svn 1287369 and kfc 1326332)
 struct BudgetNeed {
     uint32_t vfx = 0;
     std::set<Guid> meshes;
@@ -88,19 +104,24 @@ struct BudgetNeed {
     std::set<std::string> sounds;
     std::set<Guid> curves;
     uint32_t materials = 0;
+    uint32_t grid_materials = 0;              // transparent materials (effect Grid): their own pool, no textures
+    uint32_t decals = 0;                      // RenderDecal resources: the decal material table
     std::set<std::string> streamed_textures;  // by content hash: the game shares a texture between materials the same way
 };
 class Budget {
 public:
     explicit Budget(const GameCounts& game = {}, const Capacity& cap = {}) : game_(game), cap_(cap) {}
-    // Adds `need` if every fatal pool fits, else adds nothing and says what is over. Meshes, sounds and curves already counted cost
-    // nothing more. `materials` overflow is not fatal in the game (extra models silently don't draw), so it warns in `warn` and still adds.
-    bool try_add(const BudgetNeed& need, std::string* why, std::string* warn = nullptr);
+    // Adds `need` if every fatal pool fits, else adds nothing and says what is over. Overflowing Pbr or Grid material tables warns (not fatal in game, docs/re/vfx.md 5.1) and still admits `need`.
+    bool try_add(const BudgetNeed& need, std::string* why, std::vector<std::string>* warnings = nullptr);
     uint32_t room_vfx() const { return left(cap_.vfx, game_.vfx + vfx_); }
     uint32_t room_meshes() const { return left(cap_.meshes, game_.meshes + static_cast<uint32_t>(meshes_.size())); }
     uint32_t room_sounds() const { return left(cap_.sounds, game_.sounds + static_cast<uint32_t>(sounds_.size())); }
     uint32_t room_curves() const { return left(cap_.curves, game_.curves + static_cast<uint32_t>(curves_.size())); }
     uint32_t room_materials() const { return left(cap_.materials, game_.materials + materials_); }
+    // An upper bound: the game's own run-time Grid records (the building grid) share the pool, and how many it holds at once was not measured.
+    uint32_t room_grid_materials() const { return left(cap_.grid_materials, game_.grid_materials + grid_materials_); }
+    uint32_t room_decals() const { return left(cap_.decals, game_.decals + decals_); }
+    static constexpr bool grid_room_known = false;
     uint32_t room_streamed_textures() const { return left(cap_.streamed_textures, game_.streamed_textures + static_cast<uint32_t>(streamed_.size())); }
     uint64_t room_mesh_bytes() const;
     uint32_t used_vfx() const { return vfx_; }
@@ -108,6 +129,8 @@ public:
     uint32_t used_sounds() const { return static_cast<uint32_t>(sounds_.size()); }
     uint32_t used_curves() const { return static_cast<uint32_t>(curves_.size()); }
     uint32_t used_materials() const { return materials_; }
+    uint32_t used_grid_materials() const { return grid_materials_; }
+    uint32_t used_decals() const { return decals_; }
     uint32_t used_streamed_textures() const { return static_cast<uint32_t>(streamed_.size()); }
     uint64_t used_mesh_bytes() const { return mesh_bytes_; }
     const GameCounts& game() const { return game_; }
@@ -117,7 +140,7 @@ private:
     static uint32_t left(uint32_t cap, uint32_t used) { return cap > used ? cap - used : 0; }
     GameCounts game_;
     Capacity cap_;
-    uint32_t vfx_ = 0, materials_ = 0;
+    uint32_t vfx_ = 0, materials_ = 0, grid_materials_ = 0, decals_ = 0;
     uint64_t mesh_bytes_ = 0;
     std::set<Guid> meshes_, curves_;
     std::set<std::string> sounds_, streamed_;
@@ -125,8 +148,10 @@ private:
 
 // ---- the starter modules: shaders/build/*.spv, embedded as they are ---------------------------------------------------------------
 // Model (since 33.x): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
-enum class Module { Emitter, Sprite, Light, Model };
-constexpr int kModuleCount = 4;
+// Decal (since 1.0): a DecalBlock appends one ground decal to the game's decal list (shaders/kiln_decal.hlsl).
+// DecalGrass (since 1.0): the same for a decal with flattenGrass above 0: it also appends to the list the game's grass pass reads.
+enum class Module { Emitter, Sprite, Light, Model, Decal, DecalGrass };
+constexpr int kModuleCount = 6;
 struct ModuleInfo {
     const char* name;
     const uint8_t* data;
@@ -134,9 +159,9 @@ struct ModuleInfo {
     ContentHash hash;
 };
 const ModuleInfo& starter_module(Module m);
-// What the game's pipeline creation expects, and a bad module would be fatal there: SPIR-V <= 1.5, entry cs_main, LocalSize 32 1 1,
-// capabilities the game's own modules use. "" = fine, else why not.
-std::string check_module(const uint8_t* data, size_t size);
+// SPIR-V <= 1.5, game capabilities and one entry with the execution mode for its consumer.
+enum class ModuleTarget { Particle, SurfaceProbe, GridFragment };
+std::string check_module(const uint8_t* data, size_t size, ModuleTarget target = ModuleTarget::Particle);
 
 // ---- a mod's own particle hooks (ShaderBlock, level D; cook/shader.cpp, cook/spvlink.cpp, docs/kiln/modding/shaders.md) -------------
 // A mod ships a *hook module*: SPIR-V of its hook functions only (kiln_hooks.hlsl + kiln_hooks_main.hlsl), never a whole particle module.
@@ -225,6 +250,11 @@ struct ModuleSet {
     std::set<uint32_t> slots;             // every slot's binding in the committed modules
     Bytes code[kModuleCount];             // the starter modules with the moves (empty without moves), by Module
     ContentHash hash[kModuleCount];
+    // The slots only the decal modules use (bindings 35 and 36) are judged alone: non-empty = why this layout can't take them. Decals
+    // are then off and every other module is built as always.
+    std::string decals_off;
+    // The same for the slots of the grass list alone (bindings 11 and 12, kiln_decal_grass): decals then draw and flatten no grass.
+    std::string grass_off;
     ModuleInfo starter(Module m) const;   // the module to serve: the committed one, or its moved copy
     // A mod's hooks linked into Kiln's sprite (link_hook_module): the same moves. false + why: a set-1 binding that is no slot.
     bool apply(Bytes* linked, std::string* why) const;
@@ -243,6 +273,10 @@ struct BindingCheck {
     const BindingLayout* layout = nullptr;  // the list's layout, when bindings.json lists its hash
     bool ok = false;                        // the served modules are valid on this list
     std::string why;                        // one line when not ok
+    bool decals_ok = false;                 // the decal modules' own slots match too. false while ok: only decals are off
+    std::string decals_why;                 // one line when the decal slots don't match
+    bool grass_ok = false;                  // and the grass list's. false while decals_ok: only flattening grass is off
+    std::string grass_why;
 };
 BindingCheck check_bindings(const BindingLayouts& all, uint32_t built_for, const uint8_t* gpc, size_t len);
 BindingCheck check_binding_lists(const BindingLayouts& all, uint32_t built_for, const std::map<uint32_t, std::vector<GpcBinding>>& lists);
@@ -268,6 +302,7 @@ struct ParticleDef {
     uint32_t burst = 0;
     float rate = 0, duration = 0, delay = 0;
     bool has_duration = false, loop = false;
+    bool speed_time = false; // "time": "speed": the emitter's clock runs at the play's speed (KE_FLAG_SPEED_TIME)
     uint32_t max_count = 0;  // 0: derived
     Rangef life{1, 1}, speed{1, 1}, spin, roll;  // spin and roll in radians
     uint32_t spread = 0;     // KS_SPREAD_*
@@ -316,12 +351,27 @@ struct LightDef {
     float color[3] = {1, 1, 1};
     float offset[3] = {0, 0, 0};
 };
+// A DecalBlock: the mod's own image flat on the ground (shaders/kiln_decal.hlsl, the game's decal list).
+struct DecalDef {
+    std::string texture, normal;  // PNGs in the mod's folder; no normal: a flat one
+    float color[3] = {1, 1, 1};   // linear tint
+    float alpha = 1;
+    float size = 1, length = 0, depth = 0;  // metres: width, length (0: size), reach above and below (0: max(0.25, half the longer side))
+    float lifetime = 0, fade_in = 0, fade_out = 0;
+    Rangef rotation{0, 0};        // degrees about the surface normal
+    float offset[3] = {0, 0, 0};
+    float roughness = kDecalRoughness, metallic = 0;
+    float max_slope = kDecalMaxSlope;  // degrees from flat, 5..180
+    uint32_t surfaces = kDecalSurfacesDefault;
+    float flatten_grass = 1.0f;   // 0..1: how far scattered grass under the painted part of the image goes down; 0: left alone (the default when surfaces leave out terrain)
+};
 struct VfxDef {
     std::string name;     // the block's name
     std::string id_name;  // what its id follows from: the oldest name ("was"), else the name
     std::string where;    // "blocks/x.json: vfx.name", for messages
     std::vector<ParticleDef> particles;
     std::optional<LightDef> light;
+    std::vector<DecalDef> decals;
     std::string sound;    // counted in the budget; not written yet (needs kiln_sound, docs/re/vfx.md 3.6)
     float cull_min = 50, cull_max = 75;
     bool game_sprite = false;  // a diagnostic: draw with one of the game's own sprite modules (see kGameSpriteModules)
@@ -359,11 +409,31 @@ constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps 
 constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185060183u;  // content.category and mipTailContent.category on all 13,207 images
 constexpr uint32_t kMaxFeedbackImages = 8;    // more is fatal in the loader: "SmallDynamicArray is out of elements"
 constexpr uint32_t kMaxMipRanges = 16;        // more is fatal in the texture system
-constexpr uint32_t kMaxMaterialTextureSide = 4096;  // warning threshold for material & surface textures
+constexpr uint32_t kMaxMaterialTextureSide = 4096;      // tested side; larger power-of-two textures warn up to kMaxTextureFormatSide
 // Format ceiling for PNG decode / streamed textures: stb_image RGBA8 uses signed 32-bit int byte counts (16384^2 * 4 = 1 GiB <= INT_MAX),
 // 15 mip levels fit kMaxMipRanges (16), dimensions fit uint16_t, and Vulkan guarantees maxImageDimension2D <= 16384.
 constexpr uint32_t kMaxTextureFormatSide = 16384;
+constexpr uint32_t kMaxMaterialTextureHardSide = kMaxTextureFormatSide;
 constexpr float kDefaultReflectance = 0.5028854608535767f;  // 3,070 of the game's 3,403
+
+// ---- transparent surfaces (docs/re/shaders.md 2) --------------------------------------------------------------------------------------
+// A material of kind "transparent" is a keen::GridRfxRenderMaterial on effect Grid with no flags: the one pair the game's model draws send to a
+// transparent pass (GridRfx_Transparent_GpuCulling2_Instanced; no other pass takes effect Grid). Its models' meshes are P/8/none (tools/modelcook).
+// The mod's surface shader runs in that pass once kiln.ui has qualified it (capability vfx.surface_transparent); until then, and whenever it cannot,
+// the pass draws the game's own grid pattern from the same record in the material's colour.
+constexpr uint8_t kEffectGrid = 6;                // keen::RenderEffectId::Grid
+constexpr uint32_t kGridSignature = 0x81ea927au;  // the layout hash of keen::GridRfxRenderMaterial
+constexpr uint32_t kGridBlockSize = 40;           // {float axisSize, float lineSize, float4 color0, float4 color1}
+constexpr uint32_t kGridAxisSize = 0, kGridLineSize = 4, kGridColor0 = 8, kGridColor1 = 0x18;
+constexpr uint32_t kGridWords = kGridBlockSize / 4;
+// Kiln's own choice, not a game value: the stock pattern a record draws when no surface shader runs (thin axis lines, 10 % lines every metre and every
+// five), before the tag goes into their low mantissa bits.
+constexpr float kGridFallbackAxis = 0.5f, kGridFallbackLine = 0.9f, kGridFallbackAlpha = 0.5f;
+// Bits of a record's axisSize and lineSize mantissas that carry its tag (kGridTagBits each): 2^(2 x kGridTagBits) - 1 transparent materials per start.
+// Changing either moves those two floats by at most 2^-15 of their value.
+constexpr uint32_t kGridTagBits = 8;
+constexpr uint32_t kGridMaxTag = (1u << (2 * kGridTagBits)) - 1;
+constexpr uint32_t kSurfaceMaxConstants = 16;  // shaderConstants: the hook ABI's constant block (4 float4), a format limit
 
 // keen::PixelFormat
 constexpr uint8_t kFormatBc1Unorm = 131, kFormatBc1Srgb = 132, kFormatBc4Unorm = 139, kFormatBc5Unorm = 141, kFormatBc7Unorm = 145, kFormatBc7Srgb = 146;
@@ -408,6 +478,21 @@ struct RenderMaterial {
 Bytes write_material(const RenderMaterial& m);
 bool read_material(const uint8_t* p, size_t n, RenderMaterial* out, std::string* why);
 
+// ---- ground decals: keen::RenderDecal, one keen::RenderDataBlock -------------------------------------------------------------
+// Every value below is what all 52 of the game's own decal records hold (client 27410447 / kfc 1326332).
+constexpr uint32_t kDecalSignature = 0xfd52f8efu;       // typeSignatureHash
+constexpr uint32_t kDecalBlockSize = 40;                // data: texture slots and the feedback slot (0: the loader fills them), mask, scatter
+constexpr uint32_t kDecalAlbedoMap = 0x00, kDecalNormalMap = 0x04, kDecalRoughnessMap = 0x08, kDecalMetallicMap = 0x0c, kDecalScatterMap = 0x18,
+                   kDecalFeedback = 0x1c, kDecalLayerMask = 0x20,
+                   kDecalScatterScale = 0x24;          // scatterScaleFactor: 0 on every record without a scatter map
+// The scatter map (flattenGrass): BC4, each side the image's or this, whichever is smaller, as the game's mostly are. 0 where the image
+// is painted: the game multiplies the grass's size by it at full strength (docs/re/vfx.md 3.9).
+constexpr uint32_t kDecalScatterSide = 64;
+constexpr uint32_t kDecalTextureCategory = 5;           // keen::TextureStreamingCategory::Decal (a u16 and padding)
+constexpr uint32_t kCategoryDecalChain = 2953869646u;   // content.category of every decal texture (its mip tail: kCategoryMipTail)
+// `images` in patch order; their data_offset is the slot each texture's handle goes to.
+Bytes write_render_decal(const std::vector<MaterialImage>& images, uint32_t layer_mask, const std::string& debug_name);
+
 // RGBA8, top row first
 struct RawImage {
     uint32_t w = 0, h = 0;
@@ -449,9 +534,12 @@ struct MaterialDef {
     float dissolve_color[3] = {1, 1, 1};
     float dissolve_width = 0.05f, dissolve_tiling = 0.5f, dissolve_fade = 0.3f;
     float uv_scale[2] = {1, 1};
-    std::string shader;                     // a ShaderBlock's name, for when surface shaders exist. Today: refused by name
+    std::string shader;                     // kind "transparent": the mod-relative path of its compiled surface hook (.spv). Any other kind: refused
+    std::vector<float> shader_constants;    // kind "transparent": finite numbers its hook reads, in order (kSurfaceMaxConstants at most)
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
+// The material is a transparent surface (effect Grid, a hook of its own) rather than one on the game's Pbr shaders.
+inline bool is_surface(const MaterialDef& d) { return d.kind == "transparent"; }
 // "6f…-…" (.NET Guid text) -> the game's byte order. false: not a GUID.
 bool parse_guid(const std::string& text, Guid* out);
 // The game's soft round glow (keen::RenderTextureResource, 2048x2048 BC7 sRGB, white all over, its alpha fading to nothing at
@@ -466,6 +554,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
 void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block);
 // What the game draws a material with, by the flags: names in renderer/renderer.gpc. For reports and tests.
 std::vector<std::string> material_pipelines(uint8_t render);
+std::vector<std::string> material_pipelines(uint8_t render, uint8_t effect);
 
 // A full mip chain in one block format, largest level first, with its streaming layout.
 struct EncodedChain {
@@ -542,6 +631,67 @@ struct BuiltMaterial {
     uint32_t block_flags = 0;
 };
 bool build_material(const MaterialDef& d, const std::string& mod, const std::vector<MaterialMap>& maps, BuiltMaterial* out, std::string* why);
+// A decal's maps (slot = kDecal*Map): the image premultiplied by its alpha in linear light, the normal map (a flat one without), and
+// constant roughness and metallic maps only where they differ from what the game takes without. false: as material_maps.
+bool decal_maps(const DecalDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why);
+struct BuiltDecal {
+    Guid guid;
+    Bytes resource;
+};
+// The RenderDecal of block.decals[index]. Its id follows from the block's oldest name and that index.
+BuiltDecal build_decal(const VfxDef& block, size_t index, const std::string& mod, const std::vector<MaterialMap>& maps);
+// A transparent surface's record: kGridBlockSize bytes, the stock pattern's sizes with `tag` (1..kGridMaxTag) in their low mantissa bits and the material's
+// tint as two premultiplied colours. Finite and positive in every word whatever the tint, so the stock pattern can draw it.
+Bytes grid_block(const MaterialDef& d, uint32_t tag);
+// The tag grid_block wrote into a record, or 0 when the record is not one of Kiln's (sizes other than the fallback's, or a word that is not finite).
+uint32_t grid_tag(const uint8_t* block, size_t n);
+// A transparent surface's RenderMaterialResource: effect Grid, no flags, keen::GridRfxRenderMaterial data, no textures.
+bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why);
+
+// ---- a transparent material's own hook (cook/spvlink.cpp "transparent surfaces", shaders/kiln_surface*.hlsl, docs/kiln/modding/materials.md)
+// A mod ships a *surface hook module*: SPIR-V of one function, kiln_surface_hook (kiln_surface.hlsl + kiln_surface_main.hlsl), stamped
+// "kiln-vfx-surface-<KILN_SURFACE_ABI>" by kiln-vfxcook surface build. The cook verifies it as it does a particle hook module and links
+// every material's hook into Kiln's own surface module (linkable_surface()): one switch over the start's tags, each case holding its
+// material's whole Grid record, tint and constants. That module's kiln_surface_dispatch is what goes into the game's Grid shader.
+constexpr size_t kMaxSurfaceModuleBytes = 16u << 20;  // the linked surface module: the driver compiles all of it when the game creates the Grid pass
+constexpr uint32_t kMaxSurfaceIdBound = 0x3fffff;     // SPIR-V's universal limit on the id bound (spec 2.17), which every consumer takes
+struct SurfaceCase {
+    uint32_t tag = 0;                            // grid_block's tag, 1..kGridMaxTag, one per case
+    uint32_t record[kGridWords] = {};            // the Grid record as the cook wrote it: the shader draws only for exactly these words
+    float tint[3] = {1, 1, 1};                   // linear
+    float constants[kSurfaceMaxConstants] = {};  // shaderConstants, 0 past the list
+    Bytes hook;                                  // the stamped surface hook module
+    std::string owner;                           // "<mod>: material <name>", for messages
+};
+struct SurfaceLinkInfo {
+    uint32_t cases = 0, hooks = 0;  // materials, and the distinct hook modules among them (each linked once)
+    std::vector<HookLinkInfo> per_hook;
+    size_t linked_size = 0;
+};
+// "kiln-vfx-surface-<KILN_SURFACE_ABI>": the OpSourceExtension kiln-vfxcook surface build writes into a surface hook module.
+std::string surface_abi_marker();
+// shaders/build/surface/kiln_surface_linkable.spv: Kiln's surface module with its link point and the two functions the cook writes.
+const ModuleInfo& linkable_surface();
+// Verifies an untrusted surface hook module and links it alone (one case, tag 1). "" = fine, and *linked holds that module.
+std::string check_surface_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+// Kiln's surface module with every case: "" = fine (*linked is empty for no cases); else why not, naming the case's owner.
+std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
+// Writes this surface ABI's stamp into a hook module (replacing any Kiln stamp).
+bool stamp_surface_module(Bytes* spv, std::string* why);
+
+// The game's Grid fragment shader with kiln_surface_dispatch grafted in (kiln.ui asks for it through kiln.internal.vfx.surface when the game
+// creates that shader; docs/re/shaders.md 3). grafted: *out holds the shader, which draws a Kiln record's hook colour and every other record
+// exactly as before. not_grid: fs is another shader (why says what didn't match). refused: it is the Grid shader's interface, but its code or
+// the surface module is not what the graft knows; the game's shader stays as it is.
+enum class GridGraft : uint8_t { grafted, not_grid, refused };
+struct GridGraftInfo {
+    GridGraft verdict = GridGraft::not_grid;
+    std::string why;
+    uint32_t functions = 0;  // taken from the surface module: kiln_surface_dispatch and what it calls
+    uint32_t privates = 0;   // its private variables (loop counters), added to the entry point's interface
+    uint32_t bound = 0;      // the result's id bound
+};
+GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* surface, size_t surface_size, std::vector<uint32_t>* out);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
@@ -574,7 +724,7 @@ bool build_texture(const Bytes& png, const std::string& mod, const std::string& 
 // The size of the picture decode_png would make, from the file's header. false: not a PNG.
 bool png_size(const Bytes& png, uint32_t* w, uint32_t* h);
 // A PNG's pixels. Power of two, kMinTextureSide..max_side, or it says why not.
-bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why);
+bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why, uint32_t warn_side = 0, std::string* warning = nullptr);
 // A resized copy, for maps of one material that differ in size. Bilinear.
 RawImage resize_image(const RawImage& s, uint32_t w, uint32_t h);
 constexpr uint32_t kSolidTextureSide = 16;  // the game's constant maps are this size
@@ -582,6 +732,8 @@ RawImage solid_image(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 uint8_t linear_to_srgb_byte(float linear);
 // Multiplies colour in linear light, as a shader multiplying a texture would; alpha stays.
 void multiply_srgb(RawImage* image, const float linear[3]);
+// Colour times alpha in linear light, stored as sRGB again; alpha stays.
+void premultiply_srgb(RawImage* image);
 // A full chain in a format above: mips averaged (colour in linear light when srgb), encoded on every core up to 8. Cached by the pixels.
 EncodedChain encode_chain(const RawImage& image, uint8_t format, const TextureCache& cache);
 
@@ -597,17 +749,28 @@ bool builtin_mesh(const std::string& name, BuiltMesh* out);
 // 28*V + 2*I padded to a multiple of 28. Exposed for lint and tests.
 Bytes pad_mesh_blob(Bytes blob);
 
+// How long a one-shot runs. What an emitter with "time": "speed" takes to spawn everything depends on the play's speed; its last particles
+// then live as long as ever.
+struct PlayLength {
+    float fixed = 0;                    // seconds, whatever the speed
+    float emission = 0, after = 0;      // of the emitters on the play's clock: the longest delay and duration at speed 1, and the longest rest
+    // Seconds at that speed. Below 1/KX_MAX_FACTOR (0 too, where such an emitter stands still) it counts as that: an effect that nobody stops has an end.
+    float at(float speed) const;
+};
+
 // The bytes of one VfxResource, with `mesh_of` and `tex_of` giving the GUIDs of what a particle names.
 struct BuiltVfx {
     Guid guid;
     Bytes resource;
     uint32_t entries = 0, emitters = 0, kill_time = 0, max_count_total = 0;
     float stop_after = -1;   // seconds until Kiln should stop a one-shot play. < 0: it runs until stopped
+    PlayLength length;       // the same, for a play at any speed
     bool loops = false;
 };
-// `modules`: the module set its particles name (null: the committed modules).
+// `modules`: the module set its particles name (null: the committed modules). `decal_guids`: the RenderDecal of each of def.decals.
 bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Guid(const ParticleDef&)>& mesh_of,
-               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules = nullptr);
+               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules = nullptr,
+               const std::vector<Guid>& decal_guids = {});
 
 // ---- a whole set of mods ---------------------------------------------------------------------------------------------------------
 struct ModInput {
@@ -624,7 +787,10 @@ struct BuiltBlock {
     std::string mod, name;
     Guid guid;
     uint32_t entries = 0, emitters = 0, kill_time = 0;
+    uint32_t decals = 0;  // ground decals it draws (0 when they are off)
+    bool flattens = false;  // one of them flattens grass: it draws with kiln_decal_grass
     float stop_after = -1;
+    PlayLength length;
     bool loops = false;
     uint64_t definition = 0;  // a hash of the block's JSON: a same definition need not be rebuilt
 };
@@ -634,8 +800,15 @@ struct BuiltMaterialBlock {
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
     uint32_t textures = 0;
-    uint64_t definition = 0;
+    uint64_t definition = 0;  // hash of the parsed surface fields for Grid, the block JSON for Pbr
     bool replaces = false;  // built under a game material's GUID, served as an override
+    uint8_t effect = kEffectPbr;  // kEffectGrid: a transparent surface
+    uint32_t tag = 0;             // a transparent surface's tag in this start (grid_block), 1..kGridMaxTag; 0 for any other
+    std::string shader;           // a transparent surface's hook, as the block names it
+    std::vector<float> constants; // and the numbers it reads
+    std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
+    bool hook = false;            // a transparent surface whose hook is linked into CookResult.surface_module (else it draws the stock grid in its tint)
+    ContentHash hook_hash{};      // with hook: the hash of the hook module's bytes (a definition from code compares it with the boot build's)
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the
@@ -728,6 +901,17 @@ struct CookOptions {
     std::function<bool(const ContentHash&)> game_has_blob;  // empty: unknown, so what needs a game blob is refused
     std::function<bool(const Guid&)> game_has_material;  // boot: authoritative game keys, not the assets override map; empty: offline/unknown
     bool skip_vfx = false, skip_materials = false;          // what the fingerprint turned off
+    std::string skip_surfaces;                              // non-empty: why transparent materials are off this start (the fingerprint's surface layouts)
+    // Non-empty: why ground decals are off this start (kiln/config/vfx.json "decals": false, the fingerprint's decal layouts, or the
+    // decal list's binding slots). Effects are built without their decals; an effect that is only decals is not built.
+    std::string skip_decals;
+    // Non-empty: why decals flatten no grass this start: they are built as with flattenGrass 0. The module set's grass_off (and a
+    // grass module that fails its check) does the same.
+    std::string skip_grass;
+    // A transparent surface's tag: one the boot build gave the same mod's block of the same definition (a definition from code then reports what is
+    // served), else the next from first_surface_tag. Empty: every tag is new. Tags are this start's: a record's tag says which hook draws it.
+    std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_surface_tag;
+    uint32_t first_surface_tag = 1;
     bool skip_shaders = false;                              // kiln/config/vfx.json "shaders": false: mods' own modules fall back to Kiln's sprite
     // The modules for the game's binding layout (boot: the running build's, ModuleSet). Null: the committed modules. Not owned.
     const ModuleSet* modules = nullptr;
@@ -777,13 +961,18 @@ struct CookResult {
     std::map<std::string, std::vector<std::string>> mod_errors;  // mod id -> its errors and refusals (a boot generation's required mods)
     uint32_t mods_with_vfx = 0;
     uint32_t mod_modules = 0;                // mods' own particle modules served
-    uint32_t used_vfx = 0, used_meshes = 0, used_sounds = 0, used_curves = 0, used_materials = 0, used_streamed_textures = 0;
+    uint32_t used_vfx = 0, used_meshes = 0, used_sounds = 0, used_curves = 0, used_materials = 0, used_streamed_textures = 0, used_grid_materials = 0;
+    uint32_t used_decals = 0;
     uint32_t materials_built = 0, materials_reused = 0;  // built from their textures; taken from a MaterialRecord
     uint32_t materials_carried = 0;                      // maps from the texture cache by a carried MaterialRecord
     uint32_t textures_built = 0, textures_reused = 0;    // particle textures built (encoded or read from the cache); taken from a FileRecord
     uint32_t shaders_linked = 0, shaders_reused = 0;     // the same for mods' particle shaders, verified and linked
     std::vector<std::string> carry_notes;                // why a material with a carried record was built in full
     uint64_t used_mesh_bytes = 0;
+    // Kiln's surface module with every transparent material whose hook passed (link_surface_module); empty: none. Not served as a blob: the
+    // game's Grid shader is to take its dispatch.
+    Bytes surface_module;
+    SurfaceLinkInfo surface;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
     std::vector<kvx::texpool::Texture> effect_textures;
     // Every VFX served for mods, with what it takes in the game's effect data store: the store is made that much bigger (data_store.h).
@@ -807,6 +996,12 @@ struct LayoutExpect {
 const std::vector<LayoutExpect>& expected_layouts();
 // The same for what materials are written against. A change here turns off new materials, and particles stay on.
 const std::vector<LayoutExpect>& material_layouts();
+// The same for transparent surfaces: the Grid record, the model, mesh and draw records its route reads, and the enums it is chosen by. A change here
+// turns off transparent materials only; Pbr materials and particles stay on.
+const std::vector<LayoutExpect>& surface_layouts();
+// The same for ground decals: the RenderDecal resource and its data block, the decal list's record and the VFX patch point that names one.
+// A change here turns off decals only.
+const std::vector<LayoutExpect>& decal_layouts();
 // GUID of vfx/vfx.gpc (its binding list: binding_layouts above)
 Guid vfx_gpc_guid();
 
@@ -835,6 +1030,8 @@ struct KfcBundle {
     uint32_t layout = 0, count = 0;
 };
 bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* out, std::string* why);
+// Original part-zero material keys for replacement admission at boot and in an offline cook with --kfc.
+bool read_game_materials(const std::string& path, std::set<Guid>* out);
 // Whether the directory lists a content blob.
 bool kfc_has_content(const std::string& path, const ContentHash& hash);
 // GameCounts for this game: counts from the bundles, the rest from the values measured on the build GameCounts names.

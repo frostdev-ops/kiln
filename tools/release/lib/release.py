@@ -15,7 +15,9 @@
              above a limit (objdump -p version references), so the builds run on older distros (Steam Deck, Ubuntu 22.04)
   updater    look inside launcher builds (AppImage, deb, NSIS setup, an installed exe) for the self-update: its update
              feeds, the updater key, the updater plugin. --absent: the Nexus Mods build must have none of it;
-             --present: a direct build must have it all
+             --present: a direct build must have it all. And for the Kiln runtime: the Nexus Mods build carries it
+             (--runtime ZIP: that very one) and nothing that downloads it; a direct build downloads it (--runtime-pin
+             FILE: the release's pin is in every launcher binary) and carries none
 """
 import argparse
 import base64
@@ -36,6 +38,16 @@ import zipfile
 from datetime import datetime, timezone
 
 # ---------------------------------------------------------------- manifest
+
+
+def mod_api():
+    """kiln.api: the mod API version (Kiln.Mods.ApiVersion) of the commit being released ($KILN_GIT, else HEAD), for a
+    launcher that has not updated itself yet. None, and the manifest does not say: it cannot be read."""
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    source = f"{os.environ.get('KILN_GIT') or 'HEAD'}:managed/Kiln.Api/Mods.cs"
+    shown = subprocess.run(["git", "-C", repo, "show", source], capture_output=True, encoding="utf-8", errors="replace")
+    found = re.search(r'public const string ApiVersion = "([^"]+)"', shown.stdout)
+    return found.group(1) if found else None
 
 
 def cmd_manifest(a):
@@ -69,6 +81,8 @@ def cmd_manifest(a):
         m["kiln"]["baseRelease"] = beta_floor(a.base_release, a.version)
     if a.runtime:
         m["kiln"]["runtime"] = a.runtime
+    if api := mod_api():
+        m["kiln"]["api"] = api
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(m, f, indent=2)
@@ -358,6 +372,12 @@ BAD_NAMES = [
     (re.compile(r"(?i)(^|[/!])AtkSpeedTest\.(dll|pdb)$"), "the atkspeed-test mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])modattr-lab(-test)?/"), "the modattr-lab mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])ModAttrLabTest\.(dll|pdb)$"), "the modattr-lab mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])carried-lab-test/"), "the carried-lab-test mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])CarriedLabTest\.(dll|pdb)$"), "the carried-lab-test mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])routines-travel-test/"), "the routines-travel-test mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])RoutinesTravelTest\.(dll|pdb)$"), "the routines-travel-test mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])tool-materials-test/"), "the tool-materials-test mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])ToolMaterialsTest\.(dll|pdb)$"), "the tool-materials-test mod's assembly (lab servers only)"),
 ]
 # The release's corresponding source (source/kiln-<version>-src.tar.gz, git archive of the commit) holds lab-only mod
 # source folders like every other test mod: source nobody runs, so the folder rules do not apply inside it. Built
@@ -366,7 +386,9 @@ SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
 SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the lab-agent mod (lab servers only)", "the hit-listener mod (lab servers only)",
                   "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
                   "the damage-lab mod (lab servers only)",
-                  "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)"}
+                  "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)",
+                  "the carried-lab-test mod (lab servers only)", "the routines-travel-test mod (lab servers only)",
+                  "the tool-materials-test mod (lab servers only)"}
 # Test fixtures that carry a refused name on purpose, each allowed by its exact bytes only: repository path -> (size,
 # sha256). pr-q4's save-backup fixture (schema/fixtures/save-backup: the backup format the core's host test and
 # kiln-manage's restore test read) names a world file the way a backup holds one; its 6 bytes ("world0") are no save.
@@ -527,6 +549,8 @@ def archive_kind(path, data):
         return "zip"
     if data[:2] == b"\x1f\x8b" and (n.endswith(".tar.gz") or n.endswith(".tgz")):
         return "tgz"
+    if data[:4] == b"\x28\xb5\x2f\xfd" and n.endswith(".tar.zst"):
+        return "tzst"
     if data[:8] == b"!<arch>\n" and n.endswith(".deb"):
         return "deb"
     if data[:4] == b"\xed\xab\xee\xdb":
@@ -573,6 +597,14 @@ def extract(kind, path, dest):
     elif kind == "tgz":
         with tarfile.open(path) as t:
             t.extractall(dest, filter="data")
+    elif kind == "tzst":
+        # the zstd program, not the tarfile module's: that one needs Python 3.14
+        with subprocess.Popen(["zstd", "-dcq", "--long=27", "--", os.path.abspath(path)], stdout=subprocess.PIPE) as z:
+            with tarfile.open(fileobj=z.stdout, mode="r|") as t:
+                t.extractall(dest, filter="data")
+            z.stdout.read()
+        if z.returncode != 0:
+            raise ValueError(f"zstd exit {z.returncode}")
     elif kind == "deb":
         for name, data in ar_members(path):
             if name.startswith(("control.tar", "data.tar")):
@@ -643,12 +675,25 @@ def cmd_scan(a):
 
 # what the self-update leaves in a launcher binary (launcher/src-tauri/src/selfupdate/feed.rs, tauri.conf.json): the
 # update feeds (frostdev.io, GitHub's stable, dev and beta channels), the updater's public key (in the embedded config),
-# and the updater plugin's crate (its source paths in panic messages). The Nexus Mods build has none of them.
+# the updater plugin's crate (its source paths in panic messages) and the installing of mod updates. The Nexus Mods build
+# has none of them.
 UPDATE_FEEDS = [
     ("the frostdev.io update feed", b"frostdev.io/kiln/updates"),
     ("the GitHub stable update feed", b"/releases/latest/download/latest.json"),
     ("the GitHub dev update feed", b"/releases/download/updates-dev"),
     ("the GitHub beta update feed", b"/releases/download/updates-beta"),
+]
+# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates, and the launcher's commands for
+# it). One mark for each part only that has, none of them a sentence a player reads: a file it keeps, a key it writes, a
+# command. A direct build's launcher holds every one. Nothing in the Nexus Mods package may, and that includes the Kiln
+# runtime it carries: choose names no other part of Kiln has ("undo.json" is no mark, a runtime DLL holds it).
+MOD_UPDATES = [
+    ("updating mods: switching to the new versions (updates::apply)", b"switching.json"),
+    ("updating mods: the copy Undo goes back to (updates::before)", b"dataSwapped"),
+    ("updating mods: the list of updates (updates::history)", b"switchedOn"),
+    ("updating mods: automatic updates and choices (updates::auto, choice)", b"sharedToo"),
+    ("updating mods: a server's mods (updates::apply::server)", b"kiln-update-stage"),
+    ("updating mods: the launcher's commands (commands::mod_updates)", b"mod_updates_apply_queued"),
 ]
 UPDATER_PLUGIN = ("the updater plugin (tauri-plugin-updater)", b"tauri-plugin-updater")
 LAUNCHER_BINARIES = ("kiln-launcher", "kiln-launcher.exe")
@@ -656,6 +701,17 @@ BUILD_MARKERS = {
     "direct": b"KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1",
     "nexus": b"KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0",
 }
+# Where a launcher gets its Kiln runtime (launcher/src-tauri/src/distribution.rs runtime_marker): the direct build
+# downloads the one it is paired with and carries none; the Nexus Mods build carries it and downloads none.
+RUNTIME_MARKERS = {"direct": b"KILN-LAUNCHER-RUNTIME:fetch", "nexus": b"KILN-LAUNCHER-RUNTIME:carried"}
+# what the download leaves in a binary (crates/kiln-manage/src/runtime_fetch.rs, runtime_pack.rs; the pin names the pack)
+RUNTIME_FETCH = [
+    ("the runtime's download (its build marker)", re.compile(re.escape(RUNTIME_MARKERS["direct"]))),
+    ("the runtime's download (its network rules)", re.compile(rb"Kiln's runtime downloads")),
+    ("the runtime's download address", re.compile(rb"github\.com/frostdev-ops/kiln/releases/download/v")),
+    ("a runtime pin", re.compile(rb"kiln-runtime-[0-9][0-9A-Za-z.-]*\.tar\.zst")),
+]
+RUNTIME_MANIFEST = "kiln-runtime.json"
 
 
 def updater_needles(pubkey_file=None, *, pubkey=None):
@@ -664,7 +720,7 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     pub = pubkey if pubkey is not None else open(pubkey_file, "rb").read().strip()
     if not pub:
         raise ValueError("empty updater public key")
-    needles = [(w, n, False) for w, n in UPDATE_FEEDS]
+    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, *MOD_UPDATES)]
     needles.append(("the updater public key (tauri.conf.json)", pub, False))
     try:  # the key itself: the second line of the base64-decoded minisign public key file
         key_line = base64.b64decode(pub).splitlines()[1].strip()
@@ -678,9 +734,21 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     return needles
 
 
-def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=None):
-    """{"binaries": [where], "found": [(what, where)]} for one launcher build and everything inside it."""
-    out = out if out is not None else {"binaries": [], "found": [], "markers": {}, "problems": []}
+def is_runtime_bundle(path):
+    """A Kiln runtime bundle by what is in it, whatever its name."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return RUNTIME_MANIFEST in z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=None, pin=None):
+    """{"binaries": [where], "found": [(what, where)]} for one launcher build and everything inside it; also the launcher
+    binaries' build markers, which of them hold PIN (the bytes of the release's runtime pin), what else belongs to the
+    runtime's download ("fetch"), and the runtime bundles inside ("runtimes": {where: sha256})."""
+    out = out if out is not None else {"binaries": [], "found": [], "markers": {}, "problems": [], "package": False,
+                                       "runtime_markers": {}, "pinned": set(), "fetch": [], "runtimes": {}}
     root = os.path.realpath(root or os.path.dirname(os.path.abspath(path)))
     seen = seen if seen is not None else set()
     if os.path.islink(path):
@@ -702,6 +770,15 @@ def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=N
     if is_launcher:
         out["binaries"].append(label)
         out["markers"][label] = {dist for dist, marker in BUILD_MARKERS.items() if marker in data}
+        out["runtime_markers"][label] = {dist for dist, marker in RUNTIME_MARKERS.items() if marker in data}
+        if pin and pin in data:
+            out["pinned"].add(label)
+    if is_bin:
+        out["fetch"] += [(what, label) for what, rx in RUNTIME_FETCH if rx.search(data)]
+    if kind and depth == 0:
+        out["package"] = True
+    if kind == "zip" and is_runtime_bundle(path):
+        out["runtimes"][label] = hashlib.sha256(data).hexdigest()
     for what, needle, binary_only in needles:
         if (is_bin or not binary_only) and (needle in data or needle.decode("ascii").encode("utf-16le") in data):
             out["found"].append((what, label))
@@ -727,7 +804,7 @@ def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=N
                     p = os.path.join(base, n)
                     if not os.path.islink(p) and not os.path.isfile(p):
                         continue
-                    updater_scan(p, f"{label}!{os.path.relpath(p, d)}", needles, tmp, depth + 1, out, d, seen)
+                    updater_scan(p, f"{label}!{os.path.relpath(p, d)}", needles, tmp, depth + 1, out, d, seen, pin)
         except Exception as e:  # noqa: BLE001
             out["problems"].append(f"{label}: cannot inspect {kind}: {e}")
         finally:
@@ -753,19 +830,46 @@ def updater_problems(r, label, needles, absent):
     return problems
 
 
+def runtime_problems(r, label, absent, pin=None, runtime_sha=None):
+    """Where the build gets its Kiln runtime. absent (the Nexus Mods build): it carries one, the released one when
+    RUNTIME_SHA names it (an installed .exe alone has none inside), and nothing of the download. The direct build: every
+    launcher binary downloads the runtime and holds the release's PIN; no runtime is in the package."""
+    problems, want = [], "nexus" if absent else "direct"
+    for binary in r["binaries"]:
+        if r["runtime_markers"][binary] != {want}:
+            problems.append(f"{binary}: missing or conflicting runtime marker (expected {RUNTIME_MARKERS[want].decode()})")
+        if not absent and pin and binary not in r["pinned"]:
+            problems.append(f"{binary}: the launcher does not hold this release's runtime pin")
+    if not absent:
+        return problems + [f"{where}: a Kiln runtime in a launcher that downloads it" for where in sorted(r["runtimes"])]
+    problems += [f"{where}: {what}" for what, where in sorted(set(r["fetch"]))]
+    if r["package"] and runtime_sha and set(r["runtimes"].values()) != {runtime_sha}:
+        problems.append(f"{label}: it does not carry this release's Kiln runtime (found {', '.join(sorted(r['runtimes'])) or 'none'})")
+    return problems
+
+
 def cmd_updater(a):
     needles = updater_needles(a.pubkey)
+    pin = None
+    if a.runtime_pin:
+        with open(a.runtime_pin, "rb") as f:
+            pin = f.read()
+        if not pin.strip():
+            sys.exit(f"updater: {a.runtime_pin} is empty")
+    runtime_sha = sha256_file(a.runtime) if a.runtime else None
     tmp = tempfile.mkdtemp(prefix="kiln-updater-", dir=a.tmp)
     problems = []
     try:
         for f in a.files:
-            r = updater_scan(f, f, needles, tmp)
+            r = updater_scan(f, f, needles, tmp, pin=pin)
             found = sorted(set(r["found"]))
             print(f"{f}: launcher binaries {', '.join(r['binaries']) or 'none'}")
             for what, _, _ in needles:
                 hits = [w for x, w in found if x == what]
                 print(f"  found  {what}: {', '.join(hits[:4])}" if hits else f"  absent {what}")
             problems.extend(updater_problems(r, f, needles, a.absent))
+            problems.extend(runtime_problems(r, f, a.absent, pin, runtime_sha))
+            print(f"  Kiln runtime inside: {', '.join(sorted(r['runtimes'])) or 'none'}")
         for d in a.no_sig or []:
             for base, _, files in os.walk(d):
                 problems += [f"{os.path.join(base, n)}: an updater signature (.sig) in a build without self-update"
@@ -776,7 +880,64 @@ def cmd_updater(a):
         for p in problems:
             print(f"updater: {p}", file=sys.stderr)
         sys.exit(1)
-    print("updater: " + ("none of the self-update in these builds" if a.absent else "every build has its self-update"))
+    print("updater: " + ("none of the self-update and of the runtime's download in these builds" if a.absent
+                         else "every build has its self-update and downloads its runtime"))
+
+
+# ---------------------------------------------------------------- frontend (the pages a launcher build packs)
+
+# the English words of installing mod updates, which the Nexus Mods build's pages must not have (launcher/vite.config.ts)
+MOD_UPDATE_WORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "launcher", "src", "i18n", "en.json")
+
+
+def mod_update_sentences(path=MOD_UPDATE_WORDS):
+    """The `modInstall` sentences a built page keeps byte for byte (no quotes or braces to escape) and that no other
+    part of the launcher says."""
+    with open(path, encoding="utf-8") as f:
+        words = json.load(f)
+    own = words.pop("modInstall")
+
+    def leaves(v):
+        if isinstance(v, str):
+            yield v
+        else:
+            for x in v.values():
+                yield from leaves(x)
+
+    others = "\n".join(leaves(words))
+    return sorted({s for s in leaves(own) if len(s) >= 20 and re.fullmatch(r"[A-Za-z0-9 ,.:]+", s) and s not in others})
+
+
+# A screen of installing mod updates asks for its words by name (`t("modInstall.…")`): its code alone, without the words.
+MOD_UPDATE_SCREEN = re.compile(rb"[\"'`]modInstall\.[A-Za-z]+(?:\.[A-Za-z]+)*")
+
+
+def cmd_frontend(a):
+    needles = mod_update_sentences(a.words)
+    if len(needles) < 10:
+        sys.exit(f"frontend: only {len(needles)} sentences to look for in {a.words}")
+    pages = b""
+    for base, _, files in os.walk(a.dist):
+        for n in sorted(files):
+            if n.endswith((".js", ".css", ".html", ".json")):
+                with open(os.path.join(base, n), "rb") as f:
+                    pages += f.read() + b"\n"
+    if not pages:
+        sys.exit(f"frontend: no built pages in {a.dist}")
+    found = [s for s in needles if s.encode() in pages]
+    screens = sorted({m.group()[1:].decode() for m in MOD_UPDATE_SCREEN.finditer(pages)})
+    if a.absent and screens:
+        sys.exit(f"frontend: {a.dist}: the Nexus Mods build's pages hold screens of installing mod updates: {', '.join(screens[:8])}")
+    if a.present and not screens:
+        sys.exit(f"frontend: {a.dist}: no screen of installing mod updates in a direct build's pages")
+    wrong = found if a.absent else [s for s in needles if s not in found]
+    if wrong:
+        for s in wrong[:20]:
+            print(f"frontend: {'has' if a.absent else 'misses'}: {s}", file=sys.stderr)
+        sys.exit(f"frontend: {a.dist}: {len(wrong)} of {len(needles)} sentences of installing mod updates "
+                 + ("in the Nexus Mods build's pages" if a.absent else "missing from a direct build's pages"))
+    print(f"frontend: {a.dist}: " + (f"none of the {len(needles)} sentences" if a.absent else f"all {len(needles)} sentences")
+          + " of installing mod updates")
 
 
 # ---------------------------------------------------------------- glibc
@@ -870,6 +1031,8 @@ class GlibcScan:
             return "zip"
         if head[257:262] == b"ustar":
             return "tar"
+        if head[:4] == b"\x28\xb5\x2f\xfd" and path.lower().endswith(".tar.zst"):
+            return "tzst"
         if head.startswith((b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"070701", b"070702", b"070707")):
             return "packed"  # gzip/bzip2/xz/zstd and cpio, also inside an RPM
         return None
@@ -1009,9 +1172,18 @@ def main():
     how = u.add_mutually_exclusive_group(required=True)
     how.add_argument("--absent", action="store_true", help="the Nexus Mods build: none of the self-update may be in it")
     how.add_argument("--present", action="store_true", help="a direct build: its launcher binary has the feeds and the key")
+    u.add_argument("--runtime-pin", help="with --present: the release's kiln-runtime-pin.json, which every launcher binary must hold")
+    u.add_argument("--runtime", help="with --absent: the release's runtime zip, which every package must carry")
     u.add_argument("--no-sig", action="append", help="a folder that must hold no .sig files (repeatable)")
     u.add_argument("--tmp", default=None)
     u.set_defaults(fn=cmd_updater)
+    fe = sub.add_parser("frontend")
+    fe.add_argument("dist", help="the built front end (launcher/dist)")
+    fw = fe.add_mutually_exclusive_group(required=True)
+    fw.add_argument("--absent", action="store_true", help="the Nexus Mods build: no words of installing mod updates")
+    fw.add_argument("--present", action="store_true", help="a direct build: it has them all")
+    fe.add_argument("--words", default=MOD_UPDATE_WORDS, help="en.json")
+    fe.set_defaults(fn=cmd_frontend)
     g = sub.add_parser("glibc")
     g.add_argument("dir", help="a release folder (every file but source/, windows/, updates/, nexus/windows/)")
     g.add_argument("files", nargs="*", help="only these files (paths)")

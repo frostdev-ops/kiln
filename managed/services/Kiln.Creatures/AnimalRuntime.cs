@@ -68,6 +68,7 @@ internal static class AnimalRuntime
             ModContext.CurrentMod = null;  // the service owns the hook even if a mod asks first
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _stopping?.Dispose();
                 _stopping = Events.On<ServerStoppingEvent>(static _ => WorldEnded(), EventPriority.Monitor);
                 _tickGeneration = ServiceTick.Generation;
@@ -350,11 +351,19 @@ internal static class AnimalRuntime
         }
     }
 
+    /// <summary>A late call's answer: a request that was never added (disposing it removes nothing).</summary>
+    internal static IDisposable NoRepair => new Repair(TimeSpan.Zero);
+
     internal static IDisposable AddRepair(TimeSpan after, ModContext? mod)
     {
         var r = new Repair(after);
-        lock (RepairGate) Repairs.Add(r);
-        if (mod is not null) mod.Retiring += r.Dispose;
+        void Add()
+        {
+            lock (RepairGate) Repairs.Add(r);
+        }
+        if (mod is null) Add();  // an admin's (/creature animals autorepair): Kiln's own
+        // the mod's unload takes it back; refused (nothing added) when the mod went meanwhile
+        else if (!mod.TryRegister(Add, r.Dispose, r.Dispose)) return r;
         EnsureTick();
         return r;
     }

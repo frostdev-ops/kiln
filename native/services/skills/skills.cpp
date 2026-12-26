@@ -48,6 +48,7 @@
 #include "shadow.h"
 #include "canvas.h"
 #include "client_view.h"
+#include "file_conditions.h"
 #include "page_overflow.h"
 #include "purchase_burst.h"
 #include "look.h"
@@ -55,6 +56,8 @@
 #include "login_diagnostic.h"
 #include "save_repair.h"
 #include "tree.h"
+#include "strip_ring.h"
+#include "trim_afford.h"
 
 namespace fs = std::filesystem;
 using namespace kiln::skills;
@@ -223,19 +226,18 @@ std::string manifest_id(const fs::path& dir, std::string* version = nullptr) {
     return j.is_object() && j.contains("id") && j["id"].is_string() ? j["id"].get<std::string>() : std::string();
 }
 
-// Registers an icon PNG (client) under the node's icon GUID; true when kiln.assets took it.
-bool icon_from_file(KilnOwner owner, NodeDef& d, const fs::path& base) {
-    if (d.icon_file.empty() || !A) return false;
-    fs::path p = widen(d.icon_file);
+// Both PNGs use the same owner and base directory but separate cache keys.
+void icon_from_file(KilnOwner owner, NodeIcon& icon, const uint8_t seed[16], bool inactive, const fs::path& base) {
+    if (icon.file.empty() || !A) return;
+    fs::path p = widen(icon.file);
     if (p.is_relative()) p = base / p;
     uint8_t g[16];
-    icon_guid(d.guid, g);
+    icon_guid(seed, g, inactive);
     const std::string ps = narrow(p.wstring());
-    const KilnResult r = A->icon_register_file(owner, g, kstr(ps));
-    if (r != KILN_OK) return false;
-    std::memcpy(d.icon, g, 16);
-    d.has_icon = true;
-    return true;
+    if (A->icon_register_file(owner, g, kstr(ps)) != KILN_OK) return;
+    std::memcpy(icon.guid, g, 16);
+    icon.registered = true;
+    icon.ready = false;  // guard_icons checks again just before building the tree
 }
 
 // Adds (or replaces) one definition; caller holds g_mu. Returns the state text for the report.
@@ -303,7 +305,8 @@ int load_nodes(KilnOwner owner, const std::string& owner_id, const std::string& 
             d->owner = owner;
             d->owner_id = owner_id;
             d->source = source;
-            icon_from_file(owner, d->node, base);
+            icon_from_file(owner, d->node.icon, d->node.guid, false, base);
+            icon_from_file(owner, d->node.icon_inactive, d->node.guid, true, base);
             r["guid"] = guid_str(d->node.guid);
             r["id"] = hex32(d->node.id);
             r["name"] = d->node.name;
@@ -320,26 +323,14 @@ int load_nodes(KilnOwner owner, const std::string& owner_id, const std::string& 
 
 // kiln#236: the icon GUID of a mod's edit of a game node: one per node and mod, so two mods' PNGs of one node never share a key
 // (the one whose edit wins is drawn, whichever registered last)
-void edit_icon_guid(uint32_t node, const std::string& owner_id, uint8_t out[16]) {
+void edit_icons_from_files(KilnOwner owner, EditDef& e, const fs::path& base) {
+    if (e.icon.file.empty() && e.icon_inactive.file.empty()) return;
     uint8_t g[16];
-    edit_guid(node, g);
-    const uint32_t h = fnv1a(owner_id.data(), owner_id.size());
+    edit_guid(e.node, g);
+    const uint32_t h = fnv1a(e.owner_id.data(), e.owner_id.size());
     for (int i = 0; i < 4; ++i) g[i] ^= static_cast<uint8_t>(h >> (8 * i));
-    icon_guid(g, out);
-}
-
-// kiln#236: an edit's icon PNG, under its node's and mod's icon GUID
-bool edit_icon_from_file(KilnOwner owner, EditDef& e, const fs::path& base) {
-    if (e.icon_file.empty() || !A) return false;
-    fs::path p = widen(e.icon_file);
-    if (p.is_relative()) p = base / p;
-    uint8_t ig[16];
-    edit_icon_guid(e.node, e.owner_id, ig);
-    const std::string ps = narrow(p.wstring());
-    if (A->icon_register_file(owner, ig, kstr(ps)) != KILN_OK) return false;
-    std::memcpy(e.icon, ig, 16);
-    e.has_icon = true;
-    return true;
+    icon_from_file(owner, e.icon, g, false, base);
+    icon_from_file(owner, e.icon_inactive, g, true, base);
 }
 
 bool code_source(const std::string& source) { return source == "code" || source.rfind("cache:", 0) == 0; }
@@ -372,7 +363,7 @@ int load_edits(KilnOwner owner, const std::string& owner_id, const std::string& 
             SW("%s: an edit of a game node is refused: %s", source.c_str(), why.c_str());
         } else {
             d->owner = owner, d->owner_id = owner_id, d->source = source, d->seq = ++g_edit_seq;
-            edit_icon_from_file(owner, *d, base);
+            edit_icons_from_files(owner, *d, base);
             r["node"] = hex32(d->node);
             bool replaced = false;
             if (code_source(source))
@@ -494,11 +485,32 @@ void push_colors_locked(const Built& b) {
     look::set_colors(std::move(colors), std::move(link_colors));
 }
 
+// kiln#393: publishes file/boot/code-defined node -> pool assignments into shadow.cpp. Caller holds g_mu.
+void push_pools_locked() {
+    std::unordered_map<uint32_t, std::string> pools;
+    for (auto& d : g_defs) {
+        if (d->state == kOrphaned || d->node.pool.empty()) continue;
+        pools[d->node.id] = d->node.pool;
+    }
+    std::vector<const EditDef*> es;
+    for (auto& e : g_edits)
+        if (e->state != kOrphaned && e->has_pool) es.push_back(e.get());
+    std::stable_sort(es.begin(), es.end(), [](const EditDef* a, const EditDef* b) {
+        return a->owner_id != b->owner_id ? a->owner_id < b->owner_id : a->seq < b->seq;
+    });
+    for (const EditDef* e : es) {
+        if (e->pool.empty()) pools.erase(e->node);
+        else pools[e->node] = e->pool;
+    }
+    shadow::set_tree_pools(std::move(pools));
+}
+
 // `boot`: a boot generation's prepare. A required participant (kiln_boot_collector.hpp, entry_error) is refused for a file that
 // cannot be read or is not JSON and for a node that is refused; another mod's are logged and skipped as they always were.
 void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& file, const fs::path& base,
-               const kiln::boot::Input* boot = nullptr) {
+               const std::vector<conditions::ModRecord>& known_mods, const kiln::boot::Input* boot = nullptr) {
     const std::string key = "skills/" + narrow(file.filename().wstring());
+    const std::string mod_label = owner_id.empty() ? narrow(base.filename().wstring()) : owner_id;
     const auto strict = [&](const std::string& why) { kiln::boot::entry_error(boot, owner_id, "skills", key, "kiln.skills: " + key + ": " + why); };
     std::ifstream f(file, std::ios::binary);
     if (!f) {
@@ -514,6 +526,17 @@ void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& fil
         strict("not a JSON object");
         return;
     }
+    // kiln#389: per-file "when" / "unless" conditions evaluated against every mod Kiln knows for this process.
+    const conditions::Result cond = conditions::evaluate(j, known_mods, g_api->side() == KILN_SIDE_SERVER);
+    if (!cond.valid) {
+        SW("mod %s: skipped %s (invalid condition: %s)", mod_label.c_str(), key.c_str(), cond.summary.c_str());
+        strict("invalid condition: " + cond.summary);
+        return;
+    }
+    if (!cond.matched) {
+        SI("mod %s: skipped %s (%s)", mod_label.c_str(), key.c_str(), cond.summary.c_str());
+        return;
+    }
     if (!j.contains("gameTree")) return;  // Kiln trees only (Kiln.Skills reads those)
     const json& gt = j["gameTree"];
     const json nodes = gt.is_object() && gt.contains("nodes") ? gt["nodes"] : gt.is_array() ? gt : json::array();
@@ -527,24 +550,25 @@ void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& fil
     std::lock_guard lock(g_mu);
     json report = json::array();
     const int n = load_nodes(owner, owner_id, src, nodes, base, boot ? &report : nullptr);
-    SI("%s: %d game-tree node(s) defined (mod %s)", src.c_str(), n, owner_id.c_str());
+    int ne = 0;
     if (!edits.empty()) {
         json erep = json::array();
-        const int ne = load_edits(owner, owner_id, src, edits, base, &erep);
-        SI("%s: %d edit(s) of game nodes (mod %s)", src.c_str(), ne, owner_id.c_str());
+        ne = load_edits(owner, owner_id, src, edits, base, &erep);
         for (size_t i = 0; i < erep.size(); ++i)
             if (erep[i].value("state", std::string()) == "error")
                 strict("gameTree.edits[" + std::to_string(i) + "]: " + erep[i].value("error", std::string("refused")));
     }
+    int nl = 0;
     if (!labels.empty()) {  // kiln#283
         json lrep = json::array();
-        const int nl = load_labels(owner, owner_id, src, false, labels, &lrep);
-        SI("%s: %d label(s) of the SKILLS page (mod %s)", src.c_str(), nl, owner_id.c_str());
+        nl = load_labels(owner, owner_id, src, false, labels, &lrep);
         for (size_t i = 0; i < lrep.size(); ++i)
             if (lrep[i].value("state", std::string()) == "error")
                 strict("gameTree.labels[" + std::to_string(i) + "]: " + lrep[i].value("error", std::string("refused")));
         push_labels_locked();
     }
+    SI("mod %s: using %s (%d node(s), %d edit(s), %d label(s)%s)", mod_label.c_str(), key.c_str(), n, ne, nl,
+       cond.had_conditions ? ("; conditions met: " + cond.summary).c_str() : "");
     for (size_t i = 0; i < report.size(); ++i)
         if (report[i].value("state", std::string()) == "error")
             strict("gameTree.nodes[" + std::to_string(i) + "]" + (report[i].contains("guid") && report[i]["guid"].is_string() ? " (" + report[i]["guid"].get<std::string>() + ")" : std::string()) +
@@ -555,6 +579,12 @@ void load_file(KilnOwner owner, const std::string& owner_id, const fs::path& fil
 // then the code definitions cached by earlier runs; a node an earlier source defined stays the earlier source's. `boot`: the generation's
 // prepare input (a mod it excludes is left out whole); `made`: every owner created here.
 void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<KilnOwner>* made = nullptr) {
+    const KilnProfileApi* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
+    std::vector<conditions::ModRecord> known_mods;
+    if (prof && prof->header.size >= sizeof(KilnProfileApi) && prof->known_mods) {
+        const KilnStr km = prof->known_mods();
+        if (km.ptr && km.len) known_mods = conditions::parse_known_mods(std::string_view(km.ptr, km.len));
+    }
     std::set<std::string> mod_ids;
     auto one = [&](const std::string& dir) {
         const fs::path d = widen(dir);
@@ -576,15 +606,14 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
         KilnOwner o = g_api->owner_create(kstr("skills:" + (id.empty() ? dir : id)));
         if (made) made->push_back(o);
         g_mod_owner[id.empty() ? dir : id] = o;
-        for (auto& f : files) load_file(o, id, f, d, boot);
+        for (auto& f : files) load_file(o, id, f, d, known_mods, boot);
     };
     std::vector<std::string> content_dirs;
     if (kiln::mod_files::read_strings(g_api, content_dirs)) {
         for (const auto& dir : content_dirs) one(dir);
     } else {
-        const KilnProfileApi* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
         bool scan_dropins = true;
-        if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+        if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE) {
             const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
             for (uint32_t i = 0; i < n; ++i) {
                 KilnProfileMod m{sizeof m};
@@ -616,18 +645,34 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
                 KilnOwner o = g_mod_owner.count(mod) ? g_mod_owner[mod] : g_api->owner_create(kstr("skills:" + mod));
                 if (!g_mod_owner.count(mod) && made) made->push_back(o);
                 g_mod_owner[mod] = o;
-                int n = 0;
+                int n_nodes = 0, n_edits = 0, n_labels = 0;
                 size_t at = 0;
                 if (b.document.contains("edits") && b.document["edits"].is_array()) {
-                    json erep = json::array();
-                    n += load_edits(o, mod, "boot:" + mod + "/" + b.key, b.document["edits"], fs::path(widen(api_path(KILN_PATH_KILN))), &erep);
-                    for (size_t i = 0; i < erep.size(); ++i)
-                        if (erep[i].value("state", std::string()) == "error")
-                            kiln::boot::entry_error(boot, mod, "skills", b.key, "kiln.skills: edits[" + std::to_string(i) + "]: " + erep[i].value("error", std::string("refused")));
+                    json filtered = json::array();
+                    for (const json& e : b.document["edits"]) {
+                        // File-wins precedence: if a skills/*.json file of this mod already edited this node, keep the file's edit.
+                        EditDef probe;
+                        std::string why;
+                        bool file_has = false;
+                        if (parse_edit(e, &probe, &why)) {
+                            for (const auto& x : g_edits)
+                                if (x->node == probe.node && x->owner_id == mod && x->state != kOrphaned &&
+                                    !code_source(x->source) && x->source.rfind("boot:", 0) != 0)
+                                    file_has = true;
+                        }
+                        if (!file_has) filtered.push_back(e);
+                    }
+                    if (!filtered.empty()) {
+                        json erep = json::array();
+                        n_edits = load_edits(o, mod, "boot:" + mod + "/" + b.key, filtered, fs::path(widen(api_path(KILN_PATH_KILN))), &erep);
+                        for (size_t i = 0; i < erep.size(); ++i)
+                            if (erep[i].value("state", std::string()) == "error")
+                                kiln::boot::entry_error(boot, mod, "skills", b.key, "kiln.skills: edits[" + std::to_string(i) + "]: " + erep[i].value("error", std::string("refused")));
+                    }
                 }
                 if (b.document.contains("labels") && b.document["labels"].is_array()) {  // kiln#283
                     json lrep = json::array();
-                    load_labels(o, mod, "boot:" + mod + "/" + b.key, false, b.document["labels"], &lrep);
+                    n_labels = load_labels(o, mod, "boot:" + mod + "/" + b.key, false, b.document["labels"], &lrep);
                     for (size_t i = 0; i < lrep.size(); ++i)
                         if (lrep[i].value("state", std::string()) == "error")
                             kiln::boot::entry_error(boot, mod, "skills", b.key, "kiln.skills: labels[" + std::to_string(i) + "]: " + lrep[i].value("error", std::string("refused")));
@@ -645,11 +690,12 @@ void load_boot_definitions(const kiln::boot::Input* boot = nullptr, std::vector<
                     for (auto& d : g_defs) have |= std::memcmp(d->node.guid, g, 16) == 0;
                     if (have) continue;  // its data file defines it: the file wins
                     json report = json::array();
-                    n += load_nodes(o, mod, "boot:" + mod + "/" + b.key, json::array({e}), fs::path(widen(api_path(KILN_PATH_KILN))), &report);
+                    n_nodes += load_nodes(o, mod, "boot:" + mod + "/" + b.key, json::array({e}), fs::path(widen(api_path(KILN_PATH_KILN))), &report);
                     if (!report.empty() && report[0].value("state", std::string()) == "error")
                         kiln::boot::entry_error(boot, mod, "skills", b.key, "kiln.skills: " + where + ": " + report[0].value("error", std::string("refused")));
                 }
-                if (n) SI("%d game-tree node(s) of mod %s from its boot definitions", n, mod.c_str());
+                if (n_nodes || n_edits || n_labels)
+                    SI("mod %s: using boot:%s (%d node(s), %d edit(s), %d label(s))", mod.c_str(), b.key.c_str(), n_nodes, n_edits, n_labels);
             }
         }
     // code definitions cached by earlier runs, for mods that are in the load order now
@@ -740,21 +786,13 @@ void register_texts(tooltip::Descriptions& descriptions) {
 
 // Icons the UI cache does not serve (yet) would stop the game's UI ("corrupted game ui texture"): such a node draws
 // its like node's icon instead.
-void guard_icons() {
-    for (auto& d : g_defs) {
-        if (!d->node.has_icon || !A) continue;
-        uint8_t g[16];
-        icon_guid(d->node.guid, g);
-        if (std::memcmp(g, d->node.icon, 16) != 0) continue;  // a GUID given directly: the mod's own concern
-        if (A->icon_state(g) != KILN_ICON_SERVED) d->node.has_icon = false;
-    }
-    for (auto& e : g_edits) {  // kiln#236: an edit's own icon file the cache does not serve: the node keeps its icon
-        if (!e->has_icon || !A) continue;
-        uint8_t ig[16];
-        edit_icon_guid(e->node, e->owner_id, ig);
-        if (std::memcmp(ig, e->icon, 16) != 0) continue;
-        if (A->icon_state(ig) != KILN_ICON_SERVED) e->has_icon = false;
-    }
+void guard_icons(const std::vector<Def*>& defs, const std::vector<EditDef*>& edits) {
+    if (!A) return;
+    auto guard = [](NodeIcon& icon) {
+        if (icon.registered || icon.ready) icon.check_cache(A->icon_state(icon.guid));
+    };
+    for (auto* d : defs) guard(d->node.icon), guard(d->node.icon_inactive);
+    for (auto* e : edits) guard(e->icon), guard(e->icon_inactive);
 }
 
 // kiln.assets' calls for Kiln's own services (composed_by, serves); null: none here.
@@ -791,7 +829,7 @@ void rebuild_locked(const char* why) {
     for (auto& l : g_links) ls.push_back(l.get());
     std::vector<EditDef*> es;
     for (auto& e : g_edits) es.push_back(e.get());
-    guard_icons();
+    guard_icons(ds, es);
     const uint32_t need = g_api->side() == KILN_SIDE_CLIENT ? 2u : 1u;  // a client also needs the screen part
     // Shadow nodes only once their hooks are in: prepare_tree arms them before the build (set_tree below keeps or drops
     // them), so a hook that does not install leaves this build without shadow nodes instead of serving a tree whose
@@ -849,6 +887,7 @@ void rebuild_locked(const char* why) {
         }
     }
     if (g_api->side() == KILN_SIDE_CLIENT) push_colors_locked(b);  // kiln#283: the page's node and link colours (look only)
+    push_pools_locked();  // kiln#393: node -> named pool assignments from skills/*.json and edits
     if (g_api->side() == KILN_SIDE_CLIENT) {
         if (!descriptions.empty()) SI("%zu node(s) of the SKILLS page have level-scaled descriptions", descriptions.size());
         look::set_descriptions(std::move(descriptions));
@@ -910,6 +949,28 @@ void report_late() {
                                      "kiln.skills, while a world loaded its skill tree (the stop comes at world load): " + f.why);
 }
 
+std::mutex g_prepare_mu;
+void(KILN_CALL* g_prepare_cb)(void*) = nullptr;
+void* g_prepare_user = nullptr;
+std::atomic<bool> g_prepared{false};
+
+// Runs the host's pre-tree-build prepare callback once after g_vanilla is readable (outside g_mu so mods can call
+// base_tree, define/edit, and set labels safely). Idempotent across before_load and t_resource(0/3).
+void run_prepare_once() {
+    if (g_prepared.load(std::memory_order_acquire)) return;
+    std::lock_guard lock(g_prepare_mu);
+    if (g_prepared.load(std::memory_order_relaxed)) return;
+    auto cb = g_prepare_cb;
+    void* user = g_prepare_user;
+    if (!cb) return;
+    g_prepared.store(true, std::memory_order_release);
+    try {
+        cb(user);
+    } catch (...) {
+        SW("pre-world game-tree prepare callback threw an exception");
+    }
+}
+
 bool read_vanilla_locked();
 
 // Kiln's nodes are in a copy of the tree that may be served no more: the mod whose whole tree it was made from was removed or
@@ -942,44 +1003,55 @@ void before_load(void* T) {
     try {
         uint8_t guid[16];
         if (!g_read(static_cast<uint8_t*>(T) + L.guid, guid, 16)) return;
-        std::lock_guard lock(g_mu);
-        if (!g_have_key) {
-            std::memcpy(g_key_guid, guid, 16);
-            g_have_key = true;
-        } else if (std::memcmp(g_key_guid, guid, 16) != 0) {
-            SW("a skill tree reads resource %s, not %s: left alone", guid_str(guid).c_str(), guid_str(g_key_guid).c_str());
-            return;
+        {
+            std::lock_guard lock(g_mu);
+            if (!g_have_key) {
+                std::memcpy(g_key_guid, guid, 16);
+                g_have_key = true;
+            } else if (std::memcmp(g_key_guid, guid, 16) != 0) {
+                SW("a skill tree reads resource %s, not %s: left alone", guid_str(guid).c_str(), guid_str(g_key_guid).c_str());
+                return;
+            }
+            // the live trees of worlds that are gone (a missed stop) do not hold the build back
+            g_live.erase(std::remove_if(g_live.begin(), g_live.end(), [](const LiveTree& t) {
+                             return t.kind != 99 && g_api->world(t.kind) == 0;
+                         }), g_live.end());
+            follow_tree_locked();
+            // Read again here before a build while nothing of Kiln's is served: kiln.assets puts a build above the mod's whole
+            // copy it was made from only when the putting thread read that copy (an early read is another thread's, or another
+            // GUID's).
+            if (!g_served && (g_builds == 0 || g_dirty)) g_vanilla.clear();
+            if (g_vanilla.empty()) {
+                KilnAssetKey key{};
+                std::memcpy(key.guid, guid, 16);
+                key.type = 0xe4b6994fu;
+                size_t n = 0;
+                KilnResult r = A ? A->resource_read(&key, nullptr, 0, &n) : KILN_ERR_UNAVAILABLE;
+                if ((r == KILN_OK || r == KILN_ERR_BUFFER_TOO_SMALL) && n > 16 && n < (64u << 20)) {
+                    g_vanilla.resize(n);
+                    r = A->resource_read(&key, g_vanilla.data(), n, &n);
+                    std::memcpy(g_vanilla_guid, guid, 16);
+                }
+                if (r != KILN_OK) {
+                    g_vanilla.clear();
+                    SW("the game's SkillTreeResource %s did not read (%d): the tree stays the game's", guid_str(guid).c_str(), r);
+                    late_whole("the game's skill tree resource did not read (" + std::to_string(r) + "): no Kiln node is in the tree");
+                    return;
+                }
+                const json s = summary(g_vanilla.data(), g_vanilla.size());
+                SI("the game's skill tree %s: %s nodes, %s links, levelIndex up to %s (%zu bytes)", guid_str(guid).c_str(),
+                   s.value("nodes", json(0)).dump().c_str(), s.value("links", json(0)).dump().c_str(),
+                   s.value("levelMax", json(0)).dump().c_str(), g_vanilla.size());
+            }
         }
+        // kiln#389: let mods inspect the base tree (as ShroudForge/other loaders left it) and submit code positions/labels
+        // before the first world's tree is built (g_mu released so callbacks can call base_tree and define/edit).
+        run_prepare_once();
+        std::lock_guard lock(g_mu);
         // the live trees of worlds that are gone (a missed stop) do not hold the build back
         g_live.erase(std::remove_if(g_live.begin(), g_live.end(), [](const LiveTree& t) {
                          return t.kind != 99 && g_api->world(t.kind) == 0;
                      }), g_live.end());
-        follow_tree_locked();
-        // Read again here before a build while nothing of Kiln's is served: kiln.assets puts a build above the mod's whole copy it
-        // was made from only when the putting thread read that copy (an early read is another thread's, or another GUID's).
-        if (!g_served && (g_builds == 0 || g_dirty)) g_vanilla.clear();
-        if (g_vanilla.empty()) {
-            KilnAssetKey key{};
-            std::memcpy(key.guid, guid, 16);
-            key.type = 0xe4b6994fu;
-            size_t n = 0;
-            KilnResult r = A ? A->resource_read(&key, nullptr, 0, &n) : KILN_ERR_UNAVAILABLE;
-            if ((r == KILN_OK || r == KILN_ERR_BUFFER_TOO_SMALL) && n > 16 && n < (64u << 20)) {
-                g_vanilla.resize(n);
-                r = A->resource_read(&key, g_vanilla.data(), n, &n);
-                std::memcpy(g_vanilla_guid, guid, 16);
-            }
-            if (r != KILN_OK) {
-                g_vanilla.clear();
-                SW("the game's SkillTreeResource %s did not read (%d): the tree stays the game's", guid_str(guid).c_str(), r);
-                late_whole("the game's skill tree resource did not read (" + std::to_string(r) + "): no Kiln node is in the tree");
-                return;
-            }
-            const json s = summary(g_vanilla.data(), g_vanilla.size());
-            SI("the game's skill tree %s: %s nodes, %s links, levelIndex up to %s (%zu bytes)", guid_str(guid).c_str(),
-               s.value("nodes", json(0)).dump().c_str(), s.value("links", json(0)).dump().c_str(),
-               s.value("levelMax", json(0)).dump().c_str(), g_vanilla.size());
-        }
         if (g_builds == 0 || (g_dirty && g_live.empty())) {
             rebuild_locked(g_builds == 0 ? "first world" : "next world");
         } else if (g_dirty) {
@@ -1079,14 +1151,19 @@ void on_tree_load_after(gf::skills::treeLoad::AfterEvent& ev) {
 
 // ---- login guard ----
 std::mutex g_strip_mu;
-std::vector<KilnSkillsStrip> g_strips;  // ring of 32
+StripRing g_strips;
 struct StripPending {
     uint64_t seq;
     uintptr_t comp;
     bool repair = false;  // kiln#236: the repair of a saved tree for the edited tree (not unknown ids)
+    bool trimmed = false;  // levels given back from a tree over its points (trim_afford.h)
+    std::string copy = {};  // trimmed: where the tree as it was is written (keep_copy)
 };
 std::vector<StripPending> g_strip_pending;
-uint64_t g_strip_seq = 0;
+std::vector<uintptr_t> g_reset_notice_pending;  // over-budget login resets when shadow::owner_of was idle
+std::vector<std::pair<uintptr_t, int>> g_trim_notice_pending;  // the same for trees that only gave levels back (list, levels)
+std::mutex g_trim_mu;
+trim::Sessions g_trim;  // trees over their points, while their levels are given back one by one (g_trim_mu)
 std::atomic<uint64_t> g_stripped{0};
 std::atomic<uint64_t> g_step{0};
 
@@ -1178,14 +1255,10 @@ int apply_plan(uint8_t* iter, uint8_t* u, const repair::Plan& plan, const uint32
     if (r < 0) return r;
     g_stripped.fetch_add(static_cast<uint64_t>(ns));
     std::lock_guard lock(g_strip_mu);
-    KilnSkillsStrip s{};
-    s.seq = ++g_strip_seq;
-    s.step = g_step.load();
+    KilnSkillsStrip& s = g_strips.add(g_step.load());
     for (int k = 0; k < ns && s.count < 16; ++k, ++s.count) s.ids[s.count] = ids[strip[k]], s.levels[s.count] = levels[strip[k]];
     for (int k = 0; k < nl && s.count < 16; ++k, ++s.count)
         s.ids[s.count] = ids[lslots[k]], s.levels[s.count] = static_cast<uint8_t>(((levels[lslots[k]] >> 5) - (lbytes[k] >> 5)) << 5);
-    if (g_strips.size() < 32) g_strips.push_back(s);
-    else g_strips[s.seq % 32] = s;
     g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), true});
     return r;
 }
@@ -1268,6 +1341,167 @@ bool foreign_login_reset_call() {
     return hooks->code_state(call, static_cast<size_t>(span), &state, &generation) == KILN_OK && state == KILN_CODE_FOREIGN;
 }
 
+// Kept out of handle_failed_check so clang-cl /EHa never mixes C++ EH destructors with __try/__except in one frame.
+void enqueue_reset_notice(const void* u) {
+    std::lock_guard lock(g_strip_mu);
+    if (g_reset_notice_pending.size() < 64) g_reset_notice_pending.push_back(reinterpret_cast<uintptr_t>(u));
+}
+
+const uint8_t* login_list(uint8_t* iter);
+// ---- a tree over its points (trim_afford.h): a level comes off instead of the game's reset of the whole tree ----
+// SEH part: asks the game for write access to the list, as the strip and the repair do.
+bool take_write(uint8_t* iter, const uint8_t* u) {
+    __try {
+        const auto wr = gf::skills::writeAccess::call(g_owner, iter + L.login_unlocked);
+        return wr.ok() && static_cast<const uint8_t*>(wr.value) == u;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// SEH part: the list's ids and level bytes, as read_list read them.
+bool put_list(uint8_t* u, const trim::List& l) {
+    __try {
+        std::memcpy(u + kU_Ids, l.ids, sizeof l.ids);
+        std::memcpy(u + kU_Levels, l.levels, sizeof l.levels);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// SEH part: the list as it is, whether or not the game counts it `initialized` yet.
+bool get_list(const uint8_t* u, trim::List& l) {
+    __try {
+        std::memcpy(l.ids, u + kU_Ids, sizeof l.ids);
+        std::memcpy(l.levels, u + kU_Levels, sizeof l.levels);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// The game's own sum of spent points for the list as it is written now, as its join check counts it.
+std::optional<int> spent_now(uint8_t* ui, uint8_t* u, void* tree) {
+    const auto rebuilt = gf::skills::uiRebuild::call(g_owner, ui, u, tree);
+    if (!rebuilt.ok() || !rebuilt.value) return std::nullopt;
+    const auto spent = gf::skills::pointsSpent::call(g_owner, ui, ui + kUi_Levels, tree);
+    if (!spent.ok()) return std::nullopt;
+    return spent.value;
+}
+
+// The copy, before anything of a tree is given back: a file under Kiln's data folder (its path is returned), and kiln.log.
+// Whose tree it is, kiln.log says once the player is in the world (on_pre).
+std::string keep_copy(const trim::List& l) {
+    const std::string text = trim::copy_text(l);
+    std::string path = "not written";
+    try {
+        if (const std::string data = api_path(KILN_PATH_DATA); !data.empty()) {
+            static std::atomic<uint32_t> count{0};
+            SYSTEMTIME t{};
+            GetLocalTime(&t);
+            char name[64];
+            std::snprintf(name, sizeof name, "%04u%02u%02u-%02u%02u%02u-%u.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
+                          ++count);
+            const fs::path dir = fs::path(widen(data)) / L"kiln.skills" / L"trees";
+            fs::create_directories(dir);
+            std::ofstream out(dir / name, std::ios::binary);
+            out << "# A character's skill tree that cost more than its skill points, as it was before (node id, level)\n" << text;
+            out.flush();
+            if (out) path = data + "\\kiln.skills\\trees\\" + name;
+        }
+    } catch (...) {
+    }
+    SI("a joining character's skill tree costs more than its skill points. The tree as it was (node id, level; the copy: %s):",
+       path.c_str());
+    std::string line;
+    int n = 0;
+    for (size_t at = 0, end; at < text.size(); at = end + 1) {
+        end = text.find('\n', at);
+        line += (line.empty() ? "" : ", ") + text.substr(at, end - at);
+        if (++n % 20 == 0 || end + 1 >= text.size()) {
+            SI("  %s", line.c_str());
+            line.clear();
+        }
+    }
+    return path;
+}
+
+// The join check says no for the points alone. True: the list is one level shorter and the check is to be asked again (it judges,
+// every step, until it passes). False: the list is as it was, and the game's answer stands.
+bool trim_one(uint8_t* iter, uint8_t* u, void* tree, uint8_t* ui) {
+    if (!g_guard_on.load(std::memory_order_relaxed) || shadow::client_list(u)) return false;
+    std::shared_ptr<const repair::Graph> graph;
+    {
+        std::lock_guard lock(g_repair_mu);
+        graph = g_repair;
+    }
+    trim::List now;
+    uint8_t* list = nullptr;
+    if (!graph || !read_list(iter, now.ids, now.levels, &list) || list != u) return false;
+    const auto at = reinterpret_cast<uintptr_t>(u);
+    std::lock_guard lock(g_trim_mu);
+    bool fresh = false;
+    trim::Session& session = g_trim.open(at, now, &fresh);
+    if (fresh) session.copy = keep_copy(now);
+    if (session.rounds >= trim::kMaxRounds || !take_write(iter, u)) {
+        g_trim.drop(at);
+        return false;
+    }
+    // Kiln nodes that already hang on nothing are not this step's doing
+    const auto loose_before = shadow::loose_shadow(u, now.ids, now.levels, trim::kSlots);
+    const auto newly_loose = [&](const trim::List& after) {
+        auto loose = shadow::loose_shadow(u, after.ids, after.levels, trim::kSlots);
+        std::erase_if(loose, [&](const auto& n) { return std::find(loose_before.begin(), loose_before.end(), n) != loose_before.end(); });
+        return loose;
+    };
+    const auto loose = [&](const trim::List& after) {
+        repair::Plan plan;
+        if (!shadow::repair_plan_for(u, after.ids, after.levels, trim::kSlots, &plan))
+            plan = repair::plan(*graph, after.ids, after.levels, trim::kSlots);
+        return trim::Loose{std::move(plan.strip), static_cast<int>(newly_loose(after).size())};
+    };
+    // the game's sum is read from the list itself: each list asked about is written and counted, then the step taken is what stays
+    const auto step = trim::next_step(*graph, now, loose, [&](const trim::List& trial) -> std::optional<int> {
+        return put_list(u, trial) ? spent_now(ui, u, tree) : std::nullopt;
+    });
+    if (step) session.take(*step);
+    const bool written = put_list(u, step ? session.after : now);
+    gf::skills::uiRebuild::call(g_owner, ui, u, tree);
+    if (step && written) {
+        if (step->remove)
+            if (const auto went = newly_loose(session.after); !went.empty()) {
+                shadow::drop_loose_shadow(u, went);
+                session.kiln.insert(session.kiln.end(), went.begin(), went.end());
+            }
+        return true;
+    }
+    g_trim.drop(at);
+    return false;
+}
+
+// The check passed a list: what the rounds before gave back is recorded (GameNodesRefundedEvent) and the player is told.
+void trim_passed(uint8_t* iter) {
+    std::optional<trim::Session> done;
+    const uint8_t* u = login_list(iter);
+    {
+        std::lock_guard lock(g_trim_mu);
+        trim::List now;
+        if (g_trim.empty() || !u || !get_list(u, now)) return;
+        done = g_trim.close(reinterpret_cast<uintptr_t>(u), now);
+    }
+    if (!done) return;
+    const auto given = done->given();
+    const int levels = done->levels_given();
+    g_stripped.fetch_add(given.size());
+    const bool told = shadow::record_login_trim_notice(u, levels);
+    std::lock_guard lock(g_strip_mu);
+    if (!told && g_trim_notice_pending.size() < 64) g_trim_notice_pending.emplace_back(reinterpret_cast<uintptr_t>(u), levels);
+    for (size_t first = 0; first < given.size(); first += 16) {
+        KilnSkillsStrip& s = g_strips.add(g_step.load());
+        for (size_t k = first; k < given.size() && s.count < 16; ++k, ++s.count)
+            s.ids[s.count] = given[k].first, s.levels[s.count] = given[k].second;
+        g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), false, true, done->copy});
+    }
+}
+
 // The check judged and said no: kiln.log says why. kiln#395: a "not linked to a root" is answered by rescue_list first, and then
 // becomes the game's own "not ready yet" (as on_login_before answers its waits): the caller keeps `initialized` 0, resets nothing
 // and asks again next step, with every mod's hook in the check.
@@ -1308,6 +1542,24 @@ void handle_failed_check(uint8_t* out, uint8_t* iter) {
     }
     const auto r_lvl = rebuilt ? gf::skills::levelsValid::call(g_owner, u, ui, tree) : gf::CallResult<bool>{};
     const bool levels = r_lvl.ok() && r_lvl.value;
+    // kiln#393: if the tree failed ONLY on points over budget (crash between unlock and save, missing/old skillPoolPaid,
+    // or character arriving from another server with the same pool mod), backfill unlocked pool-assigned nodes into
+    // PoolLedger and ask the join check again instead of resetting the tree.
+    if (rebuilt && connected && levels && !foreign && shadow::backfill_missing_pools(u, tree)) {
+        out[0] = 1;
+        std::memset(out + 4, 0, 4);
+        out[8] = 0;
+        return;
+    }
+    // over the points alone (a mod that made skills cheaper is gone, a cost was raised): a level at a time, not the whole tree
+    if (rebuilt && connected && levels && !foreign && trim_one(iter, u, tree, ui)) {
+        out[0] = 1;
+        std::memset(out + 4, 0, 4);
+        out[8] = 0;
+        return;
+    }
+    if (rebuilt && connected && levels && !foreign && !shadow::record_login_reset_notice(u))
+        enqueue_reset_notice(u);
     SW("the game's join check rejected a character's tree (%u nodes): %s; %s", count,
        !rebuilt ? "a node id the tree does not know" : !connected ? "some nodes are not linked to a root (an admin force unlock?)"
        : !levels ? "a level above a node's maxLevel" : "it costs more than the character's skill points",
@@ -1373,14 +1625,10 @@ void on_login_before(gf::skills::loginCheck::BeforeEvent& ev) {
         } else if (n > 0) {
             g_stripped.fetch_add(static_cast<uint64_t>(n));
             std::lock_guard lock(g_strip_mu);
-            KilnSkillsStrip s{};
-            s.seq = ++g_strip_seq;
-            s.step = g_step.load();
+            KilnSkillsStrip& s = g_strips.add(g_step.load());
             s.count = static_cast<uint32_t>(n);
             std::memcpy(s.ids, ids, sizeof ids);
             std::memcpy(s.levels, levels, sizeof levels);
-            if (g_strips.size() < 32) g_strips.push_back(s);
-            else g_strips[s.seq % 32] = s;
             g_strip_pending.push_back({s.seq, comp});
         }
     }
@@ -1405,7 +1653,11 @@ void on_login_after(gf::skills::loginCheck::AfterEvent& ev) {
     const LoginCheckFrame& top = t_login_check.frames[t_login_check.depth - 1];
     if (top.out != ev.out || top.iter != ev.iter) return;
     --t_login_check.depth;
-    if (!ev.cancelled() && !ev.unwinding()) handle_failed_check(static_cast<uint8_t*>(ev.out), static_cast<uint8_t*>(ev.iter));
+    if (!ev.cancelled() && !ev.unwinding()) {
+        handle_failed_check(static_cast<uint8_t*>(ev.out), static_cast<uint8_t*>(ev.iter));
+        const auto* out = static_cast<const uint8_t*>(ev.out);
+        if (out && out[0] == 0 && out[8] != 0) trim_passed(static_cast<uint8_t*>(ev.iter));
+    }
     shadow::native_costs_only(false);
 }
 
@@ -1466,7 +1718,7 @@ KilnResult KILN_CALL t_status(KilnSkillsStatus* o) {
     }
     {
         std::lock_guard lock(g_strip_mu);
-        o->strip_seq = g_strip_seq;
+        o->strip_seq = g_strips.newest();
     }
     std::lock_guard lock(g_reason_mu);
     std::snprintf(o->reason, sizeof o->reason, "%s", g_reason.empty() ? shadow::why_off().c_str() : g_reason.c_str());
@@ -1534,6 +1786,7 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
         }
         n += load_nodes(owner, mod, "code", nodes, fs::path(widen(api_path(KILN_PATH_KILN))), &nodes_rep);
         if (edits.is_array()) n += load_edits(owner, mod, "code", edits, fs::path(widen(api_path(KILN_PATH_KILN))), &edits_rep);
+        push_pools_locked();
         live = !g_live.empty() || g_builds;
         if (live) {
             for (auto& d : g_defs)
@@ -1589,6 +1842,7 @@ uint32_t KILN_CALL t_undefine_owner(KilnOwner owner) {
     const size_t labels = g_labels.size();  // kiln#283: its labels of the SKILLS page (look only: gone from the next frame)
     std::erase_if(g_labels, [&](const LabelEntry& x) { return x.owner == owner; });
     if (g_labels.size() != labels) n += static_cast<uint32_t>(labels - g_labels.size()), push_labels_locked();
+    push_pools_locked();
     return n;
 }
 
@@ -1610,6 +1864,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (d->node.entry) e["entry"] = true;
             if (d->node.type == kRoot) e["root"] = true;  // kiln#355: a mod's root (a section's start)
             if (!d->node.link_color.is_null()) e["linkColor"] = d->node.link_color;
+            if (!d->node.pool.empty()) e["pool"] = d->node.pool;
             a.push_back(e);
         }
         // kiln#236: the edits of game nodes, as {"edit": "0x<node>", ...}
@@ -1620,6 +1875,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (x->hidden == 1) e["hidden"] = true;
             if (!x->color.is_null()) e["color"] = x->color;
             if (!x->link_color.is_null()) e["linkColor"] = x->link_color;
+            if (x->has_pool) e["pool"] = x->pool;
             a.push_back(e);
         }
         // kiln#283: the SKILLS page's labels, as {"label": "0x<game tag>" | "<name>", ...}
@@ -1691,6 +1947,8 @@ KilnResult KILN_CALL t_tree(uint32_t flags, char* buf, size_t cap, size_t* out_l
             e["out"] = out;
             uint8_t zero[16] = {};
             e["program"] = std::memcmp(b + F::impact, zero, 16) ? guid_str(b + F::impact) : "";
+            e["icon"] = guid_str(b + F::icon_act);
+            e["iconInactive"] = guid_str(b + F::icon_in);
             e["name"] = hex32(rd32le(b + F::name));
         } else {
             e["missing"] = true;  // the game's NodeById did not find it
@@ -1835,10 +2093,7 @@ KilnResult KILN_CALL t_simulate(const KilnSkillsSimStep* steps, uint32_t count, 
 
 KilnResult KILN_CALL t_strips(uint64_t after, KilnSkillsStrip* out, uint32_t capacity, uint32_t* out_count) {
     std::lock_guard lock(g_strip_mu);
-    std::vector<KilnSkillsStrip> v;
-    for (auto& s : g_strips)
-        if (s.seq > after) v.push_back(s);
-    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.seq < b.seq; });
+    const std::vector<KilnSkillsStrip> v = g_strips.after(after);
     if (out_count) *out_count = static_cast<uint32_t>(v.size());
     for (uint32_t i = 0; i < v.size() && i < capacity && out; ++i) out[i] = v[i];
     return v.size() > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
@@ -1874,9 +2129,14 @@ KilnResult KILN_CALL t_resource(uint32_t which, void* buffer, size_t cap, size_t
     std::set<uint32_t> shadow_ids;  // its shadow nodes (Kiln's state, no mask bit)
     json rep;
     {
-        std::lock_guard lock(g_mu);
+        std::unique_lock lock(g_mu);
         if (which == 3) follow_tree_locked();
-        if (g_vanilla.empty() && (which != 3 || !read_vanilla_locked())) return KILN_ERR_NOT_FOUND;
+        if (g_vanilla.empty() && !read_vanilla_locked()) return KILN_ERR_NOT_FOUND;
+        if ((which == 0 || which == 3) && !g_prepared.load(std::memory_order_acquire)) {
+            lock.unlock();
+            run_prepare_once();
+            lock.lock();
+        }
         // 3 (kiln#236): the tree this process's next world loads: a new build when the definitions changed and no world holds the
         // tree, else what is served now (the game's own when nothing is)
         const bool next_builds = which == 3 && g_load_on.load() && (g_builds == 0 || (g_dirty && g_live.empty()));  // no loader detour: the game's
@@ -1903,6 +2163,7 @@ KilnResult KILN_CALL t_resource(uint32_t which, void* buffer, size_t cap, size_t
             for (auto& l : lcopy) ls.push_back(&l);
             std::vector<EditDef*> es;
             for (auto& e : ecopy) es.push_back(&e);
+            guard_icons(ds, es);
             const uint32_t need = g_api->side() == KILN_SIDE_CLIENT ? 2u : 1u;
             Built b = build(g_vanilla.data(), g_vanilla.size(), ds, which == 2, g_set_texts != nullptr, shadow::level() >= need, &ls, &es);
             bytes = std::move(b.bytes);
@@ -2180,6 +2441,71 @@ KilnResult KILN_CALL t_bridge_state(int32_t set_remote, int32_t* out_active) {
     return shadow::t_bridge_state(set_remote, out_active);
 }
 
+KilnResult KILN_CALL t_base_tree(char* buf, size_t cap, size_t* out_len) {
+    std::vector<uint8_t> copy;
+    {
+        std::lock_guard lock(g_mu);
+        if (g_vanilla.empty() && !read_vanilla_locked()) return KILN_ERR_NOT_FOUND;
+        copy = g_vanilla;
+    }
+    const json snap = base_tree_snapshot(copy.data(), copy.size());
+    if (snap.contains("error")) return KILN_ERR_INTERNAL;
+    return fill_r(buf, cap, out_len, snap.dump());
+}
+
+KilnResult KILN_CALL t_set_prepare_callback(KilnOwner, void(KILN_CALL* cb)(void*), void* user) {
+    std::lock_guard lock(g_prepare_mu);
+    g_prepare_cb = cb;
+    g_prepare_user = user;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_set_unlock_guard(KilnOwner owner, KilnSkillsUnlockGuardFn cb, void* user) {
+    return shadow::t_set_unlock_guard(owner, cb, user);
+}
+KilnResult KILN_CALL t_unlock_refusals(uint64_t after, KilnSkillsUnlockRefusal* out, uint32_t cap, uint32_t* n) {
+    return shadow::t_unlock_refusals(after, out, cap, n);
+}
+KilnResult KILN_CALL t_last_unlock_refusal(char* buf, size_t cap, size_t* out_len) {
+    return shadow::t_last_unlock_refusal(buf, cap, out_len);
+}
+KilnResult KILN_CALL t_unlock_force_scope(int32_t on) {
+    return shadow::t_unlock_force_scope(on);
+}
+KilnResult KILN_CALL t_pool_define(KilnStr id, KilnStr name) { return shadow::t_pool_define(id, name); }
+KilnResult KILN_CALL t_pool_remove(KilnStr id) { return shadow::t_pool_remove(id); }
+KilnResult KILN_CALL t_pool_set_node(uint32_t node, KilnStr id) { return shadow::t_pool_set_node(node, id); }
+KilnResult KILN_CALL t_pool_node_of(uint32_t node, char* buf, size_t cap, size_t* out_len) {
+    return shadow::t_pool_node_of(node, buf, cap, out_len);
+}
+KilnResult KILN_CALL t_pool_set_total(uint32_t w, KilnEntity e, KilnStr id, int32_t total) {
+    return shadow::t_pool_set_total(w, e, id, total);
+}
+KilnResult KILN_CALL t_pool_spent(uint32_t w, KilnEntity e, KilnStr id, int32_t* out) {
+    return shadow::t_pool_spent(w, e, id, out);
+}
+KilnResult KILN_CALL t_pool_paid(uint32_t w, KilnEntity e, KilnSkillsPoolPaid* out, uint32_t cap, uint32_t* n) {
+    return shadow::t_pool_paid(w, e, out, cap, n);
+}
+KilnResult KILN_CALL t_pool_paid_set(uint32_t w, KilnEntity e, const KilnSkillsPoolPaid* in, uint32_t n) {
+    return shadow::t_pool_paid_set(w, e, in, n);
+}
+KilnResult KILN_CALL t_pool_wait(int32_t on) { return shadow::t_pool_wait(on); }
+KilnResult KILN_CALL t_pool_forget(uint32_t w, KilnEntity e) { return shadow::t_pool_forget(w, e); }
+KilnResult KILN_CALL t_pool_client_set(const KilnSkillsClientPool* pools, uint32_t count, int32_t discount) {
+    return shadow::t_pool_client_set(pools, count, discount);
+}
+uint64_t KILN_CALL t_pool_seq() { return shadow::t_pool_seq(); }
+KilnResult KILN_CALL t_hovered_node(uint32_t* out_node, int64_t* out_age_ms) {
+    return look::hovered_node(out_node, out_age_ms);
+}
+KilnResult KILN_CALL t_pool_discount(uint32_t w, KilnEntity e, int32_t* out) {
+    return shadow::t_pool_discount(w, e, out);
+}
+KilnResult KILN_CALL t_pool_client_nodes(const KilnSkillsClientNodePool* nodes, uint32_t count) {
+    return shadow::t_pool_client_nodes(nodes, count);
+}
+
 // A node of the game's tree: its price (SkillNodeById + F::cost, the u16 the unlock handler compares; S 0xbbcd9), its
 // max level and its levelIndex (the byte PointsSpent reads, S 0x922367).
 bool native_cost(uint32_t id, void* tree, shadow::NativeNode* out) {
@@ -2195,7 +2521,11 @@ const KilnSkillsApi kTable = {
     &t_simulate, &t_strips, &t_resource, &t_shadow_on, &t_shadow_nodes, &t_shadow_get, &t_shadow_set, &t_shadow_changes,
     &t_spent, &t_is_unlocked, &t_game_request, &t_shadow_scope, &t_shadow_level, &t_shadow_reset, &t_shadow_linked,
     &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq, &t_cost_wait, &t_cost_forget,
-    &t_cost_unlock, &t_disconnected_native, &t_bridge_state,
+    &t_cost_unlock, &t_disconnected_native, &t_bridge_state, &t_base_tree, &t_set_prepare_callback,
+    &t_set_unlock_guard, &t_unlock_refusals, &t_last_unlock_refusal, &t_unlock_force_scope,
+    &t_pool_define, &t_pool_remove, &t_pool_set_node, &t_pool_node_of, &t_pool_set_total, &t_pool_spent,
+    &t_pool_paid, &t_pool_paid_set, &t_pool_wait, &t_pool_forget, &t_pool_client_set, &t_pool_seq, &t_hovered_node,
+    &t_pool_discount, &t_pool_client_nodes,
 };
 
 // ------------------------------------------------------------------------------------------------ ticks ---------
@@ -2204,14 +2534,36 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step.store(tick->step);
     shadow::pre_server();
     std::vector<StripPending> todo;
+    std::vector<uintptr_t> notices;
+    std::vector<std::pair<uintptr_t, int>> trimmed;
     {
         std::lock_guard lock(g_strip_mu);
         todo.swap(g_strip_pending);
+        notices.swap(g_reset_notice_pending);
+        trimmed.swap(g_trim_notice_pending);
     }
-    if (todo.empty() || !W) return;
+    if ((todo.empty() && notices.empty() && trimmed.empty()) || !W) return;
     KilnEntity players[64];
     uint32_t n = 0;
     if (W->find(H_PLAYERSTATE, players, 64, &n) != KILN_OK) n = std::min<uint32_t>(n, 64);
+    for (uintptr_t comp : notices) {
+        for (uint32_t i = 0; i < n && i < 64; ++i) {
+            uint32_t sz = 0;
+            if (reinterpret_cast<uintptr_t>(W->component(players[i], H_UNLOCKED, &sz)) == comp) {
+                shadow::record_login_reset_notice_entity(players[i]);
+                break;
+            }
+        }
+    }
+    for (const auto& [comp, given] : trimmed) {
+        for (uint32_t i = 0; i < n && i < 64; ++i) {
+            uint32_t sz = 0;
+            if (reinterpret_cast<uintptr_t>(W->component(players[i], H_UNLOCKED, &sz)) == comp) {
+                shadow::record_login_trim_notice_entity(players[i], given);
+                break;
+            }
+        }
+    }
     for (auto& p : todo) {
         KilnEntity who = 0;
         for (uint32_t i = 0; i < n && i < 64; ++i) {
@@ -2221,12 +2573,15 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         KilnSkillsStrip s{};
         {
             std::lock_guard lock(g_strip_mu);
-            for (auto& r : g_strips)
-                if (r.seq == p.seq) r.entity = who, s = r;
+            if (KilnSkillsStrip* r = g_strips.find(p.seq)) r->entity = who, s = *r;
         }
         std::string ids;
         for (uint32_t k = 0; k < s.count && k < 16; ++k) ids += (k ? ", " : "") + hex32(s.ids[k]) + " L" + std::to_string(s.levels[k] >> 5);
-        if (p.repair)
+        if (p.trimmed)
+            SI("player entity %u joined with a skill tree over its points: %s (levels given back) are taken out so the game's "
+               "check passes; the rest of the tree stays (as it was: %s)",
+               who, ids.c_str(), p.copy.c_str());
+        else if (p.repair)
             SI("player entity %u joined with a tree the game's join check would reset whole (saved under other edits of the skill tree: "
                "a mod's that changed or is gone): %s (levels taken back) are taken out so it passes; their points are free again, the "
                "rest of the tree stays",
@@ -2243,6 +2598,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { shadow::pre_client();
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     if (ev->kind == KILN_WORLD_SERVER) shadow::server_world_stopping();
+    if (ev->kind == KILN_WORLD_SERVER) {
+        std::lock_guard lock(g_trim_mu);
+        g_trim.clear();
+    }
     if (ev->kind == KILN_WORLD_CLIENT) shadow::client_world_stopping();
     const uintptr_t T = g_api->singleton(ev->world, kstr("g38_skilltree::SkillTree"));
     std::lock_guard lock(g_mu);
@@ -2267,8 +2626,10 @@ void KILN_CALL destroy_boot(const void* p) {
         std::lock_guard lock(g_mu);
         const std::set<KilnOwner> mine(plan->owners.begin(), plan->owners.end());
         std::erase_if(g_defs, [&](const std::unique_ptr<Def>& d) { return mine.count(d->owner) != 0; });
+        std::erase_if(g_edits, [&](const std::unique_ptr<EditDef>& e) { return mine.count(e->owner) != 0; });
         std::erase_if(g_labels, [&](const LabelEntry& x) { return mine.count(x.owner) != 0; });  // kiln#283
         push_labels_locked();
+        push_pools_locked();
         std::erase_if(g_mod_owner, [&](const auto& kv) { return mine.count(kv.second) != 0; });
         g_code_json.clear();
         g_dirty = true;
@@ -2426,6 +2787,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     shadow::init(api, owner);
     shadow::set_native_cost(&native_cost);
+    shadow::set_pool_active_cb(&look::set_hover_track);
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
     canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
     page_overflow::init(api, owner);  // kiln#274: expands the SKILLS page past its 256-node inline cap on clients

@@ -94,6 +94,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   -o "$out/ready_test"
 "$out/ready_test"
 
+# v1-gate-media: localMarkers.set and playerMarkers.send as Gate actions (the handlers attach_gate registers, through the kind's
+# action callback and Table::dispatch, one record per call) against the old calls, on the same hosting fake (markers.cpp is
+# included: its store and switches are the test's).
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/stubs" -I"$src" \
+  -I"$abi" -I"$src/../../third_party" "$here/gate_test.cpp" "$src/pins_gate.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
+  "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
+  -o "$out/gate_test"
+"$out/gate_test"
+
 # bugs-1206 (owner-retire-p1): the owner-retiring observer and release_owner (markers.cpp, cut out here) over the real
 # subscription list and store: the observer never waits for the retiring owner's running callback, none of its callbacks
 # starts after it, its later subscribe and bind_owner are refused under their locks, release_owner still waits.
@@ -109,8 +118,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   -o "$out/retire_test"
 "$out/retire_test"
 
-# kiln.markers.map v1 (issue 154): the rows a client step put on the map, for Kiln.Map's hit test.
-printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n' |
+# kiln.markers.map v1..v4 (issues 154, 330): the rows a client step put on the map, rules, and the player's own pin size.
+printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n_Static_assert(sizeof(KilnMarkersMapApi) == 56, "table v4");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
@@ -120,6 +129,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/game_rows_test.cpp" "$src/game_rows.cpp" -o "$out/game_rows_test"
 "$out/game_rows_test"
+# kiln.markers.map v4 (issue 330): the size of the player's own map pins (pin_size.cpp + hook dispatch)
+g++ -std=c++20 -D__fastcall= -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$src" -I"$abi" -I"$src/../../third_party" "$here/pin_size_test.cpp" "$src/pin_size.cpp" "$src/map_list.cpp" -o "$out/pin_size_test"
+"$out/pin_size_test"
+"$out/pin_size_test" hook-refused
 
 # The verified build pairs are build record data (catalog.h, since 0.2.0-dev.32.15): the records agree with each other.
 python3 -I "$here/map_pair_test.py"

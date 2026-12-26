@@ -112,6 +112,44 @@
     "native/services/gameplay/hooks.cpp#on_terraform_before": [
       "out[0] = 0x18;"
     ],
+    "native/services/rules/air.cpp": [
+      "// The game has one jump"
+    ],
+    "native/services/rules/air.cpp#commit_body": [
+      "if (g.counted) motion",
+      "if (want != after) std"
+    ],
+    "native/services/rules/air.cpp#install": [
+      "uint32_t install(const"
+    ],
+    "native/services/rules/air.cpp#jump_pressed": [
+      "return (load<uint64_t"
+    ],
+    "native/services/rules/air.cpp#offer_body": [
+      "void offer_body(KilnRegisters",
+      "if (counted) r.rdx ="
+    ],
+    "native/services/rules/air.cpp#press_body": [
+      "if (kiln_air::jump_first"
+    ],
+    "native/services/rules/air.cpp#skill_body": [
+      "if (r.rsi == reinterpret_cast"
+    ],
+    "native/services/rules/air.cpp#tick": [
+      "if (g_hook[i].install"
+    ],
+    "native/services/rules/air_math.h": [
+      "// Jumps in the air since"
+    ],
+    "native/services/rules/air_math.h#air_jump_type": [
+      "constexpr bool air_jump_type"
+    ],
+    "native/services/rules/air_math.h#kSoonest": [
+      "inline constexpr int64_t kSoonest"
+    ],
+    "native/services/rules/air_math.h#kStateFalling": [
+      "inline constexpr uint8_t"
+    ],
     "native/services/rules/base_count.cpp#after_each": [
       "uint32_t KILN_CALL after_each"
     ],
@@ -317,6 +355,28 @@
       "// Reads both tables",
       "auto flag = [&](std::"
     ],
+    "native/services/rules/glide_input.cpp#dive_body": [
+      "if (!kiln_rules_bridge::any_glide_dive",
+      "S.dives.fetch_add(1,",
+      "auto* motion = *reinterpret_cast",
+      "logf(KILN_LOG_INFO, \"glider diving"
+    ],
+    "native/services/rules/glide_input.cpp#install": [
+      "uint32_t install(const",
+      "g_ready[i].store(false"
+    ],
+    "native/services/rules/glide_input.cpp#tick": [
+      "if (!g_hook[i].install",
+      "changed = -1;"
+    ],
+    "native/services/rules/glide_input.cpp#turn_body": [
+      "// actor_rotation, the",
+      "S.turns.fetch_add(1,",
+      "if (!g_told[kTurn].exchange"
+    ],
+    "native/services/rules/glide_math.h#read_plane_stick": [
+      "inline void read_plane_stick"
+    ],
     "native/services/rules/glide_steer_math.h#steers_mode": [
       "constexpr bool steers_mode"
     ],
@@ -339,6 +399,23 @@
     ],
     "native/services/rules/noclip.cpp#lower": [
       "// with the reason, so"
+    ],
+    "native/services/rules/roll.cpp": [
+      "// The player's action"
+    ],
+    "native/services/rules/roll.cpp#kAnswer": [
+      "constexpr size_t kAnswer"
+    ],
+    "native/services/rules/roll.cpp#kPastCall": [
+      "constexpr uintptr_t kPastCall"
+    ],
+    "native/services/rules/roll.cpp#roll_body": [
+      "template <int Where>",
+      "std::memset(answer, 0"
+    ],
+    "native/services/rules/roll.cpp#tick": [
+      "int tick() {",
+      "if (g_hook[i].install"
     ],
     "native/services/rules/rules.cpp": [
       "\n// ============================================================================================= cursor ==========",
@@ -382,12 +459,12 @@
     ],
     "native/services/rules/rules.cpp#glide_post": [
       "void glide_post(uint8_t",
-      "if (!(len > 0.5f && len",
-      "const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);\nst.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);\nkiln_glide::Params pr;\npr.thrust = s.glide_thrust;\npr.max_speed = s.glide_max_speed;\npr.coast = s.glide_coast;",
-      "st.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);\nkiln_glide::Params pr;\npr.thrust = s.glide_thrust;\npr.max_speed = s.glide_max_speed;\npr.coast = s.glide_coast;",
-      "kiln_glide::steer_boost",
-      "pr.coast = s.glide_coast;\npr.climb = s.glide_climb;\nkiln_glide::steer_boost(st, pr, next);",
-      "const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);\nst.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);\nkiln_glide::Params pr;\npr.thrust = s.glide_thrust;\npr.max_speed = s.glide_max_speed;\npr.lift = s.glide_lift;"
+      "const uint64_t held =",
+      "if (L.input_camera_rot",
+      "const auto view_res =",
+      "if (L.stick.stick >=",
+      "kiln_glide::read_plane_stick",
+      "out[0] = next[0];"
     ],
     "native/services/rules/rules.cpp#grav_body": [
       "if (!actor) return;"
@@ -422,11 +499,11 @@
     ],
     "native/services/rules/rules.cpp#install": [
       "g_hooks_v2 = static_cast",
-      "// building zone (server",
       "// cursor: a mid hook",
       "if (common && feat(\"rules.cursor",
       "if (feat(\"rules.dig\")",
       "cst(\"rules/glide.actor_input",
+      "if (feat(\"rules.glide_stick",
       "g_hooks |= KILN_RULES_HOOK_GLIDE"
     ],
     "native/services/rules/rules.cpp#install_client_guards": [
@@ -468,7 +545,7 @@
     "native/services/rules/rules.cpp#shroud_guarded": [
       "void shroud_guarded("
     ],
-    "native/services/rules/rules.cpp#store": [
+    "native/services/rules/rules.cpp#store_slot": [
       "if (now_altar && !was_altar"
     ],
     "native/services/rules/rules.cpp#sym": [
@@ -508,8 +585,8 @@
       "uint32_t install(const"
     ],
     "native/services/rules/steer.cpp#steer_body": [
-      "void steer_body(SteerTap",
-      "ev.pitchStep = step;"
+      "ev.pitchStep = step;",
+      "void steer_body(SteerTap"
     ],
     "native/services/rules/steer.cpp#tick": [
       "int tick() {",
@@ -558,6 +635,29 @@
     "native/services/rules/tuning.cpp#resolve_reach": [
       "// The reach check's"
     ],
+    "native/services/rules/updraft.cpp": [
+      "// The game starts the"
+    ],
+    "native/services/rules/updraft.cpp#spent_body": [
+      "// The test of IsUpdraftDepleted",
+      "r.rax = reinterpret_cast"
+    ],
+    "native/services/rules/updraft.cpp#start_body": [
+      "r.r9 = sequence;"
+    ],
+    "native/services/rules/updraft.cpp#tick": [
+      "int tick() {",
+      "if (g_hook[i].install"
+    ],
+    "native/services/rules/updraft_math.h": [
+      "struct Flight {"
+    ],
+    "native/services/rules/updraft_math.h#kSpentBit": [
+      "inline constexpr uint8_t kSpentBit"
+    ],
+    "native/services/rules/updraft_math.h#kTriggerJump": [
+      "inline constexpr uint16_t kTriggerJump"
+    ],
     "native/services/rules/view_ranges.cpp#hk_compass": [
       "void hk_compass(CompassTap"
     ],
@@ -581,8 +681,20 @@
     "native/services/rules/view_ranges.cpp#sync": [
       "sub = Tap::template modify<Handler>(g_subs"
     ],
+    "sigdb/symbols/server.d/rules-air.json": [
+      "{\n\"format\": 1,"
+    ],
     "sigdb/symbols/server.d/rules-base-count.json": [
       "\"rules/BaseCount\": {"
+    ],
+    "sigdb/symbols/server.d/rules-glide-input.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/rules-roll.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/rules-updraft.json": [
+      "{\n\"format\": 1,"
     ],
     "sigdb/symbols/server.d/rules.json#rules.landing": [
       "\"rules.landing\": {"

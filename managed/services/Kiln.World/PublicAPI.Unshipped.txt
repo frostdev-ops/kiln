@@ -1,1 +1,170 @@
 #nullable enable
+const Kiln.World.RelevanceRangeCapability = "world.relevance_range" -> string!
+Kiln.CreatureVisibilityRange
+Kiln.CreatureVisibilityRange.<Clone>$() -> Kiln.CreatureVisibilityRange!
+Kiln.CreatureVisibilityRange.CreatureVisibilityRange(float EffectiveMeters, float CustomMeters, Kiln.VisibilityRangeSource Source, System.Guid Template, bool HasTemplate, bool Hooked) -> void
+Kiln.CreatureVisibilityRange.CustomMeters.get -> float
+Kiln.CreatureVisibilityRange.CustomMeters.init -> void
+Kiln.CreatureVisibilityRange.Deconstruct(out float EffectiveMeters, out float CustomMeters, out Kiln.VisibilityRangeSource Source, out System.Guid Template, out bool HasTemplate, out bool Hooked) -> void
+Kiln.CreatureVisibilityRange.DisplayName.get -> string!
+Kiln.CreatureVisibilityRange.EffectiveMeters.get -> float
+Kiln.CreatureVisibilityRange.EffectiveMeters.init -> void
+Kiln.CreatureVisibilityRange.Equals(Kiln.CreatureVisibilityRange? other) -> bool
+Kiln.CreatureVisibilityRange.HasTemplate.get -> bool
+Kiln.CreatureVisibilityRange.HasTemplate.init -> void
+Kiln.CreatureVisibilityRange.Hooked.get -> bool
+Kiln.CreatureVisibilityRange.Hooked.init -> void
+Kiln.CreatureVisibilityRange.Source.get -> Kiln.VisibilityRangeSource
+Kiln.CreatureVisibilityRange.Source.init -> void
+Kiln.CreatureVisibilityRange.Template.get -> System.Guid
+Kiln.CreatureVisibilityRange.Template.init -> void
+Kiln.RelevanceRangeStatus
+Kiln.RelevanceRangeStatus.ActiveEntities.get -> int
+Kiln.RelevanceRangeStatus.ActiveEntities.init -> void
+Kiln.RelevanceRangeStatus.ActiveTemplates.get -> int
+Kiln.RelevanceRangeStatus.ActiveTemplates.init -> void
+Kiln.RelevanceRangeStatus.Available.get -> bool
+Kiln.RelevanceRangeStatus.Available.init -> void
+Kiln.RelevanceRangeStatus.Avx2Hits.get -> ulong
+Kiln.RelevanceRangeStatus.Avx2Hits.init -> void
+Kiln.RelevanceRangeStatus.Deconstruct(out bool Available, out bool Hooked, out bool Faulted, out int ActiveTemplates, out int ActiveEntities, out ulong ScalarHits, out ulong Avx2Hits, out ulong ObserverScans, out ulong Faults, out string! Detail) -> void
+Kiln.RelevanceRangeStatus.Detail.get -> string!
+Kiln.RelevanceRangeStatus.Detail.init -> void
+Kiln.RelevanceRangeStatus.Equals(Kiln.RelevanceRangeStatus other) -> bool
+Kiln.RelevanceRangeStatus.Faulted.get -> bool
+Kiln.RelevanceRangeStatus.Faulted.init -> void
+Kiln.RelevanceRangeStatus.Faults.get -> ulong
+Kiln.RelevanceRangeStatus.Faults.init -> void
+Kiln.RelevanceRangeStatus.Hooked.get -> bool
+Kiln.RelevanceRangeStatus.Hooked.init -> void
+Kiln.RelevanceRangeStatus.ObserverScans.get -> ulong
+Kiln.RelevanceRangeStatus.ObserverScans.init -> void
+Kiln.RelevanceRangeStatus.RelevanceRangeStatus() -> void
+Kiln.RelevanceRangeStatus.RelevanceRangeStatus(bool Available, bool Hooked, bool Faulted, int ActiveTemplates, int ActiveEntities, ulong ScalarHits, ulong Avx2Hits, ulong ObserverScans, ulong Faults, string! Detail) -> void
+Kiln.RelevanceRangeStatus.ScalarHits.get -> ulong
+Kiln.RelevanceRangeStatus.ScalarHits.init -> void
+Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.AlwaysRelevant = 2 -> Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.Custom = 3 -> Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.FarCulling = 1 -> Kiln.VisibilityRangeSource
+Kiln.VisibilityRangeSource.Normal = 0 -> Kiln.VisibilityRangeSource
+override Kiln.CreatureVisibilityRange.Equals(object? obj) -> bool
+override Kiln.CreatureVisibilityRange.GetHashCode() -> int
+override Kiln.CreatureVisibilityRange.ToString() -> string!
+override Kiln.RelevanceRangeStatus.GetHashCode() -> int
+static Kiln.CreatureVisibilityRange.operator !=(Kiln.CreatureVisibilityRange? left, Kiln.CreatureVisibilityRange? right) -> bool
+static Kiln.CreatureVisibilityRange.operator ==(Kiln.CreatureVisibilityRange? left, Kiln.CreatureVisibilityRange? right) -> bool
+static Kiln.RelevanceRangeStatus.operator !=(Kiln.RelevanceRangeStatus left, Kiln.RelevanceRangeStatus right) -> bool
+static Kiln.RelevanceRangeStatus.operator ==(Kiln.RelevanceRangeStatus left, Kiln.RelevanceRangeStatus right) -> bool
+static Kiln.World.GetEntityVisibilityRange(Kiln.EntityId entity) -> Kiln.CreatureVisibilityRange?
+static Kiln.World.GetTemplateVisibilityRange(System.Guid template) -> float
+static Kiln.World.RelevanceRangeAvailable.get -> bool
+static Kiln.World.RelevanceRangeStatus.get -> Kiln.RelevanceRangeStatus
+~override Kiln.RelevanceRangeStatus.Equals(object obj) -> bool
+~override Kiln.RelevanceRangeStatus.ToString() -> string
+Kiln.TravelRefusals
+Kiln.TravelRefusals.None = 0 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.InShroud = 1 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Falling = 2 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.UnderWater = 4 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Gliding = 8 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Dead = 16 -> Kiln.TravelRefusals
+Kiln.TravelCheck
+Kiln.TravelCheck.<Clone>$() -> Kiln.TravelCheck!
+Kiln.TravelCheck.TravelCheck(bool Known, Kiln.TravelRefusals Refused, Kiln.TravelRefusals GameRefused, bool Mounted) -> void
+Kiln.TravelCheck.Deconstruct(out bool Known, out Kiln.TravelRefusals Refused, out Kiln.TravelRefusals GameRefused, out bool Mounted) -> void
+Kiln.TravelCheck.Equals(Kiln.TravelCheck? other) -> bool
+Kiln.TravelCheck.Allowed.get -> bool
+Kiln.TravelCheck.Known.get -> bool
+Kiln.TravelCheck.Known.init -> void
+Kiln.TravelCheck.Refused.get -> Kiln.TravelRefusals
+Kiln.TravelCheck.Refused.init -> void
+Kiln.TravelCheck.GameRefused.get -> Kiln.TravelRefusals
+Kiln.TravelCheck.GameRefused.init -> void
+Kiln.TravelCheck.Mounted.get -> bool
+Kiln.TravelCheck.Mounted.init -> void
+override Kiln.TravelCheck.Equals(object? obj) -> bool
+override Kiln.TravelCheck.GetHashCode() -> int
+override Kiln.TravelCheck.ToString() -> string!
+static Kiln.TravelCheck.operator !=(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
+static Kiln.TravelCheck.operator ==(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
+static Kiln.Teleport.CanTravel(Kiln.EntityId player) -> Kiln.TravelCheck!
+Kiln.TeleportCastState
+Kiln.TeleportCastState.Waiting = 1 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Casting = 2 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Landing = 3 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Arrived = 4 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Canceled = 5 -> Kiln.TeleportCastState
+Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.None = 0 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Refused = 1 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.ByMod = 2 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Hit = 3 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Moved = 4 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Interrupted = 5 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Died = 6 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Left = 7 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Mounted = 8 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Stopped = 9 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Busy = 10 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastOptions
+Kiln.TeleportCastOptions.<Clone>$() -> Kiln.TeleportCastOptions!
+Kiln.TeleportCastOptions.TeleportCastOptions() -> void
+Kiln.TeleportCastOptions.Equals(Kiln.TeleportCastOptions? other) -> bool
+Kiln.TeleportCastOptions.Replace.get -> bool
+Kiln.TeleportCastOptions.Replace.init -> void
+Kiln.TeleportCastOptions.RespectTravelRules.get -> bool
+Kiln.TeleportCastOptions.RespectTravelRules.init -> void
+Kiln.TeleportCastOptions.FindGround.get -> bool
+Kiln.TeleportCastOptions.FindGround.init -> void
+Kiln.TeleportCastOptions.YawDegrees.get -> double?
+Kiln.TeleportCastOptions.YawDegrees.init -> void
+override Kiln.TeleportCastOptions.Equals(object? obj) -> bool
+override Kiln.TeleportCastOptions.GetHashCode() -> int
+override Kiln.TeleportCastOptions.ToString() -> string!
+static Kiln.TeleportCastOptions.operator !=(Kiln.TeleportCastOptions? left, Kiln.TeleportCastOptions? right) -> bool
+static Kiln.TeleportCastOptions.operator ==(Kiln.TeleportCastOptions? left, Kiln.TeleportCastOptions? right) -> bool
+static readonly Kiln.TeleportCastOptions.Default -> Kiln.TeleportCastOptions!
+Kiln.TeleportCast
+Kiln.TeleportCast.Player.get -> Kiln.EntityId
+Kiln.TeleportCast.FromGame.get -> bool
+Kiln.TeleportCast.Reason.get -> string!
+Kiln.TeleportCast.State.get -> Kiln.TeleportCastState
+Kiln.TeleportCast.End.get -> Kiln.TeleportCastEnd
+Kiln.TeleportCast.Refused.get -> Kiln.TravelRefusals
+Kiln.TeleportCast.Target.get -> Kiln.WorldPosition?
+Kiln.TeleportCast.From.get -> Kiln.WorldPosition
+Kiln.TeleportCast.Running.get -> bool
+Kiln.TeleportCast.Completion.get -> System.Threading.Tasks.Task<Kiln.TeleportCast!>!
+Kiln.TeleportCast.SetTarget(Kiln.WorldPosition target) -> bool
+Kiln.TeleportCast.Cancel() -> bool
+override Kiln.TeleportCast.ToString() -> string!
+Kiln.TeleportCastEvent
+Kiln.TeleportCastEvent.Cast.get -> Kiln.TeleportCast!
+Kiln.TeleportCastEvent.State.get -> Kiln.TeleportCastState
+Kiln.TeleportCastEvent.Player.get -> Kiln.EntityId
+Kiln.TeleportCastEvent.Involves(Kiln.EntityId entity) -> bool
+override Kiln.TeleportCastEvent.ToString() -> string!
+static Kiln.Teleport.CanCast.get -> bool
+static Kiln.Teleport.Cast(Kiln.EntityId player, Kiln.WorldPosition target, Kiln.TeleportCastOptions? options = null) -> Kiln.TeleportCast!
+static Kiln.Teleport.CurrentCast(Kiln.EntityId player) -> Kiln.TeleportCast?
+Kiln.TeleportGroundTimeout.Stay = 0 -> Kiln.TeleportGroundTimeout
+Kiln.TeleportGroundTimeout.Land = 1 -> Kiln.TeleportGroundTimeout
+Kiln.TeleportFlags.NotLoaded = 8 -> Kiln.TeleportFlags
+Kiln.TeleportGroundTimeout
+Kiln.TeleportCastEnd.NotLoaded = 11 -> Kiln.TeleportCastEnd
+Kiln.TeleportOptions.Exact.get -> bool
+Kiln.TeleportOptions.Exact.init -> void
+Kiln.TeleportOptions.WaitForGround.get -> bool
+Kiln.TeleportOptions.WaitForGround.init -> void
+Kiln.TeleportOptions.GroundWait.get -> System.TimeSpan?
+Kiln.TeleportOptions.GroundWait.init -> void
+Kiln.TeleportOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
+Kiln.TeleportOptions.OnGroundTimeout.init -> void
+static Kiln.Teleport.CanWaitForGround.get -> bool
+Kiln.TeleportCastOptions.WaitForGround.get -> bool
+Kiln.TeleportCastOptions.WaitForGround.init -> void
+Kiln.TeleportCastOptions.GroundWait.get -> System.TimeSpan?
+Kiln.TeleportCastOptions.GroundWait.init -> void
+Kiln.TeleportCastOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
+Kiln.TeleportCastOptions.OnGroundTimeout.init -> void

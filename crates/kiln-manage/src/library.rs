@@ -576,7 +576,7 @@ const KILN_RUNTIME_ONLY_SUBDIRS: &[&str] = &[
 ];
 
 /// Bundled runtime components that may appear under `kiln/mods/` in a Kiln server pack or unpacked runtime bundle.
-const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
+pub(crate) const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
 
 /// Bundled engine helper subfolders inside `kiln/plugins/`.
 const KILN_BUNDLED_PLUGIN_SUBDIRS: &[&str] = &["shroudforge", "emf-lua", "enshwick"];
@@ -4139,6 +4139,21 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     Ok(ReplacedDll { entry: next, notices })
 }
 
+/// The versions that updates waiting for a game to close bring (`updates::apply`), as `<profile> (waiting update)`.
+#[cfg(feature = "mod-updates")]
+fn waiting_updates(dirs: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
+    Ok(crate::updates::apply::needed(dirs)?.into_iter().map(|(profile, r)| {
+        let mut mods = crate::profile::ProfileMods::default();
+        mods.list_mut(r.kind).push(crate::profile::ProfileMod { id: r.id, version: r.version, hash: r.hash, enabled: true });
+        (format!("{profile} (waiting update)"), mods)
+    }).collect())
+}
+
+#[cfg(not(feature = "mod-updates"))]
+fn waiting_updates(_: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
+    Ok(Vec::new())
+}
+
 /// What lists library versions: the launcher's profiles, and the profile files the known games hold now (the game
 /// reads those, not the profiles: `<game>/kiln/profile.json` is the active one, `profile.once.json` a queued start,
 /// counted only while `kiln/play-once.ini` still asks for it: [`crate::playonce::reads_once_profile`]).
@@ -4190,6 +4205,7 @@ impl Usage {
                 }
             }
         }
+        profiles.extend(waiting_updates(dirs).unwrap_or_default());
         let mut games = Vec::new();
         let now = crate::util::now_unix();
         for install in crate::game::known(dirs).unwrap_or_default() {
@@ -4385,6 +4401,7 @@ impl Unused {
                 usage.profiles.push((format!("{} (before beta)", p.id), p.mods));
             }
         }
+        usage.profiles.extend(waiting_updates(dirs)?);
         // Validate install and local-server records too: game::known and game_folders deliberately skip bad records.
         for p in entries(&dirs.root, &dirs.installs())? {
             match classify_install_json(&p) {

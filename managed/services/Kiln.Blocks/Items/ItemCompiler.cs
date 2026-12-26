@@ -4,7 +4,7 @@
 //  - the crafted-item rule: the tooltip reads rarity and itemLevelRange.minLevel, a craft uses generateRarity and a level roll, so gear gets generateRarity off and one
 //    level, and the perk slot its rarity needs (docs/kiln/services/content.md "Rarity, level and perks of new gear"; lint KL406).
 //  - tooltip values: the game's own formulas are solved for the number written, by Kiln.Content's GearMath (the one C# solver, G6b).
-//  - stack sizes, and what clients it takes (Kind picks; a PNG icon or a model of the mod's own takes clients "mod").
+//  - stack sizes, and what clients it takes (Kind picks; a model of the mod's own takes clients "mod", a PNG icon asks no more than the item).
 using System.Text.Json.Nodes;
 
 namespace Kiln;
@@ -78,6 +78,8 @@ internal static partial class Compiler
         /// only in the starter's list must not leave a value behind for it.</summary>
         public JsonArray? Rows;
         public string? Model, Icon;
+        /// <summary>What shows where <see cref="Icon"/>'s PNG isn't: the icon of the item the look is like. Null: the starter's.</summary>
+        public string? IconFallback;
         /// <summary>The look says how it is carried: a consumable's model is held only then.</summary>
         public bool Carried;
         /// <summary>A worn item's models for what the character wears and is: the game's <c>equipment.visualModels</c>.</summary>
@@ -97,7 +99,7 @@ internal static partial class Compiler
             Low.Item(new ItemDefinition
             {
                 Guid = Guid, Name = Game, BaseOn = Starter, DisplayName = displayName, Description = description ?? "", Source = source, Fields = Fields, Refs = Refs,
-                Model = Model, Icon = Icon, Perks = Perks, Loot = Loot, Drops = Drops, RolledLoot = Rolled, Texts = Texts, VisualModels = VisualModels,
+                Model = Model, Icon = Icon, IconFallback = IconFallback, Perks = Perks, Loot = Loot, Drops = Drops, RolledLoot = Rolled, Texts = Texts, VisualModels = VisualModels,
                 VanillaLook = VanillaLook,
             });
             var parts = new JsonObject();
@@ -120,6 +122,16 @@ internal static partial class Compiler
             }
             ItemChecks.Once(Low);
         }
+    }
+
+    /// <summary>A look's icon. A PNG is drawn by the games that have the file, and asks nothing of the others (no <see cref="BlockContext.Need"/>): they get the item
+    /// with the icon it has without the picture, its Like's or its starter's, which every game has. A refused PNG leaves that icon too.</summary>
+    private static void SetIcon(Draft d, string icon, string path, string owner)
+    {
+        var without = d.Icon is { } before && BlockIcons.IsPng(before) ? d.IconFallback : d.Icon;  // a class's look may have set a PNG before the block's own
+        if (BlockIcons.ItemIcon(d.Ctx, icon, path, owner) is not { } shown) return;
+        d.Icon = shown;
+        d.IconFallback = BlockIcons.IsPng(shown) ? without : null;
     }
 
     private static string RequireName(BlockContext ctx, string name, string what) =>
@@ -259,6 +271,7 @@ internal static partial class Compiler
 
     private static void CheckHits(BlockContext ctx, OnHitBlock h)
     {
+        if (!Enum.IsDefined(h.Targets)) throw new BlockError(ctx.Block, "targets", $"{h.Targets} is not a target filter (all, creatures, objects)");
         if (h.Vfx != null) VfxData.Lower(ctx, h.Vfx, "vfx");
     }
 
@@ -305,9 +318,8 @@ internal static partial class Compiler
         }
         if (v.Icon is { } icon)
         {
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, $"{path}.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
             var owner = part.Name is { } n && n.IndexOf(':') is > 0 and var colon ? n[..colon] : ctx.Mod.Id;
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, $"{path}.icon", owner);
+            SetIcon(d, icon, $"{path}.icon", owner);
         }
         if (v.Dropped is { } dropped) d.Refs["iconModel"] = "item:" + ctx.ItemName(dropped, $"{path}.dropped");
         // A model of the mod's own lies on the ground as itself, unless Dropped names another; an "item:" model or Like takes
@@ -426,7 +438,7 @@ internal static partial class Compiler
         }
         d.Commit(w.Name, w.Description, w.Source);
         if (w.Moves != null) LowerMoves(d, w.Name, cls, w.Moves);
-        Hosted(ctx, low, key, d.Guid, d.Game, ctx.Hits(w.OnHit, "onHit"), ctx.Hits(w.OnKill, "onKill"), []);
+        Hosted(ctx, low, key, d.Guid, d.Game, ctx.HitsSpec(w.OnHit, "onHit"), ctx.HitsSpec(w.OnKill, "onKill"), ItemParts.HitSpec.Empty);
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (w.Recipe != null) DefineRecipe(ctx, low, key, d.Game, w.Recipe);
         return new BlockHandle<WeaponBlock>(ctx.Mod.Id, name, d.Guid, d.Game, w);
@@ -479,7 +491,7 @@ internal static partial class Compiler
         foreach (var row in numbers) rows.Add(row);
         d.Rows = rows;
         d.Commit(w.Name, w.Description, w.Source);
-        Hosted(ctx, low, key, d.Guid, d.Game, ctx.Hits(w.OnHit, "onHit"), ctx.Hits(w.OnKill, "onKill"), []);
+        Hosted(ctx, low, key, d.Guid, d.Game, ctx.HitsSpec(w.OnHit, "onHit"), ctx.HitsSpec(w.OnKill, "onKill"), ItemParts.HitSpec.Empty);
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (w.Recipe != null) DefineRecipe(ctx, low, key, d.Game, w.Recipe);
         return new BlockHandle<WandBlock>(mod, name, d.Guid, d.Game, w);
@@ -607,7 +619,7 @@ internal static partial class Compiler
         ArmorLooks(d, a, slot);
         ApplyLoot(d, a.Loot);
         d.Commit(a.Name, a.Description, a.Source);
-        Hosted(ctx, low, key, d.Guid, d.Game, [], [], ctx.Hits(a.OnHitTaken, "onHitTaken"));
+        Hosted(ctx, low, key, d.Guid, d.Game, ItemParts.HitSpec.Empty, ItemParts.HitSpec.Empty, ctx.HitsSpec(a.OnHitTaken, "onHitTaken"));
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (a.Recipe != null) DefineRecipe(ctx, low, key, d.Game, a.Recipe);
         return new BlockHandle<ArmorBlock>(ctx.Mod.Id, name, d.Guid, d.Game, a);
@@ -955,13 +967,15 @@ internal static partial class Compiler
 
     // ---- what follows the wielder ----------------------------------------------------------------------------------
 
-    private static void Hosted(BlockContext ctx, Lowered low, string key, Guid item, string game, IReadOnlyList<EffectRef> onHit, IReadOnlyList<EffectRef> onKill,
-        IReadOnlyList<EffectRef> onHitTaken)
+    private static void Hosted(BlockContext ctx, Lowered low, string key, Guid item, string game, ItemParts.HitSpec onHit, ItemParts.HitSpec onKill,
+        ItemParts.HitSpec onHitTaken)
     {
         if (onHit.Count == 0 && onKill.Count == 0 && onHitTaken.Count == 0) return;
         // (before 0.2.0-dev.32.37's item bonuses a mod attribute's gear bonus was applied here, by this program; it is the item's data now:
         // ModBonuses, GearStats.cs)
-        var (program, blob, _, listing) = EffectEmitter.WielderProgram(ctx, $"{key}.onhit", onHit, "onHit", onKill, "onKill", onHitTaken, "onHitTaken");
+        var (program, blob, _, listing) = EffectEmitter.WielderProgram(ctx, $"{key}.onhit",
+            onHit.Effects, "onHit", onKill.Effects, "onKill", onHitTaken.Effects, "onHitTaken",
+            onHitTargets: onHit.Targets, onKillTargets: onKill.Targets, onHitTakenTargets: onHitTaken.Targets);
         low.Program(program, $"{key}.onhit", blob, listing);
         low.Json["onHitProgram"] = program.ToString();
         low.AfterCommit(() => BlockRuntime.AddWeapon(BlockIds.Fnv(item), program, game));

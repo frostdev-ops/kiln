@@ -4256,7 +4256,13 @@ pub fn build(input: &ReportInput) -> Report {
         let word = engine_headline(st).unwrap_or_else(|| "?".into());
         let reason = jstr(st.get("reason")).or_else(|| jstr(st.get("error")));
         let old = earlier(st);
-        let _ = writeln!(ls, "  {:<18} {word}{}{}", e.plugin, reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default(),
+        let ge_host = (e.kind == ModKind::Greeneye).then(|| crate::native_hosts::state_host(st)).flatten();
+        let host_label = ge_host
+            .as_ref()
+            .filter(|h| !h.stepped_aside && h.name != e.plugin)
+            .map(|h| format!(" (hosted by {})", h.name))
+            .unwrap_or_default();
+        let _ = writeln!(ls, "  {:<18} {word}{host_label}{}{}", e.plugin, reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default(),
             old.map(|at| format!(" [state file from an earlier start, written {}]", crate::util::rfc3339(at.div_euclid(1000)))).unwrap_or_default());
         for (id, state, why) in engine_mod_lines(st) {
             let _ = writeln!(ls, "    {:<30} {:<10}{}", id, state.as_deref().unwrap_or("-"), why.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
@@ -4375,6 +4381,15 @@ pub fn build(input: &ReportInput) -> Report {
             let why = jstr(st.get("steppedAsideReason")).unwrap_or_else(|| "Shroudtopia's own loader runs in the game".into());
             cx.find("own-loader", Level::Info, format!(
                 "{} stood aside at the last start: {why}. The profile has no Shroudtopia mods, so none was left unloaded.", e.plugin));
+        } else if let Some(h) = &ge_host && h.failed {
+            let msg = reason
+                .clone()
+                .unwrap_or_else(|| format!("{} was to host them and failed", h.name));
+            let dot = if msg.ends_with('.') { "" } else { "." };
+            cx.find("engine-host-failed", Level::Problem, format!("{msg}{dot}"));
+        } else if stood_aside(st) && let Some(h) = &ge_host {
+            cx.find("engine-host", Level::Info, format!(
+                "{} stood aside at the last start: {} hosts the Greeneye mods.", e.plugin, h.name));
         } else if stood_aside(st) {
             let n = kind_name(e.kind);
             cx.find("own-loader", Level::Problem, format!(
@@ -4407,7 +4422,11 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find("sf-startup-skipped", Level::Warning, format!("{}.", s.text()));
     }
     let aside: Vec<ModKind> = engines.iter()
-        .filter(|e| current(e, &earlier).is_some_and(|st| stood_aside(st) && handoff(e.kind, st).is_none()))
+        .filter(|e| current(e, &earlier).is_some_and(|st| {
+            stood_aside(st)
+                && handoff(e.kind, st).is_none()
+                && !(e.kind == ModKind::Greeneye && crate::native_hosts::state_host(st).is_some())
+        }))
         .map(|e| e.kind).collect();
     // a plugin that says it did not stand aside, in a state file of the last start (boot.json's time or later)
     // of the last start: the process boot.json names (kiln-greeneye writes its pid; it writes before boot.json, so the
@@ -6858,10 +6877,15 @@ fn stopped_while_starting(game: &Path, launched: i64) -> Option<crate::start_pro
     (started + 30 >= launched && !p.is_final()).then_some(p)
 }
 
-/// The step a start began last, as the launcher's start window says it: "Running the early plugins (ShroudForge, 3 of 5)".
+/// The step a start began last, as the launcher's start window says it: "Running the early plugins (ShroudForge, 3 of 5)",
+/// or for 1.0 structured progress steps "Preparing the game's files: <mod>, 3 of 14" / "Reading the game's data after an
+/// update: 62 %".
 fn progress_step(p: &crate::start_progress::Progress) -> Option<String> {
     let s = p.steps.last()?;
     let label = if s.label.is_empty() { s.id.as_str() } else { s.label.as_str() };
+    if let Some(kind) = crate::start_progress::parse_detail(label, s.detail.as_deref()) {
+        return Some(crate::start_progress::format_detail(&kind));
+    }
     let count = match (s.done, s.total) {
         (Some(d), Some(t)) => Some(format!("{d} of {t}")),
         _ => None,

@@ -7,7 +7,8 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>A character's state in one tree, as stored in carried character data ("talents:&lt;tree id&gt;").</summary>
+/// <summary>A character's state in one tree, as stored in carried character data ("talents:&lt;tree id&gt;").
+/// <see cref="Skills.State(string, TalentHolder)"/> gives a copy of it: writing into one changes nothing.</summary>
 public sealed class TalentTreeState
 {
     /// <summary>node id -> level (1..MaxLevel); absent = locked.</summary>
@@ -21,6 +22,11 @@ public sealed class TalentTreeState
     public int LastGameTotal { get; set; }
     /// <summary>+1 per change.</summary>
     public long Revision { get; set; }
+
+    internal TalentTreeState Copy() => new()
+    {
+        Levels = new(Levels, Levels.Comparer), Granted = Granted, LastLevel = LastLevel, LastGameTotal = LastGameTotal, Revision = Revision,
+    };
 }
 
 /// <summary>A character's points in one tree.</summary>
@@ -102,12 +108,13 @@ public static partial class Skills
 
     /// <summary>Registers a tree as the calling mod's (it goes away when the mod unloads; players' states stay in
     /// that mod's player data). Call it on both sides (OnLoad of a side "both" mod): the server runs it, a client
-    /// draws it. Re-registering an id replaces the tree.</summary>
+    /// draws it. Re-registering an id replaces the tree. A late call (code of a mod that already unloaded: its own thread, a
+    /// timer or an await that resumed after it) registers nothing and returns <paramref name="tree"/>.</summary>
     public static TalentTree Register(TalentTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         Validate(tree);
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("Skills.Register", out var mod)) return tree;
         tree.Directory ??= mod is null ? null : ModFiles.ContentDirectory(mod.Info.Directory);
         Entry e;
         lock (Gate)
@@ -117,16 +124,24 @@ public static partial class Skills
             Registry[tree.Id] = e;
         }
         Start();
-        if (mod is not null) SkillsInternals.OnRetiring(mod, () => Unregister(e, "its mod unloaded"));
+        // a mod that went gone after the late check above never runs its Retiring: take the tree back at once
+        if (mod is not null && !SkillsInternals.TryOnRetiring(mod, () => Unregister(e, "its mod unloaded")))
+        {
+            Unregister(e, "its mod unloaded");
+            return tree;
+        }
         TalentUi.Attach(e);
         SkillsInternals.Info($"tree {tree.Id} registered ({tree.Nodes.Count} nodes, points {tree.Points}, owner {mod?.Info.Id ?? "kiln"})");
         return tree;
     }
 
     /// <summary>Loads the "trees" of every skills/*.json in <paramref name="modDirectory"/> (default: the calling mod's
-    /// folder) and registers them as the calling mod's. Returns the trees; errors are logged.</summary>
+    /// folder) and registers them as the calling mod's. Returns the trees; errors are logged. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) reads and registers nothing and returns
+    /// an empty list.</summary>
     public static IReadOnlyList<TalentTree> LoadTrees(string? modDirectory = null) =>
-        LoadTreesOf(modDirectory ?? SkillsInternals.CurrentMod?.Info.Directory ?? throw new ArgumentException("no mod directory"), false);
+        !SkillsInternals.TryCaller("Skills.LoadTrees", out var mod) ? []
+            : LoadTreesOf(modDirectory ?? mod?.Info.Directory ?? throw new ArgumentException("no mod directory"), false);
 
     /// <summary>Starts Kiln.Skills' channel, /talents and its tick (Kiln does this at its first service tick).</summary>
     public static void EnsureStarted() => Start();
@@ -146,12 +161,31 @@ public static partial class Skills
                     CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
                     AllowTrailingCommas = true,
                 });
+                if (j is JsonObject doc)
+                {
+                    var cond = SkillsFileConditions.Evaluate(doc, Mods.Known, Mods.Side);
+                    var rel = "skills/" + Path.GetFileName(f);
+                    if (!cond.Valid)
+                    {
+                        SkillsInternals.Warn($"{rel}: skipped (invalid condition: {cond.Summary})");
+                        continue;
+                    }
+                    if (!cond.Matched)
+                    {
+                        SkillsInternals.Info($"{rel}: skipped ({cond.Summary})");
+                        continue;
+                    }
+                }
                 if (j?["trees"] is not JsonArray a) continue;
+                var added = 0;
                 foreach (var t in a.OfType<JsonObject>())
                 {
                     if (skipRegistered && t["id"]?.GetValue<string>() is { } tid && Find(tid) is not null) continue;
                     list.Add(Register(TalentJson.Tree(t, dir)));
+                    added++;
                 }
+                if (added > 0)
+                    SkillsInternals.Info($"skills/{Path.GetFileName(f)}: loaded {added} talent tree(s)");
             }
             catch (Exception ex)
             {
@@ -255,6 +289,8 @@ public static partial class Skills
                 SkillsInternals.Warn($"game tree gate: {ex.Message}");
             }
             TalentNet.Start();
+            GameNodeUnlockingHost.Start();
+            GameSkillPoolsRuntime.Start();
             TalentCommands.Start();
             try
             {
@@ -487,12 +523,20 @@ public static partial class Skills
         SkillsInternals.Warn($"{e.Tree.Id}: imported state of {h} costs {pts.Spent} of {pts.Total} points: reset for free, as the game does at login");
     }
 
-    /// <summary>A character's state in a tree (live object; the player need not be online). Tick thread.</summary>
+    /// <summary>A character's state in a tree as it is now (the player need not be online). A copy since 1.0: writing into it
+    /// changes nothing, and it does not follow later changes. Change a state with
+    /// <see cref="Unlock(string, string, TalentHolder, bool)"/>, <see cref="Lock(string, string, TalentHolder, bool)"/>,
+    /// <see cref="Respec(string, TalentHolder, bool)"/> and <see cref="Grant(string, TalentHolder, int)"/>. Tick
+    /// thread.</summary>
+    /// <remarks>Each call copies every level the character has in the tree. For one node ask
+    /// <see cref="LevelOf(string, string, TalentHolder)"/> or <see cref="Has(EntityId, string, string)"/>, for the points
+    /// <see cref="Points(string, TalentHolder)"/>: they copy nothing. A mod that needs the whole state each step keeps the copy
+    /// and asks again after a <see cref="TalentChangedEvent"/>.</remarks>
     [TickThreadOnly]
     public static TalentTreeState State(string tree, TalentHolder holder)
     {
         Game.AssertTickThread();
-        return StateOf(Need(tree), holder);
+        return StateOf(Need(tree), holder).Copy();
     }
 
     /// <summary>A character's state in a tree, for a player in game: <see cref="State(string, TalentHolder)"/> with

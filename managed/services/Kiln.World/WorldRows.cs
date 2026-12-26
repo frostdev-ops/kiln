@@ -14,7 +14,8 @@ internal static unsafe class WorldRows
     [
         "world.component_bits", "world.dead_check", "world.entities", "world.find", "world.names", "world.names.events",
         "world.names.singletons", "world.programs", "world.queue", "world.read_other", "world.teleport", "world.write",
-        "world.keep_area.cells", "world.keep_area.creatures", "world.keep_area.relevance",
+        "world.keep_area.cells", "world.keep_area.creatures", "world.keep_area.relevance", "world.relevance_range",
+        "world.travel_rules", "world.travel_rules.glide", "world.travel_casts", "world.teleport_wait", "world.resend",
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -24,6 +25,8 @@ internal static unsafe class WorldRows
     {
         ServiceCaps.WhenFound(Service, WorldNative.LookAgain);
         ServiceCaps.WhenFound(Service, WorldWrites.LookAgain);
+        ServiceCaps.WhenFound(Service, RelevanceNative.Forget);
+        ServiceCaps.WhenFound(Service, TravelNative.Forget);
     }
 
     private static void Report()
@@ -37,6 +40,19 @@ internal static unsafe class WorldRows
         if (AreaNative.T == null)
             ServiceCaps.Static(AreaNative.Capability, false, WorldNative.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
                 WorldNative.T == null ? "kiln.world is not loaded" : "this kiln.world has no kiln.world.area (update Kiln)", Service);
+        // world.relevance_range (since 1.0): kiln-world.dll reports it with kiln.world.relevance; when kiln.world is missing
+        // LowerFeatures above lowered it with "needs kiln.world", and when an older kiln.world lacks kiln.world.relevance nobody else would
+        if (WorldNative.T != null && RelevanceNative.T == null)
+            ServiceCaps.Static(RelevanceNative.Capability, false, CapabilityReason.ServiceOlder,
+                "this kiln.world has no kiln.world.relevance (update Kiln)", Service);
+        // world.travel_rules (since 1.0): kiln-world.dll reports it with kiln.world.travel; when an older kiln.world lacks
+        // that table nobody would (a missing kiln.world is LowerFeatures above)
+        if (WorldNative.T != null && TravelNative.T == null)
+            foreach (var row in new[] { TravelNative.Capability, TravelNative.GlideCapability, TravelNative.CastCapability, "world.teleport_wait" })
+                ServiceCaps.Static(row, false, CapabilityReason.ServiceOlder, "this kiln.world has no kiln.world.travel (update Kiln)", Service);
+        // world.resend (since 1.0): the last two calls of kiln.world.area; an older table ends before them
+        if (WorldNative.T != null && !AreaNative.HasSend(AreaNative.T))
+            ServiceCaps.Static("world.resend", false, CapabilityReason.ServiceOlder, "this kiln.world cannot send a player their area again (update Kiln)", Service);
         // events.component_net (since 0.2.0-dev.29): kiln-decisions.dll reports it with kiln.component_changes; without
         // that table (the DLL is not installed, an older one, no game) nobody would, and ComponentChanges.Watch names it
         if (ComponentChanges.Table() == null)
@@ -58,6 +74,8 @@ internal static class WorldStartup
     {
         TransformScale.Start();
         WorldRows.Rows.Ensure();
+        // EntityRef's serial for the entities the identity sources leave at stamp 0: kiln.world's incarnations (1.0)
+        IdentitySources.Incarnations = WorldIncarnationStamps.Instance;
         ServiceTick.Add("kiln.world program budget", static (in TickInfo t) => ProgramBudgetWatch.Tick(t.Step));
     }
 }

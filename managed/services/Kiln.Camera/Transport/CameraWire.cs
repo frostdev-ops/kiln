@@ -56,14 +56,16 @@ internal static class CameraWireAbi
     public const byte TransitionNone = 0, TransitionBlink = 1, TransitionLerp = 2;
     public const byte TimingPreserve = 0, TimingRestart = 1;
     public const byte MaxCameraId = 45;          // CameraId 0..45
-    // capability bits the remote end can negotiate (the local part rows)
+    // capability bits the remote end can negotiate (the local part rows; CapLocalAim: AimToo, camera.local_aim). A peer
+    // that does not know a bit never offers or allows it: the hello is masked by the server, the welcome by the client.
     public const ulong CapLocalPose = 1ul << 1, CapLocalFov = 1ul << 2, CapLocalProfile = 1ul << 3, CapLocalShake = 1ul << 4;
+    public const ulong CapLocalAim = 1ul << 8;
     // since 0.2.0-dev.33.28: the client's Kiln reads the profile's collision CLOSER (CameraWire.For leaves it out for another)
     public const ulong CapLocalCloser = 1ul << 9;
     public const ulong CapLocalMotion = 1ul << 10;   // and PartMotion
     public const ulong CapLocalKick = 1ul << 11;     // the message Kick
     public const ulong CapLocalTilt = 1ul << 12;     // and PartTilt
-    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalCloser | CapLocalMotion | CapLocalKick | CapLocalTilt;
+    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalAim | CapLocalCloser | CapLocalMotion | CapLocalKick | CapLocalTilt;
     // results
     public const byte CommitNone = 0, CommitServerState = 1, CommitClientFrame = 2;
     public const uint FlagMayHaveApplied = 1, FlagAlreadyEnded = 2;
@@ -203,9 +205,9 @@ internal static class CameraWire
 
     /// <summary>True when the body ends at <paramref name="end"/>, or only kiln.net's zero padding follows it. The game
     /// transport pads every frame with zeros to a multiple of 4 bytes (native/services/net/game.cpp send: the game's bit
-    /// writers flush 32-bit words), and Kiln.Network's Data frame header is 8 bytes, so a joined peer's body arrives with up
-    /// to 3 zero bytes after its end whenever its length is not a multiple of 4 (a fragmented body arrives exact; the lab
-    /// transport and the hosting loopback pad nothing). Anything else after the end, more than 3 bytes, or a zero byte
+    /// writers flush 32-bit words), and Kiln.Network's Data frame header is 8 bytes, so a peer's body arrives with up to 3
+    /// zero bytes after its end whenever its length is not a multiple of 4, in a world the player hosts too (a fragmented
+    /// body arrives exact; only the lab transport pads nothing). Anything else after the end, more than 3 bytes, or a zero byte
     /// that leaves the length unaligned is refused, as kiln.markers' wire does since 0.2.0-dev.31.12.</summary>
     internal static bool EndsAt(ReadOnlySpan<byte> s, int end)
     {

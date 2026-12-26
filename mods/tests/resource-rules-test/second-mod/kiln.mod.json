@@ -1,0 +1,11 @@
+{
+  "id": "resource-rules-second",
+  "name": "Resource rules: the other mod of labs 13 and 14",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "gate": 0,
+  "entryAssembly": "ResourceRulesSecond.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only, beside resource-rules-test (labs 13 and 14): the other mod of the two. It hands its mod context to resource-rules-test, which edits and overrides as this mod, and unloads it."
+}

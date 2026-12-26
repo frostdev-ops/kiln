@@ -3,6 +3,8 @@
 // (tickets posted to the client world's quiet phase), the server's synchronous capture, the bounded per-mod registry the
 // JSON anchor form looks leases up in, and the nameplate convenience. kiln.markers holds the incarnations and the rules;
 // this wrapper binds the mod, posts, maps answers by the error rule and keeps the managed objects honest.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
@@ -18,17 +20,22 @@ public sealed class MarkerAnchor : IDisposable
 {
     private int _disposed;
 
-    internal MarkerAnchor(ulong handle, ulong owner, EntityId entity, uint worldKind, ulong worldEpoch)
+    internal MarkerAnchor(ulong handle, ulong owner, EntityId entity, uint worldKind, ulong worldEpoch, ulong incarnation = 0)
     {
         Handle = handle;
         Owner = owner;
         Entity = entity;
         WorldKind = worldKind;
         WorldEpoch = worldEpoch;
+        Incarnation = incarnation;
     }
 
     internal ulong Handle { get; }
     internal ulong Owner { get; }
+
+    /// <summary>The incarnation it is a lease on (KilnMarkerAnchorResult.incarnation): a read's stored marker follows the
+    /// same one when its KilnMarkerRecord.follow is this (since 1.0).</summary>
+    internal ulong Incarnation { get; }
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     /// <summary>The entity at capture (diagnostic only: the lease follows that incarnation, not the id).</summary>
@@ -91,17 +98,23 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.anchors.client</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     [ClientOnly, AnyThread, RequiresCapability("markers.anchors.client")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static Task<MarkerAnchorResult> CaptureAnchorAsync(EntityId entity, CancellationToken cancel = default)
     {
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
         MarkersCaps.Require(MarkersCaps.AnchorsClient);
         if (cancel.IsCancellationRequested) return Task.FromCanceled<MarkerAnchorResult>(cancel);
-        var t = MarkersNative.T;
-        if (!Bind(t, nameof(CaptureAnchorAsync), out var owner, out var refusal))
+        return Capture(Caller(nameof(CaptureAnchorAsync), Assembly.GetCallingAssembly()), entity, cancel);
+    }
+
+    // CaptureAnchorAsync for a resolved caller (null: a late call).
+    private static Task<MarkerAnchorResult> Capture(ModContext? mod, EntityId entity, CancellationToken cancel)
+    {
+        if (!Bind(MarkersNative.T, nameof(CaptureAnchorAsync), mod, out var owner, out var refusal))
             return Task.FromResult(new MarkerAnchorResult(false, refusal!.Reason, null));
         var epoch = MarkerAnchors.Epoch(WorldClient);
         if (epoch == 0) return Task.FromResult(new MarkerAnchorResult(false, "NotReady: there is no client world", null));
-        return MarkerAnchors.Start(ModContext.CurrentMod!, owner, entity, epoch, cancel);
+        return MarkerAnchors.Start(mod!, owner, entity, epoch, cancel);
     }
 
     /// <summary>Captures a lease on the current incarnation of a server-world entity, now (the tick thread, a dedicated
@@ -115,14 +128,20 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.anchors.server</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not called from a mod's code.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.anchors.server")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerAnchorResult CaptureServerAnchor(EntityId entity)
     {
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
         MarkersCaps.Require(MarkersCaps.AnchorsServer);
         Services.RequireTickThread("Markers.CaptureServerAnchor");
         var t = MarkersNative.T;
-        if (!Bind(t, nameof(CaptureServerAnchor), out var owner, out var refusal)) return new MarkerAnchorResult(false, refusal!.Reason, null);
-        MarkerAnchors.Watch(ModContext.CurrentMod!);  // its leases leave the registry when it unloads
+        var mod = Caller(nameof(CaptureServerAnchor), Assembly.GetCallingAssembly());
+        if (!Bind(t, nameof(CaptureServerAnchor), mod, out var owner, out var refusal)) return new MarkerAnchorResult(false, refusal!.Reason, null);
+        if (!MarkerAnchors.Watch(mod!))  // its leases leave the registry when it unloads
+        {
+            ModContext.LateCall("Markers.CaptureServerAnchor", mod);
+            return new MarkerAnchorResult(false, Late.Reason, null);
+        }
         var epoch = MarkerAnchors.Epoch(WorldServer);
         if (epoch == 0) return new MarkerAnchorResult(false, "NotReady: there is no server world", null);
         MarkersNative.AnchorResult r = default;
@@ -149,7 +168,9 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.nameplates</c> is off (at once); a row that went off while the
     /// capture waited (the task faults with it).</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.nameplates")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static Task<MarkerResult> SetNameplate(string id, EntityId entity, string text, float height = 2)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -159,8 +180,12 @@ public static unsafe partial class Markers
         if (!float.IsFinite(height) || height < -128 || height > 128) throw new ArgumentException("height must be finite, in [-128, 128] metres", nameof(height));
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
         MarkersCaps.Require(MarkersCaps.Nameplates);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Markers.SetNameplate must be called from a mod's code");
-        return MarkerNameplates.Set(mod, CaptureAnchorAsync(entity), id, text, height);
+        if (!ModContext.TryCallerOrRetired("Markers.SetNameplate", Assembly.GetCallingAssembly(), out var mod)) return Task.FromResult(Late);
+        if (mod is null) throw new InvalidOperationException("Markers.SetNameplate must be called from a mod's code");
+        MarkersCaps.Require(MarkersCaps.AnchorsClient);
+        // the capture's own refusals of a retired instance, thrown at the call
+        if (Usable(nameof(CaptureAnchorAsync), mod) is null) return Task.FromResult(Late);
+        return MarkerNameplates.Set(mod, Capture(mod, entity, default), id, text, height);
     }
 }
 
@@ -240,9 +265,13 @@ internal static unsafe class MarkerAnchors
                 return Task.FromResult(new MarkerAnchorResult(false, $"Full: {PendingPerMod} captures of '{mod.Info.Id}' wait for the next client step", null));
             if (Waiting.Count >= PendingTotal)
                 return Task.FromResult(new MarkerAnchorResult(false, $"Full: {PendingTotal} captures wait for the next client step", null));
+            if (!WatchLocked(mod))
+            {
+                ModContext.LateCall("Markers.CaptureAnchorAsync", mod);
+                return Task.FromResult(new MarkerAnchorResult(false, Markers.Late.Reason, null));
+            }
             Waiting.Add(ticket);
-            WatchLocked(mod);
-            _timer ??= new Timer(_ => CheckEpochs(), null, TimerPeriod, TimerPeriod);
+            _timer ??= ModAttribution.WithoutModFlow(() => new Timer(_ => CheckEpochs(), null, TimerPeriod, TimerPeriod));  // made in a mod's call: not its flow
         }
         if (cancel.CanBeCanceled)
         {
@@ -255,14 +284,18 @@ internal static unsafe class MarkerAnchors
         return ticket.Done.Task;
     }
 
-    internal static void Watch(ModContext mod)
+    // False: the mod went since the caller check (no cleanup would run for what it captured).
+    internal static bool Watch(ModContext mod)
     {
-        lock (Lock) WatchLocked(mod);
+        lock (Lock) return WatchLocked(mod);
     }
 
-    private static void WatchLocked(ModContext mod)
+    private static bool WatchLocked(ModContext mod)
     {
-        if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     private static void Remove(Ticket ticket)
@@ -369,7 +402,7 @@ internal static unsafe class MarkerAnchors
             case MarkersNative.Ok:
                 if (r->Status != MarkersNative.Accepted || r->Anchor == 0)
                     return new MarkerAnchorResult(false, reason.Length > 0 ? reason : $"status {r->Status}", null);
-                var anchor = new MarkerAnchor(r->Anchor, owner, new EntityId(r->Entity), r->WorldKind, r->WorldEpoch);
+                var anchor = new MarkerAnchor(r->Anchor, owner, new EntityId(r->Entity), r->WorldKind, r->WorldEpoch, r->Incarnation);
                 Register(anchor);
                 return new MarkerAnchorResult(true, null, anchor);
             case MarkersNative.InvalidArgument:
@@ -430,6 +463,23 @@ internal static unsafe class MarkerAnchors
         }
         if (found.IsDisposed) return null;
         return Epoch(found.WorldKind) == found.WorldEpoch ? found : null;
+    }
+
+    /// <summary>The owner's live, not disposed lease on <paramref name="incarnation"/> in a world that still runs; null when
+    /// it holds none (it disposed it, or set the marker with a lease it let go: SetNameplate's). For a read's
+    /// <see cref="MarkerSpec.Follow"/> (since 1.0).</summary>
+    internal static MarkerAnchor? FindIncarnation(ulong owner, ulong incarnation)
+    {
+        if (incarnation == 0) return null;
+        MarkerAnchor[] mine;
+        lock (Lock)
+        {
+            if (!Registry.TryGetValue(owner, out var held)) return null;
+            mine = held.Values.ToArray();
+        }
+        foreach (var a in mine)
+            if (a.Incarnation == incarnation && !a.IsDisposed && Epoch(a.WorldKind) == a.WorldEpoch) return a;
+        return null;
     }
 
     internal static int Registered(ulong owner)

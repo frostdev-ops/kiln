@@ -135,12 +135,17 @@ public sealed class KeysModelTests
     }
 
     [Fact]
-    public void TheSearchMatchesTheModsNameNotItsBindingsNorTheirIds()
+    public void TheSearchFindsABindingByItsNameNotByItsId()
     {
         var g = Sample();
-        Assert.Empty(KeysModel.Filter(g, "ledger"));       // a binding's name
-        Assert.Empty(KeysModel.Filter(g, "altars.pin"));   // a binding's id
-        Assert.Empty(KeysModel.Filter(g, "Open Kiln menu"));
+        // of a mod whose name does not have the term, only the bindings that do
+        var ledger = KeysModel.Filter(g, "Ledger");
+        Assert.Equal(["Flame Altars", "Hearth & Home"], ledger.Select(x => x.Name));
+        Assert.Equal(["altars.ledger", "hearth.ledger"], ledger.SelectMany(x => x.Actions).Select(a => a.Id));
+        Assert.Equal([KeyBindings.MenuId], KeysModel.Filter(g, "open kiln menu").SelectMany(x => x.Actions).Select(a => a.Id));
+        // the name as the page shows it: a binding without a description has its id in words
+        Assert.Equal(["altars.pin"], KeysModel.Filter(g, "pin").SelectMany(x => x.Actions).Select(a => a.Id));
+        Assert.Empty(KeysModel.Filter(g, "altars.pin"));
     }
 
     [Fact]
@@ -271,6 +276,32 @@ public sealed class KeysModelTests
         Assert.Equal([KeysButton.Cancel], KeysModel.InfoButtons(menu, KeyDevice.Keyboard, menu, false, false));
         Assert.Equal([KeysButton.Keep, KeysButton.ResetGroup], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, true, true));
         Assert.Empty(KeysModel.InfoButtons(null, KeyDevice.Keyboard, null, false, false));
+    }
+
+    // A second key per action (Kiln 1.0): "Add a second key" goes after Unbind (so Reset still comes up where Unbind stood
+    // and Unbind where Reset stood), only where the column has a free second slot, and not while asking or confirming. While
+    // the column listens it goes over Cancel (Cancel and Unbind stay where they were), but not on the new cell's own
+    // listening. An EMF mod's key has none.
+    [Fact]
+    public void AddKeyComesAfterUnbindOnlyWhereTheColumnHasAFreeSecondSlot()
+    {
+        var jump = TwoColumns().Single(x => x.Name == "M").Actions[0] with
+        {
+            Seconds = [new KeyAssignment("keyboard.extra", KeyChord.None, KeyChord.None, false, second: true)],
+        };
+        Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.AddKey, KeysButton.ResetOwner, KeysButton.Raw],
+            KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, true));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Controller, null, false, true));
+        Assert.Equal([KeysButton.AddKey, KeysButton.Cancel, KeysButton.Unbind],
+            KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, true, 0));
+        Assert.Equal([KeysButton.Cancel], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, true, 1));
+        Assert.Equal([KeysButton.Cancel, KeysButton.Unbind], KeysModel.InfoButtons(jump, KeyDevice.Controller, jump, false, true, 0));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, true, true));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, true, asked: true));
+        var emf = KeysModel.Build(Array.Empty<KeyBinding>(), KeyChord.Parse("Insert"), "Kiln", "Menu",
+            [new EmfKeyRow("emf.mod", "EMF Mod", "toggle", "Toggle", "F6", "F6", false, null, null)])
+            .Single(x => x.Name == "EMF Mod").Actions[0];
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(emf, KeyDevice.Keyboard, null, false, false));
     }
 
     [Fact]
@@ -534,8 +565,7 @@ public sealed class KeysPageCaptureTests : IDisposable
 
     public void Dispose()
     {
-        UiEngine.ArmCapture(null);
-        UiEngine.EndMenuFrame();
+        UiEngine.ResetCaptureForTests();  // also the press that ended a capture: the next class's presses are its own
         KilnShell.SetForTests(open: false);
         _binding.Dispose();
         Backend.Current = _previous;
@@ -602,6 +632,8 @@ public sealed class KeysPageCaptureTests : IDisposable
         Frame();
         KilnShell.TakeQueuedForTests();
         Assert.True(Press(0x51));  // Q
+        Assert.Equal("F2", _binding.Key.ToString());  // asked first (KeysPageClashTests)
+        _page.Answer(true);
         Assert.Equal("Q", _binding.Key.ToString());
         var (steps, letters) = KilnShell.TakeQueuedForTests();
         Assert.Equal(0, steps);
@@ -920,6 +952,16 @@ public sealed class ConflictsModelTests
         Assert.Equal(["Regen", "God mode"], rec.Changes.Select(c => c.Who));
         Assert.All(rec.Changes, c => Assert.Equal("", c.Value));
         Assert.Equal("Health", rec.Title);
+    }
+
+    // a mod that unloaded is no side of a live conflict any more; its row stays in the report, marked (gate_core.cpp)
+    [Fact]
+    public void ALiveValueLeavesOutAModThatWasRemoved()
+    {
+        const string two = """{ "format": 1, "fields": [], "instance": [ { "registry": "worldState", "field": "timeScale", "writers": [ { "who": "regen" }, { "who": "god-mode" }, { "who": "old-clock", "kind": "action", "removed": true } ] } ] }""";
+        Assert.Equal(["Regen", "God mode"], Assert.Single(ConflictsModel.Read(two, Names)!).Changes.Select(c => c.Who));
+        const string one = """{ "format": 1, "fields": [], "instance": [ { "registry": "worldState", "field": "timeScale", "writers": [ { "who": "regen" }, { "who": "old-clock", "kind": "action", "removed": true } ] } ] }""";
+        Assert.Empty(ConflictsModel.Read(one, Names)!);
     }
 
     // HadToRegister's report (32.3): the hosted ShroudForge journal hit its time limit, so its unnamed bucket sits on every field

@@ -66,10 +66,17 @@ public sealed partial class HandshakeLimitTests
         {
             var (to, frame) = _net.Sent.ElementAt(_delivered);
             if (frame.Length > _net.MaxFrameBytes) continue;  // KILN_ERR_BUFFER_TOO_SMALL
+            // a 33.x server drops a type it does not know
+            if (_serverIs33 && to == NetNative.PeerServer && Wire.TryHeader(frame, out var type) && type >= Wire.Type.Offer) continue;
             if (to == NetNative.PeerServer) NetEngine.OnFrame(peer, frame);
             else if (to == peer) NetEngine.OnFrame(NetNative.PeerServer, frame);
         }
     }
+
+    private bool _serverIs33;  // what reaches this process's server role is what a 33.x one reads
+
+    /// <summary>The first HELLO this process's client sent as one frame.</summary>
+    private byte[] FirstHello() => _net.Sent.First(s => s.Peer == NetNative.PeerServer && Wire.TryHeader(s.Frame, out var t) && t == Wire.Type.Hello).Frame;
 
     // ------------------------------------------------------------------------------------------------ both sides at once
 
@@ -89,9 +96,12 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(NetPeerState.Ready, NetEngine.ServerLink!.State);
         Assert.All(channels, ch => Assert.True(server.HasChannel(ch.Name) && ch.ReachesServer, ch.Name));
         Assert.Empty(server.Warnings);
-        var hello = Dev28Wire.DecodeHello(_net.Sent.First(s => s.Peer == NetNative.PeerServer).Frame);  // a released Kiln reads it too
+        var hello = Dev28Wire.DecodeHello(FirstHello());  // a released Kiln reads the shortened one
         Assert.Equal("145", hello.Properties[PlayerGraphGate.KeyCount]);
-        Assert.Equal(10, Dev28Wire.DecodeWelcome(Last(peer, Wire.Type.Welcome)!).Mods.Count);
+        // between two 1.0 sides every name arrives, both ways, whatever it takes
+        Assert.Equal(145, server.Properties[PlayerGraphGate.KeyStates].Split(',').Length);
+        Assert.Equal(145, NetEngine.ServerLink!.Properties[PlayerGraphGate.KeyStates].Split(',').Length);
+        Assert.Equal(10, NetEngine.ServerLink!.Mods.Count);
         Assert.Equal(0, Logged("dropped frame") + Logged("cannot be read") + Logged("vanilla server"));
     }
 
@@ -107,8 +117,9 @@ public sealed partial class HandshakeLimitTests
         Assert.All(channels, ch => Assert.True(server.HasChannel(ch.Name) && ch.ReachesServer, ch.Name));
         Assert.Equal(25, server.Mods.Count);
         Assert.Equal(_anim.Hash, server.Properties[PlayerGraphGate.KeyHash]);
-        // the mods and channels take 6,300 bytes: the states' names went, their count stays
-        Assert.False(server.Properties.ContainsKey(PlayerGraphGate.KeyStates));
+        // the mods and channels take 6,300 bytes of one frame: the names went in parts, beside a shortened HELLO without them
+        Assert.False(Dev28Wire.DecodeHello(FirstHello()).Properties.ContainsKey(PlayerGraphGate.KeyStates));
+        Assert.Equal(200, server.Properties[PlayerGraphGate.KeyStates].Split(',').Length);
         Assert.Equal("200", server.Properties[PlayerGraphGate.KeyCount]);
     }
 
@@ -133,7 +144,13 @@ public sealed partial class HandshakeLimitTests
     {
         ModsBackend.Current = Loaded(30);
         for (var i = 0; i < 300; i++) Opened($"some-community-mod-{i % 30:D3}:part-{i:D3}");
-        Connect(P, hosted: false);
+        _serverIs33 = true;  // a 33.x server takes nothing in parts
+        NetEngine.TestHosting = false;
+        Lifecycle.ModsLoaded = true;
+        NetEngine.OnPeer(P, true);
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        ClientTry();
+        Deliver(P);
         for (var i = 0; i < 4; i++) ClientTry();
         Deliver(P);
         Assert.Null(Last(P, Wire.Type.Welcome));
@@ -183,7 +200,7 @@ public sealed partial class HandshakeLimitTests
 
         foreach (var frame in new[] { Last(P, Wire.Type.Welcome)!, Last(HostsOwn, Wire.Type.Welcome)! })
             Assert.DoesNotContain(Dev28Wire.DecodeWelcome(frame).Channels, c => c.Name == name);
-        Assert.DoesNotContain(Dev28Wire.DecodeHello(_net.Sent.First(s => s.Peer == NetNative.PeerServer).Frame).Channels, c => c.Name == name);
+        Assert.DoesNotContain(Dev28Wire.DecodeHello(FirstHello()).Channels, c => c.Name == name);
         Assert.Equal(1, Logged(said));
     }
 
@@ -209,6 +226,75 @@ public sealed partial class HandshakeLimitTests
         back = Wire.DecodeHello(NetEngine.HelloFrame(hello, whole - 2600, out offerLeftOut)).Properties;
         Assert.False(offerLeftOut);
         Assert.Equal(("+", props[BootGate.SharedKey]), (back[WorldTablesGate.KeyIds], back[BootGate.SharedKey]));
+    }
+
+    [Fact]
+    public void The_list_of_doors_goes_last_of_all_and_its_hash_stays()
+    {
+        var props = new Dictionary<string, string>
+        {
+            [BootGate.Key] = "altars=1111111111111111", [BootGate.PersonalKey] = "1", [BootGate.SharedKey] = "altars=2222222222222222+p", [PlayerLanguage.Key] = "de",
+            [PlayerGraphGate.KeyHash] = "1111111111111111", [PlayerGraphGate.KeyStates] = new string('s', 500),
+            ["kiln.furniture"] = new string('a', 64), ["kiln.furniture.count"] = "12", [HandshakeFit.DoorList] = new string('d', 1000),
+        };
+        var hello = HelloWith(props);
+        var whole = Wire.EncodeHello(hello).Length;
+        // the names, the language and the offer are enough: the list stays, since a server refuses a player with other doors without it
+        var back = Wire.DecodeHello(NetEngine.HelloFrame(hello, whole - 560, out var offerLeftOut)).Properties;
+        Assert.True(offerLeftOut);
+        Assert.Equal(props[HandshakeFit.DoorList], back[HandshakeFit.DoorList]);
+        // nothing else left to cut: a HELLO that arrives is worth more
+        var frame = NetEngine.HelloFrame(hello, whole - 1200, out _);
+        Assert.InRange(frame.Length, 1, whole - 1200);
+        back = Wire.DecodeHello(frame).Properties;
+        Assert.False(back.ContainsKey(HandshakeFit.DoorList));
+        Assert.Equal((props["kiln.furniture"], "12", props[BootGate.Key]), (back["kiln.furniture"], back["kiln.furniture.count"], back[BootGate.Key]));
+
+        var welcome = new Wire.Welcome(Wire.Protocol, "test", 7, "warn", 1024, [], [], [.. Enumerable.Repeat(new string('w', 100), 10)],
+            new Dictionary<string, string> { ["kiln.furniture"] = props["kiln.furniture"], [HandshakeFit.DoorList] = props[HandshakeFit.DoorList] });
+        var fitted = HandshakeFit.Fit(welcome, 1700);  // fewer warnings are enough
+        Assert.True(fitted.Properties.ContainsKey(HandshakeFit.DoorList) && fitted.Warnings.Count < 10);
+        fitted = HandshakeFit.Fit(welcome, 600);
+        Assert.InRange(Wire.EncodeWelcome(fitted).Length, 1, 600);
+        Assert.Equal(props["kiln.furniture"], Assert.Single(fitted.Properties).Value);
+    }
+
+    [Fact]
+    public void A_property_a_Kiln_service_sets_while_a_mods_code_runs_is_Kilns_not_the_mods()
+    {
+        const string kilns = "limitTestKilns", mods = "limitTestMods";
+        AsMod("starts-a-service", () =>
+        {
+            NetEngine.SetProperty(kilns, PlayerLanguage.Client!);  // Kiln.Network's own code
+            NetEngine.SetProperty(mods, () => "1");
+        });
+        Assert.False(NetEngine.IsModProperty(kilns));
+        Assert.True(NetEngine.IsModProperty(mods));
+    }
+
+    /// <summary>1.0's own part of a HELLO: two channels more than 33.x (kiln:carried-items, kiln:visuals_overlay) and, with doors of mods,
+    /// three properties of at most 1,180 bytes. The list of doors goes when nothing else does, so doors cost no mod its place.</summary>
+    [Theory]
+    [InlineData(1, 82)]
+    [InlineData(2, 53)]
+    [InlineData(6, 21)]
+    public void So_many_mods_fit_a_hello_of_1_0(int channelsPerMod, int mods)
+    {
+        Wire.Hello Of(int n, bool doors)
+        {
+            var props = new Dictionary<string, string> { ["kiln.rest"] = new string('r', 1100), [PlayerGraphGate.KeyStates] = new string('s', 2048) };
+            if (doors)
+                (props["kiln.furniture"], props["kiln.furniture.count"], props[HandshakeFit.DoorList]) = (new string('a', 64), "40", new string('d', 1024));
+            return HelloWith(props, ModList(n),
+            [
+                .. Enumerable.Range(0, 64).Select(i => new Wire.ChannelEntry(0, $"kiln:channel{i:D2}", "1", false)),
+                new Wire.ChannelEntry(0, "kiln:carried-items", "1", false), new Wire.ChannelEntry(0, "kiln:visuals_overlay", "1", false),
+                .. Enumerable.Range(0, n * channelsPerMod).Select(i => new Wire.ChannelEntry(0, $"some-community-mod-{i / channelsPerMod:D3}:part-{i:D3}", "1", true)),
+            ]);
+        }
+        int Fit(bool doors) => Enumerable.Range(1, 400).TakeWhile(n => NetEngine.HelloFrame(Of(n, doors), 8000).Length <= 8000).Last();
+        Assert.Equal(mods, Fit(doors: false));
+        Assert.InRange(Fit(doors: true), mods - 2, mods);  // the hash and the count stay
     }
 
     [Fact]

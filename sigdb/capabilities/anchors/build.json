@@ -43,8 +43,8 @@
     "managed/services/Kiln.Build/Journal.cs#Journal.TrimServer": [
       "var cap = Build.JobSettings"
     ],
-    "managed/services/Kiln.Build/Journal.cs#JournalReversal": [
-      "states.After();"
+    "managed/services/Kiln.Build/Journal.cs#JournalReversal.StepWater": [
+      "private int StepWater(HistoryGate? gate)"
     ],
     "managed/services/Kiln.Build/Patches.cs#Build.ApplyPatchStepCore": [
       "rc = table->WriteBlocks"
@@ -74,7 +74,7 @@
       "/// <summary>Whether"
     ],
     "managed/services/Kiln.Build/Water.cs#Water.Run": [
-      "foreach (var column in"
+      "// One column's turn"
     ],
     "managed/services/Kiln.Build/WaterWorld.cs#NativeWaterWrites": [
       "internal sealed class NativeWaterWrites"

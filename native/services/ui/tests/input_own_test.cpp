@@ -351,6 +351,8 @@ int main(int argc, char** argv) {
               "pad_state: full tilt is 1, a trigger under XInput's threshold is 0 and full is 1; the raw values are XInput's");
         check(kui::pad::trigger(30) > 0.0f && kui::pad::trigger(29) == 0.0f && kui::pad::held(0, 30, 0) == (1u << 16),
               "pad_state: a trigger counts as pulled (above 0) from 30, as pad_keys.h presses it");
+        check(v.undecided(0x2000 | 0x0100 | 0x1000) == (0x2000u | 0x1000u),
+              "pad_state: until the next poll decides, a button gone down since and one hidden then are not the game's");
         kiln::ui::PadState in_zone{};
         in_zone.lx = 7000;
         in_zone.ly = 3000;
@@ -362,6 +364,7 @@ int main(int argc, char** argv) {
         v.fill(2, 0, &out);
         check(!out.connected && out.buttons == 0 && out.hidden == 0 && out.polls == 3 && out.poll_ms == 1400,
               "pad_state: a failed poll (unplugged): not connected, nothing held");
+        check(v.undecided(0x1000) == 0x1000, "pad_state: and what is down then is undecided");
     }
 
     parity(argc > 1 ? argv[1] : "own_parity.json");

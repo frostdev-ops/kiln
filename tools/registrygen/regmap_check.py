@@ -59,10 +59,11 @@ def row_live(registry, field, row):
     return registered
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks",
-         "toolWear", "knowledgeKind", "knowledgeRewards", "tooltipRow", "actionSpeed")
+         "toolWear", "knowledgeKind", "knowledgeRewards", "tooltipRow", "actionSpeed", "visibilityRange", "fishingCatchCount")
 # Kiln-valued rows (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items' per-use
 # debit, kiln.internal.toolwear); the conv names the one registry and the schema type it serves; the row has no paths, backend live
-KILN_VALUED = {"toolWear": ("items", "int"), "actionSpeed": ("items", "float")}  # attr-gear: items.attackSpeed (kiln.internal.actionspeed)
+KILN_VALUED = {"toolWear": ("items", "int"), "actionSpeed": ("items", "float"), "visibilityRange": ("creatures", "float"),
+               "fishingCatchCount": ("fishing", "float")}  # attr-gear: items.attackSpeed; 1.0: creatures.visibilityRange (kiln.world.relevance), fishing.catchCountFactor (kiln.fishing)
 # attr-gear: an item field's tooltip row ("row": the row's loca id, "format": its number format, "signed", "rowBase"; regmap.cpp
 # load_common checks the same): on an item config field, a plain member's row (arrowSpeed) or a tooltipRow field (the row alone)
 ROW_FORMATS = ("Normal", "Percentage", "Duration", "DurationMilliseconds", "Float")
@@ -607,7 +608,8 @@ def check_conv(db, q, conv, types, row, spec):
     elif conv == "ref" and "numRange" in row:
         want(0, is_int, "an integer (numRange: the number names the entry)")
     elif conv == "ref" and len(row.get("paths", [])) == 1:
-        want(0, lambda r: r["kind"] in (K_OBJECT_REF, K_GUID), "the reference (an object reference or a GUID)")
+        want(0, lambda r: r["kind"] in (K_OBJECT_REF, K_GUID) or (spec.get("registry") == "items" and is_id(r)),
+             "the reference (an object reference or a GUID), or for an item its 32-bit id")
     elif conv == "ref":
         want(0, is_id, "the 32-bit id first")
         want(1, lambda r: r["kind"] in (K_OBJECT_REF, K_GUID), "the reference (an object reference or a GUID) second")
@@ -885,6 +887,10 @@ def check(root, db):
             # several game sources (randomLoot): every row resolves from every source's element type
             check_arrays(db, name, e, specs, rows, res)
             continue
+        if e.get("kind") == "resources":
+            # whole resources of several types (fishing): a row resolves on its own source type
+            check_resources(db, name, e, specs, rows, res)
+            continue
         rtype = e.get("resourceType", "")
         root_t = db.get(rtype)
         if root_t is None:
@@ -931,6 +937,86 @@ def check(root, db):
             res.errors.append(f"{name}: entries.keyMember goes with \"key\": \"items\"")
         check_rows(db, name, specs, rows, res, entry_root, root_t is not None)
     return res
+
+
+def check_resources(db, name, e, specs, rows, res):
+    """Entries of kind resources: each source is a whole resource type. A row names the source type whose resources have its
+    value (resourceType) and resolves from it; the one row without (a component row: what kind an entry is) has each of its
+    paths on some source type. regmap.cpp load_common checks the same shape."""
+    sources = e.get("sources") or []
+    if not sources:
+        res.errors.append(f"{name}: entries.sources lists the game sources of kind resources")
+        return
+    types = []
+    for i, src in enumerate(sources):
+        rtype = src.get("resourceType", "")
+        root_t = db.get(rtype)
+        if root_t is None:
+            res.absent.append(rtype)
+            continue
+        res.layouts[rtype] = root_t.get("layout")
+        if "%.8s" not in src.get("unnamed", ""):
+            res.errors.append(f"{name}: entries.sources[{i}].unnamed is a pattern over the resource's GUID (%.8s)")
+        if src.get("name") and db.path(rtype, src["name"])[1]:
+            res.errors.append(f"{name}: entries.sources[{i}].name {src['name']}: {db.path(rtype, src['name'])[1]}")
+        wc = src.get("withComponent")
+        if wc is not None:
+            if rtype != TEMPLATE or not isinstance(wc, list) or not wc:
+                res.errors.append(f"{name}: entries.sources[{i}].withComponent is a list of component types of template resources")
+            else:
+                for c in wc:
+                    if db.component(str(c)) is None:
+                        res.errors.append(f"{name}: entries.sources[{i}].withComponent {c}: not a component type of the type source")
+        if src.get("namedBy") and not any(db.path(t, src["namedBy"])[1] is None for t in types):
+            res.errors.append(f"{name}: entries.sources[{i}].namedBy {src['namedBy']}: no earlier source's type has it")
+        types.append(rtype)
+    if len(types) != len(sources):
+        for path in specs:
+            res.rows[f"{name}.{path}"] = "unmapped"
+        return
+    for path, row in rows.items():
+        if row.get("resourceType") and row["resourceType"] not in types:
+            res.errors.append(f"{name}.{path}: resourceType is one of the source types")
+        for c in row.get("needs", []):
+            if db.component(str(c)) is None:
+                res.errors.append(f"{name}.{path}: needs {c}: not a component type of the type source")
+    shared = []  # the rows of no one source type
+    for path, spec_row in specs.items():
+        row = rows.get(path)
+        if row is not None and row.get("state") != "unmapped" and not row.get("resourceType"):
+            shared.append(path)
+    for path in shared:
+        row, q = rows[path], f"{name}.{path}"
+        errs = []
+        if row.get("conv") != "component" or row.get("backend") != "none":
+            errs.append(f"{q}: a row of kind resources names its source type (resourceType), but a read-only component row")
+        for p in row.get("paths", []):
+            if not any(db.path(t, p)[1] is None for t in types):
+                errs.append(f"{q}: {p}: no source type has it")
+        values = row.get("values", {})
+        if sorted(values.values()) != sorted(row.get("paths", [])):
+            errs.append(f"{q}: a component row maps one Kiln name to each of its paths (\"values\")")
+        for k in specs[path].spec.get("values", []):
+            if k not in values:
+                errs.append(f"{q}: the schema's value {k} has no path in the row")
+        res.errors += errs
+        res.rows[q] = "ok" if not errs else "unmapped"
+        res.resolved += not errs
+    seen = set(shared)
+    for rtype in dict.fromkeys(types):
+        own = {p: s for p, s in specs.items() if (rows.get(p) or {}).get("resourceType") == rtype}
+        seen.update(own)
+        sub = Result()
+        check_rows(db, name, own, rows, sub, rtype, True)
+        res.errors += sub.errors
+        res.rows.update(sub.rows)
+        res.unmapped += sub.unmapped
+        res.resolved += sub.resolved
+        res.layouts.update(sub.layouts)
+    for path in specs:
+        if path not in seen:  # no row, or an unmapped one of no type
+            res.unmapped.append(f"{name}.{path}")
+            res.rows[f"{name}.{path}"] = "unmapped"
 
 
 def check_rows(db, name, specs, rows, res, entry_root, root_known):
@@ -1031,6 +1117,8 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
             # dev.32: the native loader (regmap.cpp load_common) turns such a row off; fail it here first
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")
+            if "sortBy" in row and (conv != "list" or backend != "boot" or f"{path}[].{row['sortBy']}" not in rows):
+                errs.append(f"{q}: sortBy names a member of the elements of a list row of the boot back-end")
             base = entry_root
             if conv == "knowledgeRewards":
                 if name != "balance" or path not in ("skillPoints.shroudRoot", "skillPoints.elixirWell") or row.get("config") != path.split(".")[1]:

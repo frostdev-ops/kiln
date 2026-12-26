@@ -157,6 +157,11 @@ For example, `kiln:worst-map-controls` can declare `greeneye:unlock-map-markers`
 `kiln:worst-map-hd` remains independent, even if the same archive contains all three. The launcher
 does not follow chains or choose between several settings mods for one gameplay mod.
 
+Players see the pair as one mod: in the launcher's Mods list and Pack Studio, and on the Mods page in the game
+(from Kiln 1.0). The row has the gameplay mod's name and version and names both engines, its settings are the
+ones your package declares, and a part that failed to load is named. Settings whose gameplay mod is missing or
+switched off stay their own row and say which mod to turn on.
+
 <a id="joineffects"></a>
 ## What the mod changes when players join (`joinEffects`, since 0.2.0-dev.32.27)
 A mod that writes into every character that joins (Kindred Flame merges the world's shared progression into them), or
@@ -298,7 +303,7 @@ Inside a `.kiln`, the icon has the same package-relative name. A mod reading the
 `icon` is never a reason to refuse a mod: a value Kiln can't read is ignored with a warning
 (`"icon" is not read, so Kiln shows the default emblem for this mod (the mod loads): ...`) and `kiln lint` reports it as
 KL103; the file itself is [KL501](lint.md#kl501-file-missing), [KL503](lint.md#kl503-not-png) and
-[KL506](lint.md#kl506-mod-icon). A mod's code reads it as `ModInfo.Icon` (the full path; experimental, KILNX033), and
+[KL506](lint.md#kl506-mod-icon). A mod's code reads it as `ModInfo.Icon` (the full path), and
 Kiln.Ui's `ModIcons` gives the picture any mod shows, the default emblem included. A Kiln.Sdk project writes it with
 `KilnIcon`; a `mod-icon.png` beside the project file is copied into the mod without it.
 
@@ -324,8 +329,10 @@ the browser opens. `kiln.mod.json` is read alike from a mod folder and a `.kiln`
 
 ## Where new versions are published (`updates`, since 0.2.0-dev.28)
 `updates` tells Kiln where to look for a newer version of the mod. The launcher and `kiln updates check`
-([cli.md](cli.md)) read it and show a notice with a link to the release page. That is all they do with it: nothing is
-downloaded, installed or switched on by a check, and the game never looks for a version or makes a request. The one thing
+([cli.md](cli.md)) read it. A check only reads: nothing is downloaded, installed or switched on by it, and the game
+never looks for a version or makes a request. A launcher that updates itself can then install what the check found
+([catalog-authors.md](../launcher/catalog-authors.md#updates-from-github-releases)); otherwise the player gets a link
+to the release page. The one thing
 it reads here is the number of a Nexus Mods page, for the link of a mod without a [`url`](#the-mods-own-page-url). A mod
 loads the same with or without the key.
 
@@ -425,8 +432,8 @@ for a mod without boot content.
 | Value | Player needs | Example |
 |---|---|---|
 | `none` | nothing: vanilla clients join | server logic, chat commands, world edits through the game's own build paths |
-| `kiln` | Kiln on the client, not this mod: the server sends the mod's definitions (ContentSync) | new items cloned from existing ones |
-| `mod` | this mod on the client: the server's modpack delivers it (checked by its `kdh1` hash) | icons, retextures, models, client code |
+| `kiln` | Kiln on the client, not this mod: the server sends the mod's definitions (ContentSync) | new items cloned from existing ones, with [PNG icons](blocks.md#a-png-icon-of-your-own) that only players who have the mod see |
+| `mod` | this mod on the client: the server's modpack delivers it (checked by its `kdh1` hash) | retextures, models, sounds, client code |
 
 Without the key: `side: "server"` means `none`, `client` and `both` mean `mod`. Every value is valid with every side.
 What players are asked for is the exception: a `side: "client"` mod that does not state `clients` changes only its own player's
@@ -492,7 +499,8 @@ requires the key to name the assembly it builds (KILN001).
 
 An exclusive upper bound `<X.Y.Z` also excludes the pre-releases of X.Y.Z (`<2` rejects `2.0.0-beta`); pre-releases
 inside a range match. **apiVersion** is special: a bare version means "this API or a later one with the same
-major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mods load on API 0.2. The running
+major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mods load on API 0.2, and a bare 0.x one
+also loads on Kiln 1.x (see [0.x mods on Kiln 1.x](#0x-mods-on-kiln-1x)). The running
 Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.37 in 0.2.0-dev.32.9). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
 mod when the mod is built, so it says the API the mod was built against. A release refuses to ship when a public
 member of the previous release was removed (`tools/release/api-gate.sh`, and `pack.sh` compares against
@@ -504,6 +512,39 @@ uses `UiKit`, `UiDraw.MeasureHintBar`, `Combat.OnDamageCalculated`, `ActionSpeed
 calls, `ClientSkills.Unlock` / `Unlearn` / `ResetAll`, `NoClip.SetQuietly`, `ModIcons.Image` or `UiGameArt.Image` needs it:
 a Kiln before 0.2.0-dev.32.9 refuses the mod at load. Also put `"kiln": ">=0.2.0-dev.32.9"` under `dependencies`, so players see the floor in plain words (see
 [action-speed.md](action-speed.md#detecting-it)).
+
+### 0.x mods on Kiln 1.x
+
+Kiln 1.0 freezes the mod API as 1.0.0, and a 0.x mod keeps loading without a rebuild or a repack. A **bare** 0.x
+`apiVersion` (`"0.2"`, `"0.2.69"`: what the SDK writes) up to the last 0.x mod API also loads on a stable Kiln 1.x mod
+API (1.0.0, 1.4.2), never on 2.x. Until Kiln 1.0, the last 0.x mod API is the newest release's; from 1.0 on it stays
+fixed. Nothing else changes:
+
+- A 0.x version past the last 0.x mod API (built for an API no release had) is refused, as before.
+- An explicit range keeps its meaning: `"^0.2"`, `"~0.2"`, `">=0.2 <1"`, `"0.2.x"`, `"=0.2.69"` and `"[0.2.69]"` end
+  before 1.0, so Kiln 1.x refuses those mods; `">=0.2"` and `"*"` already take 1.x.
+- A pre-release mod API (`1.1.0-beta.1`) is not a stable one: it reads a bare 0.x `apiVersion` the same-major way, so
+  it refuses it. Build metadata (`1.0.0+ci.7`) does not count.
+- The `kiln` dependency, `features`, `side`, the other dependencies, `incompatible`, a library binding and the Gate
+  generation are checked as before: a mod with `"kiln": "^0.2"` still needs a 0.2 Kiln.
+
+The refusal says what to do. When the range ends before the running Kiln, the line reads `needs Kiln API ^0.2; this
+Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with "apiVersion": "0.2" in
+kiln.mod.json`. When the mod needs a later API than the running Kiln has, it ends in `Update Kiln`.
+
+A mod that wrote a range ending before 1.0 is the one that needs a new version for Kiln 1.x. A bare floor and an open
+`kiln` range are enough, with no rebuild of the code:
+
+```jsonc
+// before: Kiln 1.x refuses it (both ranges end before 1.0)
+{ "id": "lantern-glow", "version": "1.9.0", "apiVersion": "^0.2", "entryAssembly": "LanternGlow.dll",
+  "dependencies": { "kiln": "^0.2" } }
+// after: loads on 0.2.x and on stable 1.x
+{ "id": "lantern-glow", "version": "1.9.1", "apiVersion": "0.2", "entryAssembly": "LanternGlow.dll",
+  "dependencies": { "kiln": ">=0.2" } }
+```
+
+`kiln_versions` in the [MCP server](mcp.md) answers which releases a given `apiVersion` loads on.
 
 ### Requiring a particular Kiln dev release
 

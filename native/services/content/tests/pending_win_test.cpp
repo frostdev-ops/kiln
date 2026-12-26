@@ -47,7 +47,18 @@ int main() {
         const auto outside=base/L"outside";
         fs::create_directories(outside);
         {std::ofstream out(outside/L"victim");out<<"safe";}
+        // Wine 9.0 says a link was made and makes none (its CreateSymbolicLinkW is a stub): nothing to test there
+        const bool shown=[&]{
+            const auto probe=base/L"probe";
+            if(!CreateSymbolicLinkW(probe.c_str(),outside.c_str(),SYMBOLIC_LINK_FLAG_DIRECTORY|SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) &&
+               !CreateSymbolicLinkW(probe.c_str(),outside.c_str(),SYMBOLIC_LINK_FLAG_DIRECTORY)) return true;  // each case below says why
+            const auto made=GetFileAttributesW(probe.c_str());
+            if(made==INVALID_FILE_ATTRIBUTES || !(made&FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+            fs::remove(probe);
+            return true;
+        }();
         auto make_link=[&](const fs::path& link,const fs::path& target,DWORD flags,const char* name){
+            if(!shown) {std::printf("SKIP pending-win: %s (this Wine makes no links, though it says so)\n",name);return false;}
             if(CreateSymbolicLinkW(link.c_str(),target.c_str(),flags|SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) ||
                CreateSymbolicLinkW(link.c_str(),target.c_str(),flags)) return true;
             std::printf("SKIP pending-win: %s (CreateSymbolicLinkW code %lu)\n",name,GetLastError());return false;

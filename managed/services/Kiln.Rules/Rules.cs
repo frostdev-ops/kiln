@@ -44,30 +44,50 @@ public static unsafe class Rules
     public static bool MineAnyMaterialAvailable => Capabilities.Is(MineAnyMaterialCapability);
 
     /// <summary>Applies <paramref name="rules"/> to <paramref name="scope"/> until the returned handle is disposed, the
-    /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves.</summary>
+    /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
+    /// code after its OnBoot) applies nothing and answers a set that has already ended (<see cref="RuleSet.Active"/> false;
+    /// its <see cref="RuleSet.Owner"/> the gone mod's id, or empty when its thread names no mod). Code Kiln runs for the mod
+    /// as it unloads gets the checks (the tick thread, the values) and their throws, then applies nothing the same way
+    /// (since 1.0).</summary>
     /// <exception cref="ArgumentException">A value is out of range (named in the message).</exception>
     [TickThreadOnly]
-    public static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration = null, string? label = null) =>
-        Apply(scope, rules, duration, label, null);
+    public static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration = null, string? label = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(rules);
+        // before the tick check: a late call never throws from its thread, timer or await. The retired instance's own call
+        // (Kiln running its code as it unloads) goes on to 0.2.0-dev.33.23's checks below, each throwing as there, and then
+        // applies nothing, logged once (R6, For R6 B17, rule (b): 33.23 applied a set that nothing removed)
+        if (!ModContext.TryCallerOrRetired("Rules.Apply", out var mod)) return RuleSet.Late(scope, rules, mod, label);
+        return Apply(scope, rules, duration, label, null, mod);
+    }
 
-    // `made` gets the rule set before it is registered and resolved: resolving runs other code, and a caller that
-    // must take back exactly its own set when that throws has no return value to take it from.
-    internal static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration, string? label, Action<RuleSet>? made)
+    // Kiln's own callers name the set's owner: Creative, NoClip and Unlimited Flight null (Kiln's set, whoever asked: it
+    // outlives the mod or tool that turned it on), a protected teleport the mod that asked for it. `made` gets the rule set
+    // before it is registered and resolved: resolving runs other code, and a caller that must take back exactly its own set
+    // when that throws has no return value to take it from.
+    internal static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration, string? label, Action<RuleSet>? made,
+        ModContext? mod)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(rules);
         Game.AssertTickThread();
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
+        // the retired instance (its own Apply, or a protected teleport it asked for), after the checks (R6, rule (b))
+        if (mod is { Alive: false } && ModContext.LateCall("Rules.Apply", mod)) return RuleSet.Late(scope, rules, mod, label);
         RulesRuntime.Start();
-        var mod = ModContext.CurrentMod;
+        foreach (var warning in rules.Warnings()) RulesRuntime.Log(LogLevel.Warn, warning);
         var set = new RuleSet(scope, rules, mod?.Info.Id ?? "kiln", label, duration is { } d ? DateTime.UtcNow + d : null);
         made?.Invoke(set);
         RulesRuntime.Add(set, mod);
         return set;
     }
 
-    /// <summary>Applies <paramref name="rules"/> to one player (<see cref="RuleScope.ForPlayer"/>).</summary>
+    /// <summary>Applies <paramref name="rules"/> to one player (<see cref="RuleScope.ForPlayer"/>). A late call (code of a mod
+    /// that already unloaded: its own thread, a timer or an await that resumed after it) applies nothing and answers a set that
+    /// has already ended.</summary>
     [TickThreadOnly]
     public static RuleSet Apply(EntityId player, PlayerRules rules, TimeSpan? duration = null, string? label = null) =>
         Apply(RuleScope.ForPlayer(player), rules, duration, label);
@@ -93,8 +113,11 @@ public static unsafe class Rules
     /// <summary>Names of every preset: the server's files, the mods', Kiln's.</summary>
     public static IReadOnlyList<string> Presets => RulesPresets.Names();
 
-    /// <summary>Defines a preset for as long as the calling mod is loaded (a server file of the same name wins).</summary>
-    public static IDisposable DefinePreset(string name, PlayerRules rules) => RulesPresets.Define(name, rules, ModContext.CurrentMod);
+    /// <summary>Defines a preset for as long as the calling mod is loaded (a server file of the same name wins). A late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) defines nothing and returns a handle that
+    /// holds nothing (since 1.0).</summary>
+    public static IDisposable DefinePreset(string name, PlayerRules rules) =>
+        ModContext.TryCallerOrRetired("Rules.DefinePreset", out var mod) ? RulesPresets.Define(name, rules, mod) : RulesPresets.NothingDefined;
 
     /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second), from the first
     /// read, before any rule set (since 0.2.0-dev.33.24; before, the defaults until a rule set, NoClip or Unlimited Flight ran). Any
@@ -124,10 +147,14 @@ public static unsafe class Rules
         RulesNative.Status s = default;
         s.Size = (uint)sizeof(RulesNative.Status);
         if (t->GetStatus(&s) != 0) return null;
+        var turn = (s.Hooks2 & RulesNative.Hook2GlideTurn) != 0;
+        var dive = (s.Hooks2 & RulesNative.Hook2GlideDive) != 0;
+        static string State(bool available) => available ? "available" : "unavailable";
         return new RulesStatus((s.Hooks & RulesNative.HookFly) != 0, (s.Hooks & RulesNative.HookCursor) != 0,
             (s.Hooks & RulesNative.HookCosts) != 0, (s.Hooks & RulesNative.HookDig) != 0, (int)s.Players, s.FlyAllowed,
             s.CursorCleared, s.CostsScaled, s.RefundsScaled, s.DigsScaled, s.Faults,
-            RulesNative.Text(s.Detail, 160) + "; " + RulesCaps.ViewRangesDetail(s.Hooks))
+            RulesNative.Text(s.Detail, 160) + "; " + RulesCaps.ViewRangesDetail(s.Hooks) +
+            $", glider turn {State(turn)}, held dive {State(dive)}")
         {
             BuildingZone = (s.Hooks & RulesNative.HookZone) != 0, ShroudTimer = (s.Hooks & RulesNative.HookShroud) != 0,
             Gliding = (s.Hooks & RulesNative.HookGlide) != 0, ZoneForced = s.ZoneForced, ShroudHeld = s.ShroudHeld,
@@ -140,6 +167,9 @@ public static unsafe class Rules
             ActiveAltarPlacement = (s.Hooks & RulesNative.HookActiveAltarPlacement) != 0,
             ActiveAltarRemoval = (s.Hooks & RulesNative.HookActiveAltarRemoval) != 0,
             NoGlider = (s.Hooks & RulesNative.HookNoGlider) != 0, FallSpeed = (s.Hooks & RulesNative.HookFallSpeed) != 0,
+            AirJumps = (s.Hooks2 & RulesNative.Hook2AirJumps) != 0, Updrafts = (s.Hooks2 & RulesNative.Hook2Updrafts) != 0,
+            NoLandingRoll = (s.Hooks2 & RulesNative.Hook2LandingRoll) != 0,
+            GlideTurn = turn, GlideDive = dive,
             ToolRadius = (s.Hooks & RulesNative.HookToolRadius) != 0, MineAnyMaterial = (s.Hooks & RulesNative.HookMineAny) != 0,
             ToolsScaled = s.ToolsScaled, ToolsSkipped = s.ToolsSkipped, MineAnyHits = s.MineAny,
             MapReveal = (s.Hooks & RulesNative.HookMap) != 0,
@@ -171,7 +201,8 @@ public sealed class RuleSet : IDisposable
     /// <summary>The rules this set asks for. <see cref="Update"/> replaces them.</summary>
     public PlayerRules Rules { get; private set; }
 
-    /// <summary>Id of the mod that applied it ("kiln" outside mod code).</summary>
+    /// <summary>Id of the mod that applied it ("kiln" outside mod code). "" for the ended set of a late Apply with no mod on
+    /// its thread.</summary>
     public string Owner { get; }
 
     /// <summary>A name for the set, for logs and listings; empty when none was given.</summary>
@@ -180,8 +211,14 @@ public sealed class RuleSet : IDisposable
     /// <summary>When it ends by itself (UTC), or null.</summary>
     public DateTime? Expires { get; }
 
-    /// <summary>True until the set ends: it was disposed, it expired, or it was removed with its mod or its player.</summary>
+    /// <summary>True until the set ends: it was disposed, it expired, or it was removed with its mod or its player. False
+    /// from the start for the set a late <see cref="Kiln.Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?)"/> answers
+    /// (code of a mod that already unloaded): it applied nothing.</summary>
     public bool Active { get; private set; } = true;
+
+    // The answer of a late Rules.Apply: a set that never applied, already ended.
+    internal static RuleSet Late(RuleScope scope, PlayerRules rules, ModContext? gone, string? label) =>
+        new(scope, rules, gone?.Info.Id ?? "", label, null) { Active = false };
 
     /// <summary>Counts <see cref="Update"/> calls: a request a death or a teleport used up (NoClip) is asked anew by
     /// the next one.</summary>
@@ -200,6 +237,10 @@ public sealed class RuleSet : IDisposable
         Game.AssertTickThread();
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
+        // a value this set already had a line about stays quiet: a mod may update its set every tick
+        static string Member(string warning) => warning[..warning.IndexOf(':')];
+        var told = Rules.Warnings().Select(Member).ToHashSet();
+        foreach (var warning in rules.Warnings().Where(w => !told.Contains(Member(w)))) RulesRuntime.Log(LogLevel.Warn, warning);
         Rules = rules;
         Version++;
         RulesRuntime.Changed(this);
@@ -257,7 +298,7 @@ public enum RulesClient
 /// <param name="RefundsScaled">Material lists scaled when dismantling and undoing.</param>
 /// <param name="DigsScaled">Damage values scaled.</param>
 /// <param name="Faults">Hook bodies that faulted; the game's own path ran instead.</param>
-/// <param name="Detail">Native hook notes and the state of each player-view-distance hook.</param>
+/// <param name="Detail">Native hook notes and the availability of player view distances, glider turning and held dive.</param>
 public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool Mining, int Players, ulong FlyAllowed,
     ulong CursorCleared, ulong CostsScaled, ulong RefundsScaled, ulong DigsScaled, ulong Faults, string Detail)
 {
@@ -316,6 +357,28 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// <see cref="Gliding"/>'s gravity hook) are available on this build; placed as <see cref="NoGlider"/>'s. Since
     /// 0.2.0-dev.32.12.</summary>
     public bool FallSpeed { get; init; }
+
+    /// <summary>The hooks behind jumps in the air (<see cref="PlayerRules.AirJumps"/>, <see cref="PlayerRules.AirJumpSpeed"/>)
+    /// are available on this build. They go in while a rule set has one of them (a failure then turns this false). Since
+    /// 1.0.</summary>
+    public bool AirJumps { get; init; }
+
+    /// <summary>The hooks behind updrafts per flight (<see cref="PlayerRules.UpdraftsPerFlight"/>) are available on this
+    /// build. They go in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
+    public bool Updrafts { get; init; }
+
+    /// <summary>The hook behind a glider's turn factors (<see cref="GlideTurnRule.Factor"/>,
+    /// <see cref="GlideTurnRule.FactorWhileBack"/>) is available on this build. It goes in while a rule set asks for
+    /// one (a failure then turns this false). Since 1.0.</summary>
+    public bool GlideTurn { get; init; }
+
+    /// <summary>The hook behind a dive on a held forward (<see cref="GlideTurnRule.DiveOnHeldForward"/>) is available on
+    /// this build. It goes in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
+    public bool GlideDive { get; init; }
+
+    /// <summary>The hooks behind <see cref="PlayerRules.NoLandingRoll"/> are available on this build. They go in while a
+    /// rule set has it (a failure then turns this false). Since 1.0.</summary>
+    public bool NoLandingRoll { get; init; }
 
     /// <summary>The terraforming link of the tool radius rules (<see cref="PlayerRules.DigRadius"/> and the others;
     /// TerraformImpact) is installed. Since 0.2.0-dev.32.16.</summary>
@@ -509,11 +572,13 @@ public sealed class RulesPolicy
     public bool AllowNoFallDamage { get; set; } = true;
 
     /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>: a craft from a crafting menu (the inventory, a crafting
-    /// station, an NPC crafter) takes no materials. The server pays it inside the game's own transaction; a recipe's water and a
-    /// production station's cycle still cost. The Craft buttons light up without the materials only in a game with Kiln. Off on a
-    /// game build where Kiln's hook is missing (<see cref="Rules.Status"/>). Default true.</summary>
+    /// station, an NPC crafter) takes no materials. The server pays it inside the game's own transaction and does not check that the
+    /// player has them; a recipe's water and a production station's cycle still cost. The Craft buttons light up without the
+    /// materials only in a game with Kiln. Where this build has no recipe-payment hook it stays denied
+    /// (<c>freeCraftingUnavailable</c>) either way (<see cref="Rules.Status"/>). Default true.</summary>
     [EarlierComment("Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.")]
-    [Comment("Allows requesting FreeCrafting: a craft from a crafting menu (inventory, crafting station, NPC crafter) takes no materials, paid on the server. A recipe's water and a production station's cycle (smelter, loom, ...) still cost. Craft lights up without the materials only in a game with Kiln.")]
+    [EarlierComment("Allows requesting FreeCrafting: a craft from a crafting menu (inventory, crafting station, NPC crafter) takes no materials, paid on the server. A recipe's water and a production station's cycle (smelter, loom, ...) still cost. Craft lights up without the materials only in a game with Kiln.")]
+    [Comment("Allows requesting FreeCrafting: a player's crafts from their own inventory then take no materials, and the server does not check that they have them (the game's other crafting checks still decide). Stays off where this server's build has no recipe-payment hook (freeCraftingUnavailable).")]
     public bool AllowFreeCrafting { get; set; } = true;
 
     /// <summary>Allows requesting <see cref="PlayerRules.KeepConsumables"/>: arrows, ammunition, food and potions are not used up. Default true.</summary>
@@ -535,10 +600,27 @@ public sealed class RulesPolicy
     [Comment("The lowest skill unlock cost factor rules may set, 0..1 (0 free, 0.5 half, 1 = skill-cost rules off).")]
     public double MinSkillCost { get; set; }
 
+    /// <summary>Players may fast travel out of the Shroud where a rule asks (<see cref="PlayerRules.TravelFromShroud"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel out of the Shroud where a mod's rule asks (TravelFromShroud).")]
+    public bool AllowTravelFromShroud { get; set; } = true;
+
+    /// <summary>Players may fast travel while falling where a rule asks (<see cref="PlayerRules.TravelWhileFalling"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel while falling where a mod's rule asks (TravelWhileFalling).")]
+    public bool AllowTravelWhileFalling { get; set; } = true;
+
+    /// <summary>Players may fast travel while gliding where a rule asks (<see cref="PlayerRules.TravelWhileGliding"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel while gliding where a mod's rule asks (TravelWhileGliding).")]
+    public bool AllowTravelWhileGliding { get; set; } = true;
+
+    /// <summary>Players may fast travel under water where a rule asks (<see cref="PlayerRules.TravelUnderWater"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel under water where a mod's rule asks (TravelUnderWater).")]
+    public bool AllowTravelUnderWater { get; set; } = true;
+
     internal RulesLimits Limits => new(AllowFlyAnywhere, AllowBuildOutsideBases, AllowIgnoreNoBuildZones, AllowIgnoreEnemiesNearby,
         AllowBuildInShroud, AllowIgnoreBasePermissions, AllowInvulnerable, MinBuildCost, MaxDigDamage, MaxStaminaFloor, MaxHealthFloor,
         MaxManaFloor, AllowWater, AllowFreezeShroudTimer, MaxShroudFloor, AllowUnlimitedGliding, AllowGlideBoost, MaxGlideSpeed,
         AllowNoFallDamage, AllowFreeCrafting, AllowKeepConsumables, AllowCharacterFlight, AllowGlideSteer, MaxGlideSteerAngle,
         AllowNoClip, MinSkillCost, AllowIgnoreTooFarAway, AllowIgnoreAreaOccupied, AllowIgnoreSurfaceAngle, AllowIgnoreTerrainMaterial,
-        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors, MaxToolRadius, AllowMineAnyMaterial);
+        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors, MaxToolRadius, AllowMineAnyMaterial,
+        AllowTravelFromShroud, AllowTravelWhileFalling, AllowTravelWhileGliding, AllowTravelUnderWater);
 }

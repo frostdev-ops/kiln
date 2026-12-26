@@ -174,8 +174,11 @@ mod tests {
         assert_eq!(p.self_update.is_some(), cfg!(feature = "self-update"));
         assert_eq!(p.distribution_marker, if cfg!(feature = "self-update") { "KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1" }
             else { "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0" });
-        // the tests are built without a channel and a beta number
-        assert_eq!((p.channel, p.beta, p.base_release), ("", "", ""));
+        // only a direct build downloads its runtime (Cargo.toml: runtime-fetch brings self-update)
+        assert!(kiln_launcher_lib::distribution::runtime_marker().ends_with(if cfg!(feature = "runtime-fetch") { ":fetch" } else { ":carried" }));
+        assert!(cfg!(feature = "self-update") || !cfg!(feature = "runtime-fetch"));
+        // the tests are built without a channel, a beta number and a runtime pin
+        assert_eq!((p.channel, p.beta, p.base_release, p.runtime_pin), ("", "", "", ""));
     }
 
     // test = true: no second copy of the macOS Info.plist section (this_program's context already embeds it; two copies of the

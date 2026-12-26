@@ -127,19 +127,20 @@ class ReleaseSh(Scratch):
         start = self.text.index('once=(--bundle-only "$lin_program")')
         part = self.text[start:self.text.index("\nmade=(", start)]
         script = "\n".join(["set -euo pipefail", "note() { echo \"note: $*\"; }", "quiet() { \"$@\"; }", "linux() { bash \"$@\"; }",
-                            "resources() { echo '{}'; }", "runtime_zip=none version=1.2.3 notices=n",
+                            "resources() { echo '{}'; }", "runtime_zip=none version=1.2.3 notices=n", "lib=lib direct=()",   # 1.0's runtime pin, in front of a direct build
+                            "python3() { echo \"checked: $*\"; }",   # release.py's check of the built pages
                             f"src={self.src} lin_program={kept}", part])
         r = subprocess.run(["bash", "-c", script], env={**self.env, **env}, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout
 
     def test_the_appimage_with_the_notices_is_only_packed(self):
-        self.final()
+        self.assertNotIn("checked:", self.final())   # the pages of this program were checked where it was compiled
         self.assertEqual(["bundle"], self.tauri())
         self.assertIn("compiled once", (self.bundles / "k.AppImage").read_text())
 
     def test_the_switch_compiles_it_again(self):
-        self.final(KILN_LAUNCHER_COMPILE_ONCE="0")
+        self.assertIn("checked: lib/release.py frontend", self.final(KILN_LAUNCHER_COMPILE_ONCE="0"))
         self.assertEqual(["build"], self.tauri())
 
     def test_without_a_program_or_with_an_older_commits_script_it_is_compiled_and_said(self):

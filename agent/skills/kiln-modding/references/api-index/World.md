@@ -168,7 +168,7 @@ enum: None, PlayerInventoryAndItems
 - `Ok { get; init; } -> bool` — True: the watch is ready.
 - `Pairs { get; init; } -> int` — The present (entity, component) pairs it covers, or would have needed.
 - `Reason { get; init; } -> string?` — Why not (a budget, a root that cannot be followed, no server world); null when `Ok`.
-- `Watch { get; init; } -> ComponentWatch?` — The watch (for Watch: null when it was not made; for Resume: the same object).
+- `Watch { get; init; } -> ComponentWatch?` — The watch (for Watch: null when it was not made, except for a call of a mod that has unloaded, since 1.0: a watch...
 
 ## ComponentWatchScope `0.2.4` — What a watch follows.
 enum: Entities, Players
@@ -235,6 +235,16 @@ enum: Ready, SuspendedBudget, SuspendedMetadata, Disposed
 - `Status { get; } -> ReadStatus` — The call's outcome: `ReadStatus.Ok` when the entity was read (each component then has its own status...
 - `StatusOf(int index) -> ReadStatus` — The status of the component at `index` of the set.
 - `TryGet<T>(int index, out T value) -> bool` — The first `sizeof(T)` bytes of the component at `index`; false when its status is not `ReadStatus.Ok` or it is...
+
+## CreatureVisibilityRange `1.0.0` — Live effective visibility range of an entity on the server world (`World.GetEntityVisibilityRange`, `CreatureRef.VisibilityRangeInfo`).
+- `CreatureVisibilityRange(float EffectiveMeters, float CustomMeters, VisibilityRangeSource Source, Guid Template, bool HasTemplate, bool Hooked)`
+- `CustomMeters { get; init; } -> float` — Configured custom visibility range in metres (> 0), or 0 when the template follows the game's rule.
+- `DisplayName { get; } -> string` — A readable description for logs and UI.
+- `EffectiveMeters { get; init; } -> float` — Effective horizontal replication distance in metres (100, 200, custom metres, or `Single.PositiveInfinity` for...
+- `HasTemplate { get; init; } -> bool` — True when the entity has a live template record.
+- `Hooked { get; init; } -> bool` — True when the server's relevance hooks are installed.
+- `Source { get; init; } -> VisibilityRangeSource` — Whether the effective range comes from the game's normal rule, `farCulling`, `alwaysRelevant` or a custom setting.
+- `Template { get; init; } -> Guid` — The entity's template GUID (`Guid.Empty` when `HasTemplate` is false).
 
 ## EntityQuery `0.2.16` — A query for `WorldConcurrent.Query`: the entities of one world that have every listed component, optionally within `EntityQuery.Radius` metres of `EntityQuery.Center`.
 - `EntityQuery()` — The entities of `world` that have all of `components` (the engine's short names, as `World.ComponentHash` takes them).
@@ -370,6 +380,20 @@ enum: Stable, FrameQuiet
 ## ReadStatus `0.2.16` — The outcome of a `WorldConcurrent` read.
 enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Unsupported, Changed, TooSmall, SizeMismatch
 
+## RelevanceRangeStatus `1.0.0` — Diagnostics snapshot of `kiln.world.relevance` (`World.RelevanceRangeStatus`).
+- `RelevanceRangeStatus()`
+- `RelevanceRangeStatus(bool Available, bool Hooked, bool Faulted, int ActiveTemplates, int ActiveEntities, ulong ScalarHits, ulong Avx2Hits, ulong ObserverScans, ulong Faults, string Detail)`
+- `ActiveEntities { get; init; } -> int` — Number of live server entities matched in the last observer pass.
+- `ActiveTemplates { get; init; } -> int` — Number of templates with an active custom visibility range (> 0 m).
+- `Available { get; init; } -> bool` — True when `world.relevance_range` resolved on this build and has not faulted.
+- `Avx2Hits { get; init; } -> ulong` — Entities adjusted on the AVX2 relevance path.
+- `Detail { get; init; } -> string` — Static diagnostic text (empty when available and healthy).
+- `Faulted { get; init; } -> bool` — True when hook installation failed or a hook faulted at run time (turning only this feature off).
+- `Faults { get; init; } -> ulong` — SEH faults caught in the relevance hooks.
+- `Hooked { get; init; } -> bool` — True when the lazy hooks (`ObserverList`, `RelevanceScalar`, `RelevanceAvx2`) are installed.
+- `ObserverScans { get; init; } -> ulong` — Server observer passes that refreshed the entity snapshot.
+- `ScalarHits { get; init; } -> ulong` — Entities adjusted on the scalar relevance path.
+
 ## Scale3 `0.2.3` — The three scale factors of a transform (`keen::float3`): X, Y, Z, 12 bytes, sequential.
 - `Scale3()`
 - `Scale3(float X, float Y, float Z)`
@@ -382,17 +406,65 @@ enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Unsupported, Changed, To
 
 ## Teleport — Moves entities the way the game's own fast travel does (the engine's Teleport component): players, villagers, animals and creatures.
 - `static Available { get; } -> bool` — True when teleport works on this build and the server world is running.
+- `static CanCast { get; } -> bool` `1.0.0` — True when `Teleport.Cast` and `TeleportCastEvent` work on this game build.
+- `static CanTravel(EntityId player) -> TravelCheck` `1.0.0` — Whether `player` may fast travel now, and if not why: what the game's check and Kiln's travel rules...
+- `static CanWaitForGround { get; } -> bool` `1.0.0` — True when `TeleportOptions.WaitForGround`, `TeleportCastOptions.WaitForGround` and `PlayerRules.TravelWaitForGround`...
+- `static Cast(EntityId player, WorldPosition target, TeleportCastOptions? options = null) -> TeleportCast` `1.0.0` — Makes `player` do the game's own travel action toward `target`: the character casts for a few seconds as after...
+- `static CurrentCast(EntityId player) -> TeleportCast?` `1.0.0` — The travel action `player` runs now, or null.
 - `static To(EntityId entity, WorldPosition target, TeleportOptions? options = null) -> Task<TeleportResult>` — Teleports `entity` to `target` (metres).
 - `static ToEntity(EntityId entity, EntityId target, double offset = 1.5, TeleportOptions? options = null) -> Task<TeleportResult>` — Teleports `entity` next to `target` (e.g. a player to another player): `offset` metres beside it along +X, with the...
 - `static ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null) -> Task<TeleportResult>` — Teleports `entity` onto a landing pad of a spawn point (an entity with PlayerSpawnPoint: flame altar, spire), as...
 
+## TeleportCast `1.0.0` — One travel action of one player: what the game does when a player travels from the map or an altar.
+- `Cancel() -> bool` — Stops the travel: the player is not moved.
+- `Completion { get; } -> Task<TeleportCast>` — Completes with this cast when the player arrived or it was canceled.
+- `End { get; } -> TeleportCastEnd` — Why it ended without a move.
+- `From { get; } -> WorldPosition` — Where the player stood when it started (0 while `TeleportCastState.Waiting`).
+- `FromGame { get; } -> bool` — True for the game's own travel (the map, an altar), false for one asked for with `Teleport.Cast`.
+- `Player { get; } -> EntityId` — The player who travels.
+- `Reason { get; } -> string` — For a cast that never started: why, in words.
+- `Refused { get; } -> TravelRefusals` — With `TeleportCastEnd.Refused`: what refused it, a travel rule of the game or the glide or fall the character was in...
+- `Running { get; } -> bool` — True until the player arrived or it was canceled.
+- `SetTarget(WorldPosition target) -> bool` — Sends the travel somewhere else, the game's own too.
+- `State { get; } -> TeleportCastState` — Where it is now.
+- `Target { get; } -> WorldPosition?` — Where it goes.
+
+## TeleportCastEnd `1.0.0` — Why a travel action ended without a move.
+enum: None, Refused, ByMod, Hit, Moved, Interrupted, Died, Left, Mounted, Stopped, Busy, NotLoaded
+
+## TeleportCastEvent `1.0.0` — A player's travel action changed: it started, reached its landing, arrived or was canceled.
+- `Cast { get; } -> TeleportCast` — The travel action.
+- `Involves(EntityId entity) -> bool` — True when `entity` is `TeleportCastEvent.Player`.
+- `Player { get; } -> EntityId` — The player who travels.
+- `State { get; } -> TeleportCastState` — What this event reports (`TeleportCast.State` is where it is now).
+
+## TeleportCastOptions `1.0.0` — Options for `Teleport.Cast`.
+- `static readonly Default -> TeleportCastOptions` — The defaults: a running cast is left alone, the game's travel rules don't apply, the player lands at the target and...
+- `FindGround { get; init; } -> bool` — The game's ground search near the target.
+- `GroundWait { get; init; } -> TimeSpan?` — With `TeleportCastOptions.WaitForGround`: the longest wait, as `TeleportOptions.GroundWait`.
+- `OnGroundTimeout { get; init; } -> TeleportGroundTimeout` — With `TeleportCastOptions.WaitForGround`: what happens when the destination has not loaded in time.
+- `Replace { get; init; } -> bool` — A travel action the player already has goes to this cast's target instead.
+- `RespectTravelRules { get; init; } -> bool` — The game may refuse the cast as it refuses a travel from the map (in the Shroud, falling, under water).
+- `WaitForGround { get; init; } -> bool` — After the travel action the player is moved only once the destination is loaded on the server.
+- `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the one the game gives.
+
+## TeleportCastState `1.0.0` — Where a travel action (`TeleportCast`) is.
+enum: Waiting, Casting, Landing, Arrived, Canceled
+
 ## TeleportFlags — What was different about how a teleport ended; combine with the bitwise or.
-enum: None, OffTarget, RawTarget, TimedOut
+enum: None, OffTarget, RawTarget, TimedOut, NotLoaded `1.0.0`
+
+## TeleportGroundTimeout `1.0.0` — What happens to a waiting traveller whose destination has not loaded in time.
+enum: Stay, Land
 
 ## TeleportOptions — Options for `Teleport`.
 - `Checkpoint { get; init; } -> bool` — Players: also set a replication checkpoint, as the game's fast travel does (for long moves).
 - `static readonly Default -> TeleportOptions` — The defaults: no ground search, the orientation is kept, no replication checkpoint.
+- `Exact { get; init; } -> bool` `1.0.0` — Land exactly on the target: no ground search (`TeleportOptions.FindGround` is ignored), nothing beside the target...
 - `FindGround { get; init; } -> bool` — The game's ground search: the nearest walkable spot within about 10 m (up or down) of the target.
+- `GroundWait { get; init; } -> TimeSpan?` `1.0.0` — With `TeleportOptions.WaitForGround`: the longest wait, from 1 ms.
+- `OnGroundTimeout { get; init; } -> TeleportGroundTimeout` `1.0.0` — With `TeleportOptions.WaitForGround`: what happens when the destination has not loaded in time.
+- `WaitForGround { get; init; } -> bool` `1.0.0` — The entity is moved only once the destination is loaded on the server, so that it is never put into unloaded ground.
 - `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the current orientation.
 
 ## TeleportResult — Outcome of one teleport.
@@ -411,6 +483,20 @@ enum: None, OffTarget, RawTarget, TimedOut
 ## TeleportStatus — How a teleport ended.
 enum: Failed, Moved
 
+## TravelCheck `1.0.0` — What a fast travel of one player would get now (`Teleport.CanTravel`).
+- `TravelCheck(bool Known, TravelRefusals Refused, TravelRefusals GameRefused, bool Mounted)`
+- `Allowed { get; } -> bool` — A travel may start now.
+- `GameRefused { get; init; } -> TravelRefusals` — What the game alone would say.
+- `Known { get; init; } -> bool` — True when the player and their state could be read.
+- `Mounted { get; init; } -> bool` — True when the player sits on a creature: the travel rules are for a player on foot, so `Refused` is then the game's...
+- `Refused { get; init; } -> TravelRefusals` — Why a travel would be refused now, with the travel rules taken into account (`TravelRefusals.None`: it may start).
+
+## TravelRefusals `1.0.0` — Why the game would refuse a player's fast travel; combine with the bitwise or.
+enum: None, InShroud, Falling, UnderWater, Gliding, Dead
+
+## VisibilityRangeSource `1.0.0` — What decides a live entity's effective replication visibility range (`CreatureVisibilityRange.Source`).
+enum: Normal, FarCulling, AlwaysRelevant, Custom
+
 ## WaitingTransformScale `0.2.4` — A kept transform scale currently waiting for positional identity.
 - `WaitingTransformScale(string Mod, Guid? Template, WorldPosition Position, Scale3 Scale, string Reason)`
 - `Mod { get; init; } -> string` — The mod that last set the scale.
@@ -426,7 +512,9 @@ enum: Failed, Moved
 - `static EntityCount { get; } -> int` — Entities in the server world.
 - `static Exists(EntityId entity) -> bool` — True if the entity exists (has a world transform).
 - `static Find(string component) -> IReadOnlyList<EntityId>` — Every entity that has the per-entity component `component` (one pass over the entity map).
+- `static GetEntityVisibilityRange(EntityId entity) -> CreatureVisibilityRange?` `1.0.0` — Reads the live effective visibility range of `entity` in the active server world, or `null` when no server world...
 - `static GetProgramBudget(CapacityWorldKind kind = CapacityWorldKind.Server) -> ProgramBudgetResult` `0.2.4` — The room for world programs, for the live world of `kind`: Kiln's own 64 program slots (process wide: Kiln's...
+- `static GetTemplateVisibilityRange(Guid template) -> float` `1.0.0` — Reads the custom horizontal visibility range currently set for `template` in metres, or `0` when the template...
 - `static GetWaitingTransformScales() -> IReadOnlyList<WaitingTransformScale>` `0.2.4` — Kept scales waiting for the calling mod (all mods in service context), on the tick thread.
 - `static Has(EntityId entity, string component) -> bool` — True if the entity has the per-entity component `component`.
 - `static KeepAreaAvailable { get; } -> bool` `0.2.42` — True when `World.KeepAreaLoaded` works here: kiln.world.area is loaded and at least one part works on this game...
@@ -446,6 +534,9 @@ enum: Failed, Moved
 - `static Query<T1, T2>() -> EntitySet` `0.2.2` — The entities that have both `T1` and `T2`, read now.
 - `static Query<T>() -> EntitySet` `0.2.2` — The entities that have component `T`, read now.
 - `static ReadBytes(EntityId entity, string component) -> byte[]?` — A copy of the entity's component bytes, or null.
+- `static RelevanceRangeAvailable { get; } -> bool` `1.0.0` — True when per-template visibility range works here (`kiln.world.relevance` is loaded, `world.relevance_range`...
+- `const RelevanceRangeCapability = "world.relevance_range" -> string` `1.0.0` — The capability row of per-template creature visibility range (`world.relevance_range`).
+- `static RelevanceRangeStatus { get; } -> RelevanceRangeStatus` `1.0.0` — Diagnostics snapshot of `kiln.world.relevance`; default without the table.
 - `static SetTransformScale(EntityId entity, Scale3 scale) -> Task<EntityScaleResult>` `0.2.3` — Sets the three scale factors of `entity`'s `CurrentTransform` through the game's write tracking: one tracked write...
 - `static Status { get; } -> WorldStatus` — What works now (programs, a live server world, teleport, find).
 - `static SupportsTrackedWrites { get; } -> bool` `0.2.2` — True when tracked writes work in this process right now (`Capabilities.Why` of `World.TrackedWritesCapability` says...

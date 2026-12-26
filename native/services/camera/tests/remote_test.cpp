@@ -211,10 +211,11 @@ void no_bridge_is_unavailable() {
     CHECK(rig.core.capabilities(KILN_CAMERA_REMOTE_VISUAL, kGuest, &mask) == KILN_OK && mask == (KILN_CAMERA_CAP_REMOTE | g_offered));
     CHECK(rig.core.capabilities(KILN_CAMERA_REMOTE_VISUAL, kVanilla, &mask) == KILN_OK && mask == KILN_CAMERA_CAP_REMOTE);
     CHECK(rig.core.capabilities(KILN_CAMERA_REMOTE_VISUAL, 99, &mask) == KILN_OK && mask == KILN_CAMERA_CAP_REMOTE);
-    g_offered = ~0ull;  // the bridge cannot add a bit that is not a local part
+    g_offered = ~0ull;  // the bridge cannot add a bit that is not a local part (LOCAL_AIM is one: AimToo on that client)
     CHECK(rig.core.capabilities(KILN_CAMERA_REMOTE_VISUAL, kGuest, &mask) == KILN_OK &&
           mask == (KILN_CAMERA_CAP_REMOTE | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                   KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT));
+                  KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION |
+                  KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT));
     g_offered = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE;
     // the owner-retiring observer is still required for any write
     rig.core.set_writes(false);
@@ -336,6 +337,68 @@ void update_and_end_go_through_the_bridge() {
     rig.pre();
     CHECK(saw("event ended lease=" + std::to_string(l2) + " rev=1 end=1 reason=0 frame=0"));
     std::printf("  update (Preserve/Restart, one in flight, refused keeps the revision) and end through the bridge\n");
+}
+
+void interrupted_remote_aim() {
+    auto q = lens(kGuest);
+    q.parts |= KILN_CAMERA_SHAKE;
+    q.shake.amplitude_metres = 1;
+    q.shake.frequency_hz = 1;
+    q.input_policy = KILN_CAMERA_AIM_TOO;
+    for (bool update : {false, true}) {
+        for (bool sent : {false, true}) {
+            for (bool stop : {false, true}) {
+                Rig rig;
+                const auto lease = apply(rig, kAuthorA, q, kA);
+                if (update) {
+                    rig.pre();
+                    answer(g_sent.back(), true, 0, 0, 5);
+                    rig.pre();
+                    g_log.clear();
+                    CHECK(rig.core.update(kAuthorA, lease, KILN_CAMERA_RESTART_TIMELINE, &q, &on_done, kU, kOnServer) == KILN_OK);
+                }
+                if (sent) {
+                    rig.pre();
+                    // The guest reported the matching frame. The next server Pre has not processed it yet.
+                    answer(g_sent.back(), true, 0, 0, 6);
+                }
+                if (stop) rig.core.world_stopping(kServer, 4);
+                else CHECK(rig.core.end(kAuthorA, lease, &on_done, kE, kOnServer) == KILN_OK);
+                rig.pre();
+                CHECK(saw(std::string("done ") + (update ? kU : kA) + " lease=" + std::to_string(lease) + " ok=0 reason=" +
+                          (stop ? "12" : "24") + " rev=" + (update ? "1" : "0") + " flags=" + (sent ? "1" : "0") + " scope=0 frame=0"));
+            }
+        }
+    }
+    for (bool takeover : {false, true}) {
+        for (bool sent : {false, true}) {
+            Rig rig;
+            auto lease = apply(rig, kAuthorA, q, kA);
+            rig.pre();
+            answer(g_sent.back(), true, 0, 0, 5);
+            rig.pre();
+            g_log.clear();
+            auto visual = lens(kGuest);
+            visual.priority = 100;
+            if (takeover) lease = apply(rig, kAuthorB, visual, kB);
+            else CHECK(rig.core.update(kAuthorA, lease, KILN_CAMERA_RESTART_TIMELINE, &visual, &on_done, kU, kOnServer) == KILN_OK);
+            if (sent) {
+                rig.pre();
+                answer(g_sent.back(), true, 0, 0, 6);
+            }
+            CHECK(rig.core.end(takeover ? kAuthorB : kAuthorA, lease, &on_done, kE, kOnServer) == KILN_OK);
+            rig.pre();
+            CHECK(saw(std::string("done ") + (takeover ? kB : kU) + " lease=" + std::to_string(lease) + " ok=0 reason=24 rev=" +
+                      (takeover ? "0" : "1") + " flags=" + (sent ? "1" : "0") + " scope=0 frame=0"));
+        }
+    }
+    // A negative answer is conclusive when the bridge refused before any client could draw.
+    Rig rig;
+    const auto lease = apply(rig, kAuthorA, q, kA);
+    rig.pre();
+    answer(g_sent.back(), false, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0, 0);
+    rig.pre();
+    CHECK(saw("done A lease=" + std::to_string(lease) + " ok=0 reason=25 rev=0 flags=0 scope=0 frame=0"));
 }
 
 void end_preempts_a_queued_update_and_apply() {
@@ -642,6 +705,34 @@ void answers_from_another_thread() {
 
 }  // namespace
 
+// The read of 1.0 (lease_info, leases_of) on a server: a remote lease is PENDING until the client's frame answered (as the
+// bridge reports it at a server Pre), ACTIVE after with the request the bridge was sent, and gone once the client's own end
+// reached the server.
+void the_read_follows_the_bridge() {
+    Rig rig;
+    const auto lease = apply(rig, kAuthorA, lens(kGuest, 4), kA);
+    KilnCameraLeaseInfo i{};
+    i.size = sizeof i;
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING && i.owner == kAuthorA);
+    CHECK(i.endpoint == KILN_CAMERA_REMOTE_VISUAL && i.player_entity == kGuest && i.local_generation == 4 && i.revision == 0);
+    rig.pre();  // sent
+    CHECK(g_sent.size() == 1 && rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING);
+    answer(g_sent.back(), true, 0, 0, 9);
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_PENDING);  // recorded, not reported yet
+    rig.pre();
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_OK && i.state == KILN_CAMERA_LEASE_ACTIVE && i.revision == 1);
+    CHECK(i.request.parts == KILN_CAMERA_LENS && i.request.lens_source == KILN_CAMERA_LENS_CONSTANT && i.request.fov_y_degrees == 70.0f && i.request.priority == 4);
+    KilnCameraLease ids[2] = {};
+    uint32_t n = 0;
+    CHECK(rig.core.leases_of(KILN_CAMERA_REMOTE_VISUAL, kGuest, ids, 2, &n) == KILN_OK && n == 1 && ids[0] == lease);
+    CHECK(rig.core.leases_of(KILN_CAMERA_SERVER_MODE, kGuest, ids, 2, &n) == KILN_OK && n == 0);  // another endpoint of the same player
+    CHECK(rig.remote.transport_ended(kBridge, lease, 1, KILN_CAMERA_END_PEER_DISCONNECTED, 0, KilnStr{"", 0}) == KILN_OK);
+    rig.pre();
+    CHECK(rig.core.lease_info(lease, &i, nullptr, 0) == KILN_ERR_NOT_FOUND);
+    CHECK(rig.core.leases_of(KILN_CAMERA_REMOTE_VISUAL, kGuest, ids, 2, &n) == KILN_OK && n == 0);
+    std::printf("  read: a remote lease is pending until the client's frame, active with its request, gone after the client's end\n");
+}
+
 void a_kick_goes_out_at_once() {
     Rig rig;
     g_kicked.clear(), g_kick_reason = 0;
@@ -680,6 +771,7 @@ int main() {
     apply_commits_on_the_clients_frame();
     refusals_keep_their_reasons();
     update_and_end_go_through_the_bridge();
+    interrupted_remote_aim();
     end_preempts_a_queued_update_and_apply();
     the_client_ends_a_lease_by_itself();
     transport_ended_cannot_end_another_endpoint();
@@ -690,5 +782,6 @@ int main() {
     world_stop_forgets_the_bridges_work();
     a_refusing_or_inline_bridge_is_survived();
     answers_from_another_thread();
+    the_read_follows_the_bridge();
     std::printf("camera remote backend: PASS (%d checks)\n", g_checks);
 }

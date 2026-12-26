@@ -23,7 +23,7 @@ internal sealed class GameFunctionsFake : IKitFake
         CoverageKind.RecordingFake,
         ["kiln.gate.functions"],
         "in-memory fake backing both Kiln.Hooks' GameFunctions and Registries.GameFunctions: seeds cataloged functions " +
-        "and mid-function taps, enforces stability tiers and tap write masks, dispatches Before/Override/After/Observe " +
+        "and mid-function taps, enforces allowed modes and tap write masks, dispatches Before/Override/After/Observe " +
         "and tap chains (the latest override runs; a cancelled call runs only the After handlers it reached, as the " +
         "game does), answers IsResolved, reports override conflicts, refuses a function seeded unresolved or " +
         "unavailable as the game does, and revokes subscriptions on mod unload or harness disposal. Offline: the seeded " +
@@ -704,8 +704,6 @@ internal sealed unsafe class KitGameFunctions : GameFunctionsView.IBackend
             {
                 var entry = self._funcs.FirstOrDefault(f => f.StableId == desc->FuncId);
                 if (entry is null) return GameFunctionsNative.NotFound;
-                if ((desc->Flags & GameFunctionsNative.SubAdvancedMod) != 0 && entry.Stability != GameFunctionStability.Advanced)
-                    return GameFunctionsNative.ErrStabilityDenied;
                 var req = desc->Phase switch
                 {
                     (uint)GameFunctionPhase.Observe => GameFunctionModes.Observe,
@@ -753,8 +751,6 @@ internal sealed unsafe class KitGameFunctions : GameFunctionsView.IBackend
             {
                 var entry = self._funcs.FirstOrDefault(f => f.StableId == desc->FuncId);
                 if (entry is null || desc->TapIndex >= (uint)entry.Taps.Count) return GameFunctionsNative.NotFound;
-                if ((desc->Flags & GameFunctionsNative.SubAdvancedMod) != 0 && entry.Stability != GameFunctionStability.Advanced)
-                    return GameFunctionsNative.ErrStabilityDenied;
                 var tap = entry.Taps[(int)desc->TapIndex];
                 if (desc->Mode == (uint)GameFunctionTapMode.Modify && tap.Mode != GameFunctionTapMode.Modify)
                     return GameFunctionsNative.ErrModeDenied;

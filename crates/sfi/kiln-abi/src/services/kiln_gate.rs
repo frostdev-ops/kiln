@@ -16,6 +16,7 @@ pub const KILN_GATE_F_ACTION: i32 = 64;
 pub const KILN_GATE_F_CLIENT_OWNED: i32 = 2;
 pub const KILN_GATE_F_GAME_REPLICATES: i32 = 8;
 pub const KILN_GATE_F_HOLD_STEP_LIMIT: i32 = 16;
+pub const KILN_GATE_F_IN_STEP: i32 = 512;
 pub const KILN_GATE_F_LAYERED: i32 = 128;
 pub const KILN_GATE_F_LIST: i32 = 32;
 pub const KILN_GATE_F_READ_ONLY: i32 = 1;
@@ -23,6 +24,7 @@ pub const KILN_GATE_F_RESTORE: i32 = 256;
 pub const KILN_GATE_F_SAVED: i32 = 4;
 pub const KILN_GATE_GEN_GAME_BASE: i32 = 0;
 pub const KILN_GATE_GEN_STACK: i32 = 1;
+pub const KILN_GATE_IN_PLACE_MAX: u32 = 256;
 pub const KILN_GATE_KEY_ASSET: i32 = 10;
 pub const KILN_GATE_KEY_CHARACTER: i32 = 2;
 pub const KILN_GATE_KEY_ENTITY: i32 = 1;
@@ -53,6 +55,7 @@ pub const KILN_GATE_REMOVAL_DEFAULT: i32 = 0;
 pub const KILN_GATE_REMOVAL_KEEP: i32 = 2;
 pub const KILN_GATE_REMOVAL_REVERT: i32 = 1;
 pub const KILN_GATE_RESULT_HOLD: i32 = 4;
+pub const KILN_GATE_RESULT_IN_PLACE: i32 = 16;
 pub const KILN_GATE_RESULT_REQUEST: i32 = 8;
 pub const KILN_GATE_RESULT_SAME_TURN: i32 = 1;
 pub const KILN_GATE_RESULT_TXN: i32 = 2;
@@ -203,4 +206,6 @@ pub struct KilnGateApi {
     pub request: Option<unsafe extern "C" fn(KilnOwner, *const KilnGateWrite, *mut u64) -> KilnResult>,
     pub declare_generation: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
     pub bind_foreign: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr, *mut KilnOwner) -> KilnResult>,
+    pub hold_status: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub declare_in_place: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
 }

@@ -38,7 +38,7 @@
       KilnPackageOutputPath  where KilnPack writes <id>-<version>.kiln and its Nexus release .zip (default: next to the output folder; a relative path is
                          relative to the project folder, wherever the build runs from)
       KilnModFolders     ;-list of data folders copied into the mod folder (default content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries,
-                         and of shaders/ the compiled modules, shaders/**/*.spv without *.linked.spv)
+                         and the compiled modules of shaders/ and surfaces/: **/*.spv without *.linked.spv)
       KilnIncludeModFolders  false: copy none of them automatically
       KilnPackExclude    ;-list of globs (relative to the mod folder) KilnPack leaves out (default assets/cooked/**)
       KilnAnalyzers      false: no Kiln analyzers (KILN1xx; Kiln.Analyzers.targets)
@@ -86,9 +86,9 @@
        kiln.gamedata data packs), assets/ (kiln.assets: assets.json, cook recipes, sources, cooked/), skills/
        (Kiln.Skills trees), quests/ (quest chains, NPCs), icons/, impact/ (Impact sources + recipe), audio/ (sound sources), vfx/ (VFX blocks' PNGs). KilnModFolders replaces
        the list; KilnIncludeModFolders=false turns it off (then add None items with CopyToOutputDirectory yourself).
-       shaders/ is not in the list: a block names a compiled module (.spv), so with the default list those are copied and the
-       shader sources stay out; not *.linked.spv, which the "linked" option of kiln-vfxcook shader build writes to be looked at. A list
-       of the mod's own copies what it names, and "shaders" in it the whole folder.
+       shaders/ and surfaces/ (particle and transparent-material hooks) are not in the list: a block names a compiled module
+       (.spv), so with the default list those are copied and the shader sources stay out; not *.linked.spv, which the "linked" option of kiln-vfxcook shader build writes to be looked at. A list
+       of the mod's own copies what it names, and "shaders" or "surfaces" in it the whole folder.
        KilnPack leaves out KilnPackExclude (default assets/cooked/**: files cooked from the player's own game are made
        on each player's machine and never shipped; docs/kiln/modding/models.md). -->
   <PropertyGroup>
@@ -102,7 +102,7 @@
     <None Update="kiln.programs.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(KilnIncludeModFolders)' != 'false' and '$(_KilnShaderModules)' == 'true'">
-    <_KilnShaderModule Include="shaders/**/*.spv" Exclude="shaders/**/*.linked.spv" />
+    <_KilnShaderModule Include="shaders/**/*.spv;surfaces/**/*.spv" Exclude="shaders/**/*.linked.spv;surfaces/**/*.linked.spv" />
     <None Update="@(_KilnShaderModule)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -234,8 +234,8 @@
     <KilnPrograms AssemblyPath="$(TargetPath)" ProgramsPath="$(OutDir)kiln.programs.json" SourcePath="$(MSBuildProjectDirectory)/kiln.programs.json" />
   </Target>
 
-  <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle shader (.spv) that
-       is not in the output folder, or is a path outside it. After Build, so what the build copied and baked is what is looked
+  <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle's or a transparent
+       material's shader (.spv) that is not in the output folder, or is a path outside it. After Build, so what the build copied and baked is what is looked
        at. It stays a warning with MSBuildTreatWarningsAsErrors or -warnaserror: such a mod built before this check existed. -->
   <PropertyGroup>
     <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);KILN045</MSBuildWarningsNotAsErrors>
@@ -350,7 +350,7 @@
     <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)%(RecursiveDir)%(Filename)%(Extension)')" />
     <!-- A mod that ships assets/cooked ships the cook's reports: an older cook wrote this computer's folders into them. -->
     <KilnCookReports Root="$(_KilnPackStage)" />
-    <!-- Looks of one mesh name one blob (the cook). Where the players cook, the packed assets.json names one per model again. -->
+    <!-- Looks of one mesh name one blob (the cook). Where players cook on a Kiln older than 0.2.0-dev.33.28, the packed assets.json names one per model again. -->
     <KilnCookMeshes Root="$(_KilnPackStage)" />
     <!-- Nothing a cook made from the game's own models goes out: error KILN047; a body left in a glTF: warning KILN048. -->
     <KilnGameFiles Root="$(_KilnPackStage)" />

@@ -10,6 +10,26 @@
 // hooks the game's bubble, kiln.content's loca hooks answer Kiln's texts. Docs: docs/kiln/services/npc-speech.md.
 namespace Kiln;
 
+/// <summary>What speech bubbles and talk menus an entity supports (<see cref="Npcs.SpeechCapabilitiesOf"/>).
+/// Since 1.0.</summary>
+[Flags]
+public enum EntitySpeechCapabilities : byte
+{
+    /// <summary>Entity does not exist, is a player, or has no body or dialogue support.</summary>
+    None = 0,
+    /// <summary>Friendly NPC using the game's own speech bubble (<see cref="Npcs.Say(EntityId, string, TimeSpan, SayOptions?)"/>,
+    /// <see cref="Npcs.Speech"/>).</summary>
+    NativeNpcBubble = 1,
+    /// <summary>Friendly NPC using the game's own dialogue menu (<see cref="Npcs.Topics"/>, <see cref="Npcs.MenuLine"/>,
+    /// <see cref="Npcs.Farewells"/>).</summary>
+    NativeNpcMenu = 2,
+    /// <summary>Non-NPC creature or entity using Kiln's overlay speech bubble (<see cref="Npcs.Say(EntityId, string, TimeSpan, SayOptions?)"/>).</summary>
+    CreatureBubble = 4,
+    /// <summary>Non-NPC creature or entity using Kiln's talk window (<see cref="Npcs.Topics"/>, <see cref="Npcs.MenuLine"/>,
+    /// <see cref="Npcs.Farewells"/>).</summary>
+    CreatureTalkMenu = 8,
+}
+
 /// <summary>The answer to a speech call.</summary>
 /// <param name="Ok">True when it was accepted.</param>
 /// <param name="Reason">Why not (null when <paramref name="Ok"/>), or, when accepted, a note on where it cannot show
@@ -37,12 +57,24 @@ public sealed record SayOptions(bool Interrupt = true);
 /// <see cref="Clear"/>, when the mod unloads, or when the world ends.</summary>
 public sealed class NpcSpeech
 {
-    internal NpcSpeech(EntityId npc, string owner, NpcLineKind kind = NpcLineKind.Greeting)
+    internal NpcSpeech(EntityId npc, string owner, NpcLineKind kind = NpcLineKind.Greeting, ModContext? mod = null, bool late = false)
     {
         Npc = npc;
         ModId = owner;
         Kind = kind;
+        _mod = mod;
+        _late = late;
     }
+
+    // The mod instance that made the handle (null: Kiln's) and whether that was a late call: once the mod has unloaded,
+    // its handle changes nothing (a timer or a thread of the unloaded mod may still hold it).
+    private readonly ModContext? _mod;
+    private readonly bool _late;
+
+    private SpeechResult Change(SpeechMode mode, UiText[] lines) =>
+        NpcSpeechEngine.ForMod(Kind == NpcLineKind.Greeting ? "Npcs.Speech" : Kind == NpcLineKind.Farewell ? "Npcs.Farewells" : "Npcs.MenuLine",
+            _mod, _late, () => NpcSpeechEngine.Set(Npc, ModId, Kind, mode, lines, Priority, Pick),
+            () => NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Game, [], Priority, Pick));
 
     /// <summary>The NPC.</summary>
     public EntityId Npc { get; }
@@ -77,7 +109,7 @@ public sealed class NpcSpeech
     /// gets the NPC's menu). Greetings only: farewells and the menu line are <see cref="NpcLines"/>, which have none.
     /// Any thread.</summary>
     public SpeechResult Suppress() => Kind == NpcLineKind.Greeting
-        ? NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Suppress, [], Priority, Pick)
+        ? Change(SpeechMode.Suppress, [])
         : SpeechResult.No($"a {(Kind == NpcLineKind.Farewell ? "farewell" : "menu line")} cannot be suppressed: Replace it, or Clear for the game's");
 
     /// <summary>The NPC shows one of these lines instead of its own (a new pick each time it greets, as
@@ -103,11 +135,11 @@ public sealed class NpcSpeech
             throw new ArgumentException($"Replace takes 1 to {SpeechText.MaxLines} lines, not {all.Length}", nameof(lines));
         for (var i = 0; i < all.Length; i++)
             if (SpeechText.Problem(all[i]) is { } p) throw new ArgumentException($"line {i}: {p}", nameof(lines));
-        return NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Replace, all, Priority, Pick);
+        return Change(SpeechMode.Replace, all);
     }
 
     /// <summary>Ends this override: the next mod's shows, else the game's own lines. Any thread.</summary>
-    public void Clear() => NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Game, [], Priority, Pick);
+    public void Clear() => Change(SpeechMode.Game, []);
 
     /// <summary>Asks a <see cref="SpeechPick.By"/> callback again for every player now (its condition changed), instead
     /// of at each player's next greeting. Nothing for the other picks. Any thread; the callback runs on the tick thread.
@@ -129,7 +161,8 @@ public sealed class NpcSpeech
 public sealed class NpcLines
 {
     private readonly NpcSpeech _speech;
-    internal NpcLines(EntityId npc, string owner, NpcLineKind kind) => _speech = new NpcSpeech(npc, owner, kind);
+    internal NpcLines(EntityId npc, string owner, NpcLineKind kind, ModContext? mod = null, bool late = false) =>
+        _speech = new NpcSpeech(npc, owner, kind, mod, late);
 
     /// <summary>The NPC.</summary>
     public EntityId Npc => _speech.Npc;
@@ -222,11 +255,17 @@ public static class Npcs
         if (duration < MinSay || duration > MaxSay)
             throw new ArgumentException($"a Say lasts {MinSay.TotalSeconds} to {MaxSay.TotalSeconds} s, not {duration.TotalSeconds} s", nameof(duration));
         if (SpeechText.Problem(text) is { } p) throw new ArgumentException(p, nameof(text));
-        return NpcSpeechEngine.Say(npc, NpcSpeechEngine.Owner(), text, duration, options ?? new SayOptions());
+        var owner = NpcSpeechEngine.Owner("Npcs.Say", out var mod, out var late);
+        return NpcSpeechEngine.ForMod("Npcs.Say", mod, late, () => NpcSpeechEngine.Say(npc, owner, text, duration, options ?? new SayOptions()),
+            () => NpcSpeechEngine.StopSay(npc, owner));
     }
 
     /// <summary>Ends the calling mod's Say over the NPC before its time (another mod's Say stays). Any thread.</summary>
-    public static void StopSaying(EntityId npc) => NpcSpeechEngine.StopSay(npc, NpcSpeechEngine.Owner());
+    public static void StopSaying(EntityId npc)
+    {
+        var owner = NpcSpeechEngine.Owner("Npcs.StopSaying", out _, out var late);
+        if (!late) NpcSpeechEngine.StopSay(npc, owner);
+    }
 
     /// <summary>The calling mod's override of the NPC's greeting bubble (a new handle each call; they all name the same
     /// override). Any thread.</summary>
@@ -235,7 +274,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcSpeech(npc, NpcSpeechEngine.Owner());
+        var owner = NpcSpeechEngine.Owner("Npcs.Speech", out var mod, out var late);
+        return new NpcSpeech(npc, owner, NpcLineKind.Greeting, mod, late);
     }
 
     /// <summary>The calling mod's override of the NPC's farewell: the line in the dialogue menu's speech box when a
@@ -258,7 +298,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcLines(npc, NpcSpeechEngine.Owner(), NpcLineKind.Farewell);
+        var owner = NpcSpeechEngine.Owner("Npcs.Farewells", out var mod, out var late);
+        return new NpcLines(npc, owner, NpcLineKind.Farewell, mod, late);
     }
 
     /// <summary>The calling mod's override of the NPC's own line in its dialogue menu: the speech box's text when a
@@ -282,7 +323,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcLines(npc, NpcSpeechEngine.Owner(), NpcLineKind.MenuLine);
+        var owner = NpcSpeechEngine.Owner("Npcs.MenuLine", out var mod, out var late);
+        return new NpcLines(npc, owner, NpcLineKind.MenuLine, mod, late);
     }
 
     /// <summary>Shows <paramref name="text"/> in the speech box of <paramref name="player"/>'s dialogue menu with the
@@ -336,7 +378,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcTopics(npc, NpcSpeechEngine.Owner());
+        var owner = NpcSpeechEngine.Owner("Npcs.Topics", out var mod, out var late);
+        return new NpcTopics(npc, owner, mod, late);
     }
 
     /// <summary>What the NPC's greeting bubble does now, from every mod's overrides (a Say aside). Any thread.</summary>
@@ -350,4 +393,141 @@ public static class Npcs
     /// (client). Tick thread.</summary>
     [TickThreadOnly]
     public static bool CanSpeak(EntityId npc) => !npc.IsNone && (World.Has(npc, "DynamicNpcState") || World.Has(npc, "DynamicNpcDialog"));
+
+    /// <summary>Test seam for <see cref="SpeechCapabilitiesOf"/>.</summary>
+    internal static Func<EntityId, EntitySpeechCapabilities>? CapabilitiesHook;
+
+    /// <summary>Pure snapshot of the entity facts that decide creature bubble vs calm creature talk eligibility.</summary>
+    internal readonly record struct CreatureTalkProbe(
+        bool Exists,
+        bool IsPlayer,
+        bool HasTransform,
+        bool IsDead,
+        bool IsLootOrCorpse,
+        bool IsFarmAnimal,
+        bool IsTameableWild,
+        bool IsPet,
+        bool IsRidden,
+        bool HasOtherOffer,
+        Faction Faction,
+        EnemyState EnemyState,
+        bool HasCombatTarget,
+        bool CombatDisabled);
+
+    internal static bool IsHostileFaction(Faction f) =>
+        f is not (Faction.None or Faction.Environment or Faction.Player or Faction.AutomatedPlayer or Faction.PlayerAlly
+            or Faction.FarmAnimal or Faction.Wildlife);
+
+    /// <summary>Evaluates creature speech capabilities from probed entity state (pure, unit-tested).</summary>
+    internal static EntitySpeechCapabilities SpeechCapabilitiesForProbe(CreatureTalkProbe p)
+    {
+        if (!p.Exists || p.IsPlayer || !p.HasTransform || p.IsDead || p.IsLootOrCorpse)
+            return EntitySpeechCapabilities.None;
+
+        var hostile = p.EnemyState is EnemyState.Combat or EnemyState.Dead ||
+                      p.HasCombatTarget ||
+                      (IsHostileFaction(p.Faction) && !p.CombatDisabled);
+        var blocked = hostile || p.IsFarmAnimal || p.IsTameableWild || p.IsPet || p.IsRidden || p.HasOtherOffer;
+
+        return blocked
+            ? EntitySpeechCapabilities.CreatureBubble
+            : EntitySpeechCapabilities.CreatureBubble | EntitySpeechCapabilities.CreatureTalkMenu;
+    }
+
+    private static CreatureTalkProbe ProbeCreature(EntityId entity)
+    {
+        if (!World.Exists(entity)) return default;
+        var isPlayer = entity.IsPlayer || World.Has(entity, "Player") || World.Has(entity, "ClientPlayer") ||
+                       World.Has(entity, "LocalPlayer") || World.Has(entity, "PlayerInput");
+        var hasTransform = World.Has(entity, "CurrentTransform") || World.Has(entity, "RenderTransform");
+        if (isPlayer || !hasTransform)
+            return new CreatureTalkProbe(true, isPlayer, hasTransform, false, false, false, false, false, false, false,
+                Faction.None, EnemyState.Invalid, false, false);
+
+        var isLootOrCorpse = World.Has(entity, "DestroyOnLoot") || World.Has(entity, "InventoryEmptyState");
+        var isFarmAnimal = World.Has(entity, "DynamicAnimal");
+        var isDead = false;
+        var isTameableWild = false;
+        var isPet = false;
+        var isRidden = false;
+        var hasOtherOffer = false;
+        var faction = Faction.None;
+        var enemyState = EnemyState.Invalid;
+        var hasTarget = false;
+        var combatDisabled = false;
+
+        if (Lifecycle.IsServerRunning)
+        {
+            try
+            {
+                if (Combat.Available && Combat.TryGetHealth(entity, out var health))
+                    isDead = health.Dead || (health.HasActor && health.Current <= 0);
+            }
+            catch (Exception) { }
+
+            try
+            {
+                if (Creatures.Available)
+                {
+                    var c = Creatures.Of(entity);
+                    if (c.Inspect() is { } info)
+                    {
+                        faction = info.Faction;
+                        enemyState = info.State;
+                        hasTarget = !info.Target.IsNone;
+                        if (enemyState == EnemyState.Dead) isDead = true;
+                    }
+                    else
+                    {
+                        faction = c.Faction;
+                    }
+                    try
+                    {
+                        if ((c.Features.Disabled & EnemyFeatures.Combat) != 0) combatDisabled = true;
+                    }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+
+            try
+            {
+                if (NativeTaming.Available && NativeTaming.Read(entity) is { Tameable: true })
+                    isTameableWild = true;
+            }
+            catch (Exception) { }
+
+            try { isPet = PetsRuntime.IsPetBody(entity); }
+            catch (Exception) { }
+
+            try { isRidden = RideSeats.IsBodyRidden(entity); }
+            catch (Exception) { }
+
+            try
+            {
+                var isOurOffer = Offers.IsKilnOfferActive(entity.Value);
+                hasOtherOffer = Offers.HasOtherOffer(entity.Value, null) ||
+                                (!isOurOffer && World.Has(entity, "InteractionOfferRuntime"));
+            }
+            catch (Exception) { }
+        }
+
+        return new CreatureTalkProbe(true, isPlayer, hasTransform, isDead, isLootOrCorpse, isFarmAnimal,
+            isTameableWild, isPet, isRidden, hasOtherOffer, faction, enemyState, hasTarget, combatDisabled);
+    }
+
+    /// <summary>Reports which speech bubbles and talk menus <paramref name="entity"/> supports: friendly NPCs
+    /// (matching <see cref="CanSpeak"/>) return <see cref="EntitySpeechCapabilities.NativeNpcBubble"/> and
+    /// <see cref="EntitySpeechCapabilities.NativeNpcMenu"/>; living non-player creatures return
+    /// <see cref="EntitySpeechCapabilities.CreatureBubble"/>, plus <see cref="EntitySpeechCapabilities.CreatureTalkMenu"/>
+    /// only when calm, alive, not a farm/tameable animal, pet, or ridden mount, and carrying no game or other-mod offer.
+    /// Tick thread. Since 1.0.</summary>
+    [TickThreadOnly]
+    public static EntitySpeechCapabilities SpeechCapabilitiesOf(EntityId entity)
+    {
+        if (CapabilitiesHook is { } hook) return hook(entity);
+        if (entity.IsNone) return EntitySpeechCapabilities.None;
+        if (CanSpeak(entity)) return EntitySpeechCapabilities.NativeNpcBubble | EntitySpeechCapabilities.NativeNpcMenu;
+        return SpeechCapabilitiesForProbe(ProbeCreature(entity));
+    }
 }

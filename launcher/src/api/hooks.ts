@@ -19,6 +19,8 @@ export const qk = {
   startSetup: (g: GameId) => ["game_start_get", g] as const,
   launchState: (g: GameId) => ["launch_state", g] as const,
   runtimeList: ["runtime_list"] as const,
+  /** Below runtimeList: whatever reads the list again reads this again too. */
+  runtimeOld: ["runtime_list", "old"] as const,
   runtimeStatus: (g: GameId) => ["runtime_status", g] as const,
   profiles: ["profile_list"] as const,
   profile: (p: ProfileId) => ["profile_get", p] as const,
@@ -233,7 +235,7 @@ export function invalidateGame(qc: QueryClient, g: GameId, opts?: { skipStatus?:
     ...(opts?.skipStatus ? [] : [qk.gameStatus(g)]),
     qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles,
     qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.voxelEnvelope(g), qk.backups(g),
-    ["cook_plan", g], ["launch_progress", g],
+    ["cook_plan", g], ["launch_progress", g], ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal
@@ -252,6 +254,7 @@ function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
     qk.launchState(g),
     qk.runtimeStatus(g),
     ["launch_progress", g],
+    ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
 }

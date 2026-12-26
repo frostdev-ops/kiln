@@ -215,6 +215,48 @@
         }
       }
     },
+    "call": {
+      "type": "object",
+      "description": "One named call: the instruction inside this function that calls another listed function. A native mod wraps it by the name '<function id>#<name>' (kiln.gate.functions wrap_call); there is no other way to name it.",
+      "required": [
+        "name",
+        "displayName",
+        "callee",
+        "symbol"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "description": "What the call is for in the function around it."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callee": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$",
+          "description": "Id of the listed function it calls: a wrapper has that function's parameters."
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "description": "sigdb name of the call instruction (the E8 byte)."
+        },
+        "side": {
+          "enum": [
+            "client",
+            "server"
+          ],
+          "description": "Only for a function of side 'both' when the call is listed on one side."
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
     "entry": {
       "type": "object",
       "required": [
@@ -321,6 +363,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/tap"
+          }
+        },
+        "calls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/call"
           }
         },
         "order": {

@@ -331,7 +331,7 @@
     },
     "apiVersion": {
       "type": "string",
-      "description": "Kiln mod API the mod needs. A bare version (\"0.2\") means that version or any later one with the same major (the API is additive within a major, 0.x included); anything else is a range checked against Kiln.Mods.ApiVersion."
+      "description": "Kiln mod API the mod needs. A bare version (\"0.2\") means that version or any later one with the same major (the API is additive within a major, 0.x included). A bare 0.x version up to the last 0.x mod API also loads on a stable Kiln 1.x mod API, so 0.x mods keep working without a repack; never on 2.x. Anything else is a range checked against Kiln.Mods.ApiVersion and keeps its meaning: \"^0.2\", \">=0.2 <1\" and \"=0.2.69\" do not take 1.x. Docs: docs/kiln/modding/manifest.md, \"Versions and ranges\"."
     },
     "side": { "enum": ["server", "client", "both"], "default": "server", "description": "Where the mod loads; mods for the other side are skipped." },
     "clients": {
@@ -513,7 +513,7 @@
       "enum": [0, 1]
     },
     "updates": {
-      "description": "Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update notice (a notice and a link: Kiln never downloads or installs a version by itself). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means \"update checks unsupported\". Docs: docs/kiln/modding/manifest.md, \"updates\".",
+      "description": "Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update check (a check only reads; a launcher that updates itself can then install what it found). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means \"update checks unsupported\". Docs: docs/kiln/modding/manifest.md, \"updates\".",
       "x-kiln-severity": "warning",
       "type": ["object", "null"],
       "required": ["provider"],

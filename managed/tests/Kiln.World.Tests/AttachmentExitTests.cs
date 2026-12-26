@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // AttachmentHandle.EndAs (0.2.0-dev.33.28): a ride ends in a chosen way. The exits reach the service with their own numbers, a
-// refusal comes back as it is, a service without the entry ends nothing, and neither does another mod or an unloaded one.
+// refusal comes back as it is, a service without the entry ends nothing, and neither does another mod or a late call.
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.WorldTests;
@@ -123,7 +124,7 @@ public sealed unsafe class AttachmentExitTests
     }, size);
 
     [Fact]
-    public void Another_mod_an_unloaded_mod_and_a_wrong_thread_end_nothing() => WithService(service =>
+    public void Another_mod_a_late_call_and_a_wrong_thread_end_nothing() => WithService(service =>
     {
         HostAccess.Current = NewMod("exits-other", Owner + 1);
         Assert.Equal((AttachmentStatus.Refused, AttachmentReason.NotOwner), (Handle.EndAs(1).Status, Handle.EndAs(1).Reason));
@@ -133,11 +134,13 @@ public sealed unsafe class AttachmentExitTests
         Assert.Throws<InvalidOperationException>(() => Handle.EndAs(1));
         service.IsTickThread = true;
 
-        // An unloaded mod's call keeps the throw every attachment call has there.
         var gone = NewMod("exits-late", Owner);
-        gone.Retire();
-        HostAccess.Current = gone;
-        Assert.Equal("AttachmentHandle requires a live Kiln mod context", Assert.Throws<InvalidOperationException>(() => Handle.EndAs(1)).Message);
+        var answers = new List<AttachmentSnapshot>();
+        LateCalls.LateCall(gone, () => answers.Add(Handle.EndAs(1)), () => Exits.Count, LateCallShapes.NullUnderFlow);
+        Assert.Equal((AttachmentStatus.Refused, AttachmentReason.OwnerUnloaded), (Assert.Single(answers).Status, answers[0].Reason));
+        // the unloading instance's own call keeps the throw every attachment call has there
+        LateCalls.LateCall(gone, () => Handle.EndAs(1), () => Exits.Count, LateCallShapes.OnTick,
+            e => e is InvalidOperationException && e.Message == "AttachmentHandle requires a live Kiln mod context");
         Assert.Empty(Exits);
     });
 }

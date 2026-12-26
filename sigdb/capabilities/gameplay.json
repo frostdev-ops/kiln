@@ -902,7 +902,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportProtect"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: the client prompt is not built in this version); touches nothing."

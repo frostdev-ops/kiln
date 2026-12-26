@@ -523,6 +523,54 @@ void test_removal_waits_for_its_key() {
           "removal: ... and is reverted when the key names its thing again");
 }
 
+// READ-NATIVE A2: what a hold left when it ended while its key was away (a character not in game) is saved marked
+// "released": the mark survives a round trip, and a load removes the record (once its key names its thing) even though its
+// mod is loaded, never adopts it. The same loaded mod's own once record is adopted as before
+void test_released_removed_not_adopted() {
+    const std::string player = "c:0110000100abcdef.2";
+    Record rel = once_rec(player, 1, "health", "rel-mod", I(100), I(900));
+    rel.released = true;
+    const Record own = once_rec(kWolfText, 12, "attributes.mana", "rel-mod", F(80), F(10));
+    const auto bundles = one("creatureState", {rel, own});
+    const json j = json::parse(bundles[0].second);
+    check(j["records"][0].value("released", false) && !j["records"][1].contains("released"),
+          "released: the mark is written on the released record only");
+    const DecodeResult d = decode(bundles[0].second);
+    check(d.status == DecodeResult::Status::Ok && d.bundle.records.size() == 2 && d.bundle.records[0].released &&
+              !d.bundle.records[1].released && encode(d.bundle) == bundles[0].second,
+          "released: ... read back, and the round trip is byte for byte");
+    json bad = j;
+    bad["records"][0]["released"] = 1;
+    check(decode(bad.dump()).skipped == 1, "released: a mark that is not a bool is a malformed record");
+
+    FakeCore core;
+    FakeHost host;
+    host.keys[player] = {Match::Matched, kPlayer};
+    host.keys[kWolfText] = {Match::Matched, kWolf};
+    host.mods["rel-mod"] = OwnerState::Loaded;
+    core.dead.insert(std::to_string(kPlayer.kind) + ":" + std::to_string(kPlayer.a));  // the character is not in game
+    Engine e(core, host);
+    e.load(bundles, 10, 0);
+    check(core.count("adopt") == 1 && core.calls[0].rec.name == "attributes.mana" && !core.calls[0].rec.released,
+          "released: the loaded mod's own once record is adopted as before");
+    check(core.count("remove") == 0 && e.carried() == 1, "released: ... the released one is not adopted: it waits for its key");
+    e.pump(11 * kMin);
+    const Record* r = find_rec(e.stage(11, 11 * kMin), "creatureState");
+    check(r && r->released && r->missed == 0 && r->owner == "rel-mod", "released: ... kept marked in the saves, never a miss");
+    core.dead.clear();  // the character joins
+    core.memory[FakeCore::mem_key("creatureState", 1, kPlayer)] = I(900);
+    e.pump(12 * kMin);
+    check(core.count("remove") == 1 && core.count("adopt") == 1 && e.carried() == 0 &&
+              core.memory[FakeCore::mem_key("creatureState", 1, kPlayer)] == I(100),
+          "released: ... removed (reverted) when the key is back, though its mod is loaded");
+    bool said = false;
+    // named copies (the loop must not run over a temporary's member); value(): a report with nothing removed has no "removed"
+    const json removed = report(e).value("removed", json::array());
+    for (const auto& row : removed)
+        said |= row["what"] == "reverted" && row["detail"].get<std::string>().rfind("its hold ended while its key was away", 0) == 0;
+    check(said, "released: ... and the report says why");
+}
+
 // Kiln.Host hands its load order to the core before any mod loads, every row "loaded" (G2's relay): a managed mod that
 // then fails to load is "loaded" in the core's order rows and "installed, not loaded" to Kiln.Saves, which knows. Kiln.Saves'
 // answer wins: the failed mod's saved values are set aside (Q2), never re-armed (review of G1b; G2's open point 1)
@@ -638,7 +686,7 @@ void test_restore_missing_owner() {
         c.regs.push_back("petState");
     };
     auto refund_rec = [](const std::string& key, const std::string& owner, const std::string& list,
-                         uint32_t removal = kRemovalKeep) {
+                         uint32_t removal = kRemovalKeep, bool released = false) {
         Record r;
         r.key = key;
         r.field = 11;
@@ -650,6 +698,7 @@ void test_restore_missing_owner() {
         r.base.list = "[]";
         r.last.list = list;
         r.since = 100;
+        r.released = released;
         return r;
     };
     const Key kPetA{6, 101, 0}, kPetB{6, 202, 0};
@@ -768,7 +817,7 @@ void test_restore_missing_owner() {
               "restore-missing: a new live write by mod-b is never refused and supersedes the parked record");
     }
 
-    // 3. Controls: removal=revert is still removed, failed mod stays owner_failed,
+    // 3. Controls: released=true is still removed, removal=revert is still removed, failed mod stays owner_failed,
     //    and non-RESTORE KEEP is still kept/dropped.
     {
         FakeCore core;
@@ -776,20 +825,22 @@ void test_restore_missing_owner() {
         FakeHost host;
         host.keys["pet:101"] = {Match::Matched, kPetA};
         host.keys["world"] = {Match::Matched, kWorld};
+        host.mods["rel-mod"] = OwnerState::Loaded;      // released=true still removed even if loaded
         host.mods["rev-mod"] = OwnerState::Absent;      // removal=revert on RESTORE still removed
         host.mods["fail-mod"] = OwnerState::Installed;  // installed but failed still owner_failed
         host.mods["keep-mod"] = OwnerState::Absent;     // non-RESTORE KEEP still kept & dropped
         Engine e(core, host);
-        auto p = one("petState", {refund_rec("pet:101", "rev-mod", R"([{"r":2}])", kRemovalRevert),
-                                  refund_rec("pet:101", "fail-mod", R"([{"r":3}])", kRemovalKeep)});
+        auto p = one("petState", {refund_rec("pet:101", "rel-mod", R"([{"r":1}])", kRemovalKeep, true),
+                                  refund_rec("pet:101", "rev-mod", R"([{"r":2}])", kRemovalRevert, false),
+                                  refund_rec("pet:101", "fail-mod", R"([{"r":3}])", kRemovalKeep, false)});
         auto w = one("worldState", {once_rec("world", 1, "timeOfDay", "keep-mod", F(100), F(600), kRemovalKeep)});
         p.insert(p.end(), w.begin(), w.end());
         e.load(p, 600, 0);
         std::set<std::string> removed_owners;
         for (const auto& c : core.calls)
             if (c.what == "remove") removed_owners.insert(c.owner);
-        check(removed_owners == std::set<std::string>{"rev-mod", "keep-mod"},
-              "restore-missing controls: revert-on-restore and non-restore keep are still removed");
+        check(removed_owners == std::set<std::string>{"rel-mod", "rev-mod", "keep-mod"},
+              "restore-missing controls: released, revert-on-restore, and non-restore keep are all still removed");
         const auto staged = e.stage(601, kMin);
         const Record* f = find_rec(staged, "petState");
         check(e.carried() == 1 && f && f->owner == "fail-mod" && f->parked == "owner_failed" && e.missing_owners().empty(),
@@ -838,6 +889,7 @@ int main() {
     test_owner_states();
     test_owner_states_host_wins();
     test_removal_waits_for_its_key();
+    test_released_removed_not_adopted();
     test_fields_and_bundles();
     test_stage_live();
     test_restore_missing_owner();

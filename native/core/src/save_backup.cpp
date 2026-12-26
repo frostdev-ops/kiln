@@ -538,11 +538,214 @@ void say(const Env& env, Level l, const std::string& line) {
     if (env.log) env.log(l, "save backup: " + line);
 }
 
-// Copies `files` into a new backup <root>/<stamp>-<tail> in kiln-manage's format, all or nothing: into a partial folder
+// Per-world files stored under `backup.json` `worldFiles` (outside `entries` so 33.x restores remain compatible):
+// `kiln-transient` (`kiln/data/kiln.build/transient/<world>.bin/.log`) and `kiln-spawn` (`kiln/data/spawn/<world>.json`).
+constexpr const char* kWorldFileTransient = "kiln-transient";
+constexpr const char* kWorldFileSpawn = "kiln-spawn";
+
+std::string to_lower_ascii(std::string_view s) {
+    std::string out(s);
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
+bool is_hex_ascii(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+// Normalizes a world id (36-char dashed GUID, 32-char compact hex GUID, or 8-hex legacy world slot) to lowercase
+// compact hex. Rejects all-zero GUIDs and arbitrary names like `unknown-world`.
+std::string normalize_world_id(std::string_view stem) {
+    if (stem.size() == 36 && stem[8] == '-' && stem[13] == '-' && stem[18] == '-' && stem[23] == '-') {
+        std::string out;
+        out.reserve(32);
+        bool all_zero = true;
+        for (size_t i = 0; i < 36; ++i) {
+            if (i == 8 || i == 13 || i == 18 || i == 23) continue;
+            if (!is_hex_ascii(stem[i])) return {};
+            const char c = (stem[i] >= 'A' && stem[i] <= 'F') ? static_cast<char>(stem[i] - 'A' + 'a') : stem[i];
+            if (c != '0') all_zero = false;
+            out.push_back(c);
+        }
+        return all_zero ? std::string() : out;
+    }
+    if (stem.size() == 32 && std::all_of(stem.begin(), stem.end(), is_hex_ascii)) {
+        std::string out = to_lower_ascii(stem);
+        return out.find_first_not_of('0') == std::string::npos ? std::string() : out;
+    }
+    if (stem.size() == 8 && std::all_of(stem.begin(), stem.end(), is_hex_ascii)) return to_lower_ascii(stem);
+    return {};
+}
+
+std::string world_file_id(std::string_view label, std::string_view name) {
+    if (name.find('/') != std::string_view::npos || !rel_ok(std::string(name))) return {};
+    const std::string low = to_lower_ascii(name);
+    std::string_view stem;
+    if (label == kWorldFileTransient) {
+        if (ends_with(low, ".bin") || ends_with(low, ".log")) stem = std::string_view(low).substr(0, low.size() - 4);
+        else return {};
+    } else if (label == kWorldFileSpawn) {
+        if (ends_with(low, ".json")) stem = std::string_view(low).substr(0, low.size() - 5);
+        else return {};
+    } else {
+        return {};
+    }
+    return normalize_world_id(stem);
+}
+
+fs::path data_dir_of(const Env& env) {
+    if (!env.data_dir.empty()) return env.data_dir;
+    for (const Folder& f : env.folders) {
+        if (f.label == "kiln-worlds" || f.label == "kiln-terrain" || f.label == "kiln-characters") return f.path.parent_path();
+        if (f.label == "kiln-worldtables" || f.label == "kiln-build-regions") return f.path.parent_path().parent_path();
+    }
+    // `<game>/kiln/backups/new-build` -> `<game>/kiln/data`
+    if (!env.root.empty() && env.root.has_parent_path() && env.root.parent_path().has_parent_path()) {
+        const fs::path cand = env.root.parent_path().parent_path() / "data";
+        if (followed_dir(cand)) return cand;
+    }
+    return {};
+}
+
+bool list_world_files(const Env& env, const std::set<std::string>* filter_ids, std::vector<File>* out, uint64_t* bytes, size_t existing_files,
+                      std::string* why) {
+    const fs::path data = data_dir_of(env);
+    if (data.empty()) return true;
+    const std::pair<const char*, fs::path> dirs[] = {
+        {kWorldFileTransient, (data / "kiln.build" / "transient").lexically_normal()},
+        {kWorldFileSpawn, (data / "spawn").lexically_normal()},
+    };
+    for (const auto& [label, dir] : dirs) {
+        if (!followed_dir(dir) || same_place(dir, env.root)) continue;
+        std::error_code ec;
+        fs::directory_iterator it(dir, ec);
+        if (ec) {
+            if (ec == std::errc::no_such_file_or_directory) continue;
+            return *why = native8(dir) + " cannot be read (" + ec.message() + ")", false;
+        }
+        std::vector<std::pair<std::string, fs::path>> found;
+        for (const fs::directory_iterator end{}; it != end && existing_files + out->size() + found.size() <= kMaxFiles; it.increment(ec)) {
+            if (ec) return *why = native8(dir) + " cannot be read (" + ec.message() + ")", false;
+            const fs::path p = it->path();
+            const std::string name = u8(p.filename().u8string());
+            const std::string wid = world_file_id(label, name);
+            if (wid.empty()) continue;
+            if (filter_ids && filter_ids->count(wid) == 0) continue;
+            const auto st = fs::symlink_status(p, ec);
+            if (ec) return *why = native8(p) + " cannot be read (" + ec.message() + ")", false;
+            if (fs::is_regular_file(st)) found.emplace_back(name, p);
+        }
+        std::sort(found.begin(), found.end());
+        for (auto& [rel, src] : found) {
+            const uintmax_t size = fs::file_size(src, ec);
+            if (ec) return *why = native8(src) + " cannot be read (" + ec.message() + ")", false;
+            out->push_back({label, rel, src, static_cast<uint64_t>(size)});
+            *bytes += size;
+            if (existing_files + out->size() > kMaxFiles) return true;
+        }
+    }
+    return true;
+}
+
+uint64_t tj_fnv64(const unsigned char* b, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+    return h;
+}
+
+uint64_t read_u64_le(const unsigned char* p, size_t at) {
+    uint64_t v = 0;
+    for (size_t i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[at + i]) << (i * 8);
+    return v;
+}
+
+uint32_t read_u32_le(const unsigned char* p, size_t at) {
+    return uint32_t{p[at]} | uint32_t{p[at + 1]} << 8 | uint32_t{p[at + 2]} << 16 | uint32_t{p[at + 3]} << 24;
+}
+
+// Reads the generation number from a valid transient snapshot (`KLNTRJ02`) or log (`KLNTRL02`) header.
+// Returns false for non-header or corrupt files so non-Kiln test fixtures stay unaffected.
+bool read_transient_generation(const fs::path& p, bool is_snap, uint64_t* gen) {
+    unsigned char h[24];
+    Source in(p);
+    size_t got = 0;
+    if (!in.open() || !in.read(reinterpret_cast<char*>(h), sizeof h, &got) || got != sizeof h) return false;
+    if (is_snap) {
+        if (std::memcmp(h, "KLNTRJ02", 8) != 0 || read_u32_le(h, 8) != 2u) return false;
+        *gen = read_u64_le(h, 16);
+        return true;
+    }
+    if (std::memcmp(h, "KLNTRL02", 8) != 0) return false;
+    if (read_u64_le(h, 16) != tj_fnv64(h, 16)) return false;
+    *gen = read_u64_le(h, 8);
+    return true;
+}
+
+bool verify_transient_pairs(const Env& env, const std::vector<File>& world_files, const json& wf_entries, std::string* why) {
+    struct Part {
+        fs::path src;
+        uint64_t size = 0;
+        std::string sha256;
+        std::string stem;
+    };
+    std::map<std::pair<fs::path, std::string>, std::map<std::string, Part>> seen;
+    for (size_t i = 0; i < world_files.size(); ++i) {
+        const File& f = world_files[i];
+        if (f.label != kWorldFileTransient) continue;
+        const std::string low = to_lower_ascii(f.rel);
+        std::string ext;
+        if (ends_with(low, ".bin")) ext = "bin";
+        else if (ends_with(low, ".log")) ext = "log";
+        else continue;
+        const std::string low_stem = low.substr(0, low.size() - 4);
+        const std::string raw_stem = f.rel.substr(0, f.rel.size() - 4);
+        seen[{f.src.parent_path(), low_stem}][ext] = {f.src, f.size, wf_entries[i]["sha256"].get<std::string>(), raw_stem};
+    }
+    for (const auto& [key, parts] : seen) {
+        const fs::path& parent = key.first;
+        const std::string& low_stem = key.second;
+        const std::string& raw_stem = parts.begin()->second.stem;
+        for (const auto& [ext, part] : parts) {
+            std::error_code ec;
+            const uintmax_t got_size = fs::file_size(part.src, ec);
+            const std::string got_sha = ec ? std::string() : source_sha256(part.src);
+            if (ec || got_size != part.size || got_sha != part.sha256)
+                return *why = native8(part.src) + " changed while its transient journal pair was copied", false;
+        }
+        // Warn (never refuse) when a statically existing pair on disk already has a log newer than its snapshot:
+        // live compaction races are caught by the SHA-256 re-check above, and Journal::load() replays newer logs.
+        const auto bin_it = parts.find("bin"), log_it = parts.find("log");
+        if (bin_it != parts.end() && log_it != parts.end()) {
+            uint64_t bin_gen = 0, log_gen = 0;
+            if (read_transient_generation(bin_it->second.src, true, &bin_gen) &&
+                read_transient_generation(log_it->second.src, false, &log_gen) && log_gen > bin_gen) {
+                say(env, Level::Warn, raw_stem + " has a transient log newer than its snapshot (generation " +
+                                          std::to_string(log_gen) + " vs " + std::to_string(bin_gen) +
+                                          "); copying it as is");
+            }
+        }
+        for (const char* other : {"bin", "log"}) {
+            if (parts.count(other) != 0) continue;
+            const std::string want = low_stem + "." + other;
+            std::error_code ec;
+            for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string name = u8(it->path().filename().u8string());
+                if (to_lower_ascii(name) != want) continue;
+                std::error_code st_ec;
+                const auto st = fs::symlink_status(it->path(), st_ec);
+                if (!st_ec && fs::is_regular_file(st))
+                    return *why = native8(it->path()) + " appeared while copying the transient journal pair", false;
+            }
+        }
+    }
+    return true;
+}
+
+// Copies `files` and `world_files` into a new backup <root>/<stamp>-<tail> in kiln-manage's format, all or nothing: into a partial folder
 // first, renamed once every file is copied and read back, `check` (when given the entries) agrees and backup.json is written. `extra`
 // joins the manifest (over its own keys). Under the folder's lock. False with `why`: nothing is left of it.
-bool write_backup(const Env& env, const std::vector<File>& files, uint64_t bytes, const std::string& tail, const json& extra,
-                  const std::function<bool(const json& entries, const fs::path& partial, std::string* why)>& check, std::string* id, std::string* why) {
+bool write_backup(const Env& env, const std::vector<File>& files, const std::vector<File>& world_files, uint64_t bytes, const std::string& tail,
+                  const json& extra, const std::function<bool(const json& entries, const fs::path& partial, std::string* why)>& check, std::string* id,
+                  std::string* why) {
     std::error_code ec;
     remove_partials(env);
     const std::time_t t = now();
@@ -566,10 +769,22 @@ bool write_backup(const Env& env, const std::vector<File>& files, uint64_t bytes
         }
         entries.push_back({{"dir", f.label}, {"rel", f.rel}, {"source", native8(f.src)}, {"size", f.size}, {"sha256", sha}});
     }
+    json wf_entries = json::array();
+    for (const File& f : world_files) {
+        std::string sha;
+        try {
+            if (!copy_one(f.src, partial / p8(f.label) / p8(f.rel), f.size, &sha, why)) return fail(*why);
+        } catch (const std::exception& e) {
+            return fail(native8(f.src) + ": " + e.what());
+        }
+        wf_entries.push_back({{"dir", f.label}, {"rel", f.rel}, {"source", native8(f.src)}, {"size", f.size}, {"sha256", sha}});
+    }
+    if (!verify_transient_pairs(env, world_files, wf_entries, why)) return fail(*why);
     if (check && !check(entries, partial, why)) return fail(*why);
     json manifest{{"format", kFormat},      {"gameId", env.side},         {"id", *id},           {"created", rfc3339(t)},
                   {"reason", "launch"},     {"profileId", nullptr},       {"fingerprint", nullptr}, {"note", nullptr},
-                  {"files", files.size()},  {"bytes", bytes},             {"entries", std::move(entries)}};
+                  {"files", files.size() + world_files.size()}, {"bytes", bytes}, {"entries", std::move(entries)},
+                  {"worldFiles", std::move(wf_entries)}};
     manifest.update(extra);
     if (!write_text(partial / "backup.json", manifest.dump(2) + "\n", why)) return fail(*why);
     const fs::path folder = env.root / *id;
@@ -621,28 +836,29 @@ Result run_inner(const Env& env) {
         say(env, Level::Error, first + ": not backed up, " + r.why + "; nothing in your save folders was changed; the next start tries again");
         return r;
     }
-    std::vector<File> files;
+    std::vector<File> files, world_files;
     uint64_t bytes = 0;
     std::string why;
-    if (!list_files(env, &files, &bytes, &why)) {
+    if (!list_files(env, &files, &bytes, &why) || !list_world_files(env, nullptr, &world_files, &bytes, files.size(), &why)) {
         r.outcome = Outcome::Failed;
         r.why = why;
         say(env, Level::Error, first + ": not backed up, " + why + "; nothing in your save folders was changed; the next start tries again");
         return r;
     }
-    r.files = files.size();
+    const size_t total_files = files.size() + world_files.size();
+    r.files = total_files;
     r.bytes = bytes;
-    if (files.empty()) {
+    if (total_files == 0) {
         r.outcome = Outcome::Nothing;
         if (!write_marker(env, r.outcome, {}, 0, 0, &why)) say(env, Level::Warn, why);
         say(env, Level::Info, first + ": no save file and no Kiln world record yet, nothing to back up");
         return r;
     }
-    if (files.size() > kMaxFiles || bytes > env.options.max_bytes) {
+    if (total_files > kMaxFiles || bytes > env.options.max_bytes) {
         r.outcome = Outcome::TooBig;
-        r.why = files.size() > kMaxFiles ? "more than " + std::to_string(kMaxFiles) + " files"
-                                         : size_text(bytes) + ", more than kiln.json new_build_backup.max_mib (" +
-                                               std::to_string(env.options.max_bytes >> 20) + " MiB)";
+        r.why = total_files > kMaxFiles ? "more than " + std::to_string(kMaxFiles) + " files"
+                                        : size_text(bytes) + ", more than kiln.json new_build_backup.max_mib (" +
+                                              std::to_string(env.options.max_bytes >> 20) + " MiB)";
         if (!write_marker(env, r.outcome, {}, r.files, r.bytes, &why)) say(env, Level::Warn, why);
         say(env, Level::Warn, first + ": NOT backed up: the saves and Kiln's world records are " + r.why +
                                   ". Back them up yourself before you load a world, or raise the limit and delete " +
@@ -666,7 +882,7 @@ Result run_inner(const Env& env) {
         return r;
     }
     std::string id;
-    if (!write_backup(env, files, bytes, build, json::object({{"newBuild", env.exe_sha256}}), {}, &id, &why)) {
+    if (!write_backup(env, files, world_files, bytes, build, json::object({{"newBuild", env.exe_sha256}}), {}, &id, &why)) {
         r.outcome = Outcome::Failed;
         r.why = why;
         say(env, Level::Error, first + ": not backed up, " + why + "; nothing in your save folders was changed; the next start tries again");
@@ -722,13 +938,10 @@ bool parse_file(const fs::path& p, json* out) {
     return out->is_object();
 }
 
-// Whether Kiln's record of exactly this save (Kiln.Saves' manifest of the header's revision and time, or the pending one of
-// that revision) names things from mods: Kiln.Content's items (MissingContent.cs, "missing-content") or game data clones
-// and placed templates (GameData.cs, "missing-gamedata"; PlacedAt says that they were noted). No manifest of it: the game saved the world without Kiln since,
-// so what it did not know is gone already and a copy now would only push out the one from before.
-Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
+// Kiln.Saves' manifest of exactly this save (of the header's revision and time, or the pending one of that revision). Yes:
+// read; No: there is none.
+Recorded manifest_of(const fs::path& worlds, const WorldHeader& h, json* manifest) {
     char name[40];
-    json manifest;
     const fs::path manifests = worlds / p8(h.world) / "manifests";
     bool there = false, read = false;
     for (const int kind : {0, 1, 2}) {
@@ -737,10 +950,35 @@ Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
         else std::snprintf(name, sizeof name, "%010u-0.json", h.revision);
         if (!real_file(manifests / name)) continue;
         there = true;
-        if ((read = parse_file(manifests / name, &manifest))) break;
+        if ((read = parse_file(manifests / name, manifest))) break;
     }
     if (!there) return Recorded::No;
-    if (!read || !manifest.contains("bundles") || !manifest["bundles"].is_object()) return Recorded::Unreadable;
+    return read && manifest->contains("bundles") && (*manifest)["bundles"].is_object() ? Recorded::Yes : Recorded::Unreadable;
+}
+
+// What a save's bundle `scope` holds under `key`. No: nothing.
+Recorded record_in(const fs::path& worlds, const WorldHeader& h, const json& manifest, const char* scope, const char* key, json* record) {
+    const json& bundles = manifest["bundles"];
+    if (!bundles.contains(scope)) return Recorded::No;
+    const json& b = bundles[scope];
+    if (!b.is_object() || !b.contains("sha256") || !b["sha256"].is_string()) return Recorded::Unreadable;
+    const std::string sha = b["sha256"].get<std::string>();
+    json blob;
+    if (!boot_gd::lower_hex(sha, 64) || !parse_file(worlds / p8(h.world) / "blobs" / sha.substr(0, 2) / (sha + ".json"), &blob) ||
+        !blob.contains("keys") || !blob["keys"].is_object())
+        return Recorded::Unreadable;
+    if (!blob["keys"].contains(key)) return Recorded::No;
+    *record = blob["keys"][key];
+    return record->is_object() ? Recorded::Yes : Recorded::Unreadable;
+}
+
+// Whether Kiln's record of exactly this save names things from mods: Kiln.Content's items (MissingContent.cs,
+// "missing-content") or game data clones and placed templates (GameData.cs, "missing-gamedata"; PlacedAt says that they were
+// noted). No manifest of it: the game saved the world without Kiln since, so what it did not know is gone already and a copy
+// now would only push out the one from before.
+Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
+    json manifest;
+    if (const Recorded m = manifest_of(worlds, h, &manifest); m != Recorded::Yes) return m;
     struct Where {
         const char *scope, *key;
         std::vector<const char*> lists;
@@ -748,18 +986,10 @@ Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
     const Where where[] = {{"world/kiln.content", "missing-content", {"Items"}}, {"world/kiln.gamedata", "missing-gamedata", {"Clones", "Placed"}}};
     bool listed = false;
     for (const Where& w : where) {
-        const json& bundles = manifest["bundles"];
-        if (!bundles.contains(w.scope)) continue;
-        const json& b = bundles[w.scope];
-        if (!b.is_object() || !b.contains("sha256") || !b["sha256"].is_string()) return Recorded::Unreadable;
-        const std::string sha = b["sha256"].get<std::string>();
-        json blob;
-        if (!boot_gd::lower_hex(sha, 64) || !parse_file(worlds / p8(h.world) / "blobs" / sha.substr(0, 2) / (sha + ".json"), &blob) ||
-            !blob.contains("keys") || !blob["keys"].is_object())
-            return Recorded::Unreadable;
-        if (!blob["keys"].contains(w.key)) continue;
-        const json& record = blob["keys"][w.key];
-        if (!record.is_object()) return Recorded::Unreadable;
+        json record;
+        const Recorded r = record_in(worlds, h, manifest, w.scope, w.key, &record);
+        if (r == Recorded::No) continue;
+        if (r != Recorded::Yes) return r;
         for (const char* list : w.lists)
             if (record.contains(list) && record[list].is_object() && !record[list].empty()) return Recorded::Yes;
         listed = listed || (record.contains("PlacedAt") && record["PlacedAt"].is_number_unsigned() && record["PlacedAt"] != 0u);
@@ -773,15 +1003,19 @@ const Folder* folder_of(const Env& env, std::string_view label) {
     return nullptr;
 }
 
+// Any world file, whatever the game calls it; not the game's own rolling copies of one, nor another backup of Kiln's (a server
+// whose save folder is its game folder).
+bool may_be_world(const File& f) {
+    return f.label.rfind("kiln-", 0) != 0 && f.rel.rfind("kiln/", 0) != 0 && last_segment(f.rel).find(".backup-") == std::string::npos;
+}
+
 // The worlds among `files` whose last save Kiln made with mod content in it, or may have.
 std::vector<World> modded_worlds(const Env& env, const std::vector<File>& files) {
     std::vector<World> out;
     const Folder* records = folder_of(env, "kiln-worlds");
     if (!records) return out;
     for (const File& f : files) {
-        // any world file, whatever the game calls it; not the game's own rolling copies of one, nor another backup of Kiln's
-        // (a server whose save folder is its game folder)
-        if (f.label.rfind("kiln-", 0) == 0 || f.rel.rfind("kiln/", 0) == 0 || last_segment(f.rel).find(".backup-") != std::string::npos) continue;
+        if (!may_be_world(f)) continue;
         World w{f, {}};
         if (!read_world_header(f.src, &w.header)) continue;
         w.recorded = recorded_mod_content(records->path, w.header);
@@ -790,19 +1024,101 @@ std::vector<World> modded_worlds(const Env& env, const std::vector<File>& files)
     return out;
 }
 
-// The folder's newest backup that has `f` as it is now (same place, same bytes); empty: none.
-fs::path copied_before(const std::vector<Listed>& backups, const File& f) {
+std::string text_in(const json& o, const char* key) {
+    const auto it = o.find(key);
+    return it != o.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+std::vector<WorldLoss> would_lose_inner(const Env& env, const std::vector<std::string>& mods, bool unnamed) {
+    std::vector<WorldLoss> out;
+    const Folder* records = folder_of(env, "kiln-worlds");
+    if (!records) return out;
+    Env saves = env;  // the save folders alone: Kiln's own records are many files
+    std::erase_if(saves.folders, [](const Folder& f) { return f.label.rfind("kiln-", 0) == 0; });
+    std::vector<File> files;
+    uint64_t ignored = 0;
+    std::string why;
+    list_files(saves, &files, &ignored, &why);  // a folder that cannot be read: what was listed before it counts
+    for (const File& f : files) {
+        WorldHeader h;
+        json manifest, record;
+        if (!may_be_world(f) || !read_world_header(f.src, &h) || manifest_of(records->path, h, &manifest) != Recorded::Yes ||
+            record_in(records->path, h, manifest, "world/kiln.gamedata", "missing-gamedata", &record) != Recorded::Yes ||
+            !record.contains("Placed") || !record["Placed"].is_object())
+            continue;
+        WorldLoss loss{last_segment(f.rel), {}};
+        for (const auto& [guid, seen] : record["Placed"].items()) {
+            if (!seen.is_object()) continue;
+            const std::string mod = text_in(seen, "Mod");
+            if (mod.empty() ? !unnamed : std::find(mods.begin(), mods.end(), mod) == mods.end()) continue;
+            if (seen.contains("CanStandIn") && seen["CanStandIn"] == true) continue;
+            std::string shown = text_in(seen, "DisplayName");
+            if (shown.empty()) shown = text_in(seen, "Name");
+            loss.things.push_back(shown.empty() ? guid : shown);
+        }
+        if (!loss.things.empty()) out.push_back(std::move(loss));
+    }
+    return out;
+}
+
+// The folder's newest backup that has `f` and `world_key`'s current per-world files (`kiln-transient`, `kiln-spawn`)
+// as they are now (same places, same bytes); empty: none. Older backups without `worldFiles` never cover a world.
+fs::path copied_before(const Env& env, const std::vector<Listed>& backups, const File& f, const std::string& world_key) {
+    std::vector<File> live_wf;
+    uint64_t ignored = 0;
+    std::string wf_why;
+    if (!world_key.empty()) {
+        const std::set<std::string> one{world_key};
+        if (!list_world_files(env, &one, &live_wf, &ignored, 0, &wf_why)) return {};
+    }
     std::string sha;
+    std::vector<std::string> wf_shas(live_wf.size());
     for (const Listed& b : backups) {
         if (!b.manifest.contains("entries") || !b.manifest["entries"].is_array()) continue;
+        if (!b.manifest.contains("worldFiles") || !b.manifest["worldFiles"].is_array()) continue;
+        bool entry_ok = false;
         for (const json& e : b.manifest["entries"]) {
             if (!e.is_object() || !e.contains("dir") || e["dir"] != f.label || !e.contains("rel") || e["rel"] != f.rel || !e.contains("size") ||
                 e["size"] != f.size || !e.contains("sha256") || !e["sha256"].is_string())
                 continue;
             if (sha.empty()) sha = source_sha256(f.src);
             std::error_code ec;
-            if (!sha.empty() && e["sha256"] == sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) return b.dir;
+            if (!sha.empty() && e["sha256"] == sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) {
+                entry_ok = true;
+                break;
+            }
         }
+        if (!entry_ok) continue;
+        if (world_key.empty()) return b.dir;
+        const json& wf_arr = b.manifest["worldFiles"];
+        size_t backed_count = 0;
+        for (const json& e : wf_arr) {
+            if (!e.is_object() || !e.contains("dir") || !e["dir"].is_string() || !e.contains("rel") || !e["rel"].is_string()) continue;
+            if (world_file_id(e["dir"].get<std::string>(), e["rel"].get<std::string>()) == world_key) ++backed_count;
+        }
+        if (backed_count != live_wf.size()) continue;
+        bool wf_ok = true;
+        for (size_t i = 0; i < live_wf.size(); ++i) {
+            const File& wf = live_wf[i];
+            bool found = false;
+            for (const json& e : wf_arr) {
+                if (!e.is_object() || !e.contains("dir") || e["dir"] != wf.label || !e.contains("rel") || e["rel"] != wf.rel ||
+                    !e.contains("size") || e["size"] != wf.size || !e.contains("sha256") || !e["sha256"].is_string())
+                    continue;
+                if (wf_shas[i].empty()) wf_shas[i] = source_sha256(wf.src);
+                std::error_code ec;
+                if (!wf_shas[i].empty() && e["sha256"] == wf_shas[i] &&
+                    fs::file_size(b.dir / p8(wf.label) / p8(wf.rel), ec) == wf.size && !ec) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                wf_ok = false;
+                break;
+            }
+        }
+        if (wf_ok) return b.dir;
     }
     return {};
 }
@@ -811,8 +1127,13 @@ json world_entry(const World& w) {
     return {{"world", w.header.world}, {"revision", w.header.revision}, {"worldUnix", w.header.unix_s}, {"dir", w.file.label}, {"rel", w.file.rel}};
 }
 
-// The rules both copies share with run_inner: the size cap and the room left on the disk. True: go on.
+// The rules both copies share with run_inner: the file-count cap, the size cap and the room left on the disk. True: go on.
 bool fits(const Env& env, uint64_t bytes, Result* r) {
+    if (r->files > kMaxFiles) {
+        r->outcome = Outcome::TooBig;
+        r->why = "more than " + std::to_string(kMaxFiles) + " files";
+        return false;
+    }
     if (bytes > env.options.max_bytes) {
         r->outcome = Outcome::TooBig;
         r->why = size_text(bytes) + ", more than kiln.json new_build_backup.max_mib (" + std::to_string(env.options.max_bytes >> 20) + " MiB)";
@@ -885,7 +1206,7 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
     const std::vector<Listed> backups = keeping_copies(env.root, {"*"}, false);  // a start without mods loses every mod's things
     bool covered = true;
     for (const World& w : worlds) {
-        const fs::path dir = copied_before(backups, w.file);
+        const fs::path dir = copied_before(env, backups, w.file, guid_key(w.header.world));
         covered = covered && !dir.empty();
         if (r.folder.empty()) r.folder = dir;
     }
@@ -914,7 +1235,9 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
         bytes += f.size;
         files.push_back(std::move(f));
     }
-    r.files = files.size();
+    std::vector<File> world_files;
+    if (!list_world_files(env, &ids, &world_files, &bytes, files.size(), &why)) return failed(why);
+    r.files = files.size() + world_files.size();
     r.bytes = bytes;
     if (!fits(env, bytes, &r)) {
         say(env, Level::Warn, start + "; " + what + ", and they are NOT copied: " + r.why +
@@ -925,7 +1248,7 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
                      {"note", std::string("Made before a start without mods. Things from mods ") + (sure ? "were in: " : "were, or may have been, in: ") + names},
                      {"missingContent", {{"worlds", recorded}}}};
     std::string id;
-    if (!write_backup(env, files, bytes, "no-mods", extra, {}, &id, &why)) return failed(why);
+    if (!write_backup(env, files, world_files, bytes, "no-mods", extra, {}, &id, &why)) return failed(why);
     r.folder = env.root / id;
     r.outcome = Outcome::Made;
     say(env, Level::Warn, start + "; " + what + ". Loading one now removes them from it, so your saves were copied first: " +
@@ -1017,7 +1340,7 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     if (lock.state() == FolderLock::State::Busy)
         return fail("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
     Result r;
-    if (const fs::path before = copied_before(keeping_copies(env.root, mods_of(w.missing), w.unknown), at.file); !before.empty()) {
+    if (const fs::path before = copied_before(env, keeping_copies(env.root, mods_of(w.missing), w.unknown), at.file, key); !before.empty()) {
         r.outcome = Outcome::Done;
         r.folder = before;
         say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));
@@ -1030,8 +1353,9 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     std::erase_if(records.folders, [](const Folder& f) { return f.label.rfind("kiln-", 0) != 0 || f.label == "kiln-characters"; });
     std::string id;
     // Kiln's own records may be written while this runs (a service that saves its table at the world's load): then once more
+    const std::set<std::string> one_world{key};
     for (int attempt = 1;; ++attempt) {
-        std::vector<File> listed, files{at.file};
+        std::vector<File> listed, files{at.file}, world_files;
         uint64_t ignored = 0, bytes = at.file.size;
         bool ok = list_files(records, &listed, &ignored, &why);
         if (ok) {
@@ -1040,13 +1364,16 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
                     bytes += f.size;
                     files.push_back(std::move(f));
                 }
-            r.files = files.size();
+            ok = list_world_files(env, &one_world, &world_files, &bytes, files.size(), &why);
+        }
+        if (ok) {
+            r.files = files.size() + world_files.size();
             r.bytes = bytes;
             if (!fits(env, bytes, &r)) {
                 say(env, Level::Warn, name + " is NOT copied: " + r.why);
                 return r;
             }
-            ok = write_backup(env, files, bytes, "missing-mods", extra,
+            ok = write_backup(env, files, world_files, bytes, "missing-mods", extra,
                               // The game writes a world in place: it empties the file, then writes it from the start (docs/re/saves.md).
                               // A copy its save overtook could hold some of both, so the copy has to be the save that was loaded, and
                               // the file has to read the same a second time, whoever writes it and however (Steam has its own way).
@@ -1138,6 +1465,25 @@ Result run_world(const Env& env, const WorldCopy& w) {
     return guarded(env, "", [&] { return run_world_inner(env, w); });
 }
 
+std::vector<WorldLoss> would_lose(const Env& env, const std::vector<std::string>& mods, bool unnamed) {
+    try {
+        return would_lose_inner(env, mods, unnamed);
+    } catch (const std::exception& e) {
+        say(env, Level::Warn, std::string("which worlds have things of a mod could not be read: ") + e.what());
+        return {};
+    }
+}
+
+std::string loss_text(const std::vector<WorldLoss>& worlds) {
+    if (worlds.empty()) return {};
+    const std::vector<std::string>& things = worlds[0].things;
+    std::string out = worlds[0].world + ": ";
+    for (size_t i = 0; i < things.size() && i < 3; ++i) out += (i ? ", " : "") + things[i];
+    if (things.size() > 3) out += " and " + std::to_string(things.size() - 3) + " more";
+    if (worlds.size() > 1) out += "; and in " + std::to_string(worlds.size() - 1) + " more world" + (worlds.size() > 2 ? "s" : "");
+    return out;
+}
+
 bool read_world_header(const std::filesystem::path& file, WorldHeader* out) {
     unsigned char h[36];
     Source in(file);
@@ -1194,7 +1540,7 @@ std::vector<Folder> client_folders(const std::filesystem::path& game, const std:
             if (followed_dir(locals[i])) out.push_back({i == 0 ? "local" : "local" + std::to_string(i + 1), locals[i].lexically_normal(), true});
     }
     const fs::path data = game / "kiln" / "data";
-    if (followed_dir(data / "characters")) out.push_back({"kiln-characters", (data / "characters").lexically_normal(), false});
+    if (followed_dir(data / "characters")) out.push_back({"kiln-characters", (data / "characters").lexically_normal(), true});
     for (Folder& f : kiln_world_folders(game))
         if (followed_dir(f.path)) out.push_back(std::move(f));
     return out;

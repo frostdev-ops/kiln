@@ -43,7 +43,8 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
             NetEngine.ServerPeers().Count != 0 || NetEngine.AllChannels().Any(c => c.Name == LibraryProtocol.Channel) ||
             NetAdmission.HasProtocol(LibraryProtocol.Channel, LibraryProtocol.Version)) return null;
         Services.RequireTickThread("Kiln library reservation");
-        var channel = NetEngine.Open(LibraryProtocol.Channel, LibraryProtocol.Version, false, LibraryProtocol.MaxFrameBody);
+        var channel = NetEngine.Open(LibraryProtocol.Channel, LibraryProtocol.Version, false, LibraryProtocol.MaxFrameBody,
+            typeof(NetEngine).Assembly);  // Kiln's own
         var mandatory = false;
         try
         {
@@ -109,7 +110,7 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         }
     }
 
-    internal bool Announced(NetPeer peer, ReadOnlySpan<byte> frame, out Wire.Hello hello)
+    internal bool Announced(NetPeer peer, ReadOnlySpan<byte> frame, out Wire.Hello hello, bool whole = false)
     {
         var now = DateTime.UtcNow;
         var local = NetAdmission.IsLocalMachine(peer);
@@ -124,7 +125,7 @@ internal sealed partial class NetLibrarySession : ILibraryPeerAdmission
         join.Invalidate();
         hello = null!;
         var expected = _pending ?? _protocol;
-        if (!Ready || local && !_hosting || join.Expires <= now || !expected.Check(frame, out var nonce, out hello))
+        if (!Ready || local && !_hosting || join.Expires <= now || !expected.Check(frame, out var nonce, out hello, whole))
         {
             Refuse(peer, Ready ? Remedy : "The server's library provider is unavailable. Try again after a server restart.");
             return false;

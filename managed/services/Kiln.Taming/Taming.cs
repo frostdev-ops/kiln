@@ -108,10 +108,17 @@ public static class Taming
         ArgumentNullException.ThrowIfNull(definition);
         Services.RequireTickThread("Taming.Define");
         TamingCaps.Require(TamingCaps.Service);
-        var mod = ModContext.CurrentMod?.Info.Id;
+        // a late call of a mod that unloaded defines nothing (not as the mod's next load, not as Kiln's own). The retired
+        // instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the id's prefix, the
+        // definition), each throwing as there, then defines nothing, logged once (R6, For R6 C21, rule (b): 33.23 defined it
+        // for good)
+        if (!ModContext.TryCallerOrRetired("Taming.Define", out var caller)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
+        var mod = caller?.Info.Id;
         if (mod is not null && !definition.Id.StartsWith(mod.ToLowerInvariant() + ":", StringComparison.Ordinal))
             throw new ArgumentException($"taming definition ids of mod {mod} start with \"{mod.ToLowerInvariant()}:\", not \"{definition.Id}\"", nameof(definition));
-        return TamingRuntime.Define(definition, mod ?? "kiln");
+        if (caller is { Alive: false }) TamingEngine.Validate(definition);
+        if (ModContext.LateCall("Taming.Define", caller)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
+        return TamingRuntime.Define(definition, mod ?? "kiln", caller);
     }
 
     /// <summary>Reads tamings from JSON (one definition, or an array of them; docs/kiln/modding/taming.md) and registers
@@ -171,7 +178,9 @@ public static class Taming
     /// alive, match one of the definition's creatures, and not be claimed by another attempt.</param>
     /// <param name="definition">The id of a registered definition (<see cref="Define"/>).</param>
     /// <param name="request">A new request for every intended begin, without a token (<c>TamingRequest.New()</c>: a begin
-    /// expects no step); the same one again (a network retry) gives the first answer back and starts nothing new.</param>
+    /// expects no step); the same one again (a network retry) gives the first answer back and starts nothing new, also with
+    /// the target captured again (since 1.0: one capture without a serial, while kiln.world had no answer, and one with the
+    /// creature's incarnation name the same target; another serial is another begin, <c>RequestConflict</c>).</param>
     /// <returns>A task, as <see cref="Advance"/>, <see cref="Retry"/> and <see cref="Cancel"/> answer (a begin takes no cost, so
     /// it is complete when it returns): Ok with the attempt (<see cref="TamingResult.Progress"/>; its
     /// <see cref="TamingProgress.Token"/> is the first token); else (<see cref="TamingResult.Refusal"/>)

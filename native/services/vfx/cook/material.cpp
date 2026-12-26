@@ -57,7 +57,45 @@ public:
         put32(at + 0x14, r.bundle);
         std::memcpy(&b[at + 0x18], &r.sort, 8);
     }
+    // keen::RenderStreamedTexture at `tx`, its mip ranges and name behind what is there
+    void streamed(size_t tx, const StreamedTexture& t) {
+        std::memcpy(&b[tx], &t.width, 2);
+        std::memcpy(&b[tx + 2], &t.height, 2);
+        b[tx + 4] = t.levels;
+        b[tx + 5] = t.format;
+        reference(tx + kTexContent, t.content);
+        reference(tx + kTexTail, t.tail);
+        if (!t.ranges.empty()) {
+            const size_t r = reserve(8 * t.ranges.size(), 4);
+            array(tx + kTexRanges, r, static_cast<uint32_t>(t.ranges.size()));
+            for (size_t k = 0; k < t.ranges.size(); ++k) {
+                put32(r + k * 8, t.ranges[k].start);
+                put32(r + k * 8 + 4, t.ranges[k].count);
+            }
+        }
+        string(tx + kTexName, t.debug_name);
+    }
 };
+
+// An encoded chain as the game streams it. Levels a range doesn't start at are the mip tail, kept resident: a second blob, the end of the
+// chain (with no ranges, the chain itself). `name` aside, which the caller gives.
+StreamedTexture streamed_texture(const EncodedChain& chain, uint32_t category, uint32_t bundle, uint64_t sort) {
+    StreamedTexture t;
+    t.width = static_cast<uint16_t>(chain.width);
+    t.height = static_cast<uint16_t>(chain.height);
+    t.levels = static_cast<uint8_t>(chain.levels);
+    t.format = chain.format;
+    t.content.hash = content_hash(chain.data.data(), chain.data.size());
+    t.content.category = category;
+    t.content.bundle = bundle;
+    t.content.sort = sort;
+    for (const StreamRange& r : chain.ranges) t.ranges.push_back(r);
+    t.tail.hash = content_hash(chain.data.data() + chain.tail_start, chain.data.size() - chain.tail_start);
+    t.tail.category = kCategoryMipTail;
+    t.tail.bundle = 0;
+    t.tail.sort = t.tail.hash.h2;
+    return t;
+}
 
 // A blob array or string: where its elements start, or false if they don't fit.
 bool array_at(const uint8_t* p, size_t n, size_t field, size_t element, size_t* at, uint32_t* count) {
@@ -100,25 +138,8 @@ Bytes write_material(const RenderMaterial& m) {
         w.array(0x10, images, static_cast<uint32_t>(m.images.size()));
         for (size_t i = 0; i < m.images.size(); ++i) {
             const size_t im = images + kImageSize * i;
-            const MaterialImage& image = m.images[i];
-            const StreamedTexture& t = image.texture;
-            const size_t tx = im + 8;
-            w.put32(im, image.data_offset);
-            std::memcpy(&w.b[tx], &t.width, 2);
-            std::memcpy(&w.b[tx + 2], &t.height, 2);
-            w.b[tx + 4] = t.levels;
-            w.b[tx + 5] = t.format;
-            w.reference(tx + kTexContent, t.content);
-            w.reference(tx + kTexTail, t.tail);
-            if (!t.ranges.empty()) {
-                const size_t r = w.reserve(8 * t.ranges.size(), 4);
-                w.array(tx + kTexRanges, r, static_cast<uint32_t>(t.ranges.size()));
-                for (size_t k = 0; k < t.ranges.size(); ++k) {
-                    w.put32(r + k * 8, t.ranges[k].start);
-                    w.put32(r + k * 8 + 4, t.ranges[k].count);
-                }
-            }
-            w.string(tx + kTexName, t.debug_name);
+            w.put32(im, m.images[i].data_offset);
+            w.streamed(im + 8, m.images[i].texture);
         }
     }
     if (!m.feedbacks.empty()) {
@@ -198,6 +219,12 @@ bool read_material(const uint8_t* p, size_t n, RenderMaterial* out, std::string*
 
 // ---- a MaterialDef to the game's flags ---------------------------------------------------------------------------------------------------
 void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
+    // A transparent surface has none: with effect Grid any flag moves the draw off the one pass that takes it (docs/re/shaders.md 2).
+    if (is_surface(d)) {
+        *render = 0;
+        *block = 0;
+        return;
+    }
     // keen::RenderMaterialFlag. Foliage: on nearly all of the game's materials, weapons and armour included, and nothing reads it for pipelines.
     uint8_t r = kMatFoliage;
     uint32_t b = 0;
@@ -230,6 +257,11 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
     if (!d.wetness) b |= kPbrDisableWetness;
     *render = r;
     *block = b;
+}
+
+std::vector<std::string> material_pipelines(uint8_t render, uint8_t effect) {
+    if (effect == kEffectGrid) return {"GridRfx_Transparent_GpuCulling2_Instanced"};
+    return material_pipelines(render);
 }
 
 std::vector<std::string> material_pipelines(uint8_t render) {
@@ -473,22 +505,8 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     for (const MaterialMap& map : maps) {
         MaterialImage image;
         image.data_offset = map.slot;
-        StreamedTexture& t = image.texture;
-        t.width = static_cast<uint16_t>(map.chain.width);
-        t.height = static_cast<uint16_t>(map.chain.height);
-        t.levels = static_cast<uint8_t>(map.chain.levels);
-        t.format = map.chain.format;
-        t.content.hash = content_hash(map.chain.data.data(), map.chain.data.size());
-        t.content.category = kCategoryMaterialChain;
-        t.content.bundle = bundle;
-        t.content.sort = sort;
-        for (const StreamRange& r : map.chain.ranges) t.ranges.push_back(r);
-        // Levels a range doesn't start at are the mip tail, kept resident: a second blob, the end of the chain. With no ranges it is the chain.
-        t.tail.hash = content_hash(map.chain.data.data() + map.chain.tail_start, map.chain.data.size() - map.chain.tail_start);
-        t.tail.category = kCategoryMipTail;
-        t.tail.bundle = 0;
-        t.tail.sort = t.tail.hash.h2;
-        t.debug_name = "Material_" + mod + "_" + d.name + "_" + map.what + "_map_0";
+        image.texture = streamed_texture(map.chain, kCategoryMaterialChain, bundle, sort);
+        image.texture.debug_name = "Material_" + mod + "_" + d.name + "_" + map.what + "_map_0";
         feedback.push_back(static_cast<uint32_t>(m.images.size()));
         m.images.push_back(std::move(image));
         ++sort;
@@ -502,6 +520,189 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     out->resource = write_material(m);
     out->render_flags = render;
     out->block_flags = block;
+    return true;
+}
+
+// ---- ground decals -------------------------------------------------------------------------------------------------------------
+Bytes write_render_decal(const std::vector<MaterialImage>& images, uint32_t layer_mask, const std::string& debug_name) {
+    // keen::RenderDataBlock: debugName, typeSignatureHash, data, patchPoints, textures, textureFeedbacks, in this order behind the root.
+    constexpr size_t kRoot = 44, kPatchPoint = 16, kCategory = 0x58;
+    Out w(kRoot);
+    w.string(0x00, debug_name);
+    w.put32(0x08, kDecalSignature);
+    const size_t data = w.reserve(kDecalBlockSize, 1);
+    w.put32(data + kDecalLayerMask, layer_mask);
+    for (const MaterialImage& i : images)
+        if (i.data_offset == kDecalScatterMap) w.put32(data + kDecalScatterScale, 0x3f800000u);   // 1.0: black gone, white as it is
+    w.array(0x0c, data, kDecalBlockSize);
+    // one patch per texture (type 0), then the feedback's (type 1): the loader writes handles to these slots
+    const uint32_t n = static_cast<uint32_t>(images.size());
+    const size_t patches = w.reserve(kPatchPoint * (n + 1), 4);
+    w.array(0x14, patches, n + 1);
+    for (uint32_t i = 0; i <= n; ++i) {
+        const size_t at = patches + kPatchPoint * i;
+        w.b[at] = i == n ? 1 : 0;
+        w.put32(at + 4, i == n ? kDecalFeedback : images[i].data_offset);
+        w.put32(at + 8, 4);
+        w.put32(at + 12, i == n ? 0 : i);
+    }
+    const size_t textures = w.reserve(kImageSize * n, 8);
+    w.array(0x1c, textures, n);
+    for (uint32_t i = 0; i < n; ++i) {
+        const size_t at = textures + kImageSize * i;
+        w.put32(at + kCategory, kDecalTextureCategory);
+        w.streamed(at, images[i].texture);
+    }
+    const size_t feedback = w.reserve(8, 4);
+    w.array(0x24, feedback, 1);
+    const size_t indices = w.reserve(4 * n, 4);
+    w.array(feedback, indices, n);
+    for (uint32_t i = 0; i < n; ++i) w.put32(indices + 4 * i, i);
+    return std::move(w.b);
+}
+
+namespace {
+// A decal's scatter map (the game's DecalMaterialData.scatterScaleMap): each texel 255 x (1 - min(1, 2 x the mean alpha of its pixels)),
+// so what is at least half painted clears the grass and what is not painted leaves it, as the game's boss decals do. Each side at most
+// kDecalScatterSide; both sides are powers of two, so every texel covers the same whole number of pixels.
+RawImage scatter_image(const RawImage& img) {
+    RawImage out;
+    out.w = std::min(img.w, kDecalScatterSide);
+    out.h = std::min(img.h, kDecalScatterSide);
+    const uint32_t sx = img.w / out.w, sy = img.h / out.h;
+    out.px.resize(size_t(out.w) * out.h * 4);
+    const uint64_t full = 255ull * sx * sy;   // a texel whose every pixel is opaque
+    for (uint32_t y = 0; y < out.h; ++y)
+        for (uint32_t x = 0; x < out.w; ++x) {
+            uint64_t sum = 0;
+            for (uint32_t j = 0; j < sy; ++j)
+                for (uint32_t k = 0; k < sx; ++k) sum += img.px[(size_t(y * sy + j) * img.w + x * sx + k) * 4 + 3];
+            const uint8_t v = static_cast<uint8_t>(((full - std::min(full, 2 * sum)) * 255 + full / 2) / full);
+            uint8_t* p = &out.px[(size_t(y) * out.w + x) * 4];
+            p[0] = p[1] = p[2] = v;
+            p[3] = 255;
+        }
+    return out;
+}
+}  // namespace
+
+bool decal_maps(const DecalDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why) {
+    auto read = [&](const std::string& rel, const char* name, RawImage* img) {
+        if (load(rel, img, why)) return true;
+        *field = name;
+        *why = rel + ": " + *why;
+        return false;
+    };
+    RawImage scatter;
+    {
+        RawImage img;
+        if (!read(d.texture, "texture", &img)) return false;
+        if (d.flatten_grass > 0) scatter = scatter_image(img);
+        // The game adds this colour over what the alpha leaves of the surface, so it must fall with the alpha, in linear light.
+        premultiply_srgb(&img);
+        out->push_back({kDecalAlbedoMap, "albedo", encode_chain(img, kFormatBc7Srgb, cache)});
+    }
+    {
+        // Always a normal map: without one the game blends a tilted normal into every surface under the decal.
+        RawImage img;
+        if (!d.normal.empty()) {
+            if (!read(d.normal, "normal", &img)) return false;
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                img.px[i + 2] = 0;
+                img.px[i + 3] = 255;
+            }
+        } else {
+            img = solid_image(128, 128, 0, 255);
+        }
+        out->push_back({kDecalNormalMap, "normal", encode_chain(img, kFormatBc5Unorm, cache)});
+    }
+    const auto constant = [&](uint32_t slot, const char* what, float v) {
+        const uint8_t byte = unit_byte(v);
+        out->push_back({slot, what, encode_chain(solid_image(byte, byte, byte, 255), kFormatBc4Unorm, cache)});
+    };
+    if (d.roughness != kDecalRoughness) constant(kDecalRoughnessMap, "roughness", d.roughness);
+    if (d.metallic != 0) constant(kDecalMetallicMap, "metallic", d.metallic);
+    if (d.flatten_grass > 0) out->push_back({kDecalScatterMap, "scatter", encode_chain(scatter, kFormatBc4Unorm, cache)});
+    return true;
+}
+
+BuiltDecal build_decal(const VfxDef& block, size_t index, const std::string& mod, const std::vector<MaterialMap>& maps) {
+    BuiltDecal out;
+    out.guid = block_id(mod, "decal", block.id_name + ":" + std::to_string(index));
+    const uint32_t bundle = first_guid_field(out.guid);
+    const std::string name = mod + "_" + block.name + "_" + std::to_string(index);
+    std::vector<MaterialImage> images;
+    for (const MaterialMap& map : maps) {
+        MaterialImage image;
+        image.data_offset = map.slot;
+        image.texture = streamed_texture(map.chain, kCategoryDecalChain, bundle, images.size());
+        image.texture.debug_name = "Decal_" + name + "_" + map.what;
+        images.push_back(std::move(image));
+    }
+    out.resource = write_render_decal(images, block.decals[index].surfaces, "kiln_" + name);
+    return out;
+}
+
+// ---- a transparent surface ----------------------------------------------------------------------------------------------------------------
+namespace {
+uint32_t float_bits(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    return u;
+}
+float bits_float(uint32_t u) {
+    float f;
+    std::memcpy(&f, &u, 4);
+    return f;
+}
+constexpr uint32_t kTagMask = (1u << kGridTagBits) - 1;
+float tagged(float value, uint32_t bits) { return bits_float((float_bits(value) & ~kTagMask) | (bits & kTagMask)); }
+}  // namespace
+
+Bytes grid_block(const MaterialDef& d, uint32_t tag) {
+    Bytes b(kGridBlockSize, 0);
+    set_f(b, kGridAxisSize, tagged(kGridFallbackAxis, tag));
+    set_f(b, kGridLineSize, tagged(kGridFallbackLine, tag >> kGridTagBits));
+    // The stock pattern blends premultiplied colours: the tint (linear, 0..1 from the parser) at two strengths, fine lines and every fifth.
+    const float alpha[2] = {kGridFallbackAlpha, std::min(1.0f, kGridFallbackAlpha * 1.5f)};
+    for (int c = 0; c < 2; ++c) {
+        const uint32_t at = c ? kGridColor1 : kGridColor0;
+        for (int k = 0; k < 3; ++k) set_f(b, at + 4 * k, std::clamp(std::isfinite(d.tint[k]) ? d.tint[k] : 1.0f, 0.0f, 1.0f) * alpha[c]);
+        set_f(b, at + 12, alpha[c]);
+    }
+    return b;
+}
+
+uint32_t grid_tag(const uint8_t* block, size_t n) {
+    if (n < kGridBlockSize) return 0;
+    for (uint32_t i = 0; i < kGridWords; ++i)
+        if (!std::isfinite(bits_float(rd32(block + 4 * i)))) return 0;
+    const uint32_t axis = rd32(block + kGridAxisSize), line = rd32(block + kGridLineSize);
+    if ((axis & ~kTagMask) != (float_bits(kGridFallbackAxis) & ~kTagMask) || (line & ~kTagMask) != (float_bits(kGridFallbackLine) & ~kTagMask)) return 0;
+    return (axis & kTagMask) | (line & kTagMask) << kGridTagBits;
+}
+
+bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why) {
+    if (!is_surface(d)) {
+        *why = "is not a transparent surface";
+        return false;
+    }
+    if (tag == 0 || tag > kGridMaxTag) {
+        *why = "more transparent materials than one start can tell apart (" + std::to_string(kGridMaxTag) + ")";
+        return false;
+    }
+    RenderMaterial m;
+    m.effect = kEffectGrid;
+    m.flags = 0;
+    m.signature = kGridSignature;
+    m.data = grid_block(d, tag);
+    m.debug_name = "kiln_" + mod + "_" + d.name;
+    // No images and no texture feedback: the Grid effect's record holds numbers only, as the game's own non-Pbr materials without textures do
+    // (TerraformingCursor: 48 in the archive, data and nothing else).
+    out->guid = material_guid(d, mod);
+    out->resource = write_material(m);
+    out->render_flags = 0;
+    out->block_flags = 0;
     return true;
 }
 

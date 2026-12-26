@@ -32,6 +32,16 @@ bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* 
     }
 }
 
+bool decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user,
+             unsigned long* code) {
+    __try {
+        fn(decision, sample, user);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // v3: a play's done callback (a fault ends that play without further calls).
 bool done(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user, unsigned long* code) {
     __try {

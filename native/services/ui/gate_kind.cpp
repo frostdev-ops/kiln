@@ -5,7 +5,8 @@
 // (kiln.render's outline of an entity in the game's own highlight) and clearOutlines. The old kiln.render outline members
 // keep their immediate behaviour and record each call with the Gate under its caller (a removal under the outline's owner);
 // Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, the popups, the scrolling pause menu)
-// are recorded once each, under kiln.ui, when they go in (gameUi). No game memory here: outline.cpp and game.cpp touch it.
+// are recorded once each, under kiln.ui, when they go in (gameUi; a request for them is refused in plain words,
+// gate_game_ui.h). No game memory here: outline.cpp and game.cpp touch it.
 #include <windows.h>
 
 #include <mutex>
@@ -14,6 +15,8 @@
 
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
+#include "gate_game_ui.h"
+#include "gate_light_reach.h"
 #include "ui.h"
 
 namespace kui {
@@ -25,7 +28,14 @@ namespace gs = kiln::gate::schema;
 std::mutex g_owners_mu;  // a leaf
 std::unordered_map<KilnHandle, KilnOwner> g_owner_of;  // outlines made through the table: whose (bounded by live requests)
 
+const KilnApi* g_light_api = nullptr;
+// kiln.vfx can register after kiln.ui. Resolve it only on a read or a request.
+const KilnVfxApi* light_api() {
+    return static_cast<const KilnVfxApi*>(g_light_api->service(cg::str(KILN_VFX_SERVICE), KILN_VFX_VERSION));
+}
+
 KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
+    if (field == 2 || field == 3) return gate_light_read(light_api(), field, out);
     if (field == 1) return *out = cg::vbool(capturing()), KILN_OK;  // overlayOpen
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
     KilnRenderOutlineStatus st{};
@@ -87,6 +97,14 @@ void gate_attach(const KilnApi* api, KilnOwner owner) {
     cg::Kind& k = kind();
     k.table().on(gs::kLocalRenderActOutline, &gate_outline, nullptr);
     k.table().on(gs::kLocalRenderActClearOutlines, &gate_clear, nullptr);
+    k.table().on(gs::kLocalRenderActGameUi, &gate_game_ui_request, nullptr);
+    g_light_api = api;
+    k.table().on(gs::kLocalRenderActSetLightReach, [](void*, kiln::gate::actions::Call& c) {
+        gate_set_light(const_cast<KilnVfxApi*>(light_api()), c);
+    }, nullptr);
+    k.table().on(gs::kLocalRenderActClearLightReach, [](void*, kiln::gate::actions::Call& c) {
+        gate_clear_light(const_cast<KilnVfxApi*>(light_api()), c);
+    }, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));

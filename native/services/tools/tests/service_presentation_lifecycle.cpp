@@ -348,8 +348,8 @@ int main(int argc,char** argv) {
     info.on_ready(nullptr);
     if(scenario=="safe-idle"||scenario=="offline") {
         const uint32_t expected_reason=scenario=="offline"?KILN_CAP_REASON_OFFLINE:KILN_CAP_REASON_POLICY;
-        for(const char* name:{"tools.actions.remove","tools.actions.add","tools.actions","tools.build_area",
-                              "tools.material_lookup","tools.material_picker","tools.preview","tools.brush_families","tools.identity"}) {
+        for(const char* name:{"tools.actions.remove","tools.actions.add","tools.actions","tools.build_area","tools.material_lookup",
+                              "tools.material_picker","tools.material_snapshot","tools.preview","tools.brush_families","tools.identity"}) {
             CHECK(rows.at(name).state==KILN_CAP_UNAVAILABLE&&rows.at(name).reason==expected_reason);
             CHECK(rows.at(name).text.find("not qualified")==std::string::npos);
         }
@@ -393,6 +393,9 @@ int main(int argc,char** argv) {
     CHECK(rows.at("tools.brush_families").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:brush_on?KILN_CAP_REASON_NONE:
         scenario=="refuse-hooks"?KILN_CAP_REASON_FAULTED:scenario=="missing-bytes"?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_CONFLICT));
     CHECK(rows.at("tools.material_picker").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:selector_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
+    // A client may host, so it is never the wrong side by its build; this fixture serves no kiln.players (material_runtime.inl).
+    CHECK(rows.at("tools.material_snapshot").state==KILN_CAP_UNAVAILABLE&&
+          rows.at("tools.material_snapshot").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:KILN_CAP_REASON_SERVICE_MISSING));
     if(pres_qualified&&scenario=="selector-foreign") {
         CHECK(rows.at("tools.material_picker").text.starts_with("symbol tools/MaterialSelectorDone: changed by "));
     }

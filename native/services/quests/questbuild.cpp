@@ -239,6 +239,7 @@ const SizeRow kSizeRows[] = {
     {kPartKnowledge, "keen::WorldKnowledgeObjectResource", &Layout::world_obj},
     {kPartKnowledge, "keen::PlayerKnowledgeObjectResource", &Layout::player_obj},
     {kPartJournal, "keen::JournalRegistryResource", &Layout::journal_size},
+    {kPartJournal, "keen::JournalCollectionResource", &Layout::collection_size},
     {kPartJournal, "keen::JournalQuestResource", &Layout::quest_size},
     {kPartJournal, "keen::JournalEntryResource", &Layout::step_size},
     {kPartJournal, "keen::QuestRewardResource", &Layout::reward_size},
@@ -284,6 +285,7 @@ const FieldRow kFieldRows[] = {
     {kPartKnowledge, "keen::PlayerKnowledgeObjectResource", "experienceGainId", kWord, &Layout::obj_xp},
     {kPartKnowledge, "keen::PlayerKnowledgeObjectResource", "unlockedSkillPoints", kByte, &Layout::obj_skill_points},
     {kPartJournal, "keen::JournalRegistryResource", "quests", kBlob, &Layout::journal_quests},
+    {kPartJournal, "keen::JournalRegistryResource", "collections", kBlob, &Layout::journal_collections},
     {kPartJournal, "keen::JournalCollectionResource", "entryId", kWord, &Layout::quest_entry_id},
     {kPartJournal, "keen::JournalCollectionResource", "loreCategory", kWord, &Layout::quest_lore},
     {kPartJournal, "keen::JournalCollectionResource", "name", kWord, &Layout::quest_name},
@@ -325,6 +327,8 @@ const FieldRow kFieldRows[] = {
     {kPartTemplates, "keen::ecs::LocaTagComponent", "locaTag", kRef, &Layout::loca_tag},
     {kPartTemplates, "keen::ecs::Crafting", "workshop", kRef, &Layout::craft_workshop},
     {kPartTemplates, "keen::ecs::Crafting", "workshopId", kWord, &Layout::craft_workshop_id},
+    {kPartTemplates, "keen::ecs::CraftingInteraction", "workshop", kRef, &Layout::craft_interact_workshop},
+    {kPartTemplates, "keen::ecs::CraftingInteraction", "workshopId", kWord, &Layout::craft_interact_workshop_id},
     {kPartTemplates, "keen::ecs::MapMarker", "markerId", kRef, &Layout::marker_id},
     {kPartTemplates, "keen::ecs::RuntimeMapMarkerUnlockRequirements", "hintStateQuery", kQueryData, &Layout::req_hint},
     {kPartTemplates, "keen::ecs::RuntimeMapMarkerUnlockRequirements", "visibleStateQuery", kQueryData, &Layout::req_visible},
@@ -413,6 +417,8 @@ bool width_ok(Width w, uint32_t size, const Layout& l) {
 std::mutex g_layout_mu;
 std::vector<std::unique_ptr<const Layout>> g_layouts;  // kept: readers hold references to the one they were given
 std::atomic<const Layout*> g_layout{nullptr};
+std::vector<std::unique_ptr<const UiBundleLayout>> g_ui_layouts;
+std::atomic<const UiBundleLayout*> g_ui_layout{nullptr};
 }  // namespace
 
 std::string Layout::refusal(uint32_t parts) const {
@@ -492,6 +498,68 @@ const Layout& layout() {
     }();
     const Layout* l = g_layout.load(std::memory_order_acquire);
     return l ? *l : none;
+}
+
+bool resolve_ui_bundle_layout(const LayoutSource& src, UiBundleLayout* out) {
+    UiBundleLayout u;
+    auto fail = [&](const std::string& why) {
+        u.ok = false;
+        u.why = why;
+        *out = u;
+        return false;
+    };
+    if (!src.field || !src.size || !src.constant) return fail("the game's type registry is not available");
+    int64_t bc = -1;
+    if (!src.constant("quests/blob.count", &bc) || bc < static_cast<int64_t>(sizeof(uint32_t)) || bc > static_cast<int64_t>(sizeof(uint64_t)))
+        return fail("sigdb quests/blob.count is not resolved");
+    u.blob_count = static_cast<uint32_t>(bc);
+    u.bundle_size = src.size("keen::FbUiBundle");
+    if (!u.bundle_size) return fail("keen::FbUiBundle is missing");
+    u.category_size = src.size("keen::FbUiLoreCategory");
+    if (!u.category_size) return fail("keen::FbUiLoreCategory is missing");
+    u.art_size = src.size("keen::FbUiTileArtConfig");
+    if (!u.art_size) return fail("keen::FbUiTileArtConfig is missing");
+    auto read_field = [&](const char* type, const char* field, uint32_t min_sz, uint32_t exact_sz, uint32_t* dst) {
+        uint64_t at = 0;
+        uint32_t sz = 0;
+        if (!src.field(type, field, &at, &sz)) return fail(std::string(type) + "." + field + " is missing");
+        if (at > (1u << 20) || (exact_sz ? sz != exact_sz : sz < min_sz))
+            return fail(std::string(type) + "." + field + " is " + std::to_string(sz) + " bytes, not what Kiln reads there");
+        *dst = static_cast<uint32_t>(at);
+        return true;
+    };
+    if (!read_field("keen::FbUiBundle", "loreCategories", u.blob_count + sizeof(uint32_t), 0, &u.lore_categories)) return false;
+    if (!read_field("keen::FbUiLoreCategory", "categoryName", 0, sizeof(Guid), &u.category_name)) return false;
+    if (!read_field("keen::FbUiLoreCategory", "artConfig", 0, u.art_size, &u.category_art)) return false;
+    if (!read_field("keen::FbUiTileArtConfig", "pivot", 0, 2 * sizeof(float), &u.art_pivot)) return false;
+    if (!read_field("keen::FbUiTileArtConfig", "scaleTweak", 0, sizeof(float), &u.art_scale)) return false;
+    if (!read_field("keen::FbUiTileArtConfig", "texture", 0, sizeof(Guid), &u.art_texture)) return false;
+    if (u.lore_categories + u.blob_count + sizeof(uint32_t) > u.bundle_size ||
+        u.category_name + sizeof(Guid) > u.category_size ||
+        u.category_art + u.art_size > u.category_size ||
+        u.art_pivot + 2 * sizeof(float) > u.art_size ||
+        u.art_scale + sizeof(float) > u.art_size ||
+        u.art_texture + sizeof(Guid) > u.art_size)
+        return fail("keen::FbUiBundle lore category layout bounds do not fit");
+    u.ok = true;
+    *out = u;
+    return true;
+}
+
+void set_ui_bundle_layout(const UiBundleLayout& layout) {
+    std::lock_guard lock(g_layout_mu);
+    g_ui_layouts.push_back(std::make_unique<const UiBundleLayout>(layout));
+    g_ui_layout.store(g_ui_layouts.back().get(), std::memory_order_release);
+}
+bool ui_bundle_layout_set() { return g_ui_layout.load(std::memory_order_acquire) != nullptr; }
+const UiBundleLayout& ui_bundle_layout() {
+    static const UiBundleLayout none = [] {
+        UiBundleLayout u;
+        u.why = "not read yet";
+        return u;
+    }();
+    const UiBundleLayout* u = g_ui_layout.load(std::memory_order_acquire);
+    return u ? *u : none;
 }
 
 bool decode_query(const Layout& L, const uint8_t* p, Query* out) {
@@ -787,7 +855,38 @@ bool rebuild_item_knowledge(const uint8_t* res, size_t len, const std::vector<ui
 }
 
 // ---- journal -------------------------------------------------------------------------------------------------------
+namespace {
+size_t write_journal_entries(const Layout& L, Bytes& b, const std::vector<JournalStepDef>& steps) {
+    if (steps.empty()) return 0;
+    const size_t entries = reserve(b, steps.size() * L.step_size, 4);
+    for (size_t s = 0; s < steps.size(); ++s) {
+        const JournalStepDef& st = steps[s];
+        uint8_t* e = b.data() + entries + s * L.step_size;
+        wr32(e + L.step_entry_id, st.entry_id);
+        wr32(e + L.step_name, st.name);
+        wr32(e + L.step_text, st.text);
+        wr32(e + L.step_marker, st.marker);
+        put_query(L, e + L.step_visible, st.visible);
+        put_query(L, e + L.step_done, st.done);
+        std::memcpy(e + L.step_voiceover, st.voiceover.b, sizeof st.voiceover.b);
+        wr32(e + L.step_icon, st.item_icon);
+        e[L.step_level] = static_cast<uint8_t>(st.level);
+        if (st.has_progress) {  // `e` is not used past this: the buffer may move
+            const size_t pr = reserve(b, L.query_size, 4);
+            put_query(L, b.data() + pr, st.progress);
+            set_arr(L, b, entries + s * L.step_size + L.step_progress, pr, 1);
+        }
+    }
+    return entries;
+}
+}  // namespace
+
 bool rebuild_journal(const uint8_t* res, size_t len, const std::vector<JournalQuestDef>& quests, Bytes* out, std::string* err) {
+    return rebuild_journal(res, len, quests, {}, out, err);
+}
+
+bool rebuild_journal(const uint8_t* res, size_t len, const std::vector<JournalQuestDef>& quests,
+                     const std::vector<JournalCollectionDef>& collections, Bytes* out, std::string* err) {
     const Layout& L = layout();
     if (!L.has(kPartJournal)) {
         *err = L.refusal(kPartJournal);
@@ -799,46 +898,178 @@ bool rebuild_journal(const uint8_t* res, size_t len, const std::vector<JournalQu
     }
     out->assign(res, res + len);
     Bytes& b = *out;
-    size_t at = 0;
-    uint32_t n = 0;
-    if (!grow_array(L, b, L.journal_quests, static_cast<uint32_t>(quests.size()), L.quest_size, {L.quest_entries, L.quest_rewards}, &at,
-                    &n, err))
-        return false;
-    for (size_t q = 0; q < quests.size(); ++q) {
-        const JournalQuestDef& d = quests[q];
-        const size_t entries = d.steps.empty() ? 0 : reserve(b, d.steps.size() * L.step_size, 4);
-        for (size_t s = 0; s < d.steps.size(); ++s) {
-            const JournalStepDef& st = d.steps[s];
-            uint8_t* e = b.data() + entries + s * L.step_size;
-            wr32(e + L.step_entry_id, st.entry_id);
-            wr32(e + L.step_name, st.name);
-            wr32(e + L.step_text, st.text);
-            wr32(e + L.step_marker, st.marker);
-            put_query(L, e + L.step_visible, st.visible);
-            put_query(L, e + L.step_done, st.done);
-            std::memcpy(e + L.step_voiceover, st.voiceover.b, sizeof st.voiceover.b);
-            wr32(e + L.step_icon, st.item_icon);
-            e[L.step_level] = static_cast<uint8_t>(st.level);
-            if (st.has_progress) {  // `e` is not used past this: the buffer may move
-                const size_t pr = reserve(b, L.query_size, 4);
-                put_query(L, b.data() + pr, st.progress);
-                set_arr(L, b, entries + s * L.step_size + L.step_progress, pr, 1);
+    if (!quests.empty()) {
+        size_t at = 0;
+        uint32_t n = 0;
+        if (!grow_array(L, b, L.journal_quests, static_cast<uint32_t>(quests.size()), L.quest_size, {L.quest_entries, L.quest_rewards}, &at,
+                        &n, err))
+            return false;
+        for (size_t q = 0; q < quests.size(); ++q) {
+            const JournalQuestDef& d = quests[q];
+            const size_t entries = write_journal_entries(L, b, d.steps);
+            const size_t f = at + (n + q) * L.quest_size;
+            uint8_t* q0 = b.data() + f;
+            wr32(q0 + L.quest_entry_id, d.entry_id);
+            wr32(q0 + L.quest_lore, d.lore_category);
+            wr32(q0 + L.quest_name, d.name);
+            wr32(q0 + L.quest_document, d.document);
+            wr32(q0 + L.quest_priority, d.priority);
+            set_arr(L, b, f + L.quest_entries, entries, static_cast<uint32_t>(d.steps.size()));
+            q0 = b.data() + f;
+            q0[L.quest_source] = d.source;
+            q0[L.quest_type] = d.type;
+            q0[L.quest_main] = d.main;
+            q0[L.quest_all_players] = d.unlock_all;
+        }
+    }
+    if (!collections.empty()) {
+        size_t at = 0;
+        uint32_t n = 0;
+        if (!grow_array(L, b, L.journal_collections, static_cast<uint32_t>(collections.size()), L.collection_size, {L.quest_entries}, &at,
+                        &n, err))
+            return false;
+        for (size_t c = 0; c < collections.size(); ++c) {
+            const JournalCollectionDef& d = collections[c];
+            if (!d.entry_id) {
+                *err = "journal collection has entryId 0";
+                return false;
+            }
+            const size_t entries = write_journal_entries(L, b, d.entries);
+            const size_t f = at + (n + c) * L.collection_size;
+            uint8_t* c0 = b.data() + f;
+            wr32(c0 + L.quest_entry_id, d.entry_id);
+            wr32(c0 + L.quest_lore, d.lore_category);
+            wr32(c0 + L.quest_name, d.name);
+            wr32(c0 + L.quest_document, d.document);
+            wr32(c0 + L.quest_priority, d.priority);
+            c0[L.quest_tutorial] = d.is_tutorial ? 1 : 0;
+            set_arr(L, b, f + L.quest_entries, entries, static_cast<uint32_t>(d.entries.size()));
+        }
+        // The screen ends its loop over the collections at the first one a list has no room for (client 27410447
+        // 0x311ba5), so those go to the end of the array: they are all that is left out, whichever build wrote them.
+        const size_t total = n + collections.size();
+        std::vector<size_t> order, over;
+        uint32_t seen[2] = {};
+        for (size_t i = 0; i < total; ++i) {
+            const int tutorial = b[at + i * L.collection_size + L.quest_tutorial] ? 1 : 0;
+            (++seen[tutorial] > (tutorial ? kShownTutorials : kShownLore) ? over : order).push_back(i);
+        }
+        if (!over.empty()) {
+            order.insert(order.end(), over.begin(), over.end());
+            const Bytes was(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + total * L.collection_size));
+            for (size_t to = 0; to < total; ++to) {
+                uint8_t* elem = b.data() + at + to * L.collection_size;
+                std::memcpy(elem, was.data() + order[to] * L.collection_size, L.collection_size);
+                if (const int32_t rel = static_cast<int32_t>(rd32(elem + L.quest_entries)))  // relative to the field itself
+                    wr32(elem + L.quest_entries, static_cast<uint32_t>(rel + (static_cast<int64_t>(order[to]) - static_cast<int64_t>(to)) *
+                                                                                 static_cast<int64_t>(L.collection_size)));
             }
         }
-        const size_t f = at + (n + q) * L.quest_size;
-        uint8_t* q0 = b.data() + f;
-        wr32(q0 + L.quest_entry_id, d.entry_id);
-        wr32(q0 + L.quest_lore, d.lore_category);
-        wr32(q0 + L.quest_name, d.name);
-        wr32(q0 + L.quest_document, d.document);
-        wr32(q0 + L.quest_priority, d.priority);
-        set_arr(L, b, f + L.quest_entries, entries, static_cast<uint32_t>(d.steps.size()));
-        q0 = b.data() + f;
-        q0[L.quest_source] = d.source;
-        q0[L.quest_type] = d.type;
-        q0[L.quest_main] = d.main;
-        q0[L.quest_all_players] = d.unlock_all;
     }
+    return true;
+}
+
+bool journal_collection_counts(const uint8_t* res, size_t len, uint32_t* tutorials, uint32_t* lore) {
+    const Layout& L = layout();
+    *tutorials = *lore = 0;
+    size_t at = 0;
+    uint32_t n = 0;
+    if (!L.has(kPartJournal) || !res || !arr(L, res, len, L.journal_collections, &at, &n) ||
+        at + static_cast<uint64_t>(n) * L.collection_size > len)
+        return false;
+    for (uint32_t i = 0; i < n; ++i) ++*(res[at + static_cast<size_t>(i) * L.collection_size + L.quest_tutorial] ? tutorials : lore);
+    return true;
+}
+
+bool ui_lore_category_tags(const uint8_t* res, size_t len, std::vector<uint32_t>* tags) {
+    const UiBundleLayout& U = ui_bundle_layout();
+    tags->clear();
+    Layout blob_l;
+    blob_l.blob_count = U.blob_count;
+    size_t at = 0;
+    uint32_t n = 0;
+    if (!U.ok || !res || len < U.bundle_size || !arr(blob_l, res, len, U.lore_categories, &at, &n) ||
+        at + static_cast<uint64_t>(n) * U.category_size > len)
+        return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        Guid g;
+        std::memcpy(g.b, res + at + static_cast<size_t>(i) * U.category_size + U.category_name, sizeof g.b);
+        tags->push_back(fnv(g));
+    }
+    return true;
+}
+
+bool rebuild_ui_bundle(const uint8_t* res, size_t len, const std::vector<UiLoreCategoryDef>& cats, Bytes* out, size_t* added,
+                       std::string* err) {
+    const UiBundleLayout& U = ui_bundle_layout();
+    out->clear();
+    if (added) *added = 0;
+    if (!U.ok) {
+        *err = "the client's FbUiBundle lore category layout does not read on this build (" + U.why + ")";
+        return false;
+    }
+    if (!res || len < U.bundle_size) {
+        *err = "FbUiBundle is too small";
+        return false;
+    }
+    Layout blob_l;
+    blob_l.blob_count = U.blob_count;
+    size_t existing_at = 0;
+    uint32_t existing_n = 0;
+    if (!arr(blob_l, res, len, U.lore_categories, &existing_at, &existing_n) ||
+        existing_at + static_cast<uint64_t>(existing_n) * U.category_size > len) {
+        *err = "FbUiBundle.loreCategories does not read";
+        return false;
+    }
+    std::map<uint32_t, const uint8_t*> existing_art;
+    const uint8_t* first_art = nullptr;
+    for (uint32_t i = 0; i < existing_n; ++i) {
+        const uint8_t* elem = res + existing_at + static_cast<size_t>(i) * U.category_size;
+        Guid g;
+        std::memcpy(g.b, elem + U.category_name, sizeof g.b);
+        const uint32_t tag = fnv(g);
+        const uint8_t* art = elem + U.category_art;
+        existing_art.emplace(tag, art);
+        if (!first_art) first_art = art;
+    }
+    std::vector<const UiLoreCategoryDef*> fresh;
+    std::set<uint32_t> seen;
+    for (const UiLoreCategoryDef& c : cats) {
+        if (c.name_guid.zero()) continue;
+        const uint32_t tag = fnv(c.name_guid);
+        if (existing_art.count(tag) || !seen.insert(tag).second) continue;
+        fresh.push_back(&c);
+    }
+    if (fresh.empty()) return true;
+    Bytes b(res, res + len);
+    size_t at = 0;
+    uint32_t n = 0;
+    if (!grow_array(blob_l, b, U.lore_categories, static_cast<uint32_t>(fresh.size()), U.category_size, {}, &at, &n, err)) return false;
+    for (size_t i = 0; i < fresh.size(); ++i) {
+        const UiLoreCategoryDef& c = *fresh[i];
+        uint8_t* elem = b.data() + at + (n + i) * U.category_size;
+        std::memcpy(elem + U.category_name, c.name_guid.b, sizeof c.name_guid.b);
+        uint8_t* art = elem + U.category_art;
+        const uint8_t* src_art = nullptr;
+        if (c.has_art && !c.art_texture.zero()) {
+            std::memcpy(art + U.art_texture, c.art_texture.b, sizeof c.art_texture.b);
+        } else {
+            if (c.copy_art_tag) {
+                if (auto it = existing_art.find(c.copy_art_tag); it != existing_art.end()) src_art = it->second;
+            }
+            if (!src_art) src_art = first_art;
+            if (src_art) std::memcpy(art, src_art, U.art_size);
+        }
+        // what the mod gives stands over a copied tile's values too
+        if (c.pivot || !src_art) {
+            const std::array<float, 2> pivot = c.pivot.value_or(std::array<float, 2>{0.5f, 0.5f});
+            wrf(art + U.art_pivot, pivot[0]);
+            wrf(art + U.art_pivot + sizeof(float), pivot[1]);
+        }
+        if (c.scale_tweak || !src_art) wrf(art + U.art_scale, c.scale_tweak.value_or(1.0f));
+    }
+    *out = std::move(b);
+    if (added) *added = fresh.size();
     return true;
 }
 
@@ -943,10 +1174,8 @@ bool rebuild_npcs(const uint8_t* res, size_t len, const std::vector<NpcDef>& npc
         e[L.npc_assistant] = d.assistant ? 1 : 0;
         if (d.has_roaming) wrf(e + L.npc_roaming, d.roaming);
         put_query(L, e + L.npc_unlock, d.unlock);
-        if (d.has_workshop) {
-            wr32(e + L.npc_workshop, d.workshop_id);
-            if (d.workshop_label) wr32(e + L.npc_workshop_label, d.workshop_label);
-        }
+        if (d.has_workshop) wr32(e + L.npc_workshop, d.workshop_id);
+        if (d.workshop_label) wr32(e + L.npc_workshop_label, d.workshop_label);
         wr32(e + L.npc_item, d.item_id);
         std::memcpy(e + L.npc_item_ref, d.item_ref.b, sizeof d.item_ref.b);
         if (!d.debug_name.empty()) {
@@ -1089,10 +1318,27 @@ bool edit_template(const uint8_t* res, size_t len, const TemplateEdit& t, Bytes*
         std::memcpy(b.data() + c + L.loca_tag, t.loca_tag.b, sizeof t.loca_tag.b);
     }
     if (t.has_workshop) {
-        const size_t c = comp(kCompCrafting, "Crafting", std::max<size_t>(L.craft_workshop + sizeof(Guid), L.craft_workshop_id + sizeof(uint32_t)));
-        if (!c) return false;
-        if (!t.workshop_ref.zero()) std::memcpy(b.data() + c + L.craft_workshop, t.workshop_ref.b, sizeof t.workshop_ref.b);
-        wr32(b.data() + c + L.craft_workshop_id, t.workshop_id);
+        const size_t need_craft = std::max<size_t>(L.craft_workshop + sizeof(Guid), L.craft_workshop_id + sizeof(uint32_t));
+        const size_t need_inter =
+            std::max<size_t>(L.craft_interact_workshop + sizeof(Guid), L.craft_interact_workshop_id + sizeof(uint32_t));
+        uint32_t craft_size = 0, inter_size = 0;
+        const size_t craft = template_component(b.data(), b.size(), kCompCrafting, &craft_size);
+        const size_t inter = template_component(b.data(), b.size(), kCompCraftingInteraction, &inter_size);
+        bool edited = false;
+        if (craft && craft_size >= need_craft && craft + need_craft <= b.size()) {
+            if (!t.workshop_ref.zero()) std::memcpy(b.data() + craft + L.craft_workshop, t.workshop_ref.b, sizeof t.workshop_ref.b);
+            wr32(b.data() + craft + L.craft_workshop_id, t.workshop_id);
+            edited = true;
+        }
+        if (inter && inter_size >= need_inter && inter + need_inter <= b.size()) {
+            if (!t.workshop_ref.zero()) std::memcpy(b.data() + inter + L.craft_interact_workshop, t.workshop_ref.b, sizeof t.workshop_ref.b);
+            wr32(b.data() + inter + L.craft_interact_workshop_id, t.workshop_id);
+            edited = true;
+        }
+        if (!edited) {
+            *err = "the template has no Crafting or CraftingInteraction component";
+            return false;
+        }
     }
     if (t.has_marker) {
         const size_t c = comp(kCompMapMarker, "MapMarker", L.marker_id + sizeof(Guid));

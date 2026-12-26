@@ -15,13 +15,16 @@
 //    NetworkRangedWeapon in the client world (the game's GetComponent);
 //  - v2's action-bar hold: the record's actionbarSelection from sigdb client.actionbar_input (its own feature: without it
 //    only that hold is refused), checked against the build's reflection at the first use (resolve_names);
+//  - that hold's page swap: one kiln.hooks mid link in the action-bar update, right after it asks for the swap's action
+//    (sigdb client.actionbar_page, its own feature: without it the hold works and the page can change), put in at the
+//    first action-bar hold;
 //  - v3's play stick: the record's movementStick from sigdb client.movement_input (its own feature: without it only
 //    KILN_GAME_STEP_STICK is refused), checked against the reflection at the first use too, and the plays' done callbacks
 //    under a structured-exception guard (client_game_input_seh.cpp).
-// Both links go in at the first last, subscribe or repeat of the process (the lazy producer, client_game_input.h),
-// never at the start: a game without a mod that uses game input never has them.
+// AimToo can also request the two links. The game input consumer itself stays lazy until its own first use.
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "../api.h"
@@ -40,11 +43,15 @@
 #include "game_functions/content.g.h"
 #include "game_functions/world.g.h"
 #include "game_functions_host.h"
+#include "hooks_chain.h"
+#include "hooks_internal.h"
+#include "hooks_patch_policy.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_client_game_input.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_items.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_input.h"
 #include "service.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -60,6 +67,8 @@ namespace kiln::game_input_seh {
 bool call(KilnGameInputFn fn, KilnGameInputSample* sample, void* user, unsigned long* code);
 bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* user, bool* out, unsigned long* code);
 bool done(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user, unsigned long* code);
+bool decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user,
+             unsigned long* code);
 }  // namespace kiln::game_input_seh
 
 namespace kiln {
@@ -80,6 +89,8 @@ constexpr const char* kCap = "client.game_input";
 constexpr const char* kFeature = "client.game_input_sites";
 constexpr const char* kActionbarCap = "client.actionbar_hold";
 constexpr const char* kActionbarFeature = "client.actionbar_input";
+constexpr const char* kSwapCap = "client.actionbar_page_hold";
+constexpr const char* kSwapFeature = "client.actionbar_page";
 constexpr const char* kStickCap = "client.game_input_stick";
 constexpr const char* kStickFeature = "client.movement_input";
 
@@ -96,6 +107,7 @@ std::atomic<bool> g_live{false};  // the hooks are in: the client Pre reads the 
 int64_t g_actionbar_selection = 0, g_actionbar_value = 0;
 // client.movement_input's two captures (ready_stick; 0: not on this build), checked at the first use
 int64_t g_stick_x = 0, g_stick_y = 0;
+uintptr_t g_swap_query = 0;  // client/ActionbarPageQuery (ready_swap; 0: not on this build)
 
 // ---- the game, guarded ----
 bool read(void* dst, uintptr_t src, size_t n) { return src && guard::copy(dst, src, n); }
@@ -163,7 +175,12 @@ bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* 
     return game_input_seh::call_cond(fn, sample, user, out, &code);
 }
 
-const gi::Game kGame{&read, &write, &ranged, &item, &call, &call_cond};
+bool call_decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user) {
+    unsigned long code = 0;
+    return game_input_seh::decided(fn, decision, sample, user, &code);
+}
+
+const gi::Game kGame{&read, &write, &ranged, &item, &call, &call_cond, &call_decided};
 
 bool done_guarded(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user) {
     unsigned long code = 0;
@@ -184,8 +201,7 @@ void on_visit(uintptr_t record, uintptr_t input, uintptr_t world, KilnEntity ent
 }
 
 // At client/InputMessageCopy: messageObj (r13) = the record the message copies next, inputSrc (rdi low32) = its entity,
-// step in the build's register (read_layout). Reads registers only; may clear Kiln's own bits in the record
-// (client_game_input.cpp, message()).
+// step in the build's register (message_ready). Both consumers share this decoder and the message tap.
 uint32_t step_from_event(const gf::client::inputMessage::tap_copy::Event& ev, uint32_t reg) {
     switch (reg) {
         case 8: return ev.stepR8;
@@ -209,6 +225,21 @@ const KilnUiApi* ui_table() {
     if (!t || t->header.size < offsetof(KilnUiApi, screen) + sizeof(void*) || !t->screen || !t->status) return nullptr;
     ui.store(t, std::memory_order_release);
     return t;
+}
+
+// kiln.ui.input's movement share, the one thing of a share this service writes (kiln_ui_input.h KILN_UI_SHARE_MOVEMENT)
+void pull_movement_share() {
+    static std::atomic<const KilnUiInputApi*> input{nullptr};
+    const KilnUiInputApi* t = input.load(std::memory_order_acquire);
+    if (!t) {
+        t = static_cast<const KilnUiInputApi*>(
+            api()->service(KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, 1));
+        if (!t || t->header.size < offsetof(KilnUiInputApi, share_movement) + sizeof(void*) || !t->share_movement) return;
+        input.store(t, std::memory_order_release);
+    }
+    float xy[2] = {};
+    const bool on = t->share_movement(xy) == KILN_OK;
+    gi::publish_movement_share(on, xy[0], xy[1]);
 }
 
 bool game_window_focused() {
@@ -237,6 +268,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         }
     }
     gi::publish_gate(f);
+    pull_movement_share();
     gi::client_step();
     if (!f.known && !g_gate_logged) {
         g_gate_logged = true;
@@ -260,6 +292,61 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     gi::owner_gone(owner);
 }
 
+}  // namespace
+
+namespace client_input {
+
+// The guard needs just the copy point and its step register. No play, item or action layout is needed for aim.
+bool message_ready(const char** why) {
+    static const bool ready = [] {
+        int64_t modrm = 0;
+        return hooks_enabled() && sigdb::feature(kFeature) && sigdb::symbol("client/InputMessageCopy", &g_message) &&
+               g_message && sigdb::constant("client/msg.step_modrm", &modrm) && gi::step_register(modrm, &g_step_reg);
+    }();
+    if (!ready && why) *why = "the input message copy or its step register is unavailable";
+    return ready;
+}
+
+Link ensure_message(const char** why) {
+    if (!message_ready(why)) return Link::Failed;
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
+    auto& subs = game_input_sub();
+    if (!subs.message_copy) {
+        const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
+        gf::Subscription sub = gf_api
+            ? gf::client::inputMessage::tap_copy::observe(
+                  gf_api, 0,
+                  [](const gf::client::inputMessage::tap_copy::Event& ev) {
+                      const auto record = reinterpret_cast<uintptr_t>(ev.messageObj);
+                      const auto entity = static_cast<KilnEntity>(reinterpret_cast<uintptr_t>(ev.inputSrc) & 0xffffffffu);
+                      const uint32_t step = step_from_event(ev, g_step_reg), session = live_client_session();
+                      if (g_live.load(std::memory_order_acquire)) gi::message(record, entity, step, session, kGame);
+                      aim_message(record, entity, session, step);
+                  },
+                  0, 0, "kiln.client.game_input/InputMessageCopy", &aim_disabled)
+            : gf::Subscription{};
+        const KilnResult rc = sub.status();
+        if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+            KLOG_W("client.game_input: hooking the input message (client/InputMessageCopy) was refused: thread(s) "
+                   "could not be checked; a later use tries again");
+            if (why) *why = "hooking the input message was refused: threads could not be checked (kiln.log says which)";
+            return Link::Again;
+        }
+        if (!sub) {
+            KLOG_E("client.game_input: hooking the input message (client/InputMessageCopy) failed (%d); game input stays "
+                   "off until the game restarts", rc);
+            if (why) *why = "hooking the input message failed at the first use (kiln.log says why)";
+            return Link::Failed;
+        }
+        subs.message_copy = std::move(sub);
+    }
+    return Link::Bound;
+}
+
+}  // namespace client_input
+
+namespace {
 // The lazy installer: the first use's thread, under client_game_input's install mutex. The guard first, so no
 // synthetic press can go out before it is in; then the observation (shared with building input; it may be in already).
 const char* resolve_names(gi::Layout* l);  // below, with read_layout
@@ -275,34 +362,10 @@ gi::Install install_producer(gi::Layout* layout, const char** why) {
         }
         have_names = true;
     }
-    auto& subs = game_input_sub();
-    if (!subs.message_copy) {
-        const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
-        gf::Subscription sub = gf_api
-            ? gf::client::inputMessage::tap_copy::observe(
-                  gf_api, 0,
-                  [](const gf::client::inputMessage::tap_copy::Event& ev) {
-                      gi::message(reinterpret_cast<uintptr_t>(ev.messageObj),
-                                  static_cast<KilnEntity>(reinterpret_cast<uintptr_t>(ev.inputSrc) & 0xffffffffu),
-                                  step_from_event(ev, g_step_reg), live_client_session(), kGame);
-                  },
-                  0, 0, "kiln.client.game_input/InputMessageCopy")
-            : gf::Subscription{};
-        const KilnResult rc = sub.status();
-        if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
-            KLOG_W("client.game_input: hooking the input message (client/InputMessageCopy) was refused: thread(s) "
-                   "could not be checked; a later use tries again");
-            *why = "hooking the input message was refused on every attempt: threads that could not be checked (kiln.log "
-                   "says which)";
-            return gi::Install::Again;
-        }
-        if (!sub) {
-            KLOG_E("client.game_input: hooking the input message (client/InputMessageCopy) failed (%d); game input stays "
-                   "off until the game restarts", rc);
-            *why = "hooking the input message failed at the first use (kiln.log says why)";
-            return gi::Install::Failed;
-        }
-        subs.message_copy = std::move(sub);
+    switch (client_input::ensure_message(why)) {
+        case client_input::Link::Again: return gi::Install::Again;
+        case client_input::Link::Failed: return gi::Install::Failed;
+        case client_input::Link::Bound: break;
     }
     switch (client_input::ensure_link(why)) {
         case client_input::Link::Again:
@@ -338,7 +401,6 @@ const char* read_layout(gi::Layout* l) {
         {"client/nrw.size", 0x40, 0x70, 0},              {"client/nrw.state", 0, 0x6f, 0},
         {"client/nrw.type", 0, 0x6f, 0},                 {"client/nrw.charge", 0, 0x68, 0},
         {"client/nrw.start", 0, 0x68, 0},                {"client/nrw.item", 0, 0x6c, 0},
-        {"client/msg.step_modrm", 0, 0xff, 0},
     };
     for (Want& w : want)
         if (!sigdb::constant(w.name, &w.value) || w.value < w.lo || w.value > w.hi)
@@ -351,8 +413,6 @@ const char* read_layout(gi::Layout* l) {
     layout.step = v(3);
     layout.period = v(4);
     g_rw = {v(5), v(7), v(8), v(9), v(10), v(11), v(6)};
-    if (!gi::step_register(want[12].value, &g_step_reg))
-        return "client.game_input_sites' input message step register (client/msg.step_modrm) is not a [base + disp8] compare";
     if (g_rw.charge + 8 > g_rw.size || g_rw.start + 8 > g_rw.size || g_rw.item + 4 > g_rw.size ||
         g_rw.state >= g_rw.size || g_rw.type >= g_rw.size)
         return "a client.game_input_sites NetworkRangedWeapon offset is outside the component";
@@ -445,6 +505,70 @@ void ready_actionbar() {
     gi::actionbar_unbound(nullptr);
 }
 
+// The page swap's mid link: at the instruction after the action-bar update's question about the swap's action
+// (al = its answer, r12 = the update's context).
+void KILN_CALL on_swap_query(KilnRegisters* r, void*) {
+    const bool fired = (r->rax & 0xff) != 0;
+    if (!gi::swap_query(r->r12, fired, kGame) && fired) r->rax &= ~uintptr_t{0xff};
+}
+
+// The first action-bar hold's install (client_game_input.cpp install_swap): written only when every thread could be
+// checked, else a later hold tries again.
+gi::Install install_swap_hook(const char** why) {
+    if (!hooks::ensure_ready()) {
+        *why = "hooks are not available";
+        return gi::Install::Failed;
+    }
+    hooks::chain::Order o;
+    o.label = "kiln.client.game_input/ActionbarPageQuery";
+    KilnHandle h = 0;
+    uint32_t unchecked = 0;
+    const KilnResult rc = hooks::chain::checked_install_result(
+        hooks::chain::install_mid(0, g_swap_query, o, &on_swap_query, nullptr, &h, &unchecked), unchecked);
+    if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+        KLOG_W("client.game_input: hooking the action bar's page swap was refused: thread(s) could not be checked; a "
+               "later hold tries again");
+        return gi::Install::Again;
+    }
+    if (rc != KILN_OK) {
+        KLOG_E("client.game_input: hooking the action bar's page swap failed (%d); a held action bar can still change "
+               "its page until the game restarts", rc);
+        return gi::Install::Failed;
+    }
+    KLOG_I("client.game_input: the action bar's page swap is hooked (+0x%llx)",
+           static_cast<unsigned long long>(g_swap_query - image().base));
+    return gi::Install::Bound;
+}
+
+// The page swap's sigdb part (client.actionbar_page: the question's place and where the input mapper keeps "a binding is
+// down"), with the action-bar hold ready. Without it the hold works and the page can change.
+void ready_swap() {
+    int64_t mapper = 0, first = 0, stride = 0, pad = 0, down = 0, action = 0, count = 0;
+    if (!sigdb::feature(kSwapFeature) || !sigdb::symbol("client/ActionbarPageQuery", &g_swap_query) || !g_swap_query ||
+        !sigdb::constant("client/swap.mapper", &mapper) || !sigdb::constant("client/action.first", &first) ||
+        !sigdb::constant("client/action.stride", &stride) || !sigdb::constant("client/action.pad", &pad) ||
+        !sigdb::constant("client/action.down", &down) || !sigdb::constant("client/action.swap_page", &action) ||
+        !sigdb::constant("client/action.count", &count)) {
+        KLOG_W("client.game_input: a held action bar can still change its page: sigdb %s is not resolved on this game "
+               "build", kSwapFeature);
+        return;  // the default reason (client_game_input.cpp)
+    }
+    if (gates::is_held(kSwapCap)) {
+        gi::swap_unbound("held by the client gate until its guided client checks pass (kiln.json \"preview\" lifts it)");
+        return;
+    }
+    gi::SwapLayout layout{};
+    const char* bad = nullptr;
+    if (!gi::swap_layout(mapper, first, stride, pad, down, action, count, &layout, &bad)) {
+        KLOG_W("client.game_input: a held action bar can still change its page: %s", bad);
+        gi::swap_unbound(bad);
+        return;
+    }
+    gi::set_swap_layout(layout);
+    gi::swap_unbound(nullptr);
+    gi::set_swap_installer(&install_swap_hook);
+}
+
 // The play stick's sigdb part (client.movement_input: the input sample's stores of movementStick's x and y), with game
 // input ready. Without it only KILN_GAME_STEP_STICK is refused.
 void ready_stick() {
@@ -473,9 +597,8 @@ void ready_producer() {
         why = "hooks are off (safe idle)";
     } else if (!client_input::observation_ready(&why)) {
         // why: the observation point's own reason (no local player, no client.input_observation on this build)
-    } else if (!sigdb::feature(kFeature) || !sigdb::symbol("client/InputMessageCopy", &g_message) || !g_message ||
+    } else if (!client_input::message_ready(&why) ||
                !sigdb::symbol("GetComponent", &gc) || !gc) {
-        g_message = 0;
         gi::unbound_reason(nullptr);  // the default reason: no verified sites on this build
         KLOG_W("client.game_input: unavailable: sigdb %s is not resolved on this game build (GameInput stays off)",
                kFeature);
@@ -491,6 +614,7 @@ void ready_producer() {
         return;
     }
     ready_actionbar();
+    ready_swap();
     ready_stick();
     gi::set_installer(&install_producer);
     KLOG_I("client.game_input: ready on this build (input message +0x%llx); hooked at the first use",
@@ -531,6 +655,15 @@ KilnResult KILN_CALL c_play_step(KilnHandle play, const KilnGameInputStep* step,
     return gi::play_step(env(), play, step, user, out);
 }
 KilnResult KILN_CALL c_play_held(KilnHandle play, uint32_t* out_down) { return gi::play_held(env(), play, out_down); }
+KilnResult KILN_CALL c_held_in_game(uint32_t* out_held) { return gi::held_in_game(env(), out_held); }
+KilnResult KILN_CALL c_movement(KilnGameInputMovement* out) { return gi::movement(env(), out); }
+KilnResult KILN_CALL c_tap_or_hold(KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                                   KilnGameInputTapHoldFn decided, void* user, KilnHandle* out) {
+    const KilnResult rc = gi::tap_or_hold(env(), owner, cfg, cond, decided, user, out);
+    // the Gate (G15): it changes the local player's input for a mod, as a hold does
+    if (owner) clientgate::client_gate_noted(owner, 1, "kiln.client.game_input tap_or_hold", rc, 0);
+    return rc;
+}
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -543,6 +676,9 @@ const KilnClientGameInputApi kTable = {
     &c_play,
     &c_play_step,
     &c_play_held,
+    &c_held_in_game,
+    &c_movement,
+    &c_tap_or_hold,
 };
 
 bool init() {

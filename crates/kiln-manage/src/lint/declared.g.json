@@ -19,7 +19,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:clearance": {
    "backend": "binder",
@@ -74,7 +74,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:gemSockets": {
    "backend": "kiln",
@@ -144,7 +144,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:itemCosts": {
    "backend": "binder",
@@ -165,7 +165,7 @@
      "type": "ref"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:lootTables": {
    "backend": "binder",
@@ -242,7 +242,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:modValues": {
    "backend": "binder",
@@ -317,7 +317,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:movementProfiles": {
    "backend": "kiln",
@@ -325,8 +325,8 @@
     "accelerationMultiplier": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 4,
-     "min": 0.1,
+     "max": 3.4028234663852886e+38,
+     "min": 1.401298464324817e-45,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -334,8 +334,8 @@
     "deceleration": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 60,
-     "min": 0.1,
+     "max": 3.4028234663852886e+38,
+     "min": 1.401298464324817e-45,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -343,14 +343,14 @@
     "turnRate": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 720,
-     "min": 5,
+     "max": 3.4028234663852886e+38,
+     "min": 1.401298464324817e-45,
      "ops": "number",
      "readOnly": false,
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:playerRules": {
    "backend": "binder",
@@ -374,6 +374,24 @@
       "ignoreWaterSourceLimit",
       "ignoreTameAnimalLimit"
      ]
+    },
+    "airJumpSpeed": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "airJumps": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 2147483647,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
     },
     "buildCost": {
      "applies": "now",
@@ -413,6 +431,29 @@
      "ops": "number",
      "readOnly": false,
      "type": "float"
+    },
+    "characterFlight": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "off",
+      "unlimited",
+      "buildingArea"
+     ]
+    },
+    "characterFlightTakeoff": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "jump",
+      "flightKey"
+     ]
     },
     "decayRadius": {
      "applies": "now",
@@ -457,7 +498,45 @@
      "readOnly": false,
      "type": "bool"
     },
+    "flightPose": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "superman",
+      "hover",
+      "none",
+      "levitate"
+     ]
+    },
+    "flightVerticalSpeed": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "flightVerticalSprintFactor": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "flyAnywhere": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "freeCrafting": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
@@ -476,6 +555,31 @@
      "joinedClient": "now",
      "max": 1.7976931348623157e+308,
      "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "glideTurn.diveOnHeldForward": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "glideTurn.factor": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": -1.7976931348623157e+308,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "glideTurn.factorWhileBack": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": -1.7976931348623157e+308,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -530,6 +634,13 @@
      "type": "bool"
     },
     "ignoreTooFarAway": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "instantPickup": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
@@ -621,6 +732,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "noLandingRoll": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "overgrowthRadius": {
      "applies": "now",
      "joinedClient": "serverOnly",
@@ -666,15 +784,59 @@
      "readOnly": false,
      "type": "float"
     },
+    "travelFromShroud": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelUnderWater": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelWaitForGround": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelWhileFalling": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "travelWhileGliding": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "unlimitedGliding": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
+    },
+    "updraftsPerFlight": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 2147483647,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
     }
    },
-   "version": "0.1.5"
+   "version": "1.0.0"
   },
   "kiln:rarityRolls": {
    "backend": "binder",
@@ -745,7 +907,7 @@
      "type": "float"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:stationMenus": {
    "backend": "binder",
@@ -826,7 +988,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   },
   "kiln:toolFamilies": {
    "backend": "binder",
@@ -878,7 +1040,7 @@
      "type": "int"
     }
    },
-   "version": "0.1.0"
+   "version": "1.0.0"
   }
  }
 }

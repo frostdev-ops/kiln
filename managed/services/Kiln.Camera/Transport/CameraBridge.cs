@@ -41,7 +41,8 @@ internal static partial class CameraBridge
     /// A ready guest's missing part is ClientCapability, whereas a known vanilla guest is RequiresKilnClient even
     /// when its part mask is empty. No path silently substitutes a stock Mode for requested visuals. Motion and tilt
     /// require no capability: a client without them gets the profile without them (<see cref="CameraWire.For"/>).</remarks>
-    internal static CameraBridgeDecision DecideRoute(uint parts, bool playerConnected, bool hostSelf, CameraBridgePeer peer, ulong recipientCaps)
+    internal static CameraBridgeDecision DecideRoute(uint parts, bool playerConnected, bool hostSelf, CameraBridgePeer peer, ulong recipientCaps,
+        byte inputPolicy = CameraWireAbi.VisualOnly)
     {
         const uint visual = CameraWireAbi.PartPath | CameraWireAbi.PartProfile | CameraWireAbi.PartLens | CameraWireAbi.PartShake |
             CameraWireAbi.PartMotion | CameraWireAbi.PartTilt;
@@ -53,6 +54,7 @@ internal static partial class CameraBridge
         if ((parts & CameraWireAbi.PartProfile) != 0) required |= CameraWireAbi.CapLocalProfile;
         if ((parts & CameraWireAbi.PartLens) != 0) required |= CameraWireAbi.CapLocalFov;
         if ((parts & CameraWireAbi.PartShake) != 0) required |= CameraWireAbi.CapLocalShake;
+        if (inputPolicy == CameraWireAbi.AimToo) required |= CameraWireAbi.CapLocalAim;  // the recipient carries the shown pose to its input
 
         CameraBridgeDecision Refused(ushort reason) => new(CameraBridgeRoute.Refused, reason, required);
         if (!playerConnected) return Refused(CameraReasons.PeerUnavailable);
@@ -141,6 +143,8 @@ internal sealed class CameraBridgeHost
     private ulong _serverNonce;
     private volatile Dictionary<uint, ulong> _caps = [];  // player -> the part bits its binding negotiated (Caps' snapshot)
     private volatile uint _hostPlayer;                     // the host's own player while this client hosts (0: none)
+    private uint _hostClientWorld;
+    private HostSelfRoute.Target HostTarget => new(_hostPlayer, _hostClientWorld, _serverWorld);
 
     // ---- the client role (its lock) ----
     private readonly object _client = new();
@@ -150,7 +154,7 @@ internal sealed class CameraBridgeHost
     private readonly LocalEndpoint _endpoint;
     private ClientBinding? _binding;
     private (object Link, uint World, uint Player) _bindingKey;
-    private bool _hostClient;  // the client half of the host's route is live
+    private HostSelfRoute.Target? _hostClient;  // identity of the client half of the host route
 
     public CameraBridgeHost(ICameraNet net, ICameraLocalNative local, Func<long> clock, Func<ulong> random, int channelMax, Action<RemoteEnded> ended)
     {
@@ -196,12 +200,12 @@ internal sealed class CameraBridgeHost
                 if (!hostSelf) _byPlayer.TryGetValue(player, out peer);
                 var connected = hostSelf || peer is not null;
                 var decision = CameraBridge.DecideRoute(request!.Parts, connected, hostSelf, connected && peer is not null ? PeerOf(peer) : CameraBridgePeer.Unavailable,
-                    peer?.Binding.ClientCaps ?? 0);
+                    peer?.Binding.ClientCaps ?? 0, request.InputPolicy);
                 switch (decision.Route)
                 {
                     case CameraBridgeRoute.HostSelf:
                         _routes[lease] = null;
-                        _host.Submit(op, token, lease, revision, request, ForgetIfRefused(lease, done));
+                        _host.Submit(HostTarget, op, token, lease, revision, request, ForgetIfRefused(lease, done));
                         return;
                     case CameraBridgeRoute.Remote or CameraBridgeRoute.AwaitNegotiation:
                         _routes[lease] = peer!.Key;
@@ -221,7 +225,7 @@ internal sealed class CameraBridgeHost
                 return;
             }
             if (op == TransportOp.End) _routes.Remove(lease);
-            if (key is null) _host.Submit(op, token, lease, revision, request, done);
+            if (key is null) _host.Submit(HostTarget, op, token, lease, revision, request, done);
             else if (_peers.TryGetValue(key, out var p)) p.Binding.Submit(op, token, lease, revision, request, done);
             else _results.Add((done, TransportResult.Refused(CameraReasons.PeerUnavailable, lease, revision, 0, "the player's connection is gone")));
         }
@@ -347,7 +351,7 @@ internal sealed class CameraBridgeHost
         _byPlayer.Clear();
         _routes.Clear();
         _host.Close(reason);
-        _hostPlayer = 0;
+        _hostPlayer = _hostClientWorld = 0;
         _caps = [];
     }
 
@@ -355,7 +359,8 @@ internal sealed class CameraBridgeHost
     {
         var hosting = _net.IsClient && _net.IsHosting;
         var local = hosting ? _net.LocalPlayer : 0;
-        if (_hostPlayer != local)
+        var clientWorld = local != 0 ? _net.ClientWorld : 0;
+        if (_hostPlayer != local || _hostClientWorld != clientWorld)
         {
             if (_hostPlayer != 0)
             {
@@ -363,6 +368,7 @@ internal sealed class CameraBridgeHost
                 foreach (var lease in _routes.Where(r => r.Value is null).Select(r => r.Key).ToList()) _routes.Remove(lease);
             }
             _hostPlayer = local;
+            _hostClientWorld = clientWorld;
         }
         var peers = _net.ServerPeers();
         HashSet<uint>? stoodIn = null;
@@ -440,30 +446,34 @@ internal sealed class CameraBridgeHost
     {
         lock (_client)
         {
-            while (_localDone.TryDequeue(out var d)) _endpoint.OnDone(d.Key, d.Outcome);
-            while (_localChanged.TryDequeue(out var c)) _endpoint.OnChanged(c.Lease, c.Kind, c.EndReason, c.Reason, c.Frame);
+            _endpoint.RetryEnds(_localDone);
             if (!_net.IsClient || _net.ClientWorld == 0)
             {
+                DrainLocal();
                 StopClient();
                 return;
             }
             if (_net.IsHosting)
             {
                 CloseBinding();
-                _hostClient = true;
-                _host.ClientPump(_endpoint);
+                var target = new HostSelfRoute.Target(_net.LocalPlayer, _net.ClientWorld, _net.ServerWorld);
+                if (_hostClient is { } previous && previous != target) _host.ReleaseStarted(_endpoint);
+                _hostClient = target;
+                DrainLocal();
+                _host.ClientPump(_endpoint, target);
                 return;
             }
-            if (_hostClient)
+            if (_hostClient.HasValue)
             {
                 _host.ClientClose(_endpoint);
-                _hostClient = false;
+                _hostClient = null;
             }
             var link = _net.ServerLink();
             var player = _net.LocalPlayer;
             if (link is not { State: NetPeerState.Ready, HasChannel: true } l || player == 0)
             {
                 CloseBinding();
+                DrainLocal();
                 while (_clientInbox.TryDequeue(out _)) { }
                 return;
             }
@@ -491,18 +501,34 @@ internal sealed class CameraBridgeHost
             var b = _binding;
             while (_clientInbox.TryDequeue(out var m))
                 if (ReferenceEquals(m.Peer, _bindingKey.Link)) b.Receive(m.Id, m.Body);  // only the negotiated server's
+            // A replacement Welcome can restart serials. Let it cancel the old native operations
+            // while they still have their unique keys, before reducing queued results to serials.
+            DrainLocal();
             ReportLocal(b);
             b.Tick();
             ReportLocal(b);
         }
     }
 
+    private void DrainLocal()
+    {
+        while (_localDone.TryDequeue(out var d)) _endpoint.OnDone(d.Key, d.Outcome);
+        while (_localChanged.TryDequeue(out var c)) _endpoint.OnChanged(c.Lease, c.Kind, c.EndReason, c.Reason, c.Frame);
+    }
+
     // the endpoint's answers and own ends, outside any ClientBinding call
     private void ReportLocal(ClientBinding b)
     {
         var (completed, ended) = _endpoint.Take();
+        // Native ends the previous holder before completing its replacement. Preserve that
+        // order across the two queues while the binding still knows the old owner and revision.
+        var previous = b.ReplacingLease;
+        if (previous != 0)
+            foreach (var (lease, endReason, reason, frame) in ended)
+                if (lease == previous) b.LocalEnded(lease, endReason, reason, frame);
         foreach (var (serial, outcome) in completed) b.Complete(serial, outcome);
-        foreach (var (lease, endReason, reason, frame) in ended) b.LocalEnded(lease, endReason, reason, frame);
+        foreach (var (lease, endReason, reason, frame) in ended)
+            if (lease != previous) b.LocalEnded(lease, endReason, reason, frame);
     }
 
     private void CloseBinding()
@@ -517,10 +543,10 @@ internal sealed class CameraBridgeHost
     private void StopClient()
     {
         CloseBinding();
-        if (_hostClient)
+        if (_hostClient.HasValue)
         {
             _host.ClientClose(_endpoint);
-            _hostClient = false;
+            _hostClient = null;
         }
         _endpoint.ReleaseAll();
         _endpoint.Take();

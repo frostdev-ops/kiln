@@ -1,31 +1,20 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
-## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
-- `AI { get; init; } -> PartRef<AIBlock>?` — A villager keeps the game's AI.
-- `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
-- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — A villager keeps the game's behaviour.
-- `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
-- `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
-- `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
-- `Name { get; init; } -> string` — The name players read, in English; `NpcBlock.Names` adds the other languages.
-- `Names { get; init; } -> IDictionary<string, string>?` — Its names in other languages: `{ ["de"] = "Tobin der Wanderer" }`.
-- `Place { get; init; } -> NpcPlace?` — Where it is put in the world.
-- `Roster { get; init; } -> RosterBlock?` — Its place in the game's roster of NPCs.
-- `Routine { get; init; } -> PartRef<RoutineBlock>?` `0.2.17` — Its day plan: a routine of this mod (a handle from `Blocks.Define`, or its name), or a plan written here, which...
-- `Talk { get; init; } -> DialogueDefinition?` — What it says: a dialogue (`Dialogues.Define`), or the handle of a `DialogueBlock`...
-- `TalkName { get; init; } -> string?` — A dialogue by name, in JSON `"talk"`: a `DialogueBlock` of this mod by its block name, or one of the mod's...
-- `Vendor { get; init; } -> VendorBlock?` — What it sells, at its workshop.
-- `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
-
 ## NpcBlocksApi — What creature blocks add to `Blocks` and `Act`.
 Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not on `NpcBlocksApi`.
 - `Blocks.Action(string name, Action<NpcView> run) -> void` — A rule action for data files: `{ "custom": "name" }`.
 - `Blocks.AttackPicker(string name, Func<NpcView, string?> pick) -> void` — An attack picker for data files: `"pickAttack": "name"`.
+- `Blocks.AttackPickers { get; } -> IReadOnlyList<NamedCodeInfo>` `1.0.0` — Every attack picker `NpcBlocksApi.AttackPicker` keeps now, by name (ordinal), every mod's and Kiln's.
 - `Blocks.Brain(string name, Func<NpcBrain> make) -> void` — A brain for blocks in data files to name: `"brain": "name"`.
+- `Blocks.Brains { get; } -> IReadOnlyList<NamedCodeInfo>` `1.0.0` — Every brain `NpcBlocksApi.Brain` keeps now, by name (ordinal): every mod's and Kiln's, `NamedCodeInfo.Mine` marking...
 - `Blocks.Condition(string name, Func<NpcView, bool> check, double every = 1) -> void` — A rule condition for data files: `{ "custom": "name" }`.
 - `Act.Effect(EffectRef effect, NpcEffectOn on = NpcEffectOn.Target) -> RuleAction` — Runs an effect block: on the creature's combat target (it did it), or on itself.
+- `Blocks.FindAttackPicker(string name) -> NamedCodeInfo?` `1.0.0` — The attack picker `NpcBlocksApi.AttackPicker` keeps for `name`: whose it is, never the code.
+- `Blocks.FindBrain(string name) -> NamedCodeInfo?` `1.0.0` — The brain `NpcBlocksApi.Brain` keeps for `name`, as data files name it: whose it is (`NamedCodeInfo.Mod`...
+- `Blocks.FindTarget(string name) -> NamedCodeInfo?` `1.0.0` — The target picker `NpcBlocksApi.Target` keeps for `name`: whose it is, never the code.
 - `Blocks.Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns a creature block of this mod (or `"other-mod:name"`) with all its parts.
 - `Blocks.Target(string name, Func<NpcView, EntityId> pick) -> void` — A target picker for data files: `"pickTarget": "name"`.
+- `Blocks.Targets { get; } -> IReadOnlyList<NamedCodeInfo>` `1.0.0` — Every target picker `NpcBlocksApi.Target` keeps now, by name (ordinal), every mod's and Kiln's.
 
 ## NpcBodies `0.2.17` — The build status of NPC blocks with a body of their own (`body.model`): whether this start's boot build made it, why not, or whether it waits for a restart.
 - `static Status(BlockHandle<NpcBlock> npc) -> NpcBodyBuildResult` — The status of the NPC block `npc`.
@@ -70,6 +59,7 @@ enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
 - `Pet { get; } -> PetSnapshot?` `0.2.33` — The pet this creature is, when its body is a pet's of a definition with `PetMovementMode.Brain` (Kiln.Pets): its...
 - `PetOwner { get; } -> EntityId` `0.2.33` — The player entity of the pet's owner while they are in game (`NpcControl.Pet`); none otherwise.
 - `Pose(AnimState state) -> void` — Holds a state of its animation while no sequence plays (the state input when nothing else sets one)...
+- `PoseState { get; } -> AnimState?` `1.0.0` — The state the game holds in this creature's animation state input now (`ActorInput.defaultAnimationStateId`, what...
 - `Position { get; } -> WorldPosition?` — Where the creature is in metres, or null when it does not exist or has no transform.
 - `Seen { get; } -> IReadOnlyList<EntityId>` — Enemies within its sight, nearest first, looked for four times a second.
 - `Stop() -> void` — Stands still.
@@ -84,7 +74,15 @@ enum: Target, Self
 ## NpcHandle `0.2.58` — The result of defining a roster NPC block.
 - `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` — The body's verified named points.
 - `DisplayName { get; } -> string` — The NPC's name as players read it, in English (`NpcBlock.Name`).
+- `HasOwnWorkshop { get; } -> bool` `1.0.0` — True when this villager was defined with a crafting workshop of its own (`RosterBlock.OwnWorkshop`).
+- `PreviewModel { get; } -> string?` `1.0.0` — The placement preview model authored in `RosterBlock.PreviewModel`, or null when not set.
+- `Profession { get; } -> UiText?` `1.0.0` — The authored profession / workshop label (`RosterBlock.Profession`), or null when not set.
+- `ProfessionDisplayName { get; } -> string` `1.0.0` — The profession label players see, never null or empty: `NpcHandle.Profession` in the current language when set, else...
+- `ProfessionDisplayNameIn(string? language) -> string` `1.0.0` — The profession label in `language` (`"de-de"`; null or `""` for the game's text language), never null or empty...
 - `VisualBounds { get; } -> BodyVisualBounds?` — The body's authored visual extents, when supplied.
+- `WorkshopGuid { get; } -> Guid?` `1.0.0` — The workshop GUID when `NpcHandle.HasOwnWorkshop` is true; null otherwise.
+- `WorkshopId { get; } -> uint` `1.0.0` — The workshop id this villager runs (FNV-1a of `NpcHandle.WorkshopGuid` when `NpcHandle.HasOwnWorkshop`, else its...
+- `WorkshopLabelTag { get; } -> uint` `1.0.0` — The `LocaTagId` written into `NpcResource.workshopLabel` (and `WorkshopResource.name` when...
 
 ## NpcLineContext `0.2.33` — What a `SpeechPick.By` callback is asked: which of the lines this player sees next.
 - `NpcLineContext(EntityId Npc, EntityId Player, NpcLineKind Kind, int Opens, int Last, int Lines)`
@@ -167,6 +165,7 @@ enum: DistanceAndFaction, Voxels
 - `static Say(EntityId npc, UiText text, TimeSpan duration, SayOptions? options = null) -> SpeechResult` — As `Npcs.Say`, with a text per language (`UiText.Of(("en", "I'm starving"), ("de", "Ich verhungere"))`).
 - `static Say(EntityId npc, string text, TimeSpan duration, SayOptions? options = null) -> SpeechResult` — Shows `text` in the NPC's speech bubble for `duration` (0.5 s to 60 s), with no voice-over, also when the NPC is not...
 - `static Speech(EntityId npc) -> NpcSpeech` — The calling mod's override of the NPC's greeting bubble (a new handle each call; they all name the same override).
+- `static SpeechCapabilitiesOf(EntityId entity) -> EntitySpeechCapabilities` `1.0.0` — Reports which speech bubbles and talk menus `entity` supports: friendly NPCs (matching `Npcs.CanSpeak`) return...
 - `static SpeechOf(EntityId npc) -> SpeechMode` — What the NPC's greeting bubble does now, from every mod's overrides (a Say aside).
 - `static StopSaying(EntityId npc) -> void` — Ends the calling mod's Say over the NPC before its time (another mod's Say stays).
 - `static Topics(EntityId npc) -> NpcTopics` `0.2.33` — The calling mod's topics on the NPC's talk page in the game's dialogue menu: rows after the NPC's own (never...
@@ -193,6 +192,8 @@ enum: DistanceAndFaction, Voxels
 - `Label { get; } -> UiText` — Its text in the topic list.
 - `const MaxIdLength = 64 -> int` — The longest topic id, in characters: 64.
 - `OnPick { get; init; } -> Action<NpcTopicContext>?` — Runs on the host's tick thread when a player picks the topic (the host's own player too), as the mod that set it.
+- `OpenScreen { get; init; } -> EntityScreenKind?` `1.0.0` — Optional game entity screen to open when a player picks this topic (for example `EntityScreenKind.NpcCrafting` or...
+- `OpenScreenTarget { get; init; } -> EntityId` `1.0.0` — Optional entity whose screen `NpcTopic.OpenScreen` opens (`EntityId.None` = the NPC or creature this topic belongs to).
 - `Reply { get; init; } -> UiText?` — What the NPC answers in the speech box when a player picks it (the game's reveal, no voice-over).
 
 ## NpcTopicContext `0.2.33` — A pick of a topic: which NPC, which player, which topic.
@@ -216,6 +217,18 @@ enum: None, Hint, Attention, MainQuest
 - `Remove(string id) -> SpeechResult` — Removes this mod's topic with that id (nothing when there is none).
 - `Set(params NpcTopic[] topics) -> SpeechResult` — This mod's topics of the NPC become these (none: `NpcTopics.Clear`).
 
+## Place `0.2.32` — A named place of the game's world (`Places`): its name as players see it, its kind, and the space the game counts as being there (the range in which a player...
+- `Category { get; } -> string` — What it is, as the admin map's categories name it: "area" (a region), "village", "camp", "farm", "mine", "cave"...
+- `Contains(WorldPosition position) -> bool` — The position is in the space the game counts as this place: within a sphere's radius of its middle, or inside its...
+- `DebugName { get; } -> string` — The game's name of the template ("8kMapLabel_deepforest_Town_04_Peasap"; "BigDungeon" for a big dungeon's box)...
+- `DisplayName { get; } -> string` — The name players see, never null or empty (as every Kiln type's `DisplayName`, docs/kiln/modding/display-names.md)...
+- `DisplayNameIn(string? language) -> string` — The name in `language` ("de-de"; null or "" for the game's text language), as `Place.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `Place.DisplayName` comes from.
+- `Kind { get; } -> PlaceKind` — Region, dungeon or point of interest.
+- `NameTag { get; } -> uint` — The game's loca tag of its name (FNV-1a of the name's GUID), 0 when it has none.
+- `Position { get; } -> WorldPosition` — Where the game places its map marker (the space it covers is around it, see `Place.Contains`).
+- `Radius { get; } -> double` — How far the place reaches from its middle, in metres: a sphere's radius, a box's longest half size.
+
 ## Price — A price: so many of an item.
 - `Price(ItemRef Item, int Count)`
 - `Count { get; init; } -> int` — How many of it.
@@ -238,9 +251,14 @@ enum: None, Hint, Attention, MainQuest
 
 ## RosterBlock — A place in the game's roster of NPCs: unlocked, summoned with a tool, given a bed.
 - `Description { get; init; } -> string?` — The roster page's text about it.
+- `Menu { get; init; } -> PartRef<MenuBlock>?` `1.0.0` — The crafting menu for a villager with `RosterBlock.OwnWorkshop`: tabs borrowed from a game workshop...
+- `OwnWorkshop { get; init; } -> bool?` `1.0.0` — Gives this villager a crafting workshop of its own: its own workshop id and menu (listing only its recipes), its...
+- `PreviewModel { get; init; } -> string?` `1.0.0` — The preview model shown under the cursor while placing this villager with its summon tool (`equipment.cursorModel`)...
+- `Profession { get; init; } -> UiText?` `1.0.0` — The villager's profession / workshop label (such as `"Baker"`, or one text per language...
 - `RoamingRange { get; init; } -> double?` — How far it wanders from where it is placed.
 - `SummonTool { get; init; } -> string?` — What the tool that summons it is called under its name ("Tobin's Whistle").
 - `UnlockedBy { get; init; } -> string?` — A knowledge name of the mod's quests that unlocks it; null: always.
+- `Workshop { get; init; } -> string?` `1.0.0` — An existing game workshop's `"0x..."` id (such as a `GameWorkshops` constant) for this villager to share, instead of...
 
 ## RoutineAssignmentChangedEvent `0.2.17` — A villager's routine assignment changed: assigned, replaced, suspended by a manual command, resumed, or removed.
 - `After { get; } -> RoutineSnapshot` — The assignment after it (state `RoutineAssignmentState.Removed` for a removal).
@@ -257,6 +275,23 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `Was { get; init; } -> string?` — The block name this plan had before a rename: its identity stays `<mod>:<Was>`, so saved assignments still find it.
 - `Windows { get; init; } -> IReadOnlyList<RoutineWindow>` — The windows of the day, at most 64.
 
+## RoutineJob `1.0.0` — One job of a station, as its `RoutineStation.Work` gets it.
+- `DisplayName { get; } -> string` — "Job at mill".
+- `Id { get; init; } -> Guid` — The job's id: the same for its replay after a restart.
+- `Invocation { get; init; } -> ulong` — The job task's invocation (`RoutineTaskChangedEvent.Invocation`); 0 on a replay (that task was the earlier session's).
+- `NpcId { get; init; } -> uint` — The villager.
+- `Replay { get; init; } -> bool` — The effect began before a restart (or the station's mod's reload) and did not end: it may already be in the world.
+- `Spot { get; init; } -> int` — The index in `RoutineStation.Spots` of the spot he worked at.
+- `Station { get; init; } -> string` — The station's name.
+
+## RoutineJobOutcome `1.0.0` — How a job ends (`RoutineStation.Work`, `Routines.SettleJob`).
+enum: Done, Failed, NoIngredients, NoOutputSpace
+
+## RoutinePlace `1.0.0` — A place of a villager as `Routines.SetPlace` or `Routines.SetPlace` set it (`Routines.PlaceOf`): a point, or the entity it follows.
+- `At { get; init; } -> WorldPosition?` — The point it was set to; null when it follows an entity.
+- `DisplayName { get; } -> string` — "Point (10.0, 0.0, 5.0)" or "Follows entity 42".
+- `Target { get; init; } -> EntityId` — The entity it follows, as SetPlace took it; `EntityId.None` for a point.
+
 ## RoutineResult `0.2.17` — The answer to a change of a villager's routine (assign, remove, resume).
 - `RoutineResult(bool Ok, string? Reason, uint NpcId, ulong Revision)`
 - `NpcId { get; init; } -> uint` — The villager.
@@ -264,11 +299,29 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `Reason { get; init; } -> string?` — Why not: `OwnedBy:<mod>` (another mod's routine is on this villager), `WorldStopped`, `Revoked`, `QueueFull`.
 - `Revision { get; init; } -> ulong` — The assignment's revision after the change: it rises with every change of the assignment and never falls.
 
+## RoutineRoom `1.0.0` — Empty slots a station's job reserves (`RoutineStation.Room`).
+- `RoutineRoom()`
+- `RoutineRoom(EntityId Inventory, int Slots, InventoryCategory Category = InventoryCategory.Generic)`
+- `Category { get; init; } -> InventoryCategory` — Which of its inventories (the generic one by default).
+- `DisplayName { get; } -> string` — "2 empty slots in entity 42".
+- `Inventory { get; init; } -> EntityId` — The inventory's owner.
+- `Slots { get; init; } -> int` — How many empty slots, 1 or more.
+
 ## Routines `0.2.17` — Villager routines: bind a day plan (`RoutineBlock`, defined with `Blocks.Define` or in the `routines` section of blocks/*.json) to a villager.
 - `static Assign(Villager npc, BlockHandle<RoutineBlock> plan) -> Task<RoutineResult>` — Binds `plan` to `npc`, or replaces the calling mod's plan on it.
+- `static ClearPlace(Villager npc, string name) -> void` `1.0.0` — Takes the place `name` of `npc` away: a task that names it is refused `PlaceMissing` until it is set again, and a...
+- `static DefineStation(string name, RoutineStation station) -> void` `1.0.0` — Defines the calling mod's station `name` for its routines' `JobTask` windows that name it, or replaces it.
 - `static Inspect(Villager npc) -> RoutineSnapshot?` — The routine on `npc` now (any mod's), or null when it has none.
+- `static PlaceOf(Villager npc, string name) -> RoutinePlace?` `1.0.0` — The place `name` of `npc` as the calling mod set it (`Routines.SetPlace` or `Routines.SetPlace`): its point, or the...
+- `static Places(Villager npc) -> IReadOnlyDictionary<string, RoutinePlace>` `1.0.0` — Every place the calling mod set on `npc`, by name (as `Routines.PlaceOf` reads each).
 - `static Remove(Villager npc) -> Task<RoutineResult>` — Takes the calling mod's routine off `npc`: the game chooses for it again.
+- `static RemoveStation(string name) -> bool` `1.0.0` — Takes the calling mod's station `name` away: its villagers' jobs end without their effect (a job whose effect has...
 - `static Resume(Villager npc) -> Task<RoutineResult>` — Ends the suspension a manual command put on `npc`'s routine: it decides again at the villager's next decision...
+- `static SetPlace(Villager npc, string name, EntityId target) -> void` `1.0.0` — Sets the place `name` of `npc` to follow an entity: a player, a creature, another villager.
+- `static SetPlace(Villager npc, string name, WorldPosition at) -> void` `1.0.0` — Sets the place `name` of `npc` for the calling mod's routine: its `GoToTask` windows that name it as their place...
+- `static SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome) -> bool` `1.0.0` — Settles the job a villager of the calling mod's routine works at: the job task `invocation`...
+- `static Station(string name) -> RoutineStation?` `1.0.0` — The calling mod's station `name` as `Routines.DefineStation` took it (the same spots, needs, room and...
+- `static Stations { get; } -> IReadOnlyDictionary<string, RoutineStation>` `1.0.0` — Every station of the calling mod, by name (as `Routines.Station` reads each).
 
 ## RoutineSnapshot `0.2.17` — A villager's routine at one moment.
 - `RoutineSnapshot(uint NpcId, string Owner, string Key, uint PlanVersion, ulong Revision, RoutineAssignmentState Assignment, int WindowIndex, ulong Invocation, RoutineTask? Task, RoutineTaskState TaskState, VillagerState NativeState, string? LastReason)`
@@ -284,6 +337,21 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `Task { get; init; } -> RoutineTask?` — The current task, or null.
 - `TaskState { get; init; } -> RoutineTaskState` — Where it stands.
 - `WindowIndex { get; init; } -> int` — The window of the current task; -1: the fallback, or no task.
+
+## RoutineStation `1.0.0` — A station of a mod's routines (`Routines.DefineStation`): where its workers stand, what each job reserves, and the one effect of a job.
+- `DisplayName { get; } -> string` — "Station of 2 spots".
+- `Needs { get; init; } -> IReadOnlyList<RoutineStock>` — What each job reserves in an inventory before he walks there: a job waits (`NoIngredients`) while an inventory has...
+- `Room { get; init; } -> IReadOnlyList<RoutineRoom>` — The empty slots each job reserves in an inventory: a job waits (`NoOutputSpace`) while an inventory has fewer than...
+- `Spots { get; init; } -> IReadOnlyList<WorldPosition>` — Where workers stand, one worker per spot: as many workers work at once as there are spots.
+- `Work { get; init; } -> Func<RoutineJob, Task<RoutineJobOutcome>>` — The job's effect, called once per job on the tick thread when its work time is over (and once more with...
+
+## RoutineStock `1.0.0` — Items a station's job reserves (`RoutineStation.Needs`).
+- `RoutineStock()`
+- `RoutineStock(EntityId Inventory, ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many, 1 or more.
+- `DisplayName { get; } -> string` — "3 of item 1234 in entity 42".
+- `Inventory { get; init; } -> EntityId` — The inventory's owner: a chest, a station, a villager.
+- `Item { get; init; } -> ItemId` — The item.
 
 ## RoutineTask `0.2.17` — What a villager does in a window: one of the game's own villager tasks.
 - `RoutineTask(RoutineTask original)`
@@ -301,7 +369,7 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `To { get; } -> RoutineTaskState` — The task's state after the change.
 
 ## RoutineTaskState `0.2.17` — Where one task of a routine stands.
-enum: None, Chosen, Started, Completed, Refused, Suspended
+enum: None, Chosen, Started, Completed, Refused, Suspended, Working `1.0.0`
 
 ## RoutineWindow `0.2.17` — One window of a `RoutineBlock`: from `StartMinute` up to, not including, `EndMinute`, in minutes of the game day (0..1439; 0 is midnight).
 - `RoutineWindow(int StartMinute, int EndMinute, RoutineTask Task, int Priority = 0, bool AllDay = false)`

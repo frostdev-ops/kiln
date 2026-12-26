@@ -22,6 +22,7 @@ extern "C" {
 #define KILN_PLAYERSTATE_SLOTS 24u
 #define KILN_PLAYERSTATE_CLIENT_ACTIONS 48u
 #define KILN_PLAYERSTATE_KNOWN_CLIENT_ACTIONS 23u /* KilnPlayerSnapshot.known bit: client_versions was read */
+#define KILN_PLAYERSTATE_KNOWN_SEEKS_GROUND 24u   /* KilnPlayerSnapshot.known bit: see KILN_PLAYERSTATE_WANT_GROUND (since 1.0) */
 
 /* scan() want mask: what to read. Each component read is a cost, so ask for what you need. */
 enum {
@@ -31,6 +32,10 @@ enum {
     KILN_PLAYERSTATE_WANT_BASE_ZONE = 1u << 3, /* in_base (kiln.build's base list, the player's position) */
     KILN_PLAYERSTATE_WANT_MOTION = 1u << 4, /* DynamicLocomotion, PlayerState */
     KILN_PLAYERSTATE_WANT_INPUT = 1u << 5,  /* PlayerInput (held inputs, client UI flags, client action versions), ActorInput */
+    KILN_PLAYERSTATE_WANT_GROUND = 1u << 6, /* since 1.0: sets known's bit KNOWN_SEEKS_GROUND on a body the game looks for ground
+                                               under, so that a missing Grounded flag means something. Not on a villager (the
+                                               game raises no Grounded on one who stands) nor, on a server, on a body without a
+                                               MovementCollider. An older service leaves the bit clear */
 };
 
 /* KilnPlayerSnapshot.world */
@@ -148,6 +153,9 @@ enum {
     KILN_PLAYER_INPUT_JUMP = 0x04u,
     KILN_PLAYER_INPUT_SPRINT = 0x08u,
     KILN_PLAYER_INPUT_SNEAK = 0x10u,
+    /* since 1.0: the right mouse button (the input of the game's Block binding) with keyboard and mouse, or the pad's aim
+     * trigger (RangedCombatArm), by the device of the player's sample, whatever is in hand */
+    KILN_PLAYER_INPUT_SECONDARY_BUTTON = 0x20u,
 };
 enum {
     KILN_PLAYER_INPUT_UNAVAILABLE = 0u,
@@ -166,7 +174,7 @@ typedef struct KilnPlayerInputSample {
     uint64_t sample_step, read_step;
     float move[2];         /* local right and forward, in the unit disk */
     float look[3];         /* camera forward in world space, unit length */
-    uint32_t held, pressed, released; /* jump/sprint/sneak bits use the same values as fields */
+    uint32_t held, pressed, released; /* jump/sprint/sneak/second-button bits use the same values as fields */
 } KilnPlayerInputSample;
 
 /* Since dev.33: per-slot gear visibility (Helmet, UpperBody, LowerBody, Feet, Gloves).
@@ -278,6 +286,10 @@ typedef struct KilnPlayerStateStatus {
     uint64_t reserved2;
     char detail[160];    /* what did not resolve */
 } KilnPlayerStateStatus;
+
+/* auto_collect's answer and set_auto_collect's modes (since 1.0) */
+enum { KILN_AUTO_COLLECT_ON = 0x01u, KILN_AUTO_COLLECT_HELD = 0x02u };
+enum { KILN_AUTO_COLLECT_MODE_OWN = 0, KILN_AUTO_COLLECT_MODE_OFF = 1, KILN_AUTO_COLLECT_MODE_ON = 2 };
 
 typedef struct KilnPlayerStateApi {
     KilnServiceHeader header;
@@ -397,6 +409,27 @@ typedef struct KilnPlayerStateApi {
      * connection (else KILN_ERR_NOT_FOUND, as for a player who is not in game). */
     KilnResult(KILN_CALL* release_gear_visibility)(KilnOwner owner, KilnEntity entity,
                                                    const KilnPlayerInputSession* session, uint32_t mask);
+    /* ---- since 1.0: check header.size ----
+     * The player's own game option "auto-collect loose loot" (PlayerSettingFlags.AutoCollectLooseLoot), which the client
+     * sends with its input and the server's area-loot step reads. Server world thread, outside a program.
+     * auto_collect: *out = KILN_AUTO_COLLECT_ON when the server collects for this player, plus KILN_AUTO_COLLECT_HELD
+     * when set_auto_collect decides it.
+     * set_auto_collect: KILN_AUTO_COLLECT_MODE_OFF / _ON holds the option in the server's copy of the player's settings
+     * until _OWN, the player leaving, the world stopping or the calling owner unloading; the player's own menu and saved
+     * settings are not touched. The last call decides. A non-NULL session must match the live connection.
+     * Both: KILN_ERR_NOT_FOUND for a player who is not in game; KILN_ERR_UNAVAILABLE when this game build lacks the
+     * setting (set also when Kiln could not place its hold point). */
+    KilnResult(KILN_CALL* auto_collect)(KilnEntity entity, uint32_t* out);
+    KilnResult(KILN_CALL* set_auto_collect)(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session,
+                                            uint32_t mode);
+    /* ---- since 1.0: check header.size ----
+     * The glider's updraft on a player. Server world thread, outside a program.
+     * *action = 1 while the actor runs the updraft's action; *lifts = how many of the updraft's upward pushes are waiting
+     * or running on the character (those the game keeps alive while it hang glides and that go straight up).
+     * end != 0 also ends it: the action stops as the game ends one whose keep-alive failed, and those pushes are taken
+     * away. The speed the character already has stays. The player's own game follows what the server says.
+     * KILN_ERR_NOT_FOUND: no such actor. KILN_ERR_UNAVAILABLE: this build lacks a part it needs. */
+    KilnResult(KILN_CALL* updraft)(KilnEntity entity, uint32_t end, uint32_t* lifts, uint32_t* action);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus

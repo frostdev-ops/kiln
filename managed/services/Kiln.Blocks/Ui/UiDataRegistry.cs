@@ -47,13 +47,67 @@ internal static partial class UiDataRegistry
         lock (Gate) return Sources.TryGetValue((mod, id), out var s) ? s.Version : 0;
     }
 
-    public static UiDataRegistration Define(string mod, string id, UiDataSchema schema)
+    /// <summary>The ids of a mod's sources now, in ordinal order (BlockUi.Bindings.Defined).</summary>
+    public static IReadOnlyList<string> IdsOf(string mod)
+    {
+        lock (Gate) return [.. Sources.Keys.Where(k => k.Mod == mod).Select(k => k.Id).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>The last committed publication of a source in the terms Publish took (BlockUi.Bindings.Current), with the
+    /// version it was committed at; null before the first commit or when there is no such source. Rebuilt from the
+    /// committed immutable value, so a publication costs nothing more for it.</summary>
+    public static UiDataPublication? PublicationOf(string mod, string id)
+    {
+        UiDataSchema schema;
+        object? latest;
+        ulong version;
+        lock (Gate)
+        {
+            if (!Sources.TryGetValue((mod, id), out var s) || s.Latest == null) return null;
+            (schema, latest, version) = (s.Schema, s.Latest, s.Version);
+        }
+        UiDataSnapshot snapshot = latest switch
+        {
+            UiRowsValue rows => new UiDataSnapshot.Rows([.. rows.Rows.Select(r => new UiDataRow(r.Key, Unbox(schema.Fields ?? [], r.Values)))]),
+            UiTreeValue tree => new UiDataSnapshot.Tree([.. tree.Nodes.Select(n => new UiTreeDataNode(n.Key, n.Parent, n.Label, Unbox(schema.Fields ?? [], n.Values)))]),
+            var value => new UiDataSnapshot.Scalar(Unbox(value, schema.ScalarType ?? UiScalarType.String)),
+        };
+        return new UiDataPublication { Snapshot = snapshot, Version = version };
+    }
+
+    // a row's or node's field values as Publish took them: the schema's fields only (a row's built-in "key" is its Key)
+    private static IReadOnlyDictionary<string, UiScalar> Unbox(IReadOnlyList<UiField> fields, ImmutableDictionary<string, object> values)
+    {
+        var b = ImmutableDictionary.CreateBuilder<string, UiScalar>(StringComparer.Ordinal);
+        foreach (var f in fields)
+            if (values.TryGetValue(f.Id, out var v)) b[f.Id] = Unbox(v, f.Type);
+        return b.ToImmutable();
+    }
+
+    // UiTypedNames.Box undone: the field's type says which scalar the box was
+    private static UiScalar Unbox(object value, UiScalarType type) => type switch
+    {
+        UiScalarType.Bool => new UiScalar.Bool((bool)value),
+        UiScalarType.Int64 => new UiScalar.Int64((long)value),
+        UiScalarType.UInt64 => new UiScalar.UInt64((ulong)value),
+        UiScalarType.Decimal => new UiScalar.Decimal((decimal)value),
+        UiScalarType.Float64 => new UiScalar.Float64((double)value),
+        _ => new UiScalar.String((string)value),
+    };
+
+    /// <summary>Declares a source. <paramref name="caller"/>: the mod instance that calls (BlockUi.Bindings.Define); one that
+    /// already unloaded is refused Unloaded.</summary>
+    public static UiDataRegistration Define(string mod, string id, UiDataSchema schema, ModContext? caller = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
         if (!UiTypedNames.IsId(id)) throw new ArgumentException($"\"{id}\" is not a data source id: [a-z][a-z0-9_-]{{0,63}}", nameof(id));
         CheckSchema(schema);
         lock (Gate)
         {
+            // A late call of a mod that already unloaded: its sources went with it (Forget runs in its Retiring handler, after
+            // it stopped being alive, and takes this lock), and a source added now would stay for the same mod loaded again,
+            // whose Define of the id it would refuse.
+            if (caller is { Alive: false }) return new UiDataRegistration(false, $"{UiStateReasons.Unloaded}: mod {mod} unloaded", id, null);
             if (Sources.ContainsKey((mod, id))) return new UiDataRegistration(false, $"AlreadyDefined: mod {mod} already defined data source \"{id}\"", id, null);
             var source = new Source(mod, id, schema);
             Sources[(mod, id)] = source;
@@ -101,12 +155,22 @@ internal static partial class UiDataRegistry
         }
     }
 
-    /// <summary>Copies and checks a publication, then queues it for the next Pump. A replaced queued publication answers Superseded.</summary>
-    public static Task<UiDataPublishResult> Publish(string mod, string id, UiDataSnapshot snapshot)
+    /// <summary>Copies and checks a publication, then queues it for the next Pump. A replaced queued publication answers Superseded.
+    /// <paramref name="caller"/>: the mod instance that calls (BlockUi.Bindings.Publish); one that already unloaded publishes
+    /// nothing (the source of its id may be the same mod's next load's): Kiln running its code as it unloads (a Retiring
+    /// handler) still meets 0.2.0-dev.33.23's checks of the snapshot (null, its fit to the source's schema), then gets
+    /// Unloaded, logged once.</summary>
+    public static Task<UiDataPublishResult> Publish(string mod, string id, UiDataSnapshot snapshot, ModContext? caller = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         Source? s;
         lock (Gate) Sources.TryGetValue((mod, id), out s);
+        // the unloading instance's own call: 33.23 checked its snapshot against the schema (ArgumentException; a refusal was an
+        // answer) and queued it; 1.0 makes the check and publishes nothing (DECISIONS "Late calls R6", rule (b))
+        if (caller is { Alive: false } && s != null)
+            try { _ = Build(s.Schema, snapshot); } catch (UiDataRefusal) { }
+        if (caller is not null && ModContext.LateCall("BlockUi.Bindings.Publish", caller))
+            return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Unloaded}: mod {mod} unloaded", 0));
         if (s == null) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.UnknownKey}: mod {mod} has no data source \"{id}\"", 0));
         object value;
         try { value = Build(s.Schema, snapshot); }

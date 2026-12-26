@@ -58,13 +58,17 @@ public static unsafe partial class ActorAnimations
 
 
     /// <summary>Supplies the actor's declared idle and moving states. Null leaves that field to the game.
-    /// Higher priority wins. Equal priority keeps the first live request. Applies on the next server step.</summary>
+    /// Higher priority wins. Equal priority keeps the first live request. Applies on the next server step. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) requests nothing and is refused (the mod
+    /// has unloaded).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0)
         => OverrideLocomotionCore(actor, HashStates(idle, moving), priority);
 
-    /// <summary>Supplies idle and moving state IDs from a body's animation registry.</summary>
+    /// <summary>Supplies idle and moving state IDs from a body's animation registry. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) requests nothing and is refused (the mod
+    /// has unloaded).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) =>
@@ -76,7 +80,7 @@ public static unsafe partial class ActorAnimations
     private static AnimationRequest OverrideLocomotionCore(EntityId actor, LocomotionStates states, int priority,
         Func<bool>? isCurrent = null)
     {
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.OverrideLocomotion") is not { } owner) return new(null, LateReason);
         if (states == default) return new(null, "select at least one locomotion state");
         var table = PlayerAnimNative.Get();
         if (!PlayerAnimNative.HasRuntime(table)) return new(null, "animation runtime is unavailable");
@@ -89,13 +93,15 @@ public static unsafe partial class ActorAnimations
         return Add(new Request(owner, target, priority) { States = states, IsCurrent = isCurrent });
     }
 
-    /// <summary>Updates an owned locomotion request in place. Null gives a field back to the game.</summary>
+    /// <summary>Updates an owned locomotion request in place. Null gives a field back to the game. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) changes nothing and returns false.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static bool SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving)
         => SetLocomotionCore(lease, HashStates(idle, moving));
 
-    /// <summary>Updates an owned locomotion request using state IDs from a body's animation registry.</summary>
+    /// <summary>Updates an owned locomotion request using state IDs from a body's animation registry. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) changes nothing and returns false.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static bool SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) =>
@@ -103,24 +109,30 @@ public static unsafe partial class ActorAnimations
 
     private static bool SetLocomotionCore(AnimationLease lease, LocomotionStates states)
     {
-        if (!TryOwn(lease, out var request) || request.Sequence != 0) return false;
+        if (!TryOwn("ActorAnimations.SetLocomotion", lease, out var request) || request.Sequence != 0) return false;
         request.States = states;
         return true;
     }
 
     /// <summary>Releases an owned request. Cleanup runs before the next server simulation step. Safe to call from the
     /// mod's <see cref="Mod.OnUnload"/> or after the server world ended: Kiln has already released those requests, so
-    /// this returns false.</summary>
+    /// this returns false. A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed
+    /// after it) releases nothing and returns false too.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static bool Release(AnimationLease lease)
     {
         ArgumentNullException.ThrowIfNull(lease);
+        // the retired instance's own call (Kiln running its code as it unloads) gets 0.2.0-dev.33.23's checks (the tick
+        // assertion on a worker) and then releases nothing, logged once: false, 33.23's answer too (its requests ended when
+        // its unload began, so the lookup missed; DECISIONS R6 rule (b))
+        if (!ModContext.TryCallerOrRetired("ActorAnimations.Release", out var mod)) return false;
         Game.AssertTickThread();
         // Release is cleanup, so it does not require a live server world or a mod that is still loading. An unloading
         // mod's requests ended when its unload began, and Step ended a gone world's requests, so the lookup misses.
-        if (ModContext.CurrentMod is not { } owner)
+        if (mod is not { } owner)
             throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
+        if (ModContext.LateCall("ActorAnimations.Release", owner)) return false;  // the retired instance, after the checks
         if (!Requests.TryGetValue(lease, out var request)) return ReleaseGraphInput(lease, owner);
         if (request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
@@ -131,7 +143,8 @@ public static unsafe partial class ActorAnimations
     /// chose it (the game, <see cref="OverrideLocomotion"/>, a clip from <see cref="Play"/>), begins again on the next
     /// server step, on every player's screen, over the state's <c>blendIn</c>. Use it for the same look twice in a row,
     /// such as two strong wing beats, without a second state of the same clips. Asked twice in one step it happens once. A
-    /// state cooked with <c>"restart": false</c> stays as it is. Since 0.2.0-dev.33.28.</summary>
+    /// state cooked with <c>"restart": false</c> stays as it is. A late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it) restarts nothing and returns false. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">A creature or a player that moves by itself.</param>
     /// <returns>False when there is nothing to restart it with: no such actor, no animation graph or no movement of its own,
     /// or this game build has no way to.</returns>
@@ -140,7 +153,7 @@ public static unsafe partial class ActorAnimations
     [TickThreadOnly]
     public static bool Restart(EntityId actor)
     {
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.Restart") is not { } owner) return false;
         var table = GraphNumbersNative.Get();
         return table != null && table->AnimStateSet != null &&
             table->AnimStateSet(owner.Owner, actor.Value, 0u, GraphNumbersNative.RestartShown) == 0;
@@ -152,18 +165,30 @@ public static unsafe partial class ActorAnimations
         return new(Hash(idle), Hash(moving));
     }
 
-    private static ModContext Caller()
+    // The refusal of a late call: code of a mod that already unloaded (its own thread, a timer or an await that resumed
+    // after it) requests nothing.
+    private const string LateReason = "the mod has unloaded";
+
+    // null: a late call, logged once, before the tick checks. The retired instance's own call (Kiln running its code as it
+    // unloads, the instance on the thread) gets its 0.2.0-dev.33.23 answer: the tick assertion on a worker, the server-tick
+    // check, then "ActorAnimations requests belong to a loaded mod" (R6, For R6 A4-A8)
+    private static ModContext? LiveCaller(string api)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return null;
         Game.AssertTickThread();
         if (TaskBackend.Current is not { OnServerTick: true, ServerSession: not 0 })
             throw new InvalidOperationException("ActorAnimations requires the authoritative server tick");
-        return ModContext.CurrentMod is { Unloading: false } owner
+        return mod is { Unloading: false } owner
             ? owner : throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
     }
 
-    private static bool TryOwn(AnimationLease lease, out Request request)
+    private static bool TryOwn(string api, AnimationLease lease, out Request request)
     {
-        var owner = Caller();
+        if (LiveCaller(api) is not { } owner)
+        {
+            request = null!;
+            return false;
+        }
         ArgumentNullException.ThrowIfNull(lease);
         return Requests.TryGetValue(lease, out request!) && request.Owner == owner;
     }

@@ -162,12 +162,13 @@ internal static partial class PlayerStorageMirror
         _channel?.SendToServer(new EquipmentAck(m.View, m.Seq));
     }
 
-    internal static bool PickEquipment(EquipmentSheet shown, int slot, int choice)
+    internal static bool PickEquipment(EquipmentSheet shown, int slot, int choice, bool remoteOnly = false)
     {
         if (!ReferenceEquals(Sheet, shown) || !shown.Allows(slot, choice)) return false;
         var link = _link ?? LocalSheet;
         var pick = new EquipmentPick(shown.View, shown.Seq, slot, choice);
         if (!link.Hosting) return link.SendEquipmentPick(pick);
+        if (remoteOnly) return false; // A world transition must never redirect a remote submit into the host queue.
         var player = link.LocalPlayer;
         if (player.IsNone || SheetPicks.Count >= MaxLocalPicks) return false;
         SheetPicks.Enqueue((player, pick));
@@ -219,12 +220,21 @@ internal static partial class PlayerStorageMirror
         }
     }
 
-    internal static void HandleEquipment(EntityId player, EquipmentPick pick)
+    // The Equipment Manager's pick in a hosted world: checked as every other pick, on the tick thread in this step.
+    // Through SheetPicks it could wait for the end of a pause and run then.
+    internal static bool PickHostedEquipment(EntityId player, EquipmentSheet shown, int slot, int choice) =>
+        Game.IsTickThread && ReferenceEquals(Sheet, shown) &&
+        Views.TryGetValue(player.Value, out var view) && view.Local && ReferenceEquals(view.Equipment.Sent, shown) &&
+        TryHandleEquipment(player, new(shown.View, shown.Seq, slot, choice));
+
+    internal static void HandleEquipment(EntityId player, EquipmentPick pick) => TryHandleEquipment(player, pick);
+
+    private static bool TryHandleEquipment(EntityId player, EquipmentPick pick)
     {
         if (player.IsNone || !Views.TryGetValue(player.Value, out var view) || pick.View != view.Id ||
             view.Equipment is not { Pending: null, Sent: { } sheet } state || pick.Seq != sheet.Seq ||
             !sheet.Allows(pick.Slot, pick.Choice) || Players.Find(player) is not { InGame: true } live ||
-            live.Handle != view.Handle || live.JoinedStep != view.Joined || live.AccountId != view.Account) return;
+            live.Handle != view.Handle || live.JoinedStep != view.Joined || live.AccountId != view.Account) return false;
         var (slot, cell) = state.Snapshot.Slots[pick.Slot];
         var from = pick.Choice == -1 ? null : state.Snapshot.Sources[pick.Choice];
         var outer = ModAttribution.Capture();
@@ -239,5 +249,6 @@ internal static partial class PlayerStorageMirror
             state.Pending = Task.FromResult(MoveResult.Fail(ItemsStatus.Unavailable, MoveKind.Stack, player, default, e.Message));
         }
         finally { outer.Restore(); }
+        return true;
     }
 }

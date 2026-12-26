@@ -4,6 +4,9 @@
 // sends each joined player with Kiln the offers whose action's permission lets that player through, and Kiln's game shows
 // them in its map menu, runs the action when one is chosen (the permission is checked again then) and shows the answer as
 // its toast. The runtime is MapOffersRuntime.cs.
+using System.Runtime.CompilerServices;
+using System.Reflection;
+
 namespace Kiln;
 
 /// <summary>An entry a server offers in its players' map menus (<see cref="MapActions.Offer"/>). Kiln's game shows it
@@ -51,7 +54,8 @@ public static partial class MapActions
     /// runs the action as <see cref="Run"/> would, and the permission is checked again with the click. The answer shows as
     /// Kiln's toast: an ok's message, or the reason for a refusal or a failure. Removed when the returned handle is disposed
     /// or the mod unloads. Players see it where Kiln's map menu opens: where a mod in their game opened it
-    /// (<see cref="MapGameMenu"/>), or on the trigger this server sets (<see cref="SetMenuTrigger"/>).</summary>
+    /// (<see cref="MapGameMenu"/>), or on the trigger this server sets (<see cref="SetMenuTrigger"/>). <see cref="Offers"/>
+    /// reads the mod's offers back.</summary>
     /// <param name="id">The map action (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>)
     /// of the calling mod. Until it is declared the offer goes to nobody (kiln.log says so once).</param>
     /// <param name="offer">The entry: its label, scope, heading, order, argument and submenu.</param>
@@ -59,12 +63,28 @@ public static partial class MapActions
     /// key, or an argument longer than <see cref="MaxArgumentBytes"/>.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="offer"/>, a label, a scope or a child is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+    /// <seealso cref="Offers"/>
     [ServerOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable Offer(string id, MapOffer offer)
     {
         ValidateId(id, nameof(id));
         ArgumentNullException.ThrowIfNull(offer);
-        return MapOfferServer.AddOffer(id, offer);
+        return MapOfferServer.AddOffer(id, offer, Assembly.GetCallingAssembly());
+    }
+
+    /// <summary>The calling mod's offers (<see cref="Offer"/>) still held, by the id each was offered under, each the
+    /// <see cref="MapOffer"/> it gave (the same instance; Kiln sends the entries as they were when offered). Empty when it
+    /// offers nothing: never offered, every handle disposed, the mod is unloading (its offers go then), or not called from
+    /// a mod's code. Only the calling mod's: another mod's offers are not read here. A copy, taken now. Says nothing about
+    /// who is sent an offer (its action's permission decides at each send) or whether its action is declared yet. Any
+    /// thread. Since 1.0.</summary>
+    /// <seealso cref="Offer"/>
+    [ServerOnly, AnyThread]
+    public static IReadOnlyDictionary<string, MapOffer> Offers
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
+        get => MapOfferServer.OffersOf(MapMenuModel.CallerIdOrNull(Assembly.GetCallingAssembly()));
     }
 
     /// <summary>Adds a submenu to the calling mod's offer <paramref name="id"/>, made on the server each time a player opens
@@ -76,16 +96,19 @@ public static partial class MapActions
     /// while the player's game waits for one (<see cref="Run"/>'s 10 seconds), the submenu keeps the static entries; an
     /// offer whose submenu is then empty leaves the menu. Kiln does not limit the provider's time or entries. A provider
     /// that throws or returns null adds nothing (the throw goes to kiln.log). Removed when the returned handle is disposed or
-    /// the mod unloads.</summary>
+    /// the mod unloads. Read it back with <see cref="FindOfferProvider"/>.</summary>
     /// <exception cref="ArgumentException">A bad id, or the mod already has a provider for it.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="children"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+    /// <seealso cref="FindOfferProvider"/>
+    /// <seealso cref="OfferProviders"/>
     [ServerOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OfferProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> children)
     {
         ValidateId(id, nameof(id));
         ArgumentNullException.ThrowIfNull(children);
-        return MapOfferServer.AddProvider(id, children);
+        return MapOfferServer.AddProvider(id, children, Assembly.GetCallingAssembly());
     }
 
     /// <summary>Sets what opens Kiln's map menu in this server's players' games, where no mod in that game moved the game's
@@ -99,10 +122,11 @@ public static partial class MapActions
     /// <exception cref="ArgumentNullException"><paramref name="trigger"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [ServerOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable SetMenuTrigger(MapTrigger trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);
-        return MapOfferServer.AddTrigger(trigger);
+        return MapOfferServer.AddTrigger(trigger, Assembly.GetCallingAssembly());
     }
 
     /// <summary>The trigger this server sends for Kiln's map menu (<see cref="SetMenuTrigger"/>), or null: none is held.

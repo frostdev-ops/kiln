@@ -206,6 +206,7 @@ internal static partial class KilnShell
     // a mod's section (Ui.OpenMenuSection) is named by its mod and id, found on the render thread when the request is taken
     private sealed record Want(ShellSection Section, string? Target, string? ModId = null, string? SectionId = null);
     private static Want? _request;          // any thread -> render thread
+    private static Want? _applyingRequest;  // the request TakeRequests is applying right now (read by ServerWindowChoice)
     private static int _steps;              // Q / E from the window thread
     private static int _letters;            // A-Z pressed (bit per letter) for the pages, from the window thread
     private static volatile bool _holdKeys; // the page held the keys last frame (a text field, a capture)
@@ -275,6 +276,23 @@ internal static partial class KilnShell
         SyncMenuSections();
         return MenuSections.Find(w.ModId, w.SectionId) is { } s && Nav.IsListed(s) ? s : null;
     }
+
+    /// <summary>The server window key currently chosen on the Server page, or pending in an unapplied Server page request.
+    /// Any thread.</summary>
+    internal static string? ServerWindowChoice()
+    {
+        if (ServerWindowTarget(Volatile.Read(ref _request)) is { } queued) return queued;
+        if (ServerWindowTarget(Volatile.Read(ref _applyingRequest)) is { } applying) return applying;
+        if (Volatile.Read(ref _pages) is { } pages && pages[(int)ShellSection.Server] is PageServer server)
+            return server.Choice;
+        return null;
+    }
+
+    private static string? ServerWindowTarget(Want? w) =>
+        w is { Section: ShellSection.Server, ModId: null, Target: { } target }
+        && target.StartsWith("window:", StringComparison.Ordinal)
+            ? target["window:".Length..]
+            : null;
 
     /// <summary>The page lanes' pages, made once; null for a section none implements yet. Any thread (ShroudForge's key asks
     /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array. A
@@ -407,6 +425,7 @@ internal static partial class KilnShell
     {
         Nav.ResetSession();
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetSession();
     }
 
     private static void CheckProfile()
@@ -416,6 +435,7 @@ internal static partial class KilnShell
         catch (Exception) { return; }
         if (!Nav.CheckProfile(dir)) return;
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetSession();
     }
 
     private static bool IsLocationValid(ShellLocation loc)
@@ -443,6 +463,7 @@ internal static partial class KilnShell
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
         // Until a frame actually draws the widget page, F9 belongs to the legacy page.
         if (Provided(ShellSection.Mods) is PageMods mods) mods.DrewForTests(false);
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetChoiceForTests();
         _disabled = _leaving = _gameDialog = _backMuted = false;
         _unclaimedBackHandled = false;
         _shown = null;
@@ -452,6 +473,7 @@ internal static partial class KilnShell
         Nav.SetListed(ShellSection.Hud, false);
         SetForTests(open: false);
         Volatile.Write(ref _request, null);
+        Volatile.Write(ref _applyingRequest, null);
         Nav.ForgetRoutesForTests();
         Motion.Stop();
     }
@@ -628,6 +650,8 @@ internal static partial class KilnShell
     /// (menu key, code), so an unwound route can be restored on reopen.</summary>
     private static void CloseCore(double now, bool asked, bool fromBack)
     {
+        _equipmentSheet = _equipmentClick = null;
+        _equipmentGesture = default;
         Showing(null);
         Nav.Close(fromBack);
         Motion.Close(now, _t);
@@ -765,10 +789,23 @@ internal static partial class KilnShell
     // A request from code (Request) or the old Mods request (ShroudForge's F9: ModManagerHost.Page.Request).
     private static void TakeRequests(double now)
     {
-        if (Interlocked.Exchange(ref _request, null) is { } w)
+        while (Volatile.Read(ref _request) is { } w)
         {
-            if (Resolve(w) is { } section) Navigate(section, w.Target, now);
-            else UiEngine.Log(LogLevel.Debug, $"the Kiln menu section '{w.SectionId ?? "(first)"}' of {w.ModId} asked to open is gone");
+            Volatile.Write(ref _applyingRequest, w);
+            if (Interlocked.CompareExchange(ref _request, null, w) != w)
+            {
+                Volatile.Write(ref _applyingRequest, null);
+                continue;
+            }
+            try
+            {
+                if (Resolve(w) is { } section) Navigate(section, w.Target, now);
+                else UiEngine.Log(LogLevel.Debug, $"the Kiln menu section '{w.SectionId ?? "(first)"}' of {w.ModId} asked to open is gone");
+            }
+            finally
+            {
+                Volatile.Write(ref _applyingRequest, null);
+            }
             return;
         }
         if (ModManagerHost.Page.PendingRequest is null) return;
@@ -891,7 +928,8 @@ internal static partial class KilnShell
         var trapped = ActiveModal() is not null;
         using (Fade(ui, alpha))
         {
-            Header(ui, L, dy);
+            Header(ui, L, dy, interactive && !trapped && !_heldKeysBefore && alpha >= .999f &&
+                _lastHost == MenuHost.Standalone && _request == null && !ui.ButtonHeld(UiMouseButton.Right));
             Rail(ui, L, dy, interactive, now);
         }
         // the page: its work area moved by the open / close rise and the section change's settle
@@ -938,6 +976,21 @@ internal static partial class KilnShell
         using (Fade(ui, alpha)) (back, step) = Footer(ui, L, dy, modal is not null, interactive);
         _holdKeys = Ctx.HoldsKeys;
         if (interactive) Input(ui, now, modal is not null, back, step);
+        if (_equipmentClick is { } expected && interactive && _open && section == Nav.Section &&
+            !Ctx.HoldsKeys && modal == null && _request == null)
+        {
+            _equipmentClick = null;
+            try
+            {
+                EquipmentManager.FromShell(expected, () =>
+                {
+                    CloseNow(now, asked: true);
+                    Motion.Stop(); // no closing shell frames underneath a new input owner
+                });
+            }
+            catch (Exception e) { UiEngine.Log(LogLevel.Warn, $"Equipment entry unavailable: {e.Message}"); }
+        }
+        _equipmentClick = null;
     }
 
     // the page drawn last (null: none since the shell opened); told IKilnPage.Hidden when another takes its place or the shell
@@ -1233,7 +1286,32 @@ internal static partial class KilnShell
 
     // ---- header ----
 
-    private static void Header(UiDraw ui, in ShellLayout L, float dy)
+    private static EquipmentLauncher.Gesture _equipmentGesture;
+    private static EquipmentSheet? _equipmentSheet, _equipmentClick;
+    private static ulong _equipmentFrame;
+
+    private static float EquipmentEntry(UiDraw ui, float left, float right, float top, float bottom, bool allowed)
+    {
+        _equipmentClick = null;
+        try
+        {
+            var sheet = allowed && UiWidgets.Input.Device == UiInputDevice.KeyboardMouse
+                ? EquipmentManager.ShellSheet() : null;
+            if (sheet == null || sheet != _equipmentSheet || ui.FrameNumber != _equipmentFrame + 1)
+                _equipmentGesture = default;
+            _equipmentSheet = sheet;
+            _equipmentFrame = ui.FrameNumber;
+            if (sheet == null) return right;
+            var plan = EquipmentLauncher.DrawInStrip(ui, left, right, top, bottom, KilnText.T("equipment_manager.heading_equipment"), KilnText.T("equipment_manager.click"), false, false);
+            var pointer = ui.Pointer;
+            if (_equipmentGesture.Update(plan, pointer != null && UiNative.IsWindowHovered() == true,
+                ui.ButtonHeld(), pointer?.X ?? -1, pointer?.Y ?? -1)) _equipmentClick = sheet;
+            return plan is { } p ? p.Bounds.X - 12 * ui.Scale : right;
+        }
+        catch (Exception) { _equipmentGesture = default; _equipmentSheet = null; return right; }
+    }
+
+    private static void Header(UiDraw ui, in ShellLayout L, float dy, bool equipment)
     {
         var s = L.Scale;
         var r = L.Header;
@@ -1250,6 +1328,7 @@ internal static partial class KilnShell
         var threadX0 = x + bw + 38 * s;
         var metaX0 = Meta(ui, w - L.Inset, cy, s);
         var threadX1 = metaX0 < w - L.Inset ? metaX0 - 38 * s : w - L.Inset;
+        threadX1 = EquipmentEntry(ui, threadX0, threadX1, y0, y1, equipment);
         if (threadX1 - threadX0 > 40 * s)
         {
             ui.DrawRect(UiLayer.Window, threadX0, cy - 0.5f * s, threadX1, cy + 0.5f * s, C(UiToken.Divider, 0.6f));
@@ -1396,6 +1475,7 @@ internal static partial class KilnShell
             rows++;
             if (ShellNav.IsMod(sec)) mods++;
         }
+        _railText = RailTextSize(ui, (x1 - x0) - (RailName + 24) * s);
         var developer = Nav.IsListed(ShellSection.Tools);
         var height = (y1 - y0) / s;
         var (fit, profile) = ShellLayout.RailFit(height, rows, developer, mods > 0);
@@ -1573,10 +1653,10 @@ internal static partial class KilnShell
             badgeW = dotSize + 8 * s;
         }
         // a mod's title or a section's name is cut with "…" if it would run into the badge, attention dot, or rail's edge
-        var nameRoom = x + w - 24 * s - badgeW - (x + 67 * s);
+        var nameRoom = (x + w - 24 * s - badgeW - (x + RailName * s)) * (RailText / _railText);  // the names are measured at the full size
         var name = mod is null ? FitRailLabel(ui, SectionName(sec), nameRoom) : RailTitle(ui, mod, nameRoom);
-        var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, 26);
-        Text(ui, x + 67 * s, cy - th / 2, name, GameTextStyle.UiBody, 26, ink);
+        var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, _railText);
+        Text(ui, x + RailName * s, cy - th / 2, name, GameTextStyle.UiBody, _railText, ink);
         if (clicked && interactive)
         {
             if (sec == Nav.Section)
@@ -1609,10 +1689,29 @@ internal static partial class KilnShell
             ui.DrawRect(UiLayer.Window, cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2, dotColor, size / 2);
     }
 
+    // The rail's names: where they start in a row and their size, in units. Every row has the same size: smaller than RailText only
+    // in a language where one of Kiln's own section names would not fit the rail ("Configuración"), and never under RailTextMin.
+    private const float RailName = 67, RailText = 26, RailTextMin = 20;
+    private static float _railText = RailText;
+
+    private static float RailTextSize(UiDraw ui, float room)
+    {
+        if (!(room > 0)) return RailText;
+        var widest = 0f;
+        foreach (var sec in Nav.Order)
+            if (!ShellNav.IsMod(sec) && OnRail(sec)) widest = Math.Max(widest, ui.MeasureStyledText(SectionName(sec), GameTextStyle.UiBody, RailText).Width);
+        return RailTextFor(widest, room);
+    }
+
+    /// <summary>The rail's text size for its widest name (<paramref name="widest"/> pixels at <see cref="RailText"/>) in
+    /// <paramref name="room"/> pixels: a whole unit, so one size serves every row.</summary>
+    internal static float RailTextFor(float widest, float room) =>
+        widest <= room ? RailText : Math.Clamp(MathF.Floor(RailText * room / widest), RailTextMin, RailText);
+
     private static string FitRailLabel(UiDraw ui, string title, float width)
     {
-        if (!(width > 0) || ui.MeasureStyledText(title, GameTextStyle.UiBody, 26).Width <= width) return title;
-        return TextFit.Ellipsize(title, width, t => ui.MeasureStyledText(t, GameTextStyle.UiBody, 26).Width);
+        if (!(width > 0) || ui.MeasureStyledText(title, GameTextStyle.UiBody, RailText).Width <= width) return title;
+        return TextFit.Ellipsize(title, width, t => ui.MeasureStyledText(t, GameTextStyle.UiBody, RailText).Width);
     }
 
     /// <summary>Tests: draws one rail row with the current look tokens at <paramref name="now"/> ms.</summary>
@@ -1620,6 +1719,7 @@ internal static partial class KilnShell
     {
         _t = UiGameLook.Tokens;
         _alpha = 1;
+        _railText = RailTextSize(ui, w - (RailName + 24) * s);  // as Rail does, not what another language's rail left
         RailRow(ui, sec, x, y, w, h, s, interactive: true, now);
     }
 
@@ -1651,7 +1751,7 @@ internal static partial class KilnShell
     {
         if (MathF.Abs(e.Fit.Width - width) < 0.5f) return e.Fit.Shown;
         var title = e.Title;
-        if (ui.MeasureStyledText(title, GameTextStyle.UiBody, 26).Width > width)
+        if (ui.MeasureStyledText(title, GameTextStyle.UiBody, RailText).Width > width)
         {
             var cut = title.Length;
             string shown;
@@ -1661,7 +1761,7 @@ internal static partial class KilnShell
                 if (cut > 1 && char.IsLowSurrogate(title[cut])) cut--;  // never half a character
                 shown = title[..cut].TrimEnd() + "\u2026";
             }
-            while (cut > 1 && ui.MeasureStyledText(shown, GameTextStyle.UiBody, 26).Width > width);
+            while (cut > 1 && ui.MeasureStyledText(shown, GameTextStyle.UiBody, RailText).Width > width);
             title = shown;
         }
         e.Fit = (width, title);

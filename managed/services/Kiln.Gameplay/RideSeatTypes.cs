@@ -75,7 +75,7 @@ public readonly record struct RideMove(RideMoveStatus Status, RideReason Reason,
 /// <summary>A seat for one driver with an offset in the selected frame.</summary>
 /// <param name="Body">The captured server entity that carries the rider.</param>
 /// <param name="Offset">The rider's position in metres and orientation in the selected frame.</param>
-/// <param name="BoardingRange">The maximum distance in metres from the rider to the body during boarding. Valid values are greater than zero and at most 32.</param>
+/// <param name="BoardingRange">The maximum distance in metres from the rider to the body during boarding. Must be finite and greater than zero; values up to 32 m are tested, and larger values warn once and proceed.</param>
 /// <param name="InheritScale">Whether the rider inherits the body's scale. A root frame requires this to be true. A point frame requires false.</param>
 public readonly record struct RideSeat(
     AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)
@@ -189,7 +189,8 @@ public enum RideReason
     /// <summary>The captured rider connection ended or changed.</summary>
     Disconnected,
 
-    /// <summary>The mod that owned the seat session unloaded.</summary>
+    /// <summary>The mod that owned the seat session unloaded. Also the refusal of a late call: code of a mod that already
+    /// unloaded (its own thread, a timer or an await) boards, reads and ends nothing.</summary>
     OwnerUnloaded,
 }
 

@@ -22,14 +22,20 @@ public static partial class Replication
     /// "&lt;mod id&gt;:&lt;name&gt;".</param>
     /// <param name="version">1 to 65,535. Give the type a new version when it changes: a client with another version, size or
     /// layout of the extension counts as not having it.</param>
-    /// <returns>The extension. It is removed when its mod unloads, or when it is disposed.</returns>
+    /// <returns>The extension. It is removed when its mod unloads, or when it is disposed. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer, or an await that resumes after the unload) registers nothing and takes no
+    /// name: it gets an extension that is not registered (<see cref="ReplicatedExtension.IsRegistered"/> false) whose
+    /// <see cref="ReplicatedExtension{T}.On{TComponent}"/> adds nothing and does not throw (since 1.0). The unloading
+    /// instance's own call (Kiln running the mod's code as it unloads) keeps the checks and throws it had before 1.0, then
+    /// registers nothing.</returns>
     /// <exception cref="ArgumentException"><typeparamref name="T"/> breaks the rule above, the name is malformed or taken
     /// by another extension of this process, the version is out of range, or 1,024 extensions are registered.</exception>
     /// <remarks>The definition is kept whether or not values can travel here: capability <c>repl.sidecar</c> says whether
     /// they do (the server's tracking and kiln.net's transport; on a client, its receive side).</remarks>
     [TickThreadOnly]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // its caller's assembly
     public static ReplicatedExtension<T> Extension<T>(string name, int version) where T : unmanaged =>
-        Sidecars.Register<T>(name, version);
+        Sidecars.Register<T>(name, version, calling: System.Reflection.Assembly.GetCallingAssembly());
 }
 
 /// <summary>The process's replicated extensions (registration order) and their wire ids.</summary>
@@ -64,8 +70,11 @@ internal static partial class Sidecars
         return null;
     }
 
+    /// <param name="calling">The assembly of the mod code that called <see cref="Replication.Extension{T}"/> (null: Kiln's own
+    /// registration): with no mod on the thread, a live mod's extension is that mod's (1.0, decision 3; before, Kiln's own,
+    /// never disposed at the mod's unload).</param>
     internal static ReplicatedExtension<T> Register<T>(string name, int version,
-        Func<byte[], (ulong World, uint Generation)>? incarnation = null) where T : unmanaged
+        Func<byte[], (ulong World, uint Generation)>? incarnation = null, System.Reflection.Assembly? calling = null) where T : unmanaged
     {
         if (name is null || !NameRule.IsMatch(name))
             throw new ArgumentException($"extension name '{name}' must be 1 to 64 letters, digits or _ . : / -", nameof(name));
@@ -73,20 +82,53 @@ internal static partial class Sidecars
             throw new ArgumentException($"extension name '{name}' is reserved by Kiln", nameof(name));
         if (version is < 1 or > ushort.MaxValue) throw new ArgumentException($"extension version {version} must be 1 to 65535", nameof(version));
         var (size, hash) = LayoutHash.Of<T>();
-        var mod = ModContext.CurrentMod;
+        ModContext? mod;
+        var passed = calling is null
+            ? ModContext.TryCallerOrRetired("Replication.Extension", out mod)  // Kiln's own registration names no mod
+            : ModContext.TryCallerOrRetired("Replication.Extension", calling, out mod);
+        // A late call (code of a mod that already unloaded) registers nothing and takes no name, which stays free for the
+        // next load. Before 1.0 it took the name for good (nothing ran its Dispose), and the next load's call threw.
+        if (!passed) return Unregistered();
+        if (mod is { Alive: false })
+        {
+            // The unloading instance's own call: the last of 33.23's checks, then nothing is registered
+            lock (Gate) RequireRoom(name);
+            ModContext.LateCall("Replication.Extension", mod);
+            return Unregistered();
+        }
         ReplicatedExtension<T> ext;
         lock (Gate)
         {
-            if (Array.Find(_live, e => e.Name == name) is { } taken)
-                throw new ArgumentException($"extension name {name} is taken by {taken.Owner?.Info.Id ?? "kiln"}", nameof(name));
-            if (_live.Length >= MaxExtensions) throw new ArgumentException($"{MaxExtensions} extensions are registered already", nameof(name));
+            RequireRoom(name);
             ext = new ReplicatedExtension<T>(name, version, size, hash, mod) { Id = NextId(), Incarnation = incarnation };
             _live = [.. _live, ext];
             _version++;
         }
-        if (mod is not null) mod.Retiring += ext.Dispose;
+        if (mod is not null && !mod.TryOnRetiring(ext.Dispose))
+        {
+            ext.MadeLate = true;  // it went gone meanwhile: as a late call's, the name is free again and On adds nothing
+            Unregister(ext);
+            return ext;
+        }
         Started();
         return ext;
+
+        // What a call that registers nothing gets: TryGet answers false and On adds nothing (MadeLate: no throw on the mod's
+        // own thread where before 1.0 On worked).
+        ReplicatedExtension<T> Unregistered()
+        {
+            var late = new ReplicatedExtension<T>(name, version, size, hash, null) { MadeLate = true };
+            late.MarkUnregistered();
+            return late;
+        }
+    }
+
+    // Registration's checks against what is registered (under Gate).
+    private static void RequireRoom(string name)
+    {
+        if (Array.Find(_live, e => e.Name == name) is { } taken)
+            throw new ArgumentException($"extension name {name} is taken by {taken.Owner?.Info.Id ?? "kiln"}", nameof(name));
+        if (_live.Length >= MaxExtensions) throw new ArgumentException($"{MaxExtensions} extensions are registered already", nameof(name));
     }
 
     /// <summary>The next free id (1 .. 65,535; ids of live extensions are skipped after a wrap).</summary>
@@ -131,6 +173,7 @@ internal static partial class Sidecars
     private static void Started()
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own channel and key, never a (gone) mod's late call
         var outer = ModContext.CurrentMod;
         try
         {

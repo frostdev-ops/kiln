@@ -386,9 +386,14 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         let id = name.strip_prefix(MODS_OFF).or_else(|| name.strip_prefix(MODS_OFF_RESTORE)).unwrap_or(name);
         let dir = backup_dir(instance)?;
         progress.report(Some(0.1), &format!("restoring {name}: the save and Kiln's world records, file by file"));
-        let before = crate::saves::restore_server(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
-        progress.report(Some(1.0), &format!("restored {name}; what it replaced is backed up in {}",
-            crate::saves::server_store_dir(&dir, mods_off_id(instance)).join(&before.id).display()));
+        let out = crate::saves::restore_server_outcome(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
+        let note = if out.world_files_omitted { format!(" ({})", crate::saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() };
+        let aside = match crate::saves::format_aside_summary(&out.world_files_aside) {
+            Some(where_kept) => format!("; replaced world files were kept aside at {where_kept}"),
+            None => String::new(),
+        };
+        progress.report(Some(1.0), &format!("restored {name}{note}{aside}; what it replaced is backed up in {}",
+            crate::saves::server_store_dir(&dir, mods_off_id(instance)).join(&out.before.id).display()));
         return Ok(());
     }
     if b.by_core() {
@@ -397,9 +402,14 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         progress.report(Some(0.1), &format!("restoring {name}: the save and Kiln's world records, file by file"));
         let _lock = crate::saves::server_lock(&dir, mods_off_id(instance))?;
         let _world = crate::saves::server_world_write_lock(&dir, mods_off_id(instance))?;
-        let before = crate::saves::restore_server_new_build(&server, &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
-        progress.report(Some(1.0), &format!("restored {name}; what it replaced is backed up in {}",
-            crate::saves::new_build_dir(&server).join(&before.id).display()));
+        let out = crate::saves::restore_server_new_build_outcome(&server, &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
+        let note = if out.world_files_omitted { format!(" ({})", crate::saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() };
+        let aside = match crate::saves::format_aside_summary(&out.world_files_aside) {
+            Some(where_kept) => format!("; replaced world files were kept aside at {where_kept}"),
+            None => String::new(),
+        };
+        progress.report(Some(1.0), &format!("restored {name}{note}{aside}; what it replaced is backed up in {}",
+            crate::saves::new_build_dir(&server).join(&out.before.id).display()));
         return Ok(());
     }
     // as a reset: with an unreadable enshrouded_server.json the save would go into a guessed folder
@@ -514,6 +524,9 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
         } else if parts.data.is_none() && data.is_dir() {
             said.push_str(" (the backup holds no kiln/data: that is as it was)");
         }
+        if matches!(source, Source::KilnSaves(_)) && parts.save.is_some() {
+            said.push_str(" (a Kiln.Saves backup does not include temporary blocks or spawned-entity lists, so the current ones were left as they are)");
+        }
         // empty when there was nothing to replace
         if std::fs::remove_dir(&aside).is_err() {
             // for a restore of this folder: which of Kiln's records were not there either
@@ -523,6 +536,10 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
         Ok(said)
     })();
     // copies of the backup only: what was replaced is in `aside`
+    #[cfg(test)]
+    if done.as_ref().is_err_and(restore_tests::is_power_cut) {
+        return done;
+    }
     remove_staging(server, progress);
     done
 }
@@ -667,6 +684,15 @@ fn listed_bytes(list: &[u8]) -> Option<u64> {
 
 /// Refuses when the disk of `at` has less than `need` free. Unknown free space refuses nothing: unpacking finds out.
 fn room(at: &Path, need: u64) -> Result<()> {
+    #[cfg(test)]
+    if let Some(free) = restore_tests::forced_free_space() {
+        return if free < need {
+            Err(Error::new(ErrorCode::Io, format!("not enough free space to unpack the backup \
+                ({} needed, {} free)", crate::util::human_size(need), crate::util::human_size(free))))
+        } else {
+            Ok(())
+        };
+    }
     match crate::data_folder::space_at(at) {
         Some(s) if s.free < need => Err(Error::new(ErrorCode::Io, format!("not enough free space to unpack the backup \
             ({} needed, {} free)", crate::util::human_size(need), crate::util::human_size(s.free)))),
@@ -1442,6 +1468,10 @@ fn swap_all(server: &Path, swaps: &[Swap], aside: &Path) -> Result<()> {
     let done = swap_in(swaps, &mut did);
     let forget = || forget_restore(server, swaps.iter().flat_map(|s| [s.live.as_path(), s.aside.as_path()]));
     let Err(failed) = done else { return forget() };
+    #[cfg(test)]
+    if restore_tests::is_power_cut(&failed) {
+        return Err(failed);
+    }
     let stuck = put_back(swaps, &did);
     let message = if stuck.is_empty() {
         // in this order: a record whose folder is gone means a disk that is not connected
@@ -1460,6 +1490,8 @@ fn swap_in(swaps: &[Swap], did: &mut Vec<Did>) -> Result<()> {
     for (i, s) in swaps.iter().enumerate() {
         match s.live.symlink_metadata() {
             Ok(_) => {
+                #[cfg(test)]
+                restore_tests::before_aside(&s.live)?;
                 make_parents(&s.aside, did)?;
                 if let Err((e, copied)) = move_entry(&s.live, &s.aside) {
                     if copied {
@@ -1687,6 +1719,8 @@ fn copy_entry(from: &Path, to: &Path) -> Result<()> {
         if real_file(to) && crate::hash::sha256_file(from)? == crate::hash::sha256_file(to)? {
             return Ok(());
         }
+        #[cfg(test)]
+        restore_tests::before_copy_file(to)?;
         std::fs::copy(from, to).map_err(crate::util::io_at(to, "copying to"))?;
         if crate::hash::sha256_file(from)? != crate::hash::sha256_file(to)? {
             return Err(Error::new(ErrorCode::HashMismatch, format!("{} differs from its copy", from.display())));

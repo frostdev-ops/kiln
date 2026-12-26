@@ -3,6 +3,7 @@
 // nothing; the file's other blocks load. The shape is in schema/kiln-vfx.schema.json and docs/kiln/services/vfx-cook.md: keep the three in step.
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -54,6 +55,65 @@ public:
             return false;
         }
         *out = f;
+        return true;
+    }
+    // Any finite JSON number that fits float32 within [hard_lo, hard_hi]; warns if outside [soft_lo, soft_hi].
+    bool soft_number(const ojson& v, const std::string& path, float hard_lo, float hard_hi, float soft_lo, float soft_hi, const char* note, float* out) {
+        if (!v.is_number()) {
+            err(path, "expected a number, got " + v.dump());
+            return false;
+        }
+        const double x = v.get<double>();
+        if (!std::isfinite(x) || !std::isfinite(static_cast<float>(x))) {
+            err(path, "not a finite float32 number");
+            return false;
+        }
+        const float f = static_cast<float>(x);
+        if (f < hard_lo) {
+            err(path, v.dump() + " is less than " + show(hard_lo));
+            return false;
+        }
+        if (f > hard_hi) {
+            err(path, v.dump() + " is more than " + show(hard_hi));
+            return false;
+        }
+        if (f < soft_lo || f > soft_hi) {
+            warn(path, v.dump() + " is outside the tested " + show(soft_lo) + ".." + show(soft_hi) + " range" + (note && *note ? std::string(" (") + note + ")" : "") + "; using as asked");
+        }
+        *out = f;
+        return true;
+    }
+    bool soft_range(const ojson& v, const std::string& path, float soft_lo, float soft_hi, const char* note, Rangef* out) {
+        if (v.is_number()) {
+            float x;
+            if (!soft_number(v, path, -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &x)) return false;
+            out->min = out->max = x;
+            return true;
+        }
+        if (!v.is_array() || v.size() != 2) {
+            err(path, "expected a number or [min, max], got " + v.dump());
+            return false;
+        }
+        Rangef r;
+        if (!soft_number(v[0], path + "[0]", -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &r.min) ||
+            !soft_number(v[1], path + "[1]", -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &r.max))
+            return false;
+        if (r.min > r.max) {
+            err(path, "min is above max");
+            return false;
+        }
+        *out = r;
+        return true;
+    }
+    bool soft_vec3(const ojson& v, const std::string& path, float soft_lo, float soft_hi, const char* note, float out[3]) {
+        if (!v.is_array() || v.size() != 3) {
+            err(path, "expected [x, y, z], got " + v.dump());
+            return false;
+        }
+        float tmp[3];
+        for (int i = 0; i < 3; ++i)
+            if (!soft_number(v[i], path + "[" + std::to_string(i) + "]", -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &tmp[i])) return false;
+        for (int i = 0; i < 3; ++i) out[i] = tmp[i];
         return true;
     }
     bool warn_number(const ojson& v, const std::string& path, float hard_lo, float warn_lo, float warn_hi, float* out) {
@@ -315,7 +375,7 @@ const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
                                              "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
-                                             "alignAxis", "orbit", "fallbackTexture", "comment"};
+                                             "alignAxis", "orbit", "fallbackTexture", "time", "comment"};
 
 // .NET's char.IsWhiteSpace, what GameModelRef's string.Trim takes off: a prop key starts and ends with none of these.
 bool white_space(uint32_t cp) {
@@ -596,6 +656,11 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     if ((it = find(v, "duration")) != v.end() && p.warn_number(*it, at("duration"), 0.f, 0.f, 86400.f, &d->duration)) d->has_duration = true;
     if ((it = find(v, "delay")) != v.end()) p.warn_number(*it, at("delay"), 0.f, 0.f, 86400.f, &d->delay);
     if ((it = find(v, "loop")) != v.end()) p.boolean(*it, at("loop"), &d->loop);
+    if ((it = find(v, "time")) != v.end()) {
+        if (it->is_string() && *it == "speed") d->speed_time = true;
+        else if (it->is_string() && *it == "real") d->speed_time = false;
+        else p.err(at("time"), "expected \"real\" or \"speed\", got " + it->dump());
+    }
     if ((it = find(v, "lifetime")) != v.end()) {
         p.warn_range(*it, at("lifetime"), 0.f, 0.f, 3600.f, &d->life);
         if (d->life.min <= 0) p.err(at("lifetime"), "must be above 0");
@@ -768,6 +833,81 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
     if ((it = find(v, "offset")) != v.end()) p.warn_vec3(*it, at("offset"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, d->offset);
 }
 
+// DecalSurfaces by name: one name or a list of them.
+void parse_surfaces(P& p, const ojson& v, const std::string& path, uint32_t* out) {
+    static const std::pair<const char*, uint32_t> kNames[] = {
+        {"terrain", kDecalSurfaceTerrain}, {"buildings", 2}, {"roofs", 4}, {"props", 8}, {"characters", kDecalSurfaceCharacters},
+        {"buildingDecorations", 32}, {"scatterDecorations", 64}, {"all", kDecalSurfacesAll}};
+    const ojson list = v.is_string() ? ojson::array({v}) : v;
+    std::string known;
+    for (const auto& n : kNames) known += (known.empty() ? "" : ", ") + std::string(n.first);
+    if (!list.is_array() || list.empty()) {
+        p.err(path, "expected a list of surfaces (" + known + "), got " + v.dump());
+        return;
+    }
+    uint32_t mask = 0;
+    for (size_t i = 0; i < list.size(); ++i) {
+        uint32_t bits = 0;
+        for (const auto& n : kNames)
+            if (list[i].is_string() && list[i] == n.first) bits = n.second;
+        if (!bits) p.err(path, list[i].dump() + " is no surface; there are " + known);
+        mask |= bits;
+    }
+    *out = mask;
+}
+
+void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
+    if (!v.is_object()) {
+        p.err(path, "expected an object, got " + v.dump());
+        return;
+    }
+    p.unknown(v, path, {"texture", "normal", "color", "alpha", "size", "length", "depth", "lifetime", "fadeIn", "fadeOut", "rotation", "offset",
+                        "roughness", "metallic", "maxSlope", "surfaces", "flattenGrass", "comment"});
+    auto at = [&](const char* k) { return path + "." + k; };
+    // A decal's image is colour and its normal map is data, whatever "linear" says: it is a particle texture's word.
+    auto image = [&](const char* k, std::string* file) {
+        const auto f = find(v, k);
+        bool linear = false;
+        if (f == v.end() || !parse_texture(p, *f, at(k), file, &linear)) return;
+        if (!safe_relative_path(*file) || file->find('\0') != std::string::npos) p.err(at(k), "must be relative, inside the mod's folder");
+    };
+    image("texture", &d->texture);
+    if (find(v, "texture") == v.end()) p.err(at("texture"), "a decal needs an image: a PNG with alpha in your mod");
+    image("normal", &d->normal);
+    auto it = find(v, "color");
+    if (it != v.end()) p.colour(*it, at("color"), d->color);
+    auto metres = [&](const char* k, float* out) {
+        const auto f = find(v, k);
+        if (f != v.end() && p.soft_number(*f, at(k), 0.f, FLT_MAX, 0.f, kHuge, "the GPU decal shader clamps half-extents at 16000 m", out) && *out <= 0)
+            p.err(at(k), "must be above 0");
+    };
+    auto number = [&](const char* k, float lo, float hi, float* out) {
+        const auto f = find(v, k);
+        if (f != v.end()) p.number(*f, at(k), lo, hi, out);
+    };
+    auto soft_seconds = [&](const char* k, float* out) {
+        const auto f = find(v, k);
+        if (f != v.end()) p.soft_number(*f, at(k), 0.f, FLT_MAX, 0.f, 86400.f, "durations above 86400 s are untested", out);
+    };
+    metres("size", &d->size);
+    metres("length", &d->length);
+    metres("depth", &d->depth);
+    number("alpha", 0.f, 1.f, &d->alpha);
+    soft_seconds("lifetime", &d->lifetime);
+    soft_seconds("fadeIn", &d->fade_in);
+    soft_seconds("fadeOut", &d->fade_out);
+    number("roughness", 0.f, 1.f, &d->roughness);
+    number("metallic", 0.f, 1.f, &d->metallic);
+    if ((it = find(v, "maxSlope")) != v.end())
+        p.soft_number(*it, at("maxSlope"), 0.f, 180.f, 5.f, 180.f, "below 5 degrees the decal fades out on nearly every surface", &d->max_slope);
+    if ((it = find(v, "rotation")) != v.end()) p.soft_range(*it, at("rotation"), -kHuge, kHuge, "angles outside -1000000..1000000 are untested", &d->rotation);
+    if ((it = find(v, "offset")) != v.end()) p.soft_vec3(*it, at("offset"), -kHuge, kHuge, "the GPU decal shader discards centres past 16000 m", d->offset);
+    if ((it = find(v, "surfaces")) != v.end()) parse_surfaces(p, *it, at("surfaces"), &d->surfaces);
+    // Grass stands on terrain: a decal that never paints it leaves the grass, unless the mod says otherwise.
+    if (!(d->surfaces & kDecalSurfaceTerrain)) d->flatten_grass = 0;
+    number("flattenGrass", 0.f, 1.f, &d->flatten_grass);
+}
+
 void kind_defaults(MaterialDef* d) {
     if (d->kind == "metal") {
         d->metallic = 1;
@@ -790,7 +930,9 @@ void kind_defaults(MaterialDef* d) {
     }
 }
 
-const std::set<std::string> kMaterialKinds = {"opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered"};
+const std::set<std::string> kMaterialKinds = {"opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered", "transparent"};
+// What a transparent surface takes: the rest describes the game's Pbr shaders, which it doesn't draw with. Any of them on one is an error, never ignored.
+const std::set<std::string> kSurfaceFields = {"kind", "tint", "shader", "shaderConstants", "was", "comment"};
 
 void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* d) {
     auto read_colour = [&](const std::string& text, const std::string& where) {
@@ -832,7 +974,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         return false;
     }
     p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment"});
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "shaderConstants", "was",
+                          "replaces", "comment"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -841,10 +984,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     if (it != value.end()) {
         if (it->is_string() && kMaterialKinds.count(it->get<std::string>())) {
             def.kind = it->get<std::string>();
-        } else if (it->is_string() && *it == "transparent") {
-            p.err("kind", "\"transparent\": the game draws no transparent surface from a material's data alone. It comes with ShaderBlock; until then, \"dithered\" has soft edges");
         } else {
-            p.err("kind", "expected opaque, metal, cutout, foliage, cloth, emissive or dithered, got " + it->dump());
+            p.err("kind", "expected opaque, metal, cutout, foliage, cloth, emissive, dithered or transparent, got " + it->dump());
         }
     }
     kind_defaults(&def);
@@ -942,9 +1083,59 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             p.err("uvScale", "expected a number or [u, v], got " + it->dump());
         }
     }
-    // The place for a surface shader. Nothing can run one yet, so a material that names one must not silently draw without it.
-    if ((it = value.find("shader")) != value.end())
-        p.err("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
+    // A surface shader: the hook a transparent surface draws with. Another kind draws with the game's own shaders, so naming one there is an error rather than
+    // a material that silently draws without the shader it asks for (opaque surface shaders are not built).
+    if (is_surface(def)) {
+        for (auto f = value.begin(); f != value.end(); ++f)
+            if (f.key() == "replaces")
+                p.err("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
+            else if (!kSurfaceFields.count(f.key()))
+                p.err(f.key(), "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)");
+        if ((it = value.find("shader")) == value.end()) {
+            p.err("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+        } else if (const auto ends_spv = [](std::string t) {
+                       if (t.size() < 5) return false;
+                       for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                       return t.compare(t.size() - 4, 4, ".spv") == 0;
+                   };
+                   !it->is_string() || !ends_spv(it->get<std::string>())) {
+            p.err("shader", "expected the path of a compiled .spv in your mod, got " + it->dump());
+        } else {
+            def.shader = it->get<std::string>();
+        }
+        if ((it = value.find("shaderConstants")) != value.end()) {
+            if (!it->is_array()) {
+                p.err("shaderConstants", "expected an array of numbers, got " + it->dump());
+            } else if (it->size() > kSurfaceMaxConstants) {
+                p.err("shaderConstants", std::to_string(it->size()) + " numbers: a surface hook reads " + std::to_string(kSurfaceMaxConstants) + " at most");
+            } else {
+                bool warned_huge = false;
+                for (size_t i = 0; i < it->size(); ++i) {
+                    const ojson& elem = (*it)[i];
+                    const std::string pth = "shaderConstants[" + std::to_string(i) + "]";
+                    if (!elem.is_number()) {
+                        p.err(pth, "expected a number, got " + elem.dump());
+                        continue;
+                    }
+                    const double dx = elem.get<double>();
+                    const float x = static_cast<float>(dx);
+                    if (!std::isfinite(dx) || !std::isfinite(x)) {
+                        p.err(pth, "not a finite float32 number");
+                        continue;
+                    }
+                    if (std::abs(dx) > 1.0e30 && !warned_huge) {
+                        warned_huge = true;
+                        p.warn(pth, elem.dump() + " exceeds the tested -1e30..1e30 range; passing finite float32 value through");
+                    }
+                    def.shader_constants.push_back(x);
+                }
+            }
+        }
+    } else {
+        if ((it = value.find("shader")) != value.end())
+            p.err("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
+        if ((it = value.find("shaderConstants")) != value.end()) p.err("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+    }
     if ((it = value.find("replaces")) != value.end()) {
         Guid g;
         if (it->is_string() && parse_guid(it->get<std::string>(), &g)) def.replaces = g;
@@ -980,7 +1171,7 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
         d->errors.push_back(where + ": expected an object, got " + value.dump());
         return false;
     }
-    p.unknown(value, "", {"particles", "light", "sound", "cullDistance", "was", "gameSpriteModule", "comment"});
+    p.unknown(value, "", {"particles", "light", "decals", "sound", "cullDistance", "was", "gameSpriteModule", "comment"});
     VfxDef def;
     def.name = name;
     def.id_name = name;
@@ -1001,6 +1192,14 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
     if ((it = value.find("light")) != value.end() && !it->is_null()) {
         def.light.emplace();
         parse_light(p, *it, "light", &*def.light);
+    }
+    if ((it = value.find("decals")) != value.end() && !it->is_null()) {
+        if (!it->is_array()) {
+            p.err("decals", "expected a list, got " + it->dump());
+        } else {
+            def.decals.resize(it->size());
+            for (size_t i = 0; i < it->size(); ++i) parse_decal(p, (*it)[i], "decals[" + std::to_string(i) + "]", &def.decals[i]);
+        }
     }
     if ((it = value.find("sound")) != value.end() && !it->is_null()) {
         if (it->is_string() && !it->get<std::string>().empty()) {
@@ -1030,9 +1229,9 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
         for (size_t i = 0; i < def.particles.size(); ++i)
             if (def.particles[i].is_model())
                 p.err("particles[" + std::to_string(i) + "].model", "gameSpriteModule draws quads with a game sprite module: a model particle can't use it");
-    if (def.particles.empty() && !def.light) p.err("particles", "nothing to draw: give it particles or a light");
-    const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0);
-    const std::string counted = std::to_string(entries) + " particle entries (two for each block, one for a light)";
+    if (def.particles.empty() && !def.light && def.decals.empty()) p.err("particles", "nothing to draw: give it particles, a light or decals");
+    const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0) + def.decals.size();
+    const std::string counted = std::to_string(entries) + " particle entries (two for each block, one for a light, one for a decal)";
     if (entries > kEntrySlots)
         p.err("particles", counted + ": the game has room for " + std::to_string(kEntrySlots) + " in one effect and stops itself on more");
     else if (entries > kMaxEntries)

@@ -3,13 +3,12 @@
 Part of the mod API guides ([api.md](api.md) is the index). Here: what a registry is, the registries and what each one holds,
 the three ways to edit one (a data pack's `registry` section, `Mod.OnRegistry`, `Registries.Change`), when an edit takes effect,
 re-authoring a pass when settings change (`Registries.Reauthor`), the per-call edit cap, the read-only views over everything else,
-and what a joined player sees. **Experimental (`KILNX031`)**: the shape may change in any release until a registry is marked
-stable; at API 1.0.0 the stable ones are frozen (additive only). [api-index/INDEX.md](api-index/INDEX.md) leaves experimental API
-out: registries, the Gate, UiKit and the widget set. For registries, read `docs/kiln/modding/registries/README.md` and the linked
+and what a joined player sees. Every registry is stable and frozen since mod API 1.0.0 (additive only). The signatures are in
+[api-index/INDEX.md](api-index/INDEX.md). For what a field means, read `docs/kiln/modding/registries/README.md` and the linked
 per-registry pages (every field, its type, range, when it applies and what a joined client sees), or `RegistrySchema` in code.
 The Gate and UI guides are in [docs-map.md](docs-map.md).
 
-- Assembly: `Registry` in `KilnServices`, plus `<NoWarn>$(NoWarn);KILNX031</NoWarn>`. `Mod.OnRegistry`, `RegistryContext` and
+- Assembly: `Registry` in `KilnServices` (before 1.0.0 also `<NoWarn>$(NoWarn);KILNX031</NoWarn>`). `Mod.OnRegistry`, `RegistryContext` and
   `[RegistryEntryPoints]` are Kiln.Api (always there).
 - Pages: `docs/kiln/modding/registries/README.md`, `views.md`, `docs/kiln/services/registry.md`, wiki
   https://frostdev.io/kiln/wiki/registries, `new-registries`, `loot-rules`. Samples: `RegistryEdits` (C# and a data pack),
@@ -37,7 +36,7 @@ the game's entries, `<your mod id>:<name>` for yours (`game` and `kiln` are rese
 | `loot` | random loot per item | stack sizes, rarities | hide from candidates |
 | `drops` | the game's drop tables | each entry's item, count, chance, weight | no |
 | `balance` | one, `game:balance` | experience, levels, flame altars, durability, sockets, perk costs, the 19 `gearRules` keys | no |
-| `creatures` (dev.32) | every creature (`game:<name>`) | level, faction, scale, xp, health and damage scaling, 14 resistances, speeds, loot slots, enemy sight, a wild animal's `tamingSteps`; `kind`, `arsenal`, `tameable`, `favoriteBait` read only | no |
+| `creatures` (dev.32) | every creature (`game:<name>`) | level, faction, scale, xp, health and damage scaling, 14 resistances, speeds, loot slots, enemy sight, a wild animal's `tamingSteps`, `visibilityRange` (since 1.0, metres, server-only replication distance, 0 = game rule, warns > 400 m); `kind`, `arsenal`, `tameable`, `favoriteBait` read only | no |
 | `arsenals` (dev.32) | enemies' arsenals (`game:<first creature>`) | each attack's `chance`, `threat`, `minRange`, `maxRange`, `maxHeight` | no (values only) |
 | `perks` (dev.32) | every perk | `value`, `armor.*`, `damage.*` (cut, pierce, blunt, fire, ice, shroud, lightning, poison; healing and the four whole-number kinds stay refused) | no |
 | `skills` (dev.32) | skill tree nodes (`game:skill_<node id>`) | `cost`, `amount`, `amountPerLevel`, `links`; `maxLevel`, `kind`, `class`, `unlocks` read only | no (mods add nodes through `skills/*.json`) |
@@ -55,11 +54,12 @@ the game's entries, `<your mod id>:<name>` for yours (`game` and `kiln` are rese
 | `lootRules` (dev.32) | one, `game:loot` | `rarityWeights.common` to `.legendary`: the world-wide rarity weights | no |
 | `randomLoot` (dev.32) | every random loot table (`game:labels_<8 hex>`, `game:world_<8 hex>_<8 hex>`) | `level`, `levelOffset`, `levelOffsetRange`, `rarity.<rarity>.mode` and `.weight` | no |
 | `difficultyPresets`, `difficultyUi`, `fog`, `mapZoom`, `intro`, `mapMarkerLooks` (dev.32.2) | the four world-setting presets; the settings menu's slider steps; the fog's look; the map's zoom levels; the start-up timing; how the map treats each marker kind. The last five are client-authored: each player's own game (restart) | fields, lists | no |
-| `assets` (dev.32, KILNX032) | the Gate's asset registry: references to the game's and mods' models, textures, sounds, ... with their layers | `override` through Kiln.Gate | no |
+| `lore` (dev.33.30; stable in 1.0.0) | every journal lore page and world lore reading (`game:lore_<8 hex>`, `game:lore_<name>`) | `name` and `description` texts (`gameTexts: true`, GameStart and live `Registries.Change`) | no |
+| `assets` (dev.32) | the Gate's asset registry: references to the game's and mods' models, textures, sounds, ... with their layers | `override` through Kiln.Gate | no |
 | `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (`kiln:rarityRolls`, `kiln:lootTables`, ...) | as its declaration says | no |
 
 The client-owned kinds (`localCamera`, `localScreen`, `localAudio`, ...) and the instance registries (`creatureState`, `itemState`,
-...) belong to the Gate (KILNX032), not to this stage: you read them with `Gate.Read` and ask with `Gate.Act`. The table in
+...) belong to the Gate, not to this stage: you read them with `Gate.Read` and ask with `Gate.Act`. The table in
 `docs/kiln/modding/registries/README.md` ("Every registry") is the whole list with a page for each; it is the one to trust when a
 registry here is missing.
 
@@ -162,7 +162,7 @@ Entry points (`[RegistryEntryPoints]` is constant metadata Kiln reads without ru
   see added entries. `Texts.Of(tag, language)` reads what a client shows for a loca tag, on either side (Kiln's own texts first,
   then the tag a Kiln tag stands in for, then the game's). Docs:
   `docs/kiln/modding/registries/README.md#names-and-descriptions-of-added-entries`.
-- **Lore notes** (0.2.0-dev.33.30, experimental `KILNX031`): `stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"), new
+- **Lore notes** (0.2.0-dev.33.30; stable in 1.0.0): `stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"), new
   RegistryTexts { Name = "..", Description = ".." })` rewrites one note's title and text, at GameStart or inside
   `Registries.Change` (live, undone by `Revert`); data packs: an alter or final edit with `"registry":"lore"`, an exact
   `select`, `"gameTexts": true` and `name` / `description`. `LoreNotes.All / Find / Get` (Kiln.Registry) list every note's id,

@@ -27,6 +27,9 @@ internal static unsafe class FakeMapV5
     internal static readonly List<(ulong Owner, MapLayersNative.Bounds Bounds)> Limits = new();
     internal static readonly Dictionary<ulong, MapLayersNative.Bounds> LiveLimits = new();
     internal static readonly List<ulong> Removed = new();
+    internal static readonly Dictionary<ulong, ulong> LimitOwners = new();  // since 1.0: pan_limit_info's owner per limit
+    internal static uint LimitFlags;                                         // and its flags (KILN_MAP_PAN_LIMIT_*)
+    internal static uint ServiceFlags;                                       // since 1.0: canvas_info(0).flags
     internal static int CreateRc, UpdateRc, LimitRc, RemoveRc, InfoRc;
     internal static bool ShortInfo;
     internal static Action? Destroying, Removing;
@@ -40,6 +43,9 @@ internal static unsafe class FakeMapV5
     {
         Created.Clear(); Updates.Clear(); Destroyed.Clear(); Canvases.Clear(); InfoOf.Clear(); Limits.Clear(); LiveLimits.Clear();
         Removed.Clear();
+        LimitOwners.Clear();
+        LimitFlags = 0;
+        ServiceFlags = 0;
         ShortInfo = false;
         Destroying = Removing = null;
         CreateRc = UpdateRc = LimitRc = RemoveRc = InfoRc = MapNative.Ok;
@@ -48,8 +54,9 @@ internal static unsafe class FakeMapV5
         ServiceReason = PanReason = "";
         PanBounds = default;
         Next = 0;
-        Table = (MapNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MapNative.Table));
-        Table->Header.Size = (uint)sizeof(MapNative.Table);
+        // the v5 table with 1.0's pan_limit_info after it (MapPanRead.Table); a test sets a smaller Header.Size for an older one
+        Table = (MapNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MapPanRead.Table));
+        Table->Header.Size = (uint)sizeof(MapPanRead.Table);
         Table->Header.Version = 4;
         Table->CanvasCreate = &Create;
         Table->CanvasUpdate = &Update;
@@ -58,6 +65,7 @@ internal static unsafe class FakeMapV5
         Table->PanLimit = &Limit;
         Table->PanLimitRemove = &Remove;
         Table->PanInfo = &Pan;
+        ((MapPanRead.Table*)Table)->PanLimitInfo = &LimitInfo;
         MapCanvasNative.TableOverride = Table;
     }
 
@@ -116,6 +124,7 @@ internal static unsafe class FakeMapV5
         {
             if (ShortInfo) i->Size--;
             i->State = ServiceState;
+            i->Flags = ServiceFlags;
             i->Canvases = (uint)Canvases.Count;
             Text(i->Reason, ServiceReason);
             return MapNative.Ok;
@@ -135,11 +144,12 @@ internal static unsafe class FakeMapV5
         return MapNative.Ok;
     }
 
-    internal static void SetInfo(ulong h, uint state, string reason = "", float canvasW = 0, float canvasH = 0)
+    internal static void SetInfo(ulong h, uint state, string reason = "", float canvasW = 0, float canvasH = 0, uint why = 0)
     {
         MapCanvasNative.Info i = default;
         i.Size = 400;
         i.State = state;
+        i.Why = why;
         i.CanvasWidth = canvasW;
         i.CanvasHeight = canvasH;
         Text(i.Reason, reason);
@@ -153,6 +163,20 @@ internal static unsafe class FakeMapV5
         Limits.Add((owner, *b));
         *outHandle = Next = unchecked(Next + 1);
         LiveLimits[Next] = *b;
+        LimitOwners[Next] = owner;
+        return MapNative.Ok;
+    }
+
+    // since 1.0: what kiln.map holds for one limit (ui_map_pan.cpp map_pan_limit_info); a test ends a limit on the native
+    // side alone (another world, the owner's retirement) by taking it out of LiveLimits
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int LimitInfo(ulong h, MapPanRead.Info* i)
+    {
+        if (h == 0 || i == null || i->Size < 48) return MapNative.InvalidArgument;
+        if (!LiveLimits.TryGetValue(h, out var b)) return MapNative.NotFound;
+        i->Flags = LimitFlags;
+        i->Owner = LimitOwners[h];
+        i->Bounds = b;
         return MapNative.Ok;
     }
 
@@ -277,7 +301,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(24, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.World)));
         Assert.Equal(56, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.ClipX)));
         Assert.Equal(68, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.ClipHeight)));
-        Assert.Equal(72, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Reserved0)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Rotation)));  // since 1.0
+        Assert.Equal(76, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Reserved)));
         Assert.Equal(400, sizeof(MapCanvasNative.Info));
         Assert.Equal(16, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Frame)));
         Assert.Equal(40, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Visible)));
@@ -304,7 +329,7 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(0u, m.Desc.Flags);
         Assert.Equal((1000d, 2000d, 3000d, 3000d), (m.Desc.World.MinX, m.Desc.World.MinZ, m.Desc.World.MaxX, m.Desc.World.MaxZ));
         Assert.Equal((1600f, 40f, 280f, 280f), (m.Desc.ClipX, m.Desc.ClipY, m.Desc.ClipWidth, m.Desc.ClipHeight));
-        Assert.Equal((0u, 0u), (m.Desc.Reserved0, m.Desc.Reserved1));
+        Assert.Equal((0f, 0u), (m.Desc.Rotation, m.Desc.Reserved));
         Assert.Equal("Minimap", c.DisplayName);
         Assert.Equal("Minimap", c.ToString());
         Assert.False(c.IsDisposed);
@@ -377,6 +402,92 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Contains("no longer has the canvas", c.Reason);
     }
 
+    // since 1.0: each of kiln.map's answers is a value of its own (kiln_map.h KILN_MAP_CANVAS_WHY_*, by number here)
+    [Theory]
+    [InlineData(1u, MapCanvasNative.StateOff, MapCanvasStatus.Unavailable)]
+    [InlineData(2u, MapCanvasNative.StateWaiting, MapCanvasStatus.NoFrame)]
+    [InlineData(3u, MapCanvasNative.StateWaiting, MapCanvasStatus.NotPlaying)]
+    [InlineData(4u, MapCanvasNative.StateWaiting, MapCanvasStatus.ScreenCovered)]
+    [InlineData(5u, MapCanvasNative.StateSkipped, MapCanvasStatus.Hidden)]
+    [InlineData(6u, MapCanvasNative.StateWaiting, MapCanvasStatus.MapNotReady)]
+    [InlineData(7u, MapCanvasNative.StateOff, MapCanvasStatus.Faulted)]
+    [InlineData(8u, MapCanvasNative.StateSkipped, MapCanvasStatus.OffScreen)]
+    [InlineData(9u, MapCanvasNative.StateWaiting, MapCanvasStatus.NotDrawPass)]
+    [InlineData(10u, MapCanvasNative.StateWaiting, MapCanvasStatus.DrawLimit)]
+    [InlineData(11u, MapCanvasNative.StateSkipped, MapCanvasStatus.RotationUnavailable)]
+    [InlineData(12u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // a newer kiln-core's
+    [InlineData(64u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // never read as Kiln.Map's own NotMade
+    [InlineData(0u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]    // no reason named
+    [InlineData(uint.MaxValue, MapCanvasNative.StateOff, MapCanvasStatus.Unknown)]
+    public void StatusNamesKilnMapsAnswer(uint why, uint state, MapCanvasStatus expected)
+    {
+        var c = Draw();
+        FakeMapV5.SetInfo(1, state, "in words", why: why);
+        Assert.Equal(expected, c.Status);
+        Assert.False(c.Ready);
+        Assert.Equal("in words", c.Reason);
+    }
+
+    // kiln-core's numbers have room to grow: Kiln.Map's own values start at 64 (kiln_map.h leaves those free)
+    [Fact]
+    public void KilnMapsOwnStatusValuesStayOutOfTheCoresNumbers()
+    {
+        Assert.Equal([MapCanvasStatus.NotMade, MapCanvasStatus.Disposed, MapCanvasStatus.ModUnloaded, MapCanvasStatus.Unknown],
+            Enum.GetValues<MapCanvasStatus>().Where(s => (uint)s > MapCanvasNative.WhyNoRotation));
+        Assert.Equal(64, (int)MapCanvasStatus.NotMade);
+        Assert.Equal(0, (int)MapCanvasStatus.Drawn);
+    }
+
+    [Fact]
+    public void StatusReadyAndReasonAgree()
+    {
+        var c = Draw();
+        Assert.Equal(MapCanvasStatus.NotPlaying, c.Status);  // the fake's answer for a new canvas
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn);
+        Assert.Equal((MapCanvasStatus.Drawn, true, ""), (c.Status, c.Ready, c.Reason));
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateDrawn, why: 10);  // inconsistent: never drawn and limited at once
+        Assert.Equal((MapCanvasStatus.Unknown, false), (c.Status, c.Ready));
+        FakeMapV5.SetInfo(1, 9, "a state this side does not know");
+        Assert.Equal((MapCanvasStatus.Unknown, false), (c.Status, c.Ready));
+        Assert.NotEmpty(c.Reason);
+        FakeMapV5.InfoRc = MapNative.Internal;
+        Assert.Equal((MapCanvasStatus.Unavailable, false), (c.Status, c.Ready));
+        Assert.Contains("canvas_info answered", c.Reason);
+        FakeMapV5.InfoRc = MapNative.Ok;
+        FakeMapV5.Canvases.Remove(1);  // its native owner retired first
+        Assert.Equal((MapCanvasStatus.ModUnloaded, false), (c.Status, c.Ready));
+    }
+
+    [Fact]
+    public void StatusOfACanvasKilnMapDoesNotHold()
+    {
+        // never made: a server, and a create kiln.map would not do
+        MapRuntime.IsClientOverride = () => false;
+        var server = Draw("Server");
+        Assert.Equal(MapCanvasStatus.NotMade, server.Status);
+        Assert.NotEmpty(server.Reason);
+        server.Dispose();
+        Assert.Equal(MapCanvasStatus.Disposed, server.Status);
+        MapRuntime.IsClientOverride = () => true;
+        FakeMapV5.CreateRc = MapNative.Unavailable;
+        Assert.Equal(MapCanvasStatus.NotMade, Draw("Refused").Status);
+        FakeMapV5.CreateRc = MapNative.Revoked;
+        var revoked = Draw("Revoked");
+        Assert.Equal((MapCanvasStatus.ModUnloaded, true), (revoked.Status, revoked.IsDisposed));
+        FakeMapV5.CreateRc = MapNative.Ok;
+
+        // disposed by the mod, then the mod unloads
+        var disposed = Draw("Disposed");
+        disposed.Dispose();
+        Assert.Equal(MapCanvasStatus.Disposed, disposed.Status);
+        var kept = Draw("Kept");
+        _mod.Retire();
+        Assert.Equal((MapCanvasStatus.ModUnloaded, false), (kept.Status, kept.Ready));
+        Assert.Contains("disposed", kept.Reason);
+        var late = Draw("Late");
+        Assert.Equal((MapCanvasStatus.ModUnloaded, true), (late.Status, late.IsDisposed));
+    }
+
     [Fact]
     public void UpdateCopiesTheNewViewAndDisposeEndsIt()
     {
@@ -435,9 +546,9 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         }
     }
 
-    // 0.2.0-dev.33.4: a mod method that is only a call of the API is a tail call in an optimized build, and the runtime drops its
-    // frame. The caller's frame cannot name the mod then; the mod whose entry the worker descends from does (ModAttribution).
-    // The worker methods here carry no attribute: in a Release build they lose their frames for real.
+    // 0.2.0-dev.33.4: a mod method that is only a call of the API is what an optimized build turns into a jump, with no frame of its
+    // own. Since 1.0 the API keeps that frame (System.Security.DynamicSecurityMethod), so the mod's code names it; under it is still
+    // the mod whose entry the worker descends from (ModAttribution). The worker methods here carry no attribute.
     [Fact]
     public void AWorkerStartedInAModsEntryOwnsItsRegistrationsWhateverTheJitDidToItsFrame()
     {
@@ -478,7 +589,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         // Nothing names the mod: no context, no mod frame, no flow. Kiln makes the canvas, ties it to no mod and logs it once.
         var log = new List<string>();
         var previous = Backend.Current;
-        Backend.Current = new LogCapture(previous, log);
+        // the call is a worker's: no thread is the tick thread here (a waited-for pool task can run on this one)
+        Backend.Current = new LogCapture(previous, log) { TickThread = -1 };
         ModAttribution.ForgetLogged();
         try
         {
@@ -505,7 +617,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     private sealed class LogCapture(IKilnBackend inner, List<string> lines) : IKilnBackend
     {
         public string Version => inner.Version;
-        public bool IsTickThread => inner.IsTickThread;
+        public int TickThread { get; init; }  // 0: whatever the inner backend says
+        public bool IsTickThread => TickThread == 0 ? inner.IsTickThread : Environment.CurrentManagedThreadId == TickThread;
         public bool HasFeature(string name) => inner.HasFeature(name);
         public void Log(ulong owner, LogLevel level, string text) { lock (lines) lines.Add(text); inner.Log(owner, level, text); }
         public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
@@ -744,14 +857,55 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(6500, Math.Round(tall.VisibleWorld.MaxZ, 6));
         Assert.Equal(0, new MapCanvasView(new MapWorldBounds(0, 0, 0, 0), Corner, "Bad").UnitsPerMetre);
     }
+
+    [Fact]
+    public void ARotatedViewTurnsItsProjectionAboutTheRectanglesCentre()
+    {
+        var north = new MapCanvasView(Around, Corner, "Minimap");
+        var east = north with { Rotation = 90 };
+        AssertNear(new Vector2(1740, 180), east.ToUi(2000, 2500));  // the centre stays
+        // 500 m east of the centre is 70 units: to the right north up, at the top with east at the top
+        AssertNear(new Vector2(1810, 180), north.ToUi(2500, 2500));
+        AssertNear(new Vector2(1740, 110), east.ToUi(2500, 2500));
+        AssertNear(new Vector2(1670, 180), east.ToUi(2000, 3000));  // 500 m north: to the left
+        Assert.Equal(north.UnitsPerMetre, east.UnitsPerMetre);
+        AssertNear(east.ToUi(2500, 2500), (north with { Rotation = 450 }).ToUi(2500, 2500));
+        AssertNear(east.ToUi(2500, 2500), (north with { Rotation = -270 }).ToUi(2500, 2500));
+        // a tall rectangle shows 2000 x 8000 m: a quarter turn swaps the two, about the same centre
+        var tall = new MapCanvasView(Around, new UiRect(0, 0, 100, 400), "Tall") { Rotation = 90 };
+        var vis = tall.VisibleWorld;
+        Assert.Equal((-2000d, 1500d, 6000d, 3500d), (Math.Round(vis.MinX, 6), Math.Round(vis.MinZ, 6), Math.Round(vis.MaxX, 6),
+            Math.Round(vis.MaxZ, 6)));
+    }
+
+    [Fact]
+    public void ACanvasSendsItsRotationAndSaysWhenTheGameCannotTurnIt()
+    {
+        var north = new MapCanvasView(Around, Corner, "Minimap");
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(north with { Rotation = double.NaN }));
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(north with { Rotation = double.PositiveInfinity }));
+        using var c = Draw(view: north with { Rotation = -90 });
+        Assert.Equal(270f, FakeMapV5.Created[^1].Desc.Rotation);
+        c.Update(north with { Rotation = 45 });
+        Assert.Equal(45f, FakeMapV5.Updates[^1].Desc.Rotation);
+        c.Update(north);
+        Assert.Equal(0f, FakeMapV5.Updates[^1].Desc.Rotation);
+
+        Assert.False(Map.CanvasRotationAvailable);  // an older kiln-core leaves the bit clear
+        FakeMapV5.ServiceFlags = MapCanvasNative.CanRotate;
+        Assert.True(Map.CanvasRotationAvailable);
+
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateSkipped, "this game build cannot turn a map canvas: set its rotation to 0",
+            why: MapCanvasNative.WhyNoRotation);
+        Assert.Equal(MapCanvasStatus.RotationUnavailable, c.Status);
+        Assert.Contains("rotation", c.Reason);
+    }
 }
 
 public static class CanvasWorker
 {
-    // The stack path's test asserts this frame: with no context at all Map.DrawCanvas names its calling mod by the assembly of the
-    // frame that called it, and in a Release build the JIT makes this method's last call a tail call, which removes the frame (the
-    // caller is then the reflection invoker, in no mod). Not optimized and not inlined, the frame stays, as the TestKit fixtures do.
-    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
+    // The stack path's test needs this frame: with no context at all Map.DrawCanvas names its calling mod by the assembly of the
+    // frame that called it. Plain code, as a mod writes it: Map.DrawCanvas keeps the frame, in a Release build too.
     public static MapCanvas Register()
     {
         var bounds = new MapWorldBounds(0, 0, 1000, 1000);
@@ -759,7 +913,7 @@ public static class CanvasWorker
         return Map.DrawCanvas(new MapCanvasView(bounds, new UiRect(0, 0, 200, 200), "Region"));
     }
 
-    // The two as a mod writes them: a method that is only the call. A tail call in a Release build, so no frame of its own.
+    // The two as a method that is only the call: what an optimized build turns into a jump when the callee does not keep its caller.
     public static MapCanvas DrawTail() =>
         Map.DrawCanvas(new MapCanvasView(new MapWorldBounds(0, 0, 1000, 1000), new UiRect(0, 0, 200, 200), "Region"));
 

@@ -36,9 +36,12 @@ def _norm_guid(g):
 def _material_entry(k, t, guid, base_materials, own=None, shared=None):
     """A model's RenderModelMaterial: a MaterialBlock of this mod by name (own: {"blocks", "mod"}), or a game material by GUID."""
     if not MB.GUID.match(str(guid)):
-        got = MB.entry(guid, own["blocks"], own["mod"]) if own else None
+        try:
+            got = MB.entry(guid, own["blocks"], own["mod"]) if own else None
+        except MB.MaterialError as e:
+            raise StepError(str(e)) from e
         if got is None:
-            raise StepError(f"material {guid!r} is neither a GUID nor a block in this mod's blocks/*.json \"materials\"")
+            raise StepError(f"material {guid!r} is neither a GUID nor a block kiln.vfx takes from the \"materials\" section of this mod's blocks/*.json or blocks/generated/*.json")
         return got
     guid = _norm_guid(guid)
     for m in base_materials:
@@ -364,9 +367,10 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
     return {"data": data, "smap": smap, "model_index": index, "report": report, "palette": ordinary + plan.simulated, "swinging": swinging, "warnings": warns}
 
 
-def _bound(k, t, gltf_files, target, attach, shared):
-    """A model step's glTF files, bound to its skeleton. -> (docs, the joint "attach" names, warnings)"""
-    docs = [gltf.read(f) for f in gltf_files]
+def _bound(k, t, gltf_files, target, attach, shared, sources=None):
+    """A model step's glTF files, bound to its skeleton. sources: a set that takes the files beside them that were read. -> (docs, the joint
+    "attach" names, warnings)"""
+    docs = [gltf.read(f, sources=sources) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
@@ -403,14 +407,14 @@ def _asked(side, attach, physics):
     return json.dumps(side, indent=1).encode() + b"\n"
 
 
-def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None, shared=None):
+def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None, shared=None, sources=None):
     """<stem>.model.json as a dedicated server writes it, which makes no model: what Kiln.Blocks reads of it to define a body (its id, skeleton,
     exact box, and the cloth and chains it was asked for), worked out from the same files in the same way as a client's cook does (model). The
-    creature's template carries the box, so without it the server could not define a creature its players have."""
+    creature's template carries the box, so without it the server could not define a creature its players have. sources: as model's."""
     shared = shared or Shared()
 
     def box():
-        docs, _, _ = _bound(k, t, gltf_files, target, attach, shared)
+        docs, _, _ = _bound(k, t, gltf_files, target, attach, shared, sources=sources)
         return _exact_box([[RM.prepare(p) for p in doc["primitives"]] for doc in docs])
     exact_box = shared.once(("box", tuple(gltf_files), _target_id(target), repr(attach)), box)
     return _asked({"format": 1, "tool": "modelcook", "guid": guid, "name": name, "skeleton": target.guid, "boundingBox": exact_box, "skipped": "server"},
@@ -419,7 +423,7 @@ def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None,
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None, bounds=None, shared=None, mesh=None):
+          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
@@ -428,7 +432,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     mod's id (a chain's GUID follows from it); animated: {joint name: [clip, ...]} of the clips cooked for this skeleton: a swinging
     joint in one is warned about. bounds: {"min", "max"} in the file's axes that the model's stored box, spheres and radius are widened to (rendermodel.build);
     the side file keeps the exact box, which creature blocks size and aim by. shared: the cook's reuse.Shared; mesh: this step's mesh_id(), so the
-    looks of one mesh read, bind, build and check it once. Without them every call starts from the files.
+    looks of one mesh read, bind, build and check it once. Without them every call starts from the files. sources: a set that takes the files beside the
+    glTF its numbers were read from (a .bin), also those of a mesh an earlier look read.
     Returns (files {relative name: bytes}, entries, report)."""
     shared = shared or Shared()
     if physics is not None and physics.cloth and len(gltf_files) > 1:
@@ -447,7 +452,6 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         raise StepError(f"mode override: {out_guid} is not a game RenderModel")
     if mode == "new" and k.by_guid(out_guid):
         raise StepError(f"mode new: {out_guid} already names a game resource")
-    made = shared.mesh(mesh) if mesh is not None else None
     mmap = dict(material_map or {})
     slots, materials = {}, []
 
@@ -464,8 +468,17 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         slots[key] = len(materials)
         materials.append(_material_entry(k, t, g, base_desc["materials"], own_materials, shared))
 
+    made = shared.mesh(mesh) if mesh is not None else None
+    if made is not None:  # the parts are read: this step's materials, in the slots they have
+        for key in made.slot_keys:
+            slot_of(key)
+        made = shared.mesh(mesh, RM.half_slots(materials))
+        if made is None:  # another look's materials draw them, in other vertex formats: a mesh of its own
+            slots.clear()
+            materials.clear()
     if made is None:
-        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared)
+        read = set()
+        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared, sources=read)
         lods = []
         for doc in docs:
             lod = []
@@ -474,10 +487,10 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 p["material_slot"] = slot_for(prim)
                 lod.append(p)
             lods.append(lod)
-    else:  # the mesh is made: this step's materials, in the slots its parts have
-        docs, lods, joint, target, warnings = made.docs, made.lods, made.joint, made.target, list(made.warnings)
-        for key in made.slot_keys:
-            slot_of(key)
+    else:
+        docs, lods, joint, target, warnings, read = made.docs, made.lods, made.joint, made.target, list(made.warnings), made.read
+    if sources is not None:
+        sources |= read
     warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
     if physics is not None:
         warnings += [w for w in PH.warnings(_own_physics(physics)) if w not in warnings]
@@ -492,6 +505,9 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     else:
         morphs = made.morphs
     if target is not None:
+        see_through = next((m["material"] for m in materials if m["renderEffectId"] in RM.HALF_EFFECTS), None)
+        if see_through:  # its vertices are positions alone (format P): no room for joints and weights
+            raise StepError(f"material {see_through} is transparent: a transparent material draws on rigid models only, and this step names a \"skeleton\"")
         warnings += [w for w in dict.fromkeys(f"material {m['material']} has effect {m['renderEffectId']}: cooked, but not known to work, every skinned model of the game uses Pbr"
                                               for m in materials if m["renderEffectId"] != "Pbr") if w not in warnings]
     if made is None:
@@ -514,7 +530,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
         desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds)
         made = Mesh(docs=docs, lods=lods, joint=joint, target=target, warnings=list(warnings), slot_keys=list(slots), morphs=morphs, cloth=cloth,
-                    chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds)
+                    chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds, read=read, half=RM.half_slots(materials))
         if mesh is not None:
             shared.keep(mesh, made)
     else:
@@ -536,6 +552,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     report.update({"op": "model", "guid": out_guid, "mode": mode, "base": base_key.guid if base_key else None, "bin": fb, "blob": fo,
                    "bin_size": len(data), "blob_size": len(blob), "content_hash": desc["renderData"]["hash"],
                    "materials": materials, "warnings": warnings})
+    if any(m["renderEffectId"] == "Grid" and m["material"] in own_guids for m in materials):
+        report["usesGridBlock"] = True
     if cloth:
         report["cloth"] = {"meshes": [{"particles": m["data"]["fabric"]["numParticles"], "renderVertices": len(m["data"]["renderPositions"]),
                                        "phases": len(m["data"]["fabric"]["sets"]), "pinned": len(m["data"]["skinnedVertexIndices"])} for m in cloth["data"]["meshes"]],
@@ -587,15 +605,14 @@ def visual(k, t, base, model_guid, guid, name=None, stem=None, subdir="cooked"):
     return {fb: data}, entries, report
 
 
-def gltf_blocks(gltf_file, mod_dir, stem, out):
+def gltf_blocks(gltf_file, mod_dir, stem, out, *, sources=None, mapped=()):
     """The glTF's own materials as MaterialBlocks: the file of blocks and any PNGs embedded in it, for kiln.vfx to build at boot.
     -> ({glTF material: block name}, {block name: block}, files {path relative to the mod: bytes}, warnings)."""
     try:
-        names, blocks, images, warnings = MB.from_gltf(gltf_file, mod_dir, stem, out)
+        names, blocks, images, warnings = MB.from_gltf(gltf_file, mod_dir, stem, out, sources=sources, mapped=mapped)
     except MB.MaterialError as e:
         raise StepError(str(e)) from e
-    if not blocks:
-        raise StepError(f"{gltf_file}: it has no materials to make blocks from")
+    # Write even an empty set when the last default was mapped away. Boot would still see the previous file.
     files = dict(images)
     files[f"blocks/{stem}.materials.json"] = MB.blocks_file(blocks, Path(gltf_file).name).encode()
     return names, blocks, files, warnings

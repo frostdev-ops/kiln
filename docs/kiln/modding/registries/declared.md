@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Declared registries: a registry of your own (0.2.0-dev.32, experimental, KILNX031)
+# Declared registries: a registry of your own (since 0.2.0-dev.32)
 
 A mod can declare a registry of its own, and Kiln declares its own data the same way. A declared registry has the tools of
 the game's registries: Kiln ids, fields with types, ranges and ops, layers in load order, `exclusive` and `yield`, Conflicts
@@ -59,7 +59,7 @@ registry goes through `Registries.ChangeDeclared` (it stays your layer until `Re
 ### Naming an integer edit
 
 Use `Registries.SetDeclaredNumber` when another mod needs to check that **your particular edit** took effect.
-This is a Registry operation under `KILNX031`. The contributor can be an ordinary C# mod.
+This is a Registry operation. The contributor can be an ordinary C# mod.
 The [Rates example](../../../../mods/samples/Community/Rates/RatesMod.cs) submits the following price during
 an independent server tick, after the schema has been declared.
 
@@ -91,7 +91,7 @@ and `select` take a declared registry's name too.
 | `kiln:rarityRolls` | the rarity roll blocks' rules (`<mod>:<rule>`): which creations roll and the five weights | `sources`, `weights.*` |
 | `kiln:lootTables` | the loot table blocks (`<mod>:<table>`): rolls, pick, each stack's counts, chance and weight | `rolls`, `pick`, `entries[i].*` |
 | `kiln:stationMenus` | mods' own workshops' crafting-menu layouts (`<mod>:<key>`): a recipe's tab and set, a tab's icon | `placement[i].tab/set`, `tabs[i].icon` |
-| `kiln:playerRules` | the named rule sets (`server:<file>`, `<mod>:<preset>`). Kiln's Creative preset is `server:creative`: Kiln writes it as `rules/creative.json` at start, so a data pack edits it there; `kiln:creative` names no preset | every one-value rule |
+| `kiln:playerRules` | the named rule sets (`server:<file>`, `<mod>:<preset>`). Kiln's Creative preset is `server:creative`: Kiln writes it as `rules/creative.json` at start, so a data pack edits it there; `kiln:creative` names no preset | the one-value rules except `skillCost`; the struct rules (`glideBoost`, `glideSteer`, `water`) stay the preset's |
 | `kiln:modValues` | the mod values mods define (`<owner>:<id>`) | read-only: a definition is its mod's contract with saved values |
 | `kiln:gemSockets` | gem sockets on gear besides weapons (one entry, `kiln:sockets`): per kind (`rings`, `armour`, `shields`, `otherGear`) whether it may hold a gem and the chance a new item rolls an empty socket; the defaults allow nothing and roll nothing (since 0.2.0-dev.32, G11b) | `<kind>.allowed`, `<kind>.rollChance` |
 | `kiln:movementProfiles` | default scripted flight limits (`kiln:hover`, `kiln:momentum`) sampled once per new flight lease transition | `accelerationMultiplier`, plus `deceleration` and `turnRate` for momentum |
@@ -117,12 +117,19 @@ the row. Each pet still uses the calibration selected for its own definition.
 
 ## Limits
 
-512 fields and 65,536 entries per declared registry, 256 declared registries per process, 64 files per mod, 1 MiB per
-declaration, 16 MiB per entries document, 32 levels of nesting. Kiln holds at most 1,048,576 values of one declared
-registry (every entry's fields with their defaults, a list's elements one each): a declaration's or a binder's entries past
-that are refused, and entries other mods add past it are left out (kiln.log and registry.json's declared rows say how many).
-A mod holds at most 256 live changes at once (revert one first), and every mod's together at most 64 MiB of IR. A
-declaration whose ref names a registry nobody declares is left out of the stage, and kiln.log says so. A changed
+Hard caps (refused): 65,536 entries per declared registry, 64 files per mod folder, 1 MiB per declaration, 16 MiB per
+entries document, 32 levels of nesting, and 64 MiB of live IR across all mods. Kiln holds at most 1,048,576 values of
+one declared registry (every entry's fields with their defaults, a list's elements one each): a declaration's or a
+binder's entries past that are refused, and entries other mods add past it are left out (kiln.log and registry.json's
+declared rows say how many). Single list values, single list operations and `fixedLength` stay capped at 4,096 in the IR.
+
+Tested soft bounds (warned, not refused): doc/unit/since texts above 4,096 UTF-8 bytes, more than 512 fields per
+declared registry, `maxItems` above 4,096 (composed lists grow via appends up to `maxItems`), more than 256 declared
+registries per process (warns once per mod; `state/registry.json` lists at most 2,000 declared rows), and more than 256
+live changes held by one owner (warns once per owner, bounded by the 64 MiB total live IR cap). See
+[Known to work, and above it](../limits.md#known-to-work-and-above-it).
+
+A declaration whose ref names a registry nobody declares is left out of the stage, and kiln.log says so. A changed
 declaration takes effect at the next start. A binder's entries given
 after the stage recompose the registry with the stage's edits and the live changes; an edit refused at the stage because
 the binder's entry was not there yet applies once the entry comes, and registry.json then shows it applied (its field

@@ -18,7 +18,9 @@ pub const KILN_MARKER_ANCHOR_ENDED: i32 = 7;
 pub const KILN_MARKER_API: i32 = 0;
 pub const KILN_MARKER_APPEAR_BAR: i32 = 2;
 pub const KILN_MARKER_APPEAR_DISTANCE: i32 = 1;
+pub const KILN_MARKER_APPEAR_MAP_SCALE: i32 = 32;
 pub const KILN_MARKER_APPEAR_MINIMAP: i32 = 8;
+pub const KILN_MARKER_APPEAR_SCALE: i32 = 16;
 pub const KILN_MARKER_APPEAR_SHAPE: i32 = 4;
 pub const KILN_MARKER_BAD_POSITION: i32 = 11;
 pub const KILN_MARKER_BEHIND: i32 = 4;
@@ -26,6 +28,9 @@ pub const KILN_MARKER_CAPABILITY_OFF: i32 = 9;
 pub const KILN_MARKER_CATALOG_NOT_READY: i32 = 7;
 pub const KILN_MARKER_CLEARED: i32 = 3;
 pub const KILN_MARKER_COMPASS: i32 = 2;
+pub const KILN_MARKER_COMPASS_KEEP_PRIORITY: i32 = 4;
+pub const KILN_MARKER_COMPASS_MAX_COUNT: i32 = 1;
+pub const KILN_MARKER_COMPASS_MAX_DISTANCE: i32 = 2;
 pub const KILN_MARKER_FOLLOW_MISSING: i32 = 6;
 pub const KILN_MARKER_FULL: i32 = 2;
 pub const KILN_MARKER_ICON_ABOVE_FOG: i32 = 8;
@@ -53,6 +58,8 @@ pub const KILN_MARKER_PEER_LEFT: i32 = 3;
 pub const KILN_MARKER_PLAYER_DELETED: i32 = 6;
 pub const KILN_MARKER_READY: i32 = 0;
 pub const KILN_MARKER_RECEIVED: i32 = 3;
+pub const KILN_MARKER_RECORD_FOLLOWS: i32 = 1;
+pub const KILN_MARKER_RECORD_SUPPRESSED: i32 = 2;
 pub const KILN_MARKER_REMOVED: i32 = 2;
 pub const KILN_MARKER_REQUIRES_CLIENT: i32 = 3;
 pub const KILN_MARKER_SERVER_BROADCAST: i32 = 1;
@@ -92,6 +99,8 @@ pub struct KilnMarkerSpecEx {
     pub bar: f32,
     pub image: KilnHandle,
     pub shape: u32,
+    pub scale: f32,
+    pub map_scale: f32,
     pub reserved: u32,
 }
 
@@ -183,6 +192,51 @@ pub struct KilnMarkerCatalogChange {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMarkerRecord {
+    pub size: u32,
+    pub source: u32,
+    pub recipient: u32,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub publisher_generation: u64,
+    pub follow: u64,
+    pub follow_entity: u32,
+    pub surfaces: u32,
+    pub position: KilnVec3,
+    pub height: f32,
+    pub max_distance: f32,
+    pub icon_type: u32,
+    pub rgba: u32,
+    pub priority: i32,
+    pub map_label_mode: u32,
+    pub text_style: u32,
+    pub show_icon: u32,
+    pub appearance: u32,
+    pub bar: f32,
+    pub image: KilnHandle,
+    pub shape: u32,
+    pub scale: f32,
+    pub ns: [core::ffi::c_char; 65],
+    pub key: [core::ffi::c_char; 65],
+    pub text: [core::ffi::c_char; 129],
+    pub pad: [u8; 5],
+    pub map_scale: f32,
+    pub pad2: [u8; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMarkerCompassLimit {
+    pub size: u32,
+    pub flags: u32,
+    pub max_count: u32,
+    pub max_distance: f32,
+    pub keep_priority_at_least: i32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMarkersApi {
     pub header: KilnServiceHeader,
     pub bind_owner: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
@@ -204,6 +258,13 @@ pub struct KilnMarkersApi {
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub set_local_ex: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerSpecEx, *mut KilnMarkerResult) -> KilnResult>,
     pub send_ex: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnMarkerSpecEx, *mut KilnMarkerResult) -> KilnResult>,
+    pub get_local: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *mut KilnMarkerRecord) -> KilnResult>,
+    pub list_client: Option<unsafe extern "C" fn(*mut KilnMarkerRecord, u32, *mut u32) -> KilnResult>,
+    pub list_sent: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMarkerRecord, u32, *mut u32) -> KilnResult>,
+    pub set_compass_scale: Option<unsafe extern "C" fn(KilnOwner, f64) -> KilnResult>,
+    pub get_compass_scale: Option<unsafe extern "C" fn(*mut f64, *mut KilnOwner) -> KilnResult>,
+    pub set_compass_limit: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerCompassLimit) -> KilnResult>,
+    pub get_compass_limit: Option<unsafe extern "C" fn(*mut KilnMarkerCompassLimit, *mut KilnOwner, *mut u32) -> KilnResult>,
 }
 
 #[repr(C)]

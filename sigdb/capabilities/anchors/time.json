@@ -3,11 +3,23 @@
   "area": "time",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/time.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "docs/re/time.md#the-weather-at-a-place": [
+      "## The weather at a place"
+    ],
+    "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads": [
+      "internal static unsafe void DemandClientReads"
+    ],
     "managed/services/Kiln.Time/ClientTime.cs#ClientTime.Report": [
+      "internal static void"
+    ],
+    "managed/services/Kiln.Time/ClientWeather.cs#ClientWeather.Report": [
       "internal static void"
     ],
     "managed/services/Kiln.Time/TimeCapabilities.cs#TimeCaps.Report": [
       "private static void Report"
+    ],
+    "native/services/time/time.cpp": [
+      "void on_set_scale_after"
     ],
     "native/services/time/time.cpp#OptTime": [
       "struct OptTime {"
@@ -20,6 +32,9 @@
     ],
     "native/services/time/time.cpp#client_clock_of": [
       "const char* client_clock_of"
+    ],
+    "native/services/time/time.cpp#demand_reads": [
+      "// Kiln.Host's (client_reads_internal"
     ],
     "native/services/time/time.cpp#g_call_set_scale": [
       "bool g_call_set_scale",
@@ -45,7 +60,11 @@
       "auto sub_a = gf::time::weatherUpdateLayers",
       "if (feat(\"time.scale",
       "auto sub_a = gf::time::setTimeScale",
-      "auto sub_a = gf::settings"
+      "auto sub_a = gf::settings",
+      "if (api->side() == KILN_SIDE_CLIENT"
+    ],
+    "native/services/time/time.cpp#note_client_player": [
+      "void note_client_player"
     ],
     "native/services/time/time.cpp#on_client_post": [
       "void KILN_CALL on_client_post"
@@ -62,14 +81,11 @@
     "native/services/time/time.cpp#on_weather_layers_before": [
       "void on_weather_layers_before"
     ],
-    "native/services/time/time.cpp#on_weather_update_after": [
-      "void on_weather_update_after"
-    ],
     "native/services/time/time.cpp#on_weather_update_before": [
       "if (g_ws.load(std::memory_order_relaxed"
     ],
-    "native/services/time/time.cpp#reset_weather": [
-      "KilnResult KILN_CALL reset_weather",
+    "native/services/time/time.cpp#reset_weather_by": [
+      "KilnResult KILN_CALL reset_weather_by",
       "if (n > 64) return KILN_ERR_INTERNAL",
       "at<int64_t>(L, 0) = 0; //"
     ],
@@ -81,6 +97,9 @@
       "// One queued request",
       "if (op.r.flags & KILN_TIME_WEATHER_RELEASE",
       "at<int64_t>(L, 0) = INT64_MIN"
+    ],
+    "native/services/time/time.cpp#sample_client_weather": [
+      "void sample_client_weather"
     ],
     "native/services/time/time.cpp#set_scale_for": [
       "KilnResult set_scale_for"

@@ -207,6 +207,8 @@ fn versions_releases_ranges_and_one_release() {
     assert!(t.contains("0.2.0-dev.31.29") && t.contains("mod API 0.2.26"), "{t}");
     let t = ok("kiln_versions", json!({"apiVersion": "0.2.26"}));
     assert!(t.contains("Accepted mod APIs: 0.2.26, 0.2.28") && t.contains("first release that loads it: Kiln 0.2.0-dev.31.29") && t.contains("loads it"), "{t}");
+    // a bare 0.x apiVersion also says how far it carries onto Kiln 1.x (the loader's rule)
+    assert!(t.contains("a stable Kiln 1.x also loads it, as it loads 0.x mods up to mod API"), "{t}");
     let t = ok("kiln_versions", json!({"apiVersion": "0.3"}));
     assert!(t.contains("none of the released ones") && t.contains("refuses it"), "{t}");
     let t = ok("kiln_versions", json!({"kiln": ">=0.2.0-dev.31.30"}));
@@ -217,6 +219,124 @@ fn versions_releases_ranges_and_one_release() {
     assert!(t.contains("Kiln 0.2.0-dev.31.30: dev channel") && t.contains("Mod API 0.2.28; build mods with the MDK of dev.31.30"), "{t}");
     assert!(err("kiln_versions", json!({"version": "99.9"})).contains("No release"));
     assert!(err("kiln_versions", json!({"apiVersion": ">=>="})).contains("apiVersion"));
+}
+
+#[test]
+fn versions_distinguishes_an_empty_range_from_no_range() {
+    // Empty and "*" both mean any version in the manifest's range grammar.
+    for empty in ["", " \t "] {
+        let api = ok("kiln_versions", json!({"apiVersion": empty}));
+        assert!(api.contains("Accepted mod APIs: 0.2.2, 0.2.26, 0.2.28") && api.contains("mod API 0.2.28): loads it"), "{api}");
+        let core = ok("kiln_versions", json!({"kiln": empty}));
+        assert!(core.contains("3 of 3 releases accept it"), "{core}");
+    }
+    assert!(ok("kiln_versions", json!({})).contains("Releases (newest first)"));
+    assert!(ok("kiln_versions", json!({"apiVersion":"", "kiln":">=1"})).contains("0 of 3 releases accept it"));
+    assert!(ok("kiln_versions", json!({"kiln":"", "version":"31.30"})).contains("MDK of dev.31.30"));
+}
+
+#[test]
+fn versions_includes_released_apis_before_the_build_table() {
+    // The table starts at dev.27. The API record and release list also cover dev.26.
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.insert("roadmap.json".into(), br#"{"released":[{"version":"0.2.0-dev.27"},{"version":"0.2.0-dev.26"}]}"#.to_vec());
+    let b = Bundle::from_files(&files).unwrap();
+    let answer = knowledge_call(&b, "kiln_versions", &json!({"apiVersion":"=0.2.1"})).unwrap();
+    assert!(answer.contains("first release that loads it: Kiln 0.2.0-dev.26 (mod API 0.2.1)"), "{answer}");
+    assert!(answer.contains("Accepted mod APIs: 0.2.1\n"), "{answer}");
+}
+
+#[test]
+fn versions_matches_kiln_beta_build_ids_and_tags_separately_from_final_builds() {
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.insert("release-notes/1.0.1-beta.1.md".into(), b"Preview notes".to_vec());
+    // As in the published table, dev.32's beta has an API row but no roadmap release.
+    files.insert("roadmap.json".into(), br#"{"released":[{"version":"1.0.1"},{"version":"1.0.1+beta.1"},{"version":"0.2.0-dev.32"}]}"#.to_vec());
+    files.get_mut("skill/references/versions.md").unwrap().extend_from_slice(b"\n\
+| 1.0.0 to 1.0.1 | 1.0.0 | 1.0.0 | patch series |\n\
+| 1.0.1-beta.1 | 1.0.1 | 1.0.1-beta.1 | preview |\n\
+| dev.32 (beta 1) | 0.2.27 | dev.32 | first beta |\n\
+| dev.32 | 0.2.33 | dev.32 | final |\n");
+    let b = Bundle::from_files(&files).unwrap();
+    for (version, api, mdk) in [
+        ("1.0.1+beta.1", "1.0.1", "1.0.1-beta.1"), ("1.0.1-beta.1", "1.0.1", "1.0.1-beta.1"),
+        ("1.0.1", "1.0.0", "1.0.0"), ("dev.32-beta.1", "0.2.27", "dev.32"),
+        ("0.2.0-dev.32+beta.1", "0.2.27", "dev.32"), ("32", "0.2.33", "dev.32"),
+    ] {
+        let answer = knowledge_call(&b, "kiln_versions", &json!({"version":version})).unwrap();
+        assert!(answer.contains(&format!("Mod API {api}; build mods with the MDK of {mdk}")), "{version}: {answer}");
+    }
+    let notes = knowledge_call(&b, "kiln_release_notes", &json!({"version":"1.0.1+beta.1"})).unwrap();
+    assert!(notes.contains("Preview notes") && notes.contains("/tag/v1.0.1-beta.1"), "{notes}");
+    assert!(knowledge_call(&b, "kiln_versions", &json!({"version":"0.3.0-dev.32-beta.1"})).is_err());
+}
+
+#[test]
+fn versions_keeps_stable_api_history_and_explicit_exclusions() {
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.insert("bundle.json".into(), br#"{"format":1,"kiln":"1.1.0","modApi":"1.1.0"}"#.to_vec());
+    files.insert("roadmap.json".into(), br#"{"released":[{"version":"1.1.0"},{"version":"1.0.1"},{"version":"1.0.0"},{"version":"0.2.0-dev.31.30"}]}"#.to_vec());
+    files.get_mut("skill/references/versions.md").unwrap().extend_from_slice(b"\n\
+| 1.0.0 to 1.0.1 | 1.0.0 | 1.0.0 | stable release |\n\
+| 1.1.0 | 1.1.0 | 1.1.0 | next API |\n");
+    let b = Bundle::from_files(&files).unwrap();
+    let versions = |args| knowledge_call(&b, "kiln_versions", &args).unwrap();
+    let bare = versions(json!({"apiVersion": "0.2.28"}));
+    assert!(bare.contains("Accepted mod APIs: 0.2.28, 1.0.0, 1.1.0"), "{bare}");
+    assert!(bare.contains("Kiln 1.1.0 (mod API 1.1.0): loads it"), "{bare}");
+    assert!(bare.contains("manifest.md#versions-and-ranges"), "{bare}");
+    let bounded = versions(json!({"apiVersion": ">=0.2 <1"}));
+    assert!(bounded.contains("Kiln 1.1.0 (mod API 1.1.0): refuses it"), "{bounded}");
+    let exact = versions(json!({"apiVersion": "=1.0.0"}));
+    assert!(exact.contains("first release that loads it: Kiln 1.0.0 (mod API 1.0.0)"), "{exact}");
+    let patch = versions(json!({"version": "1.0.1"}));
+    assert!(patch.contains("Mod API 1.0.0; build mods with the MDK of 1.0.0"), "{patch}");
+    assert!(!versions(json!({})).contains("none yet before 1.0"));
+}
+
+#[test]
+fn versions_keeps_a_prereleases_own_api_inside_a_stable_patch_series() {
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.insert("bundle.json".into(), br#"{"format":1,"kiln":"1.0.1","modApi":"1.0.0"}"#.to_vec());
+    files.insert("roadmap.json".into(), br#"{"released":[{"version":"1.0.1"},{"version":"1.0.1-beta.1"},{"version":"1.0.0"},{"version":"1.0.0-dev.31.30"}]}"#.to_vec());
+    files.get_mut("skill/references/versions.md").unwrap().extend_from_slice(b"\n\
+| 1.0.0 to 1.0.1 | 1.0.0 | 1.0.0 | patch series |\n\
+| 1.0.1-beta.1 | 1.0.1-beta.1 | 1.0.1-beta.1 | preview |\n\
+| 1.0.0-dev.31.30 | 1.0.0-dev.1 | 1.0.0-dev.31.30 | development |\n");
+    let b = Bundle::from_files(&files).unwrap();
+    let versions = |args| knowledge_call(&b, "kiln_versions", &args).unwrap();
+    let beta = versions(json!({"version": "1.0.1-beta.1"}));
+    assert!(beta.contains("Mod API 1.0.1-beta.1; build mods with the MDK of 1.0.1-beta.1"), "{beta}");
+    let exact = versions(json!({"apiVersion": "=1.0.1-beta.1"}));
+    assert!(exact.contains("first release that loads it: Kiln 1.0.1-beta.1"), "{exact}");
+    let dev = versions(json!({"version": "1.0.0-dev.31.30"}));
+    assert!(dev.contains("Mod API 1.0.0-dev.1; build mods with the MDK of 1.0.0-dev.31.30"), "{dev}");
+}
+
+#[test]
+fn versions_uses_the_cutoff_of_the_bundle_being_queried() {
+    use kiln_manage::semver;
+    let local = semver::last_zero_api().unwrap();
+    let next = format!("0.{}.{}", local.minor, local.patch + 1);
+    let mut files = super::bundle::read_files(&fixture_path()).unwrap();
+    files.get_mut("skill/references/versions.md").unwrap().extend_from_slice(
+        format!("\n| dev.33.99 | {next} | dev.33.99 | last 0.x release |\n| 1.0.0 | 1.0.0 | 1.0.0 | freeze |\n").as_bytes());
+    files.insert("roadmap.json".into(), br#"{"released":[{"version":"1.0.0"},{"version":"0.2.0-dev.33.99"}]}"#.to_vec());
+    let mut meta = json!({"format":1,"kiln":"1.0.0","modApi":"1.0.0"});
+    files.insert("bundle.json".into(), meta.to_string().into_bytes());
+    let data = Data::new(Bundle::from_files(&files).unwrap());
+    let old = data.current();
+    meta["finalZeroApi"] = json!(next);
+    files.insert("bundle.json".into(), meta.to_string().into_bytes());
+    data.replace(Bundle::from_files(&files).unwrap());
+    let answer = |b: &Bundle| knowledge_call(b, "kiln_versions", &json!({"apiVersion": next})).unwrap();
+    let latest = answer(&data.current());
+    // Once frozen, a conflicting bundle cannot raise this executable's recorded cutoff.
+    let stamp = semver::SemVersion::parse(kiln_manage::profile::KILN_API).unwrap();
+    let expected = if stamp.major == 0 { "loads it" } else { "refuses it" };
+    assert!(latest.contains(&format!("Kiln 1.0.0 (mod API 1.0.0): {expected}")), "{latest}");
+    assert!(answer(&old).contains("Kiln 1.0.0 (mod API 1.0.0): refuses it"));
+    assert_eq!(semver::last_zero_api(), Some(local));
 }
 
 #[test]

@@ -13,9 +13,6 @@
     "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.WatchEntities": [
       "throw ServiceCaps.Unavailable(\"gameplay.entities_hooks"
     ],
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs": [
-      "}\n\npublic static unsafe partial class Gameplay"
-    ],
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.EntityEvents": [
       "public const string EntityEvents"
     ],
@@ -30,6 +27,7 @@
       "// gameplay.hammer_material"
     ],
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportProtect": [
+      "ServiceCaps.Report(Caps.ObjectsClient",
       "ServiceCaps.Static(Caps.Objects, false",
       "ServiceCaps.Static(Caps.ZoneOverlap, false"
     ],

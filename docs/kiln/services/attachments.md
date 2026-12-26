@@ -24,7 +24,7 @@ if (start.Handle is { } handle)
 }
 ```
 
-A root applies the parent rotation to the offset in metres and composes the local orientation with the parent orientation. The child inherits the parent's scale. Root carry requires explicit consent to that scale because it overwrites the child's transform. A direct teleport of an attached creature can be overwritten during carry. A teleported player leaves the seat instead (since 0.2.0-dev.33.28): the relation ends with `Voluntary` and they arrive. The relation is transient.
+A root applies the parent rotation to the offset in metres and composes the local orientation with the parent orientation. The child inherits the parent's scale. Root carry requires explicit consent to that scale because it overwrites the child's transform. A direct teleport of an attached creature can be overwritten during carry. A teleported player leaves the seat instead (since 0.2.0-dev.33.28): the relation ends with `Voluntary` and they arrive. The relation is transient. Offsets beyond ±1,000,000 m per axis (up to ±2^31 m) and tables past 1,024 links or 256 watches warn once and proceed ([limits](../modding/limits.md#known-to-work-and-above-it)).
 
 An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Current` to show `Active` or for the `Attached` notice from `Attachments.Watch`. Dispose the watch on the tick thread when finished.
 
@@ -33,13 +33,20 @@ An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Cu
 
 Watches can veto a planned end or attach. On reparenting they see `BeforeEnd` followed by `BeforeAttach`, and Kiln revalidates the proposal after those calls. A refused replacement leaves the current relation in place. The old relation's `FinalEnd` precedes the new handle's `Attached` notice. Actor death, despawn, disconnection, mod unload, and server-world change can force teardown. Final notices are delivered on the server tick. Teardown checks the exact child before removing the owned engine component.
 
+Late calls (since 1.0): code of a mod that already unloaded (its own thread, a timer, an await) or of a boot mod after its
+`OnBoot` captures, attaches, updates and ends nothing: `Capture` answers null, `Attach` and the handle's members a refusal
+with `OwnerUnloaded`, and `Watch` a watch that never calls (disposing it does nothing). None of them throws there. The mod's
+own code that Kiln still runs while it unloads, after `OnUnload`, gets what it got before 1.0: "requires a live Kiln mod
+context" on the tick ("must be called on the tick thread" elsewhere).
+
 Since 0.2.0-dev.33.21 a player can be the child of a root or point attachment. Kiln checks the exact
 in-game record and provides fall protection and recovery even for direct attachment calls. A server
 owner can disable player carry with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
 An unqualified rider gets `GuardUnavailable`. Check `Capabilities.Why("attachments.player")` for
 server-wide availability. A voluntary end needs no landing spot. A forced end can set the rider down
-nearby. While the creature is in the air a forced end protects the fall instead of placing them (since
-0.2.0-dev.33.28). See [getting off](ride-seats.md#getting-off).
+nearby. Since 1.0 a rider who gets off can walk in the next step, with no fall damage until they stand. While the creature
+is in the air a forced end protects the fall instead of placing them (since 0.2.0-dev.33.28). See
+[getting off](ride-seats.md#getting-off).
 
 A seated player stays in their own game's prediction when they or their mount are moved far in one step and they stay
 seated (since 0.2.0-dev.33.28): the server goes by where the seat holds them, not by where the move aimed.

@@ -68,13 +68,17 @@ public static partial class Ui
         /// <summary>Adds lines for <paramref name="item"/> (0: every item) to Kiln's "Item details" window. The lines are
         /// collected when the game draws the item's detail view; the player opens the window from the pause menu ("Item
         /// details") or a mod opens it with <see cref="OpenTooltipDetails"/>.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(TooltipCapability)]
         public static UiValueRegistration TooltipLines(ItemId item, UiTooltipProvider provider) =>
             UiTooltipBridge.Register(item, provider);
 
         /// <summary>Opens the details window on the last inspected item's lines (a frozen snapshot, refreshed only by its
         /// Refresh button). Opening it again changes nothing. Not Ok when nothing was inspected in this session or the
-        /// screen is too small for it (160 pixels a side). Call it from a mod's own button or key; Kiln adds no hotkey.</summary>
+        /// screen is too small for it (160 pixels a side), and for a late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload), which opens nothing
+        /// (since 1.0). Call it from a mod's own button or key; Kiln adds no hotkey.</summary>
         [ClientOnly, AnyThread, RequiresCapability(TooltipCapability)]
         public static UiTooltipOpenResult OpenTooltipDetails() => UiTooltipBridge.Open();
 
@@ -85,7 +89,7 @@ public static partial class Ui
 }
 
 /// <summary>Word, then text-element wrapping to a measured width: a word longer than the width is split between text
-/// elements (graphemes), never inside one. Empty lines stay; the order stays.</summary>
+/// elements (graphemes), never inside one; Japanese and Chinese break at <see cref="LineBreaks"/>. Empty lines stay; the order stays.</summary>
 internal static class UiTooltipWrap
 {
     public static List<string> Wrap(IEnumerable<string> lines, float width, Func<string, float> measure)
@@ -98,39 +102,46 @@ internal static class UiTooltipWrap
                 output.Add("");
                 continue;
             }
-            var current = new StringBuilder();
-            foreach (var word in line.Split(' '))
+            var current = "";
+            foreach (var each in line.Split(' '))
             {
-                var candidate = current.Length == 0 ? word : current + " " + word;
-                if (measure(candidate) <= width)
+                for (string? rest = each; rest is not null;)
                 {
-                    current.Clear().Append(candidate);
-                    continue;
-                }
-                if (current.Length > 0)
-                {
-                    output.Add(current.ToString());
-                    current.Clear();
-                }
-                if (measure(word) <= width)
-                {
-                    current.Append(word);
-                    continue;
-                }
-                // a word longer than the line: split between text elements
-                var e = StringInfo.GetTextElementEnumerator(word);
-                while (e.MoveNext())
-                {
-                    var element = e.GetTextElement();
-                    if (current.Length > 0 && measure(current + element) > width)
+                    if (rest.Length < each.Length)  // what followed a piece wider than the line
                     {
-                        output.Add(current.ToString());
-                        current.Clear();
+                        output.Add(current);
+                        current = "";
                     }
-                    current.Append(element);
+                    var word = rest;
+                    rest = LineBreaks.Flow(output, ref current, ref word, width, measure);
+                    var candidate = current.Length == 0 ? word : current + " " + word;
+                    if (measure(candidate) <= width)
+                    {
+                        current = candidate;
+                        continue;
+                    }
+                    if (current.Length > 0) output.Add(current);
+                    current = "";
+                    if (measure(word) <= width)
+                    {
+                        current = word;
+                        continue;
+                    }
+                    // a word longer than the line: split between text elements
+                    var e = StringInfo.GetTextElementEnumerator(word);
+                    while (e.MoveNext())
+                    {
+                        var element = e.GetTextElement();
+                        if (current.Length > 0 && measure(current + element) > width)
+                        {
+                            output.Add(current);
+                            current = "";
+                        }
+                        current += element;
+                    }
                 }
             }
-            output.Add(current.ToString());
+            output.Add(current);
         }
         return output;
     }
@@ -141,6 +152,9 @@ internal static unsafe class UiTooltipBridge
     internal const float MinSide = 160;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, UiValueBridge.Reg> Regs = new();
     private static long _next;
+
+    /// <summary>The TooltipLines registrations held now (Ui.Values.Providers reads them).</summary>
+    internal static IEnumerable<UiValueBridge.Reg> Registered => Regs.Values;
     private static readonly object Lock = new();
     private static UiWindow? _window;
     private static MenuEntry? _menu;
@@ -166,11 +180,12 @@ internal static unsafe class UiTooltipBridge
     internal static UiValueRegistration Register(ItemId item, UiTooltipProvider provider, bool instance = false)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        // a late call: a refused registration, never one filed as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Values.TooltipLines", provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         var row = Ui.Values.TooltipCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(row, Capabilities.Why(UiValuesNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(provider);
         UiModCalls.RequireAlive(mod);
         var reg = new UiValueBridge.Reg
         {
@@ -191,7 +206,8 @@ internal static unsafe class UiTooltipBridge
             case UiValuesNative.Unavailable:
                 throw new KilnUnavailableException(row, Capabilities.Is(row) ? "kiln.ui.values could not hook the item detail view (see kiln.log)" : Capabilities.Why(row));
             case UiValuesNative.Revoked:
-                throw new InvalidOperationException("the mod is unloading");
+                UiModCalls.Refuse(mod);
+                return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
             default:
                 throw new ArgumentException($"kiln.ui.values refused tooltip_lines ({rc})");
         }
@@ -206,11 +222,8 @@ internal static unsafe class UiTooltipBridge
             UiValueEvents.ProviderChanged(gone, UiValueProviderChange.Removed);
         });
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Added);
-        if (mod is not null)
-        {
-            mod.Retiring += () => reg.Public.Dispose();
-            if (!mod.Alive) reg.Public.Dispose();
-        }
+        UiGateRemoval.EnsureBound();  // localUi.provider: Kiln.Ui's disposer, bound once per process
+        if (mod is not null && !mod.TryOnRetiring(() => reg.Public.Dispose())) reg.Public.Dispose();  // it unloaded meanwhile
         EnsureMenuEntry();
         return reg.Public;
     }
@@ -221,6 +234,7 @@ internal static unsafe class UiTooltipBridge
         lock (Lock)
         {
             if (_menu is not null || !UiNative.HasGameUi) return;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own entry, not the registering mod's
             try
@@ -247,6 +261,8 @@ internal static unsafe class UiTooltipBridge
 
     internal static UiTooltipOpenResult Open()
     {
+        // a late call opens nothing, not even as Kiln's own; a retired mod's own call still throws as before 1.0 (native refuses its owner)
+        if (!UiModCalls.TryCaller("Ui.Values.OpenTooltipDetails", out var caller)) return new UiTooltipOpenResult(false, UiModCalls.Unloaded, 0, 0);
         var row = Ui.Values.TooltipCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.T;
@@ -260,7 +276,7 @@ internal static unsafe class UiTooltipBridge
         }
         UiValuesNative.TooltipOpen o = default;
         o.Size = (uint)sizeof(UiValuesNative.TooltipOpen);
-        var rc = t->OpenTooltipDetails(UiValueBridge.OwnerOf(UiModCalls.Caller), &o);
+        var rc = t->OpenTooltipDetails(UiValueBridge.OwnerOf(caller), &o);
         if (rc == UiValuesNative.Unavailable) throw new KilnUnavailableException(row, Capabilities.Why(row));
         if (rc != UiValuesNative.Ok) throw new InvalidOperationException($"kiln.ui.values: open_tooltip_details failed ({rc})");
         if (o.Ok == 0) return new UiTooltipOpenResult(false, "no tooltip", 0, 0);
@@ -268,28 +284,29 @@ internal static unsafe class UiTooltipBridge
         var item = Read(0) is { Ok: not 0 } d ? new ItemId(d.Item) : default;
         lock (Lock)
         {
-            if (_window is null && Ui.Available)
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;  // Kiln's window and its watch, not the caller's: they outlast its unload
+            try
             {
-                var outer = ModContext.CurrentMod;
-                ModContext.CurrentMod = null;  // Kiln's window, not the caller's
-                try
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                if (_window is null && Ui.Available)
                 {
                     _window = Ui.Window(KilnText.T("details.title"), Draw, new UiWindowOptions { StartOpen = false, Width = w / vp.Dpi, Height = h / vp.Dpi, PlacementId = "details" });
                     _window.NoBackdrop = true;  // over the game's inventory or chest: their items stay sharp behind it
                 }
-                finally
+                if (_window is not null)
                 {
-                    ModContext.CurrentMod = outer;
+                    _window.Open = true;
+                    if (!_watching)
+                    {
+                        _watching = true;
+                        Ui.Frame += Watch;  // its X closes only the window: the frozen snapshot must end with it
+                    }
                 }
             }
-            if (_window is not null)
+            finally
             {
-                _window.Open = true;
-                if (!_watching)
-                {
-                    _watching = true;
-                    Ui.Frame += Watch;  // its X closes only the window: the frozen snapshot must end with it
-                }
+                ModContext.CurrentMod = outer;
             }
         }
         UiValueEvents.TooltipPanel(true, o.Session, o.SourceFrame, item, null);
@@ -483,6 +500,8 @@ internal static unsafe class UiTooltipBridge
         if (t != null && reg.Handle != 0) t->Unsubscribe(reg.Handle);
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Faulted);
     }
+
+    internal static UiValueBridge.Reg? GateFind(ulong handle) => UiGateRemoval.Find(Regs, handle);
 
     internal static void ResetForTests()
     {

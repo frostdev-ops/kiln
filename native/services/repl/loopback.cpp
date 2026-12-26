@@ -41,6 +41,7 @@
 #include "nlohmann/json.hpp"
 #include "repl.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_labbot.h"
 #include "services/kiln_net.h"
 #include "services/kiln_repl.h"
 #include "wire.h"
@@ -98,6 +99,20 @@ struct Snaps {
 };
 Capture g_cap[kMachines][2];
 Snaps g_snap[kMachines][2];
+
+// Labbot ECS replication drain (lab servers only): kiln.labbot has no UDP receiver, so without draining its ECS
+// SendCallback batches and acknowledging them on the next Pre, the session's ~1 MB send allocator fills up and
+// SendCallback refuses every later message (b->sent == 0), starving Replication.Watch and Replication.Stats.
+constexpr uint32_t kBotMaxSeqs = 2048;
+struct BotSeqs {
+    uint32_t seqs[kBotMaxSeqs];
+    uint32_t n = 0;
+};
+BotSeqs g_bot_seqs[kMachines][2];
+std::atomic<uint32_t> g_bot_machines{0};  // live kiln.labbot machine indices (1..kMachines-1), excluding g_fakes
+std::atomic<bool> g_bot_pending{false};   // at least one labbot batch was drained since last lab_pre
+Guard g_bot_guard{"lab-bot-drain"};
+bool g_bot_hooked = false;
 
 // Kiln's allocator with the game's allocator shape (vtable +8 alloc, +0x10 free; §2.7). The other slots are never
 // called by TemplateState, Decode or StateIndex; they count and answer 0.
@@ -199,6 +214,7 @@ struct LabSubs {
     gf::Subscription writer_after;
     gf::Subscription writer_before;
     gf::Subscription delta;
+    gf::Subscription bot_callback;
 };
 LabSubs& lab_subs() {
     static auto* s = new LabSubs;
@@ -373,6 +389,30 @@ void on_callback_before(gf::repl::sendCallback::BeforeEvent& ev) {
         b->sent = b->count;  // no socket: nothing was refused
         ev.cancel();
     }
+}
+
+void capture_bot_batch(void* p) {
+    auto* c = static_cast<CallbackCall*>(p);
+    Batch* b = c->b;
+    BotSeqs& bs = g_bot_seqs[b->machine][b->pred & 1];
+    for (uint32_t i = 0; i < b->count; ++i) {
+        MsgEntry& msg = b->msgs[i];
+        if (bs.n < kBotMaxSeqs) bs.seqs[bs.n++] = msg.seq;
+        gf::repl::recordSent::call(g_owner, reinterpret_cast<void*>(c->world), &msg, b->machine, b->pred);
+    }
+}
+void on_bot_callback_before(gf::repl::sendCallback::BeforeEvent& ev) {
+    if (ev.cancelled()) return;
+    const uint32_t mask = g_bot_machines.load(std::memory_order_acquire);
+    if (!mask) return;
+    auto* pair = static_cast<CbPair*>(ev.pair);
+    Batch* b = pair ? pair->batch : nullptr;
+    if (!b || b->machine >= kMachines || ((mask >> b->machine) & 1u) == 0) return;
+    CallbackCall c{b, g_world.load(std::memory_order_relaxed)};
+    if (!c.world || !observe(g_bot_guard, &capture_bot_batch, &c)) return;
+    b->sent = b->count;
+    g_bot_pending.store(true, std::memory_order_release);
+    ev.cancel();
 }
 
 // ---- EntityWriter + DeltaWriter: the snapshot of each fake message ----
@@ -639,6 +679,72 @@ void drain(uintptr_t world) {
             for (uint8_t p = 0; p < 2; ++p) drain_one(world, reg, m, p);
 }
 
+void drain_bots(uintptr_t world) {
+    if (g_bot_pending.exchange(false, std::memory_order_acq_rel) && world) {
+        std::vector<uint8_t> ack;
+        for (uint32_t m = 1; m < kMachines; ++m) {
+            const uintptr_t obj = object_of(world, m);
+            const bool active = obj && read<uint8_t>(obj + kObjActive) != 0;
+            for (uint8_t p = 0; p < 2; ++p) {
+                BotSeqs& bs = g_bot_seqs[m][p];
+                if (bs.n == 0) continue;
+                if (active) {
+                    ack.clear();
+                    ack.reserve(1 + bs.n * 5);
+                    ack.push_back(0);
+                    for (uint32_t i = 0; i < bs.n; ++i) {
+                        if (ack.size() > 1) ack.push_back(0);
+                        const uint32_t seq = bs.seqs[i];
+                        for (int k = 0; k < 4; ++k) ack.push_back(static_cast<uint8_t>(seq >> (8 * k)));
+                    }
+                    (void)seh_ack_receive(world, m, ack.data(), ack.size(), p);
+                }
+                bs.n = 0;
+            }
+        }
+    }
+    uint32_t next_mask = 0;
+    if (!g_bot_guard.disabled.load(std::memory_order_relaxed)) {
+        const auto* lb = static_cast<const KilnLabBotApi*>(
+            g_api->service(KilnStr{KILN_LABBOT_SERVICE, sizeof(KILN_LABBOT_SERVICE) - 1}, KILN_LABBOT_VERSION));
+        if (lb && lb->header.size >= offsetof(KilnLabBotApi, list) + sizeof(lb->list) && lb->list) {
+            constexpr uint32_t kBotListCap = KILN_LABBOT_MAX * 2;
+            KilnLabBotInfo infos[kBotListCap]{};
+            for (auto& info : infos) info.size = sizeof(KilnLabBotInfo);
+            uint32_t count = 0;
+            if (lb->list(infos, kBotListCap, &count) == KILN_OK) {
+                const uint32_t n = count < kBotListCap ? count : kBotListCap;
+                const uint32_t fake_mask = g_fakes.load(std::memory_order_relaxed);
+                for (uint32_t i = 0; i < n; ++i) {
+                    if (infos[i].phase >= KILN_LABBOT_CONNECTING && infos[i].phase <= KILN_LABBOT_LEAVING &&
+                        infos[i].machine != 0) {
+                        const uint32_t m = infos[i].machine & 0x7fu;
+                        if (m > 0 && m < kMachines && !is_fake(fake_mask, m)) next_mask |= 1u << m;
+                    }
+                }
+            }
+        }
+    }
+    const uint32_t prev_mask = g_bot_machines.load(std::memory_order_relaxed);
+    if (next_mask != 0 && !g_bot_hooked) {
+        constexpr int32_t kLast = -1000;
+        lab_subs().bot_callback =
+            gf::repl::sendCallback::before<&on_bot_callback_before>(g_owner, kLast, 0, "repl/labbot SendCallback");
+        if (lab_subs().bot_callback.ok()) {
+            g_bot_hooked = true;
+            logf(KILN_LOG_INFO, "repl: lab: draining labbot ECS replication sends (mask 0x%05x)", next_mask);
+        } else {
+            next_mask = 0;
+        }
+    }
+    g_bot_machines.store(next_mask, std::memory_order_release);
+    if (next_mask == 0 && g_bot_hooked) {
+        lab_subs().bot_callback.reset();
+        g_bot_hooked = false;
+        if (prev_mask != 0) logf(KILN_LOG_INFO, "repl: lab: stopped labbot ECS replication drain");
+    }
+}
+
 // ---- buffers and hooks ----
 void free_buffers(uint32_t m) {
     for (int p = 0; p < 2; ++p) {
@@ -769,7 +875,7 @@ bool lab_init() {
     for (auto& v : g_vtbl) v = reinterpret_cast<void*>(&a_trap);
     g_vtbl[1] = reinterpret_cast<void*>(&a_alloc);
     g_vtbl[2] = reinterpret_cast<void*>(&a_free);
-    for (Guard* g : {&g_harness_guard, &g_writer_guard, &g_delta_guard}) add_guard(g);
+    for (Guard* g : {&g_harness_guard, &g_writer_guard, &g_delta_guard, &g_bot_guard}) add_guard(g);
     auto cst = [](const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
     g_resolved = g_api->feature(KilnStr{"repl.loopback", 13}) && gf::repl::prepare::is_resolved() &&
                  gf::repl::resetMachine::is_resolved() && gf::repl::relevanceDriver::is_resolved() &&
@@ -849,6 +955,7 @@ uint32_t g_switch_pres = 0;
 void lab_pre(uintptr_t world) {
     if (!g_allowed) return;
     drain(world);
+    drain_bots(world);
     if (++g_switch_pres % 60 == 1) {
         const bool on = force_blank_from_config();
         if (g_lab_force_blank.exchange(on, std::memory_order_relaxed) != on)
@@ -868,6 +975,14 @@ void lab_pre(uintptr_t world) {
 }
 
 void lab_world_stopping() {
+    g_bot_machines.store(0, std::memory_order_release);
+    g_bot_pending.store(false, std::memory_order_relaxed);
+    for (uint32_t m = 0; m < kMachines; ++m)
+        for (int p = 0; p < 2; ++p) g_bot_seqs[m][p].n = 0;
+    if (g_bot_hooked) {
+        lab_subs().bot_callback.reset();
+        g_bot_hooked = false;
+    }
     if (!g_fakes.load() && !g_hooked) return;
     release(0, false);  // the world is going: its objects go with it; only Kiln's buffers and states are freed here
 }

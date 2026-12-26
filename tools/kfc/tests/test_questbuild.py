@@ -200,6 +200,112 @@ class BlockInput(unittest.TestCase):
             self.assertTrue(any('native dialogue "other:talk"' in error and "not supported" in error and "npc.json" in error for error in summary["errors"]), summary)
             self.assertFalse(summary["any"])
 
+    def test_guides_compile_with_stable_ids_texts_and_unlock_knowledge(self):
+        with tempfile.TemporaryDirectory(prefix="block-guides-", dir=OUT) as td:
+            work = Path(td)
+            mod = work / "guide_mod"
+            (mod / "quests").mkdir(parents=True)
+            (mod / "kiln.mod.json").write_text('{"id":"guide_mod"}')
+            (mod / "quests/guides.json").write_text(json.dumps({
+                "format": 1,
+                "guides": {
+                    "basics": {
+                        "title": {"en": "Basics", "de": "Grundlagen"},
+                        "kind": "tutorial",
+                        "priority": 100,
+                        "unlock": "start",
+                        "pages": [
+                            {"id": "p1", "title": {"en": "Start", "de": "Anfang"}, "text": {"en": "Hello", "de": "Hallo"}, "itemIcon": "0x00112233"},
+                            {"id": "p2", "text": "Second page"},
+                        ],
+                    },
+                    "secrets": {
+                        "title": "Secrets",
+                        "kind": "lore",
+                        "category": {"id": "archive", "title": {"en": "Archive", "de": "Archiv"}},
+                        "unlock": "code",
+                        "pages": [
+                            {"id": "note1", "title": "Note 1", "text": "Found it."},
+                            {"id": "note2", "title": "Note 2", "text": "Hidden.", "unlock": "code"},
+                        ],
+                    },
+                },
+            }))
+            out = work / "out"
+            subprocess.run([str(self.exe), "--out", str(out), "--mod", str(mod)], capture_output=True, text=True)
+            s = json.loads((out / "summary.json").read_text())
+            m = s["manifest"]["mods"][0]
+            self.assertTrue(m["ok"], s)
+            self.assertEqual(len(m["guides"]), 2)
+            by_id = {g["id"]: g for g in m["guides"]}
+            self.assertEqual(by_id["basics"]["kind"], "tutorial")
+            self.assertEqual(by_id["basics"]["unlock"], "start")
+            self.assertEqual(by_id["basics"]["unlockId"], "0x00000000")
+            self.assertEqual(by_id["secrets"]["kind"], "lore")
+            self.assertEqual(by_id["secrets"]["unlock"], "code")
+            self.assertNotEqual(by_id["secrets"]["categoryId"], "0x00000000")
+            self.assertIn("g.secrets.unlock", m["knowledge"])
+            self.assertIn("g.secrets.note2.unlock", m["knowledge"])
+            self.assertEqual(by_id["secrets"]["unlockId"], m["knowledge"]["g.secrets.unlock"])
+            self.assertEqual(by_id["secrets"]["pages"][1]["unlockId"], m["knowledge"]["g.secrets.note2.unlock"])
+            texts = {json.loads(v).get("de") for v in s["texts"].values() if isinstance(json.loads(v), dict)}
+            self.assertTrue({"Grundlagen", "Anfang", "Hallo", "Archiv"} <= texts, texts)
+
+    def build_mods(self, work, mods):
+        """mods: {id: {file: document}}; the summary of an offline build (no game data)."""
+        cmd = [str(self.exe), "--out", str(work / "out")]
+        for mod_id, files in mods.items():
+            mod = work / mod_id
+            (mod / "quests").mkdir(parents=True)
+            (mod / "kiln.mod.json").write_text(json.dumps({"id": mod_id}))
+            for name, document in files.items():
+                (mod / "quests" / name).write_text(json.dumps(document))
+            cmd += ["--mod", str(mod)]
+        subprocess.run(cmd, capture_output=True, text=True)
+        return json.loads((work / "out/summary.json").read_text())
+
+    def test_two_mods_with_the_same_guide_names_share_no_id(self):
+        guide = {"format": 1, "guides": {"notes": {
+            "title": "Notes", "kind": "lore", "category": {"id": "shelf", "title": "Shelf"}, "unlock": "code",
+            "pages": [{"id": "one", "text": "1"}, {"id": "two", "text": "2", "unlock": "code"}]}}}
+        with tempfile.TemporaryDirectory(prefix="block-guides-", dir=OUT) as td:
+            s = self.build_mods(Path(td), {"mod_a": {"g.json": guide}, "mod_b": {"g.json": guide}})
+            a, b = (m["guides"][0] for m in s["manifest"]["mods"])
+            ids = lambda g: [g["entryId"], g["categoryId"], g["unlockId"], g["pages"][0]["entryId"], g["pages"][1]["entryId"],
+                             g["pages"][1]["unlockId"]]
+            self.assertEqual(len(set(ids(a) + ids(b))), 12, (a, b))
+
+    def test_a_guide_id_that_could_join_into_another_is_refused(self):
+        page = [{"id": "p", "text": "x"}]
+        for name, guides in {"dot_guide": {"a.b": {"title": "T", "pages": page}},
+                             "dot_page": {"a": {"title": "T", "pages": [{"id": "b.c", "text": "x"}]}},
+                             "dot_category": {"a": {"title": "T", "kind": "lore", "category": {"id": "a.b", "title": "C"},
+                                                    "pages": page}}}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix="block-guides-", dir=OUT) as td:
+                s = self.build_mods(Path(td), {name: {"g.json": {"format": 1, "guides": guides}}})
+                self.assertFalse(s["manifest"]["mods"][0]["ok"], s)
+                self.assertTrue(any("letters, digits, '_' and '-'" in e for e in s["errors"]), s["errors"])
+
+    def test_what_the_journal_screen_has_no_room_for_is_one_warning_and_still_built(self):
+        pages = [{"id": f"p{i}", "text": str(i)} for i in range(9)]
+        steps = [{"id": f"s{i}", "text": str(i)} for i in range(9)]
+        with tempfile.TemporaryDirectory(prefix="block-guides-", dir=OUT) as td:
+            s = self.build_mods(Path(td), {"long_mod": {"g.json": {"format": 1, "guides": {
+                "long": {"title": "Long", "pages": pages},
+                "eight": {"title": "Eight", "pages": pages[:8]},
+                "loose": {"title": "Loose", "kind": "lore", "pages": pages[:1]},
+            }}, "q.json": {"format": 1, "quests": {"march": {"name": "March", "steps": steps}}}}})
+            mod = s["manifest"]["mods"][0]
+            self.assertTrue(mod["ok"], s)
+            self.assertEqual({g["id"]: len(g["pages"]) for g in mod["guides"]}, {"long": 9, "eight": 8, "loose": 1})
+            warned = lambda what: [w for w in s["warnings"] if what in w]
+            self.assertEqual(len(warned("pages of a guide")), 1, s["warnings"])
+            self.assertIn("guide long", warned("pages of a guide")[0])
+            self.assertEqual(len(warned("steps of a quest")), 1, s["warnings"])
+            self.assertIn("quest march", warned("steps of a quest")[0])
+            self.assertEqual(len(warned('no "category"')), 1, s["warnings"])
+            self.assertIn("guide loose", warned('no "category"')[0])
+
 
 @unittest.skipUnless(GAME is not None and ((GAME / "enshrouded.kfc").exists() or list(GAME.glob("*.kfc"))),
                      "no client folder copy: set KILN_TEST_GAME")
@@ -375,6 +481,45 @@ class RoundTrip(unittest.TestCase):
                 self.assertEqual(s["knowledgeRequirement"]["type"], "SimpleBool")
                 self.assertIn(str(s["name"]["value"]), self.summary["texts"])
                 self.assertIn(str(s["text"]["value"]), self.summary["texts"])
+
+    def test_guides_are_appended_and_too_many_tutorials_are_named(self):
+        """The game's 26 tutorials and 7 of a mod's: 32 places. The one too many is built, named, and last."""
+        with tempfile.TemporaryDirectory(prefix="guides-", dir=self.work) as td:
+            mod = Path(td) / "many_guides"
+            (mod / "quests").mkdir(parents=True)
+            (mod / "kiln.mod.json").write_text('{"id":"many_guides"}')
+            pages = lambda n: [{"id": f"p{i}", "text": "x"} for i in range(n)]
+            guides = {f"t{i}": {"title": f"T{i}", "pages": pages(1 + i % 3)} for i in range(7)}
+            guides["zshelf"] = {"title": "Shelf", "kind": "lore", "category": {"id": "shelf", "title": "Shelf"},
+                                "pages": pages(2)}
+            (mod / "quests/g.json").write_text(json.dumps({"format": 1, "guides": guides}))
+            out = Path(td) / "out"
+            run = subprocess.run([str(self.exe), "--res", str(self.work / "res"), "--names", str(self.work / "names.json"),
+                                  "--out", str(out), "--mod", str(mod)], capture_output=True, text=True)
+            s = json.loads((out / "summary.json").read_text())
+            self.assertTrue(s["ok"], run.stdout + run.stderr)
+            d = self.dec.decode("keen::JournalRegistryResource", (out / "journal.bin").read_bytes())
+            vd = self.dec.decode("keen::JournalRegistryResource", self.vanilla[GUID_JOURNAL])
+            had = len(vd["collections"])
+            self.assertEqual(d["collections"][:had], vd["collections"])
+            self.assertEqual(d["quests"], vd["quests"])
+            over = sum(bool(c["isTutorial"]) for c in vd["collections"]) + 7 - 32
+            self.assertGreater(over, 0, "the game has fewer tutorials now: give the mod more guides")
+            # a full list ends the screen's loop over every collection: what a list has no room for goes last, so that
+            # the lore guide written after it is not left out with it
+            built = {g["id"]: g for g in s["manifest"]["mods"][0]["guides"]}
+            order = [f"t{i}" for i in range(7 - over)] + ["zshelf"] + [f"t{i}" for i in range(7 - over, 7)]
+            added = d["collections"][had:]
+            self.assertEqual([c["entryId"]["value"] for c in added], [int(built[i]["entryId"], 16) for i in order])
+            for name, c in zip(order, added):  # a moved collection still reads its own pages
+                self.assertEqual([e["entryId"]["value"] for e in c["entries"]],
+                                 [int(page["entryId"], 16) for page in built[name]["pages"]], name)
+                for e in c["entries"]:
+                    self.assertIn(str(e["text"]["value"]), s["texts"])
+            named = [w for w in s["warnings"] if "tutorial entries" in w]
+            self.assertEqual(len(named), 1, s["warnings"])
+            self.assertIn(f"{over} guide(s) are not listed", named[0])
+            self.assertIn(f"many_guides:t{7 - over}", named[0])
 
     def test_npcs(self):
         b = (self.out / "npcs.bin").read_bytes()

@@ -519,22 +519,28 @@ public static unsafe class GameSystems
     private static readonly ConditionalWeakTable<ModContext, object> Owners = new();
     private sealed record NativeOwner(ulong Value);
     private static readonly ConditionalWeakTable<IKilnBackend, NativeOwner> ToolOwners = new();
-    private static ulong CallerOwner => Services.CallerOwner is var owner && owner != 0 ? owner
+    // The native owner a switch or hook of this caller belongs to: the mod's, or Kiln's own for Kiln's own code.
+    private static ulong OwnerOf(ModContext? mod) => mod is { Owner: not 0 } m ? m.Owner
         : ToolOwners.GetValue(Backend.Current, b => new NativeOwner(b.OwnerCreate("kiln.systems"))).Value;
 
-    private static void TrackOwner()
+    // The mod's unload releases its switches and hooks. False when the mod is gone: then it may switch or hook nothing
+    // (the check and the subscription are under the same lock). Null (Kiln's own): nothing to release.
+    private static bool TrackOwner(ModContext? mod)
     {
-        if (ModContext.CurrentMod is not { } mod) return;
-        Owners.GetValue(mod, m =>
+        if (mod is null) return true;
+        lock (Owners)
         {
-            var owner = m.Owner;
-            m.Retiring += () =>
-            {
-                var table = Table;
-                if (table != null && table->SystemReleaseOwner != null) table->SystemReleaseOwner(owner);
-            };
-            return new object();
-        });
+            if (Owners.TryGetValue(mod, out _)) return true;
+            var owner = mod.Owner;
+            if (!mod.TryOnRetiring(() =>
+                {
+                    var table = Table;
+                    if (table != null && table->SystemReleaseOwner != null) table->SystemReleaseOwner(owner);
+                }))
+                return false;
+            Owners.Add(mod, new object());
+            return true;
+        }
     }
 
     /// <summary>Whether switching and profiling work on this build.</summary>
@@ -587,11 +593,17 @@ public static unsafe class GameSystems
     public static void SetEnabled(string name, bool enabled)
     {
         Services.RequireTickThread("GameSystems.SetEnabled");
+        // a late call of a mod that unloaded switches nothing (not even as Kiln's own, which no unload releases). The retired
+        // instance's own call (Kiln runs its code as it unloads) reaches 0.2.0-dev.33.23's checks, each throwing as there (the
+        // tick check above, the name, the service), and then switches nothing, logged once (DECISIONS R6 rule (b): its
+        // switch would be released with its revoked owner anyway; kiln.types' own refusals are not reproduced)
+        if (!ModContext.TryCallerOrRetired("GameSystems.SetEnabled", out var mod)) return;
         var s = Find(name) ?? throw new ArgumentException($"no system named '{name}'");
         var table = Table;
         if (table == null) throw new NotSupportedException("kiln.types is not running");
-        TrackOwner();
-        var r = table->SystemSetEnabled(CallerOwner, (uint)s.Index, enabled);
+        if (ModContext.LateCall("GameSystems.SetEnabled", mod)) return;  // the retired instance, after the checks
+        if (!TrackOwner(mod)) return;
+        var r = table->SystemSetEnabled(OwnerOf(mod), (uint)s.Index, enabled);
         if (r != 0) throw new NotSupportedException($"systems cannot be switched on this build ({r})");
     }
 
@@ -601,6 +613,8 @@ public static unsafe class GameSystems
     public static int TurnAllOn()
     {
         Services.RequireTickThread("GameSystems.TurnAllOn");
+        // the retired instance: after the tick check (its only 33.23 check that could throw), nothing, logged once
+        if (!ModContext.TryCallerOrRetired("GameSystems.TurnAllOn", out var mod) || ModContext.LateCall("GameSystems.TurnAllOn", mod)) return 0;
         var n = 0;
         foreach (var s in All.Where(s => !s.Enabled))
         {
@@ -618,16 +632,19 @@ public static unsafe class GameSystems
     {
         Services.RequireTickThread("GameSystems.Hook");
         if (ModContext.CurrentMod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        // a late call with no mod on its thread (the flow of an unloaded mod) hooks nothing, not even as Kiln's own; the
+        // handle it gets holds no hook
+        if (!ModContext.TryCaller("GameSystems.Hook", out var mod)) return new HookSubscription(null, null, null);
         if (before is null && after is null) throw new ArgumentException("supply a before or after callback");
         var system = Find(name) ?? throw new ArgumentException($"no unique system named '{name}'", nameof(name));
         var table = Table;
         if (table == null || table->SystemHook == null || table->SystemUnhook == null)
             throw new NotSupportedException("system hooks are unavailable on this build");
-        TrackOwner();
-        var hook = new HookSubscription(before, after, ModContext.CurrentMod);
+        if (!TrackOwner(mod)) return new HookSubscription(null, null, null);
+        var hook = new HookSubscription(before, after, mod);
         hook.Root = GCHandle.Alloc(hook);
         ulong handle = 0;
-        var result = table->SystemHook(CallerOwner, (uint)system.Index, &BeforeHook, &AfterHook,
+        var result = table->SystemHook(OwnerOf(mod), (uint)system.Index, &BeforeHook, &AfterHook,
             (void*)GCHandle.ToIntPtr(hook.Root), &handle);
         if (result != 0)
         {
@@ -635,7 +652,7 @@ public static unsafe class GameSystems
             throw new NotSupportedException($"cannot hook system '{name}' ({result})");
         }
         hook.Handle = handle;
-        if (hook.Mod is { } mod) mod.Retiring += hook.Dispose;
+        if (mod is not null && !mod.TryOnRetiring(hook.Dispose)) hook.Dispose();  // it unloaded meanwhile: the hook goes now
         return hook;
     }
 
@@ -797,42 +814,53 @@ public static unsafe class GameEvents
 
     /// <summary>Posts an event with the named fields set (checked; unnamed fields, including timeStamp, are 0). The game
     /// handles it at the start of the next step. False when its queue is full this step. Throws for an unknown type,
-    /// a type the world has no stream for, or a value that does not fit. The name is resolved once per process.</summary>
+    /// a type the world has no stream for, or a value that does not fit. The name is resolved once per process. A late
+    /// call (code of a mod that already unloaded: from a thread, a timer or an await) posts nothing and answers false,
+    /// before any check (since 1.0). Code Kiln runs for a mod as it unloads gets 0.2.0-dev.33.23's checks and their throws
+    /// (the tick-thread refusal, the type, the values, no server world), then posts nothing and answers false.</summary>
     public static bool Post(string type, IReadOnlyDictionary<string, object?> fields)
     {
+        if (!ModContext.TryCallerOrRetired("GameEvents.Post", out var caller)) return false;
         Services.RequireTickThread("GameEvents.Post");
         ArgumentNullException.ThrowIfNull(fields);
         var tbl = GameTypes.Table;
         if (tbl == null) throw new NotSupportedException("kiln.types is not running");
-        return PostOf(tbl, EventType(tbl, type), fields);
+        return PostOf(tbl, EventType(tbl, type), fields, caller);
     }
 
     /// <summary><see cref="Post(string, IReadOnlyDictionary{string, object})"/> for a type resolved once. Throws
-    /// <see cref="ArgumentException"/> when <paramref name="type"/> is not an ECS event type. Since 0.2.0-dev.30.3
-    /// (mod API 0.2.13).</summary>
+    /// <see cref="ArgumentException"/> when <paramref name="type"/> is not an ECS event type. A late call posts nothing and
+    /// answers false (since 1.0); code Kiln runs for a mod as it unloads gets 0.2.0-dev.33.23's checks and their throws,
+    /// then posts nothing and answers false. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     public static bool Post(GameType type, IReadOnlyDictionary<string, object?> fields)
     {
+        if (!ModContext.TryCallerOrRetired("GameEvents.Post", out var caller)) return false;
         Services.RequireTickThread("GameEvents.Post");
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(fields);
         var tbl = GameTypes.Table;
         if (tbl == null) throw new NotSupportedException("kiln.types is not running");
-        return PostOf(tbl, RequireEvent(tbl, type, type.QualifiedName), fields);
+        return PostOf(tbl, RequireEvent(tbl, type, type.QualifiedName), fields, caller);
     }
 
-    private static bool PostOf(TypesNative.Table* tbl, GameType t, IReadOnlyDictionary<string, object?> fields)
+    // caller: the calling mod, as ModContext.TryCallerOrRetired read it (null: Kiln's own): its owner is what Services.CallerOwner
+    // answers for the same thread, so a live mod's post is recorded for it as before. The retired instance (code Kiln runs for
+    // it as it unloads) gets every check 33.23 made before the post and then posts nothing (DECISIONS R6 rule (b), as
+    // Mods.Send); kiln.types' own refusals are not reproduced
+    private static bool PostOf(TypesNative.Table* tbl, GameType t, IReadOnlyDictionary<string, object?> fields, ModContext? caller)
     {
         if (t.Size <= 0 || t.Size >= 0x100) throw new ArgumentException($"{t} is too big to post");
         var v = ReflectedValue.Owned(t, new byte[t.Size]);
         foreach (var (k, val) in fields) v[k] = val;
         var world = ReflectedValue.World is var w && w != null ? w->ServerWorld() : 0;
         if (world == 0) throw new InvalidOperationException("no server world");
+        if (ModContext.LateCall("GameEvents.Post", caller)) return false;  // the retired instance, after the checks
         var bytes = v.Bytes;
         int r;
         var tail = (TypesNative.TableTail*)tbl;
         fixed (byte* p = bytes)
             r = tbl->Header.Size >= (uint)sizeof(TypesNative.TableTail) && tail->EventPostBy != null
-                ? tail->EventPostBy(Services.CallerOwner, (nuint)world, t.Hash, p, (uint)bytes.Length)  // the Gate records it for the mod
+                ? tail->EventPostBy(caller?.Owner ?? 0, (nuint)world, t.Hash, p, (uint)bytes.Length)  // the Gate records it for the mod
                 : tbl->EventPost((nuint)world, t.Hash, p, (uint)bytes.Length);
         return r switch
         {

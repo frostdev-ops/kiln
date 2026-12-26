@@ -70,6 +70,9 @@ static void states() {
     CHECK(!ws::error_state(0, 0));
     CHECK(ws::error_state(KILN_UI_W_ERROR, 0));
     CHECK(ws::error_state(0, 12));
+    CHECK(ws::tip_left(100, 300, 0, 1920) == 100);    // room enough: over its widget
+    CHECK(ws::tip_left(1800, 300, 0, 1920) == 1620);  // near the right edge: ends on the screen
+    CHECK(ws::tip_left(1800, 2500, 0, 1920) == 0);    // wider than the screen: from its left edge
     // disabled: 0.48 of the window's alpha, no hover, press or focus
     ws::Look l = ws::look_of(1, 1, true, KILN_UI_W_DISABLED, 0, 1);
     CHECK(l.disabled && !l.focused && l.hover == 0 && l.press == 0 && near(l.alpha, 0.48f));
@@ -522,8 +525,18 @@ static void slider_map() {
     CHECK(!ws::map_ok(inf, 2) && !ws::map_ok(nullptr, 2) && !ws::map_ok(logk, KILN_UI_SLIDER_KNOTS_MAX + 1));
 }
 
+// a smaller control style reaches the texts with a size of their own; the design's sizes and a larger style change nothing
+static void own_text() {
+    CHECK(ws::own_text(ws::geo::kChoiceText, 21) == ws::geo::kChoiceText);
+    CHECK(ws::own_text(ws::geo::kChoiceText, 40) == ws::geo::kChoiceText);
+    CHECK(ws::own_text(ws::geo::kChoiceText, 14) == 14);
+    CHECK(ws::own_text(21, 21) == 21 && ws::own_text(21, 16) == 16);
+    CHECK(ws::own_text(21, 0) == 21);  // no size in the tokens
+}
+
 int main() {
     abi();
+    own_text();
     states();
     timing();
     slider();

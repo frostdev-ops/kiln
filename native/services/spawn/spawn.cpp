@@ -1727,6 +1727,20 @@ KilnResult KILN_CALL t_find(const KilnGuid* guid, KilnStr name_filter, KilnVec3 
                             size_t capacity, size_t* count) {
     return guarded("find", [&] { return i_find(guid, name_filter, center, radius, out, capacity, count); });
 }
+// Since 1.0 (KilnSpawnApi.loot_node_at): the node kiln.spawn would give a creature spawned at `at`, for a caller that
+// places a container itself (kiln.build's KILN_BUILD_LOOT_FRESH).
+KilnResult KILN_CALL t_loot_node_at(const KilnVec3* at, uint32_t* node) {
+    if (node) *node = 0;
+    if (!at || !node || !finite_pos(*at)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    return guarded("loot_node_at", [&] {
+        if (g_loot_state.load(std::memory_order_acquire) == 0) resolve_loot();
+        if (g_loot_state.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
+        *node = area_loot_node(*at);
+        return KILN_OK;
+    });
+}
+
 KilnResult KILN_CALL t_cleanup(KilnStr tag, KilnStr origin, KilnSpawnCleanup* out) {
     const KilnResult rc = guarded("cleanup", [&] { return i_cleanup(tag, origin, out); });
     if (rc == KILN_OK && out)
@@ -1927,6 +1941,7 @@ const KilnSpawnApi kTable = {
     &t_owner_info,
     &t_set_owner_listener,
     &t_owner_items,  // since 0.2.0-dev.32.37
+    &t_loot_node_at,  // since 1.0
 };
 
 }  // namespace

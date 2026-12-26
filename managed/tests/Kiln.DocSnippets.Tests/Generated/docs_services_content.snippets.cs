@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_services_content_1
 {
-#line 221 "docs/kiln/services/content.md"
+#line 231 "docs/kiln/services/content.md"
 public sealed class AtLeastTwoItems : Mod
 {
     private IDisposable? _roll;
@@ -28,7 +28,7 @@ public sealed class AtLeastTwoItems : Mod
 
 namespace DocSnippets.docs_services_content_2
 {
-#line 247 "docs/kiln/services/content.md"
+#line 257 "docs/kiln/services/content.md"
 public sealed class FixedLootLevel : Mod
 {
     private IDisposable? _roll;
@@ -47,7 +47,7 @@ public sealed class FixedLootLevel : Mod
 namespace DocSnippets.docs_services_content_3
 {
     using System.Threading;
-#line 274 "docs/kiln/services/content.md"
+#line 284 "docs/kiln/services/content.md"
 
 
 public sealed class OpenerLevelLootFloor : Mod
@@ -84,9 +84,28 @@ public sealed class OpenerLevelLootFloor : Mod
 #line default
 }
 
-namespace DocSnippets.docs_services_content_9
+namespace DocSnippets.docs_services_content_7
 {
-    using static DocSnippets.docs_services_content_9.Stubs;
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#pragma warning disable KILN121
+#line 819 "docs/kiln/services/content.md"
+Content.Recipes.Register(new RecipeDefinition
+{
+    Guid = new("2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21"), Name = "MyMod_Flint_Axe", Station = "0xbddd74e6",
+    UnlockedBy = "pickup:Material_T1_Stone", Inputs = [("Material_T1_Stone", 3)], Outputs = [("Tool_Axe_T1", 1)],
+});
+#line default
+#pragma warning restore KILN121
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_content_10
+{
+    using static DocSnippets.docs_services_content_10.Stubs;
     internal static class Stubs
     {
         public static Guid nameGuid => default!;
@@ -95,7 +114,7 @@ namespace DocSnippets.docs_services_content_9
     {
         public async Task Run()
         {
-#line 1318 "docs/kiln/services/content.md"
+#line 1364 "docs/kiln/services/content.md"
 var tag = Texts.TagOf(nameGuid);                 // a LocaTag GUID, e.g. an item's ItemInfo name
 string? mine = Texts.Own(tag, "de");             // Kiln's own text alone: "Frostlanze", or null (the tag is the game's)
 string? any  = Texts.Of(tag, "de");              // Kiln's own text, else the game's table of that language, else English
@@ -104,13 +123,13 @@ string? any  = Texts.Of(tag, "de");              // Kiln's own text, else the ga
     }
 }
 
-namespace DocSnippets.docs_services_content_12
+namespace DocSnippets.docs_services_content_13
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 1533 "docs/kiln/services/content.md"
+#line 1579 "docs/kiln/services/content.md"
 // Find-style chest filter: the group heading in the player's language, refreshed until the game's words are there.
 string Heading(ItemInfo item) => $"{Content.CategoryLabel(item.Category)} · {Content.RarityLabel(item.Rarity)}";
 var label = Content.RarityLabel(ItemRarity.Legendary, "fr-fr");
@@ -120,9 +139,9 @@ if (label.DisplayNameSource != DisplayNameSource.Game) Log.Info($"{label.Display
     }
 }
 
-namespace DocSnippets.docs_services_content_13
+namespace DocSnippets.docs_services_content_14
 {
-    using static DocSnippets.docs_services_content_13.Stubs;
+    using static DocSnippets.docs_services_content_14.Stubs;
     internal static class Stubs
     {
         public static IReadOnlyList<(ItemId Item, int Count)> stacks => default!;
@@ -132,7 +151,7 @@ namespace DocSnippets.docs_services_content_13
     {
         public async Task Run()
         {
-#line 1593 "docs/kiln/services/content.md"
+#line 1639 "docs/kiln/services/content.md"
 // Sort a chest's stacks under the game's headings (a client; on a server ItemGroup is the category fallback).
 foreach (var stack in stacks)
     if (Items.Get(stack.Item) is { } info)
@@ -147,9 +166,9 @@ foreach (var place in Content.ItemGroups(hammer.Id, "de")) Log.Info($"{place.Pla
     }
 }
 
-namespace DocSnippets.docs_services_content_14
+namespace DocSnippets.docs_services_content_15
 {
-    using static DocSnippets.docs_services_content_14.Stubs;
+    using static DocSnippets.docs_services_content_15.Stubs;
     internal static class Stubs
     {
         public static Dictionary<RegistryId, RegistryId> spells => default!;
@@ -161,7 +180,7 @@ namespace DocSnippets.docs_services_content_14
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 1622 "docs/kiln/services/content.md"
+#line 1668 "docs/kiln/services/content.md"
 registry.Alter(stage =>
 {
     foreach (var item in stage.Items.Select("game:ammo_*"))

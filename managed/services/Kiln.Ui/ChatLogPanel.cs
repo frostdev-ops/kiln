@@ -783,7 +783,7 @@ internal static class ChatLogPanel
                     var fieldH = lineH + 8f * s;
                     ui.DrawRect(UiLayer.Window, x + Pad * s, top, x + Pad * s + inner, top + fieldH, Ink(UiToken.Field, 0x202431ffu));
                     ui.DrawRect(UiLayer.Window, x + Pad * s, top, x + Pad * s + inner, top + fieldH, Ink(UiToken.FieldEdge, 0x636575ffu), 0, hair);
-                    var label = KilnText.T("chat.log.search") + ": ";
+                    var label = KilnText.T("widgets.labelled", ("label", KilnText.T("chat.log.search")), ("value", ""));
                     var lw = ui.MeasureText(label, 0, 0).Width;
                     ui.DrawText(UiLayer.Window, x + Pad * s + 6f * s, top + 4f * s, label, Ink(UiToken.Muted, 0xa8b2c2ffu));
                     var qx = x + Pad * s + 6f * s + lw;
@@ -1056,14 +1056,16 @@ internal static class ChatLogPanel
             var py = ty + p.Line * lineH;
             var clickable = p.Run.Action >= 0 && live is not null && live.Contains(p.Run.Action);
             var under = over && pointer is { } q && q.X >= px && q.X < px + p.Width && q.Y >= py && q.Y < py + lineH;
-            ui.DrawText(UiLayer.Window, px, py, p.Text, color);
-            if (p.Run.Bold) ui.DrawText(UiLayer.Window, px + hair, py, p.Text, color);  // the overlay's font has no bold face
+            using (p.Run.Strike ? ui.Strikethrough() : default)
+            {
+                ui.DrawText(UiLayer.Window, px, py, p.Text, color);
+                if (p.Run.Bold) ui.DrawText(UiLayer.Window, px + hair, py, p.Text, color);  // the overlay's font has no bold face
+            }
             var visible = p.Text.TrimEnd();
             var vw = visible.Length == p.Text.Length ? p.Width : ui.MeasureText(visible, 0, 0).Width;
             if (p.Run.Underline || (clickable && under))
                 ui.DrawRect(UiLayer.Window, px, py + lineH - hair, px + vw, py + lineH,
                     clickable && under ? Ink(UiToken.Gold, 0xf5c558ffu) : color);
-            if (p.Run.Strike) ui.DrawRect(UiLayer.Window, px, py + lineH / 2, px + vw, py + lineH / 2 + hair, color);
             if (!under) continue;
             if (clickable) hit = p.Run.Action;
             tooltip = p.Run.Hover is { Length: > 0 } hover ? hover

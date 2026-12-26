@@ -53,6 +53,10 @@ impl SelfUpdate for DirectUpdate {
         program::UpdateStatus::of(&status())
     }
 
+    fn offered(&self) -> Option<program::Offered> {
+        status().available.map(|a| program::Offered { version: a.runtime.unwrap_or(a.version), api: a.api })
+    }
+
     fn check<'a>(&'a self, app: &'a AppHandle, manual: bool) -> Pin<Box<dyn Future<Output = Result<program::UpdateStatus, Error>> + Send + 'a>> {
         Box::pin(async move { program::UpdateStatus::of(&check(app, manual).await) })
     }
@@ -174,6 +178,9 @@ pub struct Available {
     pub page: String,
     /// The Kiln runtime the new launcher brings.
     pub runtime: Option<String>,
+    /// The mod API version of that release, when its manifest says it: "Update Kiln, then the mod".
+    #[serde(default)]
+    pub api: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,7 +301,7 @@ fn launcher() -> &'static program::Program {
     {
         static SAID: std::sync::Once = std::sync::Once::new();
         SAID.call_once(|| { program::set(program::Program {
-            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: Some(&DirectUpdate),
+            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: Some(&DirectUpdate),
             context: program::no_context,
         }); });
     }
@@ -813,6 +820,7 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>, manual: bool) -> UpdateStatus
                     source: source.clone(),
                     page: k.page.unwrap_or_else(|| feed::DOWNLOAD_PAGE.into()),
                     runtime: k.runtime,
+                    api: k.api,
                 });
                 log(&format!("{how} ({}): {} offers {}{}", channel.as_str(), source, u.version, if skipped { " (skipped)" } else { "" }));
             }

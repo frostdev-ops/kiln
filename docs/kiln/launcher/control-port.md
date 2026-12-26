@@ -310,7 +310,8 @@ The same op answers the same over the WebSocket and over `POST /v1/op`.
   backup was restored and where the replaced save went. The Docker restore is the manager's, with the same order:
   its safety backup fails before anything is stopped or replaced.
 - `host.backup_delete` on a kilnctl host deletes only the savegame tars of `kilnctl backup`; Kiln's own backups
-  (before mods are turned off, and the like) answer `refused`, as Kiln keeps and rotates them.
+  (before mods are turned off, and the like) answer `refused`, as Kiln keeps and rotates them. A world that a restore
+  put aside (`before-restore-<stamp>`) answers `refused` too: no rotation deletes it, only somebody at the server.
 - The game log (`host.logs file: game`) is the server's `logDirectory` only when it lies inside the server folder,
   else `<server>/logs`.
 

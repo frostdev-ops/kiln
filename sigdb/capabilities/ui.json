@@ -2,6 +2,65 @@
   "format": 1,
   "area": "ui",
   "capabilities": {
+    "ui.activity_game": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "clientitems/app.client_host",
+          "clientitems/host.client"
+        ],
+        "literals": [
+          "native/services/ui/activity.cpp#on_step the game's text field flag is a byte, 0 or 1",
+          "native/services/ui/activity.cpp#on_step the tabbed menu's tab is a byte below 16, 1 is the map",
+          "native/services/ui/activity.cpp#on_step the client's area-ready mark is a byte, 0 or 1"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "clientitems/UiCommandLoop",
+          "mode": "observe",
+          "at": "native/services/ui/activity.cpp#arm"
+        }
+      ],
+      "api": [
+        "Client.Activity"
+      ],
+      "evidence": [
+        "native/services/ui/activity.cpp#arm",
+        "native/services/ui/activity.cpp#on_step"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the text field flag and menu tab of the UI root, the game client's area-ready latch. Not tried in a running game yet."
+    },
+    "kiln.ui.activity": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.activity_game",
+          "kiln.playerstate"
+        ]
+      },
+      "api": [
+        "Client.Activity"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_activity.h",
+        "native/services/ui/activity.cpp#arm"
+      ],
+      "confidence": "checked",
+      "note": "What the player of this client is doing, as one answer. Registered on both sides; a dedicated server's table answers unavailable."
+    },
     "chat.ui.click": {
       "kind": "sigdb-feature",
       "sides": [
@@ -418,13 +477,13 @@
         "native/services/ui/ui.cpp#kiln_plugin_main",
         "native/services/ui/owner_retire.cpp#owner_retire_attach",
         "native/services/ui/hud_panels.h#attach",
-        "native/core/src/api.cpp#kPlayerHoldsLinkService",
+        "native/core/src/api.cpp#kOverlayHostService",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs#UiHudNativePanels.Start"
       ],
       "confidence": "checked",
       "note": "The managed host attaches Kiln.Ui's panel registry once. The client panel bridge requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
     },
-    "kiln.internal.ui.memory": {
+    "kiln.internal.ui.overlay": {
       "kind": "service",
       "sides": [
         "client"
@@ -438,13 +497,12 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp#memory_video",
+        "native/services/ui/ui.cpp#OverlayDemandApi",
         "native/services/ui/ui.cpp#kiln_plugin_main",
-        "native/services/ui/vk.cpp#vk_video_memory",
-        "native/core/src/api.cpp#api_service_managed_host"
+        "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandOverlays"
       ],
       "confidence": "checked",
-      "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+      "note": "Kiln.Host tells kiln.ui before the game's entry point that an installed mod uses character overlays, so the overlay is linked into the model G-buffer shaders. It only sets a flag."
     },
     "kiln.ui": {
       "kind": "service",
@@ -2296,6 +2354,66 @@
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"
     },
+    "ui.model_overlay": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.render",
+          "ui.character_preview_backend",
+          "render.gpu_frames"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "outline/InstanceUpload",
+          "mode": "steer",
+          "at": "native/services/ui/mesh_glow.cpp#ensure_upload_tap"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Kiln's own game images for character overlays (a mod's picture with its mips, and the table images the linked G-buffer shader reads): made, filled through the game's upload and given back once the GPU frame clock says no frame reads them (on the render thread, from the character preview's RecordHook link)",
+          "via": [
+            "preview/ImageAllocate",
+            "ui/ImageUpload",
+            "preview/ImageRelease"
+          ],
+          "at": "native/services/ui/overlay_store.cpp#GameEngine::allocate"
+        },
+        {
+          "what": "slots of the game's bindless texture table: ranges of 128 taken from the game's allocator for the device's life, and the overlay's images bound into them on the UI thread",
+          "via": [
+            "render/AllocateBindlessRange",
+            "ui/BindImage"
+          ],
+          "at": "native/services/ui/overlay_store.cpp#GameEngine::range"
+        },
+        {
+          "what": "the unused top bytes of RenderInstanceData.albedoTintDefaultColors[0..2] (the table's bindless slot and the character's row) in the transient stack copy, right before UploadInstance, in the tap the held-weapon glow uses; instances whose reference changes are marked with outline/MarkDirty(flag 2); CPU RenderInstance is not written",
+          "via": [
+            "outline/InstanceUpload",
+            "outline/MarkDirty"
+          ],
+          "literals": [
+            "native/services/ui/overlay_patch.h#kTintOffset albedoTintDefaultColors at +96 of the 128-byte RenderInstanceData; the overlay is linked only into a shader whose instance struct has this layout (overlay_patch.cpp)"
+          ],
+          "at": "native/services/ui/mesh_glow.cpp#seh_inject"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/ui/overlay_store.cpp#ready",
+        "native/services/ui/character_preview.cpp#on_record_hook",
+        "native/services/ui/game.cpp#game_install"
+      ],
+      "confidence": "checked",
+      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Seen on a Windows client over players, villagers and creatures: body, armour, hair and a held weapon"
+    },
     "ui.popups": {
       "kind": "sigdb-feature",
       "sides": [
@@ -2530,6 +2648,33 @@
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
     },
+    "ui.render_texture_upload": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateTextureFromPng",
+        "RenderTexture.SetPng",
+        "RenderTexture.SetPixels",
+        "kiln_render.h texture_set_pixels"
+      ],
+      "evidence": [
+        "native/services/ui/render_texture.cpp#report_capability",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads"
+      ],
+      "confidence": "checked",
+      "note": "a mod's own picture on a render texture (1.0): a copy into a Kiln-owned image in Kiln's own overlay command buffer; nothing of the game's memory, functions, hooks or picture. Unavailable on a server, with the overlay off, or with a kiln.render older than 1.0"
+    },
     "ui.text_styles": {
       "kind": "managed-row",
       "sides": [
@@ -2748,7 +2893,7 @@
           "constants": [
             "outline/scene.renderer"
           ],
-          "at": "native/services/ui/mesh_glow.cpp#seh_inject_glow"
+          "at": "native/services/ui/mesh_glow.cpp#seh_inject"
         }
       ],
       "api": [
@@ -2759,7 +2904,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/outline.json#outline/InstanceUpload",
-        "native/services/ui/mesh_glow.cpp#seh_inject_glow",
+        "native/services/ui/mesh_glow.cpp#seh_inject",
         "native/services/ui/mesh_glow.cpp#ensure_upload_tap",
         "native/services/ui/mesh_glow_shader.cpp",
         "docs/re/client-render.md#held-weapon-mesh-glow-client-27410447"
@@ -3201,6 +3346,37 @@
       "confidence": "guess",
       "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json, verified offline with kiln-fptool on all seven client builds (26404966..27410447, including Hotfix 9); panel tinting seen in a game on 27234833, Hotfix 9 in-game still unverified."
     },
+    "ui.pad_input.dinput": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "dinput/PadStateRead",
+          "mode": "steer",
+          "at": "native/services/ui/dinput_pad.cpp#install"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the DIJOYSTATE2 the game just read, on its own stack: an idle pad while Kiln has the input, a kept button as not pressed",
+          "via": [
+            "dinput/PadStateRead"
+          ],
+          "at": "native/services/ui/dinput_pad.cpp#dinput_pad_read"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/dinput_pad.cpp#on_read",
+        "native/services/ui/dinput_pad.cpp#install",
+        "native/services/ui/dinput_pad.cpp#dinput_pad_read"
+      ],
+      "confidence": "checked",
+      "note": "A wired DualSense (054C:0CE6) as the game reads it through DirectInput, handed to the code behind the XInput hooks: Kiln's screens, the Keys page, Pad: bindings, KeyInput and PadInput. Host tests and tests against fake pads; seen in the game on client 27410447."
+    },
     "ui.pad_rumble.usb": {
       "kind": "service-row",
       "sides": [
@@ -3593,6 +3769,166 @@
       ],
       "confidence": "checked",
       "note": "Requires an equipped character in the client world. A server or an older table reports unavailable."
+    },
+    "kiln.internal.ui.memory": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp#memory_video",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/services/ui/vk.cpp#vk_video_memory",
+        "native/core/src/api.cpp#api_service_managed_host"
+      ],
+      "confidence": "checked",
+      "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+    },
+    "kiln.ui.native": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.native_pass"
+        ]
+      },
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_native.h",
+        "native/services/ui/native_pass.cpp#native_pass_table"
+      ],
+      "confidence": "checked",
+      "note": "Client-only service for drawing inside the game's immediate-mode UI passes with automatic widget/layer/scroll/draw-order unwind, UI owner key-hint count restoration, text-field keyboard cleanup, and native recorded draw lists. Idle with zero hooks until a mod subscribes or sets a list. Not yet tried in a real game."
+    },
+    "ui.native_pass": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass"
+        ],
+        "constants": [
+          "ui/hint.entry",
+          "ui/hint.list",
+          "ui/hint.count",
+          "ui/ctx.draw_key",
+          "ui/dl.draw_key",
+          "ui/dl.xform_flag"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/PlayStateUi",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/SpatialHud",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapCanvasDraw",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapFilterMenu",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "skills/TreePage",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/TextInputDialog",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/GameUiFrame",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        }
+      ],
+      "writes": [
+        {
+          "what": "UI owner settings key-hint count restored to its pre-pass value, UI context/draw-list draw sort key and batch flag temporarily overridden and restored, and text-field keyboard flags cleared on close or fault",
+          "via": [
+            "ui/UiChildFrame",
+            "ui/UiFrameEnd",
+            "ui/NativeTextLine",
+            "ui/NativeTextDraw",
+            "ui/DrawImageColour",
+            "ui/SubLayerPush",
+            "ui/SubLayerPop",
+            "ui/CloseKeyboard"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_key_hint"
+        }
+      ],
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass_core.h",
+        "native/services/ui/native_pass.cpp",
+        "managed/services/Kiln.Ui/NativePanel.cs"
+      ],
+      "confidence": "checked",
+      "note": "Lazy per-part hooks installed only while a pass or recorded list is active on that part; not yet tried in a real game."
+    },
+    "ui.native_pass.option": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass.option"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Draws a Settings-style two-choice toggle row in the game's UI frame",
+          "via": [
+            "ui/SettingOptionBool"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_toggle"
+        }
+      ],
+      "api": [
+        "NativeUiDraw.Toggle"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass.cpp#t_draw_toggle"
+      ],
+      "confidence": "checked",
+      "note": "Optional Settings-style two-choice toggle row (doSettingOptionWidget<bool>); when missing on a build, NativeUiDraw.Toggle returns false while all other native UI drawing stays available."
     }
   }
 }

@@ -8,7 +8,7 @@ builds" below).
 ## The two builds: direct and Nexus Mods
 Nexus Mods does not allow programs that update themselves (or download and replace their own files). The launcher on
 the Kiln page there (Enshrouded mod 301) is therefore its own build, made by `release.sh` from the same export, with
-the same runtime and notices:
+the same runtime and notices. It carries its runtime and never downloads one:
 
 | | direct (`linux/`, `windows/`) | Nexus Mods (`nexus/linux/`, `nexus/windows/`) |
 |---|---|---|
@@ -16,9 +16,11 @@ the same runtime and notices:
 | Cargo feature `self-update` (default) | on | off (`--no-default-features`) |
 | `tauri-plugin-updater`, `src/selfupdate/` (crate `kiln-launcher-update`) | linked | not linked |
 | Update feeds (frostdev.io, GitHub `updates-dev` / `latest`) | in the binary | not in the binary |
+| Kiln's runtime (feature `runtime-fetch`, default; [bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)) | not in the app: the release's pin is, and that runtime is downloaded when a player installs Kiln | in the app; no pin, no address and no download code |
 | Updater key (`plugins.updater` in the config) | `tauri.conf.json` | removed by `tauri.nexus.conf.json` (`"updater": null`) |
 | `.sig` files, `latest.json` | yes | none |
 | `app_info.distribution`, `--selftest` | `direct` | `nexus` |
+| Installing mod updates (kiln-manage's feature `mod-updates`, on with `self-update`; [catalog.md](catalog.md#updating-your-mods)) | Update, Update all, Undo, updates that install themselves, a server's mods | not compiled in: the notice that a mod has an update, and a link to its page |
 | `update_*` commands | the self-update | phase `disabled`; `update_install`/`update_restart` reject `unsupported`; no network |
 | Game-start count (0.2.0-dev.32.3: one `GET https://frostdev.io/kiln/game-start/<channel>`, agent `kiln-launcher`, per game start; [app.md](app.md), "What the launcher sends") | yes | yes, the same request (nothing in it tells the builds apart; not an update feed: no `/kiln/updates/`, no updater agent) |
 | UI | the Update word and notice, Settings > Updates, About's Check now, Deck Settings' Launcher updates | none of it: Settings, About and Deck Settings show one line, "New versions: Nexus Mods", a link to the Kiln page (opened in the browser, nothing fetched) |
@@ -27,19 +29,23 @@ the same runtime and notices:
   `src/main.rs` and `src/this_program.rs`, a few lines. With it the program links the crate `kiln-launcher-update`
   (`src/selfupdate/`) and hands it to the launcher's library; `src/distribution.rs` turns that into the distribution
   (`direct` with it, `nexus` without). `tools/launcher/build-linux.sh --nexus` and
-  `build-windows.sh --nexus` build without it (`tauri build ... -- --no-default-features`) and merge
+  `build-windows.sh --nexus` build without it and without `runtime-fetch` (`tauri build ... -- --no-default-features`) and merge
   `src-tauri/tauri.nexus.conf.json` last; their files go to `$KILN_OUT/bundles/{linux,windows}-nexus/`.
   Plain Cargo builds without `self-update` also remove `plugins.updater` and disable updater artifacts in
   `build.rs`, including any updater config supplied through `TAURI_CONFIG`. Building the Nexus overlay with
   `self-update` enabled is refused. Packaging wrappers clear old bundle output before each build.
 - **One library for both** (`src/`, package `kiln-launcher-lib`): the same build in both programs and for every version. It
   has no feature for the self-update and knows it only as a trait (`src/program.rs`, `SelfUpdate`) that the program may
-  fill in; the version, the channel, the beta number and the commit come from the program too. So the Nexus Mods program
+  fill in; the version, the channel, the beta number and the commit come from the program too. For now it still has the
+  features `mod-updates` and `runtime-fetch`, which the program's `self-update` and `runtime-fetch` turn on, so it is built
+  once per kind of program until those two are crates of their own. So the Nexus Mods program
   cannot hold a line of the self-update: nothing links it. Another capability that only one build may have goes the same
   way: a trait in `src/program.rs`, a crate of its own, an optional dependency of the program.
-  `python3 -I tools/launcher/test_one_library.py` (in `tools/check.sh`) checks that both programs ask Cargo for the same
-  build of the library and that only the direct one has the self-update.
+  `python3 -I tools/launcher/test_one_library.py` checks that both programs ask Cargo for the same build of the library and
+  that only the direct one has the self-update.
 - **Nothing else updates the launcher:** the only code that downloads or replaces the launcher is `src/selfupdate/`.
+  The direct build's runtime download (`kiln_manage::runtime_fetch`) fetches the runtime it was built with, never the
+  launcher.
   The other network use, the server modpack download (`kiln_manage::modpack::download`, after the player's explicit
   consent), fetches mods, never the launcher. So does the Nexus Mods catalog (`kiln_manage::nexus`, [catalog.md](catalog.md)):
   it downloads only mod files the user picks (Add, Update, a Mod Manager Download link), in both builds, and refuses
@@ -109,8 +115,10 @@ release plus `.local`** (`0.2.0-dev.32.37.local`; `tools/release/version.sh buil
 code is for, so **move it to the next release when that release's cycle starts**: the commit that raises the mod API for it
 (`tools/release/api-gate.sh bump-api`, then the versions row it asks for) sets it, as 0.2.0-dev.32.37's did, and the
 release's docs commit sets it at the latest. Until it moves, local builds keep naming the release before (32.36.local
-satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>`
-at the start of a line followed by a comma or a space: a line that is missing or not a numbered release of `VERSION`'s
+satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). When the line names a stable release (`Kiln 1.0.0`) and
+`VERSION` is still `1.0.0-dev`, a local build is the next patch's working version, `1.0.1-dev`: the same as after `VERSION`
+is raised. Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>` or `<X.Y.Z>`
+at the start of a line followed by a comma or a space: a line that is missing or not a release of `VERSION`'s
 X.Y.Z leaves local builds at `VERSION` itself (`0.2.0-dev`, never a broken string) and every build says so in a warning
 (`version.sh build` and CMake on stderr, cargo, MSBuild); `tools/release/test_version.py` and Kiln.Host.Tests'
 `LocalBuildVersionTests` fail on such a tree. A release build never reads the line: its `VERSION` is the release's own.
@@ -167,6 +175,14 @@ Direct builds only (the Nexus Mods build has none, above).
   it "Release" until a stable release exists (`STABLE_RELEASED` in `launcher/src/api/channel.ts`; flip it with the first
   stable release, then stable is "Release" and dev "Dev builds"). The stored values (`updateChannel` in settings.json)
   stay `stable`, `dev` and `beta`; a launcher before dev.29 reads `beta` as no choice and follows its own channel.
+- **The stored "Release" at the first stable release:** a 33.x launcher stores its "Release" choice as `"dev"`. The first
+  launcher built with `STABLE_RELEASED = true` reads a stored `"dev"` from before it as `"stable"`, once
+  (`launcher/src-tauri/src/channel_move.rs`: it rewrites `updateChannel` before the window can read it, and sets
+  `releaseChannelMoved` in settings.json). Every later choice is kept, "Dev builds" too; `"stable"`, `"beta"` and no
+  choice are as before. `launcher.log` says so once. The backend reads `STABLE_RELEASED` from the same line of
+  `channel.ts` at build time (`build.rs`), so one edit flips both. A 33.x launcher a player goes back to reads
+  `"stable"` as its stable line, which has the 1.0 releases; if it saves settings, `releaseChannelMoved` is dropped, and
+  the next 1.0 start reads a `"dev"` as Release again.
 - **Fallback:** each source is tried with its own updater (`launcher/src-tauri/src/selfupdate/`). A check takes the
   first source that answers. A download falls back to GitHub when anything fails on frostdev.io: no manifest
   (network, 404, invalid JSON), the download, the signature, or the sha256 the manifest lists. `launcher.log` says
@@ -213,7 +229,8 @@ Direct builds only (the Nexus Mods build has none, above).
   hold a manual Restart: the next launcher's own install waits for the game to close. A channel switch keeps its own
   dialog and its Restart now.
 - **After an update:** `<data>/update.json` remembers it, and the next start shows "Updated to <version>". The
-  launcher ships a runtime: when it is newer than the game's, it goes into the game by itself while the game is closed
+  launcher brings a runtime (a direct build downloads it first, also while the game runs): when it is newer than the
+  game's, it goes into the game by itself while the game is closed
   (0.2.0-dev.30.5; the ordinary install with its backup and refusals, the parts the game has, a toast "Kiln <x>
   installed. It came with the launcher update to <version>."), once per update and game, and the notice goes. Only the
   shipped runtime (`update_status` `shippedRuntime`) goes in by itself; any other offer (a newer bundle in the Library)
@@ -243,7 +260,8 @@ Direct builds only (the Nexus Mods build has none, above).
   Kiln <x> from a test build; Play puts this launcher's Kiln <y> in first", "Updated to" offers Update game, and the
   next Play (not a vanilla start) installs it first through the ordinary install: the same receipt and backups, the same
   refusals (the game running, Steam updating, a folder that is not Kiln's). When that fails, the start goes on with the
-  Kiln the game has and says why. A test build itself keeps whatever the game has and offers its own newer Kiln as an
+  Kiln the game has and says why. A launcher that has to download that Kiln first shows it as the game's runtime change,
+  and its Cancel starts the game with the Kiln it has. A test build itself keeps whatever the game has and offers its own newer Kiln as an
   update. A release launcher offers only its shipped runtime as an ordinary update, even when a newer test runtime is cached. Other cached bundles remain selectable on Runtime. An unbundled release offers no automatic runtime update. The first switch back of all goes to 0.2.0-dev.28, which has none of this: its Play keeps the beta's Kiln in
   the game until the player installs dev.28's on Runtime (a dev.28 launcher with a dev.29 Kiln in the game is the case
   testers should report on).
@@ -347,7 +365,8 @@ kiln-<version>/
   README.txt  RELEASE-NOTES.md  SHA256SUMS  LICENSE  CREDITS.md  THIRD-PARTY-NOTICES.txt
   linux/     kiln-launcher_<v>_amd64.AppImage (+ .sig), kiln-launcher_<v>_amd64.deb, kiln-launcher-<v>.x86_64.rpm
   windows/   kiln-launcher_<v>_x64-setup.exe (+ .sig)
-  runtime/   kiln-runtime-<v>.zip, kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-<v>.zip (the server pack),
+  runtime/   kiln-runtime-<v>.zip, kiln-runtime-<v>.tar.zst (the same runtime, as the direct launchers download it),
+             kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-<v>.zip (the server pack),
              kiln@.service, kiln-backup@.service, kiln-backup@.timer (kilnctl's systemd units, from runner/systemd/)
   sdk/       Kiln.Api, Kiln.Sdk, Kiln.Templates .<v>.nupkg (the release's version: NuGet never re-fetches a version), kiln, kiln.exe, kiln-vscode-<x>.vsix
   samples/   <mod>-<version>.zip for each sample that builds
@@ -356,6 +375,31 @@ kiln-<version>/
   nexus/     the Nexus Mods build (no self-update; only nexus.py uploads it): README.txt,
              linux/kiln-launcher_<v>_amd64.AppImage, linux/kiln-launcher_<v>_amd64.deb, windows/kiln-launcher_<v>_x64-setup.exe
 ```
+**The runtime's files and where the launchers look for them.** The direct launchers hold the addresses of this release's
+runtime zip and `.tar.zst`, made from the release's name ([bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)). Both files
+must be at both addresses before such a launcher is offered, and must stay there, unchanged, as long as anyone uses that
+launcher:
+- `https://frostdev.io/kiln/downloads/<name>/runtime/`: publish.sh puts the folder there under the release's name
+  (`kiln-<name>`, a test build's with `-beta.<n>`);
+- `https://github.com/frostdev-ops/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
+  `v<name>`. A draft's files cannot be downloaded: this address works once publish.sh has published the release.
+
+publish.sh sees to the order. It stops before it uploads anything when the draft does not hold both files whole (size, and the
+SHA-256 GitHub makes). Then: the upload to frostdev.io; both files must answer there with their whole size; the draft is
+published; both must answer on GitHub too (it asks for up to a minute, GitHub may need a moment); and only then the manifests
+move, on frostdev.io and on GitHub. Wherever it stops before that, no launcher was offered (a stable release is the exception
+GitHub makes: its "latest" manifest is there the moment the release is published, with both files in that same release and
+already checked on frostdev.io).
+
+**After a stop, run the same command again.** A release that is published already is taken as it is, and each channel moves to
+it unless one of its two manifests names a newer build by now: that channel stays, and the run says so. When a manifest cannot
+be read, nothing is changed. When github-draft.sh stopped during its upload, it says how to delete that draft; then run it again.
+
+The file names carry the Kiln version without `-beta.<n>`.
+
+The runtime has no XML docs (`<assembly>.xml`): editors read them, and mod authors get them with the SDK. The managed PDBs
+stay in, for the line numbers of crash reports.
+
 The server pack (`tools/release/lib/serverpack.py build`, [../dedicated-servers.md](../dedicated-servers.md)) is the
 runtime zip's server components as a flat zip with `KILN-SERVER-README.txt` (template
 `tools/release/templates/KILN-SERVER-README.txt`) at its root: unzipped into a server folder, it is a working install,
@@ -397,14 +441,24 @@ launcher's built-in key and version; the AppImage's `--selftest` on a private X 
 silently under Wine into a scratch prefix, then `--selftest` (both also for the Nexus build, in its own folders and
 prefix; each report must name its distribution, `direct` or `nexus`); `release.py updater --absent` on the Nexus
 build: its AppImage (unpacked), its deb, the exe inside its setup (7z) and the exe the setup installed under Wine
-hold none of the update feeds, the updater key (base64 and decoded) or updater plugin signatures (in every native
-binary, including renamed files), and nexus/ holds no `.sig`. Every launcher executable must contain the compiled
-distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
-when no feed string survived optimization. Uninspectable archives, excessive nesting and external symlinks fail
-the check. `release.py updater --present` requires the direct marker and all feeds and the public key in each
-launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
-optimized direct build. The deb's control fields and files (both builds); the rpm's files;
-`kilnctl bundle verify`; the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
+hold none of the update feeds, the updater key (base64 and decoded), the marks of installing mod updates, or updater
+plugin signatures (in every native binary, including renamed files), and nexus/ holds no `.sig`. The marks
+(`release.py` `MOD_UPDATES`) are a file, a key or a command for each part of the feature, none of them a text a player
+reads. The scan reads the runtime the package carries too, so a mark has to be a name nothing else in Kiln has. Every
+launcher executable must contain the compiled distribution marker `KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0`; the direct build's marker is rejected even
+when no feed string survived optimization. The same scan looks for the runtime: the Nexus build must hold this release's
+runtime zip, the marker `KILN-LAUNCHER-RUNTIME:carried`, no pin and no runtime address; each direct launcher must hold
+`KILN-LAUNCHER-RUNTIME:fetch`, exactly this release's pin, and no runtime. Uninspectable archives, excessive nesting and external symlinks fail
+the check. `release.py updater --present` requires the direct marker, all feeds, the public key and every mark of
+installing mod updates in each launcher executable; plugin panic-path strings are an additional absence check, not required evidence in an
+optimized direct build. The front end is packed compressed into the binary, where that scan cannot read it, so it is
+checked as each build is made: `release.py frontend <dist> --absent` after a Nexus build and `--present` after a direct
+one (the English sentences of installing mod updates, `modInstall` in `en.json`, and the names its screens ask for
+them by, which show a screen that came in without its words; `launcher/vite.config.ts` leaves them
+and their screens out of the Nexus build, which `build-linux.sh` and `build-windows.sh --nexus` ask for with
+`KILN_NEXUS_BUILD=1`). The deb's control fields and files (both builds); the rpm's files;
+`kilnctl bundle verify`; the runtime's download (`runtime-pack check`, and `runtimepack.py check` without Kiln's code: the pin
+names the folder's two files and where they are published, and the `.tar.zst` gives the zip back byte for byte); the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
 (the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine (both, and every `--selftest` report, must
 name this release: the version is linked into each program's main, so a stale one shows here); every Linux ELF file (the
@@ -426,7 +480,8 @@ the notices. The scan is stricter than the old one: it opens archives by their c
 FAIL. What each check printed is in `<work>/release.log`, indented; the engine's files are in `<work>/pipe`. The clean Ubuntu 22.04 is an
 image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
 ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
-the old way by themselves and say why. With the word `files` too (`KILN_PIPE_STAGES="checks files"`) a check begins as soon as the stage
+the old way by themselves and say why. So does every 1.0 build for now: the steps don't check yet the runtime that its direct
+launchers download, nor the pin of it in them. With the word `files` too (`KILN_PIPE_STAGES="checks files"`) a check begins as soon as the stage
 that makes its files is done, beside the build ("Files that come early" below).
 
 A FAIL line ends with the word for what is no plain red: `[INFRA]` (the machine or the network), `[UNSURE]` (red and then green, or it
@@ -521,7 +576,8 @@ work folder went and the release built again from nothing. Two things prevent th
 and any compile, with the same messages as before: the roadmap entry (`roadmap.py check`), the release notes (`--notes
 FILE` must exist and not be empty; a first line other than `# Kiln <name>` and a missing `--notes` while
 `docs/kiln/release-notes/<version>.md` exists are warnings), ShroudForge's source with the submodules inside it
-(`lib/sf-source.sh --check`; a new worktree has none), `VERSION` in the commit, the API gate and
+(`lib/sf-source.sh --check`; a new worktree has none), `VERSION` in the commit, for a stable release the release
+before it with its SDK and its registries ("A stable release and the release before it" below), the API gate and
 `KILN_API_BASELINE`, the agent API index, and the doc gate: the managed projects with a `PublicAPI.Shipped.txt` (the
 SDK's assemblies) are built for their XML docs as `pack.sh` builds them, from an export of their own in
 `<work>/preflight`. That one build serves the index and the doc gate. The gate is the modding site's own strict build
@@ -560,9 +616,9 @@ compare with.
 | Stage | Makes (its stamped outputs) | Its own inputs (tools/release/lib/resume.py `STAGES`) |
 |---|---|---|
 | cook-tools | `<work>/cook-helpers` (soundcook's helper, Linux and Windows, signed) | tools/soundcook, native/third_party, native/cmake/clang-cl-xwin.cmake, fetch-python.sh, authenticode.sh |
-| cli | `<work>/linux-bin/{kilnctl,kiln}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
+| cli | `<work>/linux-bin/{kilnctl,kiln,runtime-pack}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
 | eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
-| runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
+| runtime | `<work>/dist` (the runtime zip, its `.tar.zst` and the pin), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
 | launcher-linux | the notices with the AppImage's libraries, the program as compiled, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
 | launcher-windows | the setups (direct, Nexus) | lib/signed-once.sh |
 | launcher-linux-final | the AppImage with the complete notices, the Nexus AppImage and deb | (the stages above) |
@@ -587,7 +643,8 @@ changes a stage's files besides its inputs: the version and name, build id, chan
 Authenticode settings' digest (never their contents), and `tooling`: `commit` when the checkout's `tools/release` is
 the commit's, else a digest of the difference (the release scripts run from the checkout, not the export). Unset and
 explicitly empty environment values are distinct. The SDK's key adds a digest of `KILN_API_BASELINE`, so replacing a
-baseline at the same path reruns the compatibility gate. The folder's key adds `--out`, the notes' digest, the feed's
+baseline at the same path reruns the compatibility gate (for a stable release that is the checked copy, which every run
+makes anew from the baseline it is given). The folder's key adds `--out`, the notes' digest, the feed's
 address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
 resolved before hashing their contents. A stage's own key also has the switches that decide how it makes its files
 (`stage_keys` in release.sh: `KILN_LAUNCHER_COMPILE_ONCE` and the like). `KILN_BUILD_REMOTE*` is not in it: kiln-win1
@@ -623,8 +680,11 @@ run `release.sh $V --commit <the fix> --resume` (or the default `--commit HEAD`)
 brought from the commit it holds to the new one file by file: a pristine export of the new commit is made beside it,
 the paths `git diff --name-only` lists are copied from it (or removed) and get the time of now, the rest keep theirs,
 so the incremental builds see exactly the change. The source tarball is made again from the pristine export. A sync
-cut off is redone (`<work>/stamps/export.pending` names its paths until the export is stamped again). ShroudForge's
-export is made again only when its pin changed. Then the plan above decides per stage. A fix in `docs/` or the release
+cut off is redone (`<work>/stamps/export.pending` names its paths until the export is stamped again). Stable full
+builds start with a fresh export after an interrupted sync or if the cached managed sources, schemas, kiln-manage
+sources, native ABI headers, core sources, native registry sources or ApiCompat tools differ from their export
+stamp. This includes the generated game function headers that ship in Kiln.Sdk. An intact sync keeps ShroudForge's export when its pin
+is unchanged. Then the plan above decides per stage. A fix in `docs/` or the release
 notes builds the folder and the checks again and nothing else (about 15 of 32.13's 52 minutes); a doc comment in
 `managed/` is an input of the runtime, so the cook tools, kilnctl/kiln and the archive inspector are reused and the rest
 is built (which is why the preflight checks the doc comments before any of it).
@@ -642,7 +702,8 @@ again and a reused one keeps its signature, which still matches its bytes; the u
 stage, so for every commit.
 
 **Always run** (not stamped: cheap, or the check is the point): the preflight's gates (the agent API index and the doc
-gate are reused only for the very commit that passed them, stamps `api-index` and `preflight-docs`), the environment
+gate are reused only for the very commit that passed them, stamps `api-index` and `preflight-docs`; a stable release's
+comparison with the release before it runs on every run, `--resume` too), the environment
 and the pinned downloads, the Linux build image (Docker's cache makes it a second), `bun install` and `npm ci`, the
 pinned Python's check, the stage/bundle gate, the sample projects' output folders, the name check, the Nexus dry run.
 The API record's promote runs once per commit (stamp `api-record`): a resumed run after it says so and does not run it
@@ -660,15 +721,84 @@ Tests: `python3 -I tools/release/test_resume.py` (the stamps, half-written and d
 git repository's changed paths, the export sync, the preflight's place before any compile, release.sh's stage glue and
 its new options' first checks; nothing is built).
 
+### A stable release and the release before it
+
+A full build needs the previous release whenever the selected commit ships a stable mod API or the product version
+is 1.x or later. A 1.x product must carry a stable mod API. Test runs (`--worktree`, `--beta`), `--launcher-only`
+and releases still on both a 0.x product and a 0.x API keep their existing checks. For example, a missing
+`KILN_API_BASELINE` still gives a warning on a 0.x release.
+
+For a stable release, set `KILN_API_BASELINE` to the last full release's `sdk/Kiln.Api.<version>.nupkg` or the
+directory containing its extracted `Kiln.Api.nuspec`. The NuGet packages folder's lowercase spelling works too.
+Keep the original input outside the work folder. Leave `KILN_RELEASE_OVERLAY` unset so the build uses the
+sources that passed preflight.
+
+1. **Find the predecessor.** The release script fetches tags and confirms the advertised tag objects with
+   `git ls-remote` on origin. It uses the API history's version order for `vX.Y.Z` and `vX.Y.Z-dev.N[.M]`.
+   It ignores beta tags and local-only tags. The most recent earlier release must be a distinct ancestor
+   of the selected commit. The 1.0.0 cut can use the final 0.x release. Later versions require a stable API
+   predecessor. Preflight stops for a newer published version, a conflicting tag for this version or a ledger
+   entry showing a missing later release. A stable hotfix may follow its own X.Y line while a higher dev
+   version is out on a separate branch. The branches must share a stable release on that line. Publish that
+   hotfix with `--no-dev-channel`. The default notes use the resolved predecessor commit.
+
+   A `--launcher-only` quick fix has a tag and runtime but no SDK. Keep its original `README.txt` and
+   `SHA256SUMS` in `kiln-<version>/` beside the new output folder (by default under `~/Kiln-release/`).
+   With a custom `--out`, put those trusted files beside that folder in the same layout, including for
+   `--preflight-only`. Do this for each quick fix since the last full release. Preflight checks the notice,
+   version, commit, README checksum and absence of SDK entries. Missing evidence leaves the requirement for
+   that tag's own SDK in place. Both source API gates and the registry check run against the last full
+   release and each intervening quick fix. The guard checks the API history recorded by those quick fixes
+   as well as the candidate, so a reverted ledger cannot hide an intervening release they recorded.
+
+2. **Check the SDK.** Preflight copies the input to `<work>/preflight/release-guard/api-baseline/`. It verifies the
+   package identity, unique paths and the complete set of reference assemblies from the last full release's
+   projects, including Kiln.Testing, Kiln.Game and the services. The metadata reader runs offline with the .NET 10
+   SDK and its installed .NET reference pack. It checks each assembly name and version and reads the actual
+   `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated` from Kiln.Api. For an SDK reused on
+   `--resume`, the original build commit must be available and all SDK inputs must agree under the resume
+   rules. If that commit is outside the release's ancestry, keep the release folder with its checksums and
+   the original `README.txt` naming the reused `sdk` stage and commit. In a release folder,
+   `SHA256SUMS` must list the package exactly once and match the copied bytes. This also covers the
+   `sdk/feed/flatcontainer/` copy, the flat assets staged by `github-draft.sh` with their own checksums,
+   and both sides of a package symlink. If you download individual GitHub assets, keep `SHA256SUMS`
+   beside the package with its original filename. Preflight checks the matching entry even without
+   `latest.json`. Keep `README.txt` as well for a reused SDK built on another branch.
+   When present, `README.txt` must match its checksum and identify
+   the release and commit. The GitHub manifest (`updates/github/latest.json` or the staged `latest.json`)
+   must name the same release when present. A beta can carry the same
+   NuGet version as the final build. The guard rejects beta folders and test builds identified by those files.
+   A standalone package or extracted directory has no independent release checksum or channel evidence.
+   Supply a trusted copy from the last full release.
+3. **Check the registries.** The selected commit's `registrygen.py --check --baseline-dir` runs on the export
+   of that commit against `schema/registry` exported from each resolved predecessor commit. The guard clears
+   `KILN_REGISTRY_BASELINE` and `KILN_REGISTRY_BASELINE_DIR` for this comparison.
+
+Every `--resume` repeats these checks. The SDK stage fingerprints the checked copy and `pack.sh` reads it.
+Replacing the input at the same path changes the fingerprint on the next run if the contents changed.
+The independent compatibility gate in `pack.sh` still excludes Kiln.Game from the binary comparison.
+
+Run `python3 -I tools/release/test_release_guard.py` with the .NET 10 SDK for isolated repositories, tiny compiled
+reference fixtures and `release.sh --preflight-only` against a local origin.
+
 ### Building on a rented machine
 `tools/release/remote-build.sh` runs the whole build on hz2 (16 processor cores of its own) and leaves this PC with
 copying, signing and reading. The options and the environment are release.sh's, all four paths under `/mnt/`:
 
 ```
 KILN_GLIBC_DIR=... KILN_API_BASELINE=... KILN_SITE_DIR=... KILN_NEXUS_ENABLED=0 \
-  tools/release/remote-build.sh $V --commit REV --out DIR --work DIR --notes FILE [--preflight-only | --resume]
+  tools/release/remote-build.sh $V --to-publish --commit REV --out DIR --work DIR --notes FILE [--preflight-only | --resume]
 tools/release/remote-verify.sh $V --commit REV --out DIR --work DIR --last DIR    # the last release's folder
 ```
+
+`--to-publish`, `--beta N` and `--channel` are release.sh's: a test build is `$V --beta $B --to-publish` with
+`--out .../kiln-$V-beta.$B` (`--notes` can be left out), and remote-verify.sh takes the same `--beta $B`. publish.sh,
+with `--sdk-site` too, and github-draft.sh run on this PC on the fetched folder, as for a build made here. Not on the rented machine:
+`--launcher-only`, `--worktree`, `--host-build`, `--skip-windows` and `--no-checks`.
+
+A stable release's preflight runs there too, against the tags the machine fetches from origin. remote-build.sh sends it the
+package of `KILN_API_BASELINE` with its release's README.txt, SHA256SUMS and manifest, and the same three of each
+`kiln-*/` folder beside `--out` (launcher-only fixes since).
 
 REV is the checkout's HEAD, or a commit under it when only `tools/release/` and this page changed since. The folder is
 `DIR.unchecked` until every check on the PC has passed, so a folder at `--out` is whole and good; `<work>/remote/result` says how
@@ -679,12 +809,13 @@ while the build runs ("Files that come early" below).
 
 - **No key leaves the PC.** release.sh there has none; `authenticode.sh sign` and the updater step put a request into a
   folder (`lib/sign-relay.sh`), and `lib/sign_relay.py` on the PC fetches the file, checks it, signs it and sends it
-  back over one SSH connection. Signing everything at the end is not possible: the launchers hold the signed runtime zip,
-  `kiln` holds the signed soundcook helper, and version.json files name signed files' hashes.
+  back over one SSH connection. Signing everything at the end is not possible: the direct launchers hold the hashes of the signed
+  runtime they download, the Nexus ones hold that runtime, `kiln` holds the signed soundcook helper, and version.json files
+  name signed files' hashes.
 - **What it signs is a closed list**, by path and with a count per run: the PE files the last release's runtime has (the
   folder of `KILN_API_BASELINE`), `kiln.exe`, `kilnctl.exe`, the soundcook helper, the library checker, the launcher with
   its setup and uninstaller; Python's files and the NSIS plugins only when their bytes are those of the PC's copies. The
-  updater key signs this version's AppImage and a setup this run signed, once each. Anything else is refused and the build
+  updater key signs this version's (or test build's) AppImage and a setup this run signed, once each. Anything else is refused and the build
   stops; a run in which something was refused fails even when the build went on. The PC judges the names before it fetches
   anything, and checks and signs its own copy. What it cannot judge is the code inside Kiln's own files: they are what the
   machine built, so nobody else may have access to it. A
@@ -702,14 +833,17 @@ while the build runs ("Files that come early" below).
 - **The same files as here.** `lib/remote-vm.sh` installs this PC's versions of LLVM, .NET, CMake, ninja and Rust (sums in
   the script; remote-build.sh stops when the PC has another version), and NSIS, cargo-xwin, the MSVC CRT/SDK and the Linux
   build image are the PC's own copies. The home folder, `--work` and `KILN_GLIBC_DIR` have the PC's paths there, since
-  some of them end up in files. `lib/compare_release.py A B` compares two release folders file by file.
+  some of them end up in files. `lib/compare_release.py A B` compares two release folders file by file (the direct
+  launchers' programs differ between two signed builds: the hashes of the signed runtime are in them).
 - **Afterwards, on the PC:** that the fetched folder is byte for byte the one the build stamped, SHA256SUMS, the updater signatures, the Authenticode signatures, that every signed file in the
-  folder is in the list above, the scan for secrets (with the real ones, which the machine cannot know), the API record and the Nexus dry run.
+  folder is in the list above, the scan for secrets (with the real ones, which the machine cannot know), the API record and the
+  Nexus dry run. For a test build of a release, instead of the last two: whether its SDK holds a word of the private list, which
+  is on this PC only.
 - When it stops half-way, the same command with `--resume` goes on, as long as the machine lives (it is deleted when nothing
   has used it for about half an hour). After a change of the signing settings or keys `--resume` is refused. `--preflight-only` is an ordinary job and signs nothing.
 
-Tests: `python3 -I tools/release/test_remote_release.py` (what the relay signs and refuses, a request's whole way, no
-signature beside another job, and that an old, changed or partly fetched folder is not taken).
+Tests: `python3 -I tools/release/test_remote_release.py` (what the relay signs and refuses, a test build's names, a request's
+whole way, no signature beside another job, the options, what is sent of the releases before, and that an old, changed or partly fetched folder is not taken).
 
 ### Files that come early
 `KILN_PIPE_STAGES` with the word `files` (`"checks files"` for a release; the default is neither). The result is the same folder, checked by
@@ -866,16 +1000,19 @@ One-time setup (frostdev.io):
 Each release:
 1. Commit and push the release commit (`main`). For a stable release, `VERSION` is `X.Y.Z-dev`.
 2. `V=$(tools/release/version.sh dev)` (or `stable`).
-3. `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
-   the notes, the API gate, the agent API index and the doc gate, nothing built), then the same without
+3. `tools/release/release.sh $V --to-publish --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
+   the notes, the API gate, the agent API index and the doc gate, nothing built; for a stable release
+   `KILN_API_BASELINE=<the last full release folder>/sdk/Kiln.Api.<its version>.nupkg` is required: "A stable release and
+   the release before it"), then the same without
    `--preflight-only` → `~/Kiln-release/kiln-$V/`. All checks must say PASS. Read README.txt and RELEASE-NOTES.md, try
    the AppImage and the setup. When the build stops (a failure, a crash), fix what it says, commit if the fix is in the
    repository, and run the same command with `--resume`: it reuses what is done ("The preflight, and resuming a
    build").
 4. `tools/release/github-draft.sh ~/Kiln-release/kiln-$V` → a draft release `v$V` with the files (flat names, its own
    SHA256SUMS). Check it on GitHub.
-5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: uploads to frostdev.io (files first, then the manifests),
-   publishes the draft, points `updates-dev` at it. Launchers on that channel see it at their next check. Then the
+5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: it asks twice: to upload the files to
+   frostdev.io, then to publish the draft and offer it (the manifests on frostdev.io, `updates-dev` on GitHub). No launcher is
+   offered before the second yes. Launchers on that channel see it at their next check. Then the
    roadmap ("The roadmap" below): `roadmap.py ship $V`, the commit command for the source (run it), and
    `roadmap.py deploy` of the site checkout in `KILN_SITE_DIR` (default `~/Work/frostdev.io`). A roadmap failure
    prints `WARNING: ROADMAP NOT UPDATED` and the retry commands; the release itself stays published.
@@ -1060,11 +1197,12 @@ files (the command is in the page's own header) and commit it; release.sh's clos
 ### Cutting a beta (a test build for the Discord testers)
 A test build is a release folder of its own, built from a pushed commit like a release, that moves only the beta
 channel. Nothing of it announces a release: no Nexus Mods build or upload, no notes page or download page entry, no
-dev or stable manifest, no `updates-dev`, never GitHub's "latest", no SDK upload, no API record promotion.
+dev or stable manifest, no `updates-dev`, never GitHub's "latest", no API record promotion, and no SDK upload unless
+asked (`publish.sh --sdk-site`, "A test build's SDK" below).
 1. Commit and push. `VERSION` stays `X.Y.Z-dev`; the test build carries the version of the release it leads to:
    `V=$(tools/release/version.sh dev)` (the number the final build will have, or the one planned for it) and the next
    beta number `B` (1 for the first test build of `V`, then 2, ...; never reuse one).
-2. `tools/release/release.sh $V --beta $B` → `~/Kiln-release/kiln-$V-beta.$B/`. All checks must say PASS (a test
+2. `tools/release/release.sh $V --beta $B --to-publish` → `~/Kiln-release/kiln-$V-beta.$B/`. All checks must say PASS (a test
    build's checks: the folder has no nexus/ and only the beta channel's manifests, its files are signed for
    `$V+beta.$B`). The launcher has `KILN_LAUNCHER_CHANNEL=beta`, `KILN_LAUNCHER_BETA=$B` baked in (`build.rs`); its
    README.txt and RELEASE-NOTES.md say "test build". Try the AppImage: the header says "Beta $B".
@@ -1073,7 +1211,8 @@ dev or stable manifest, no `updates-dev`, never GitHub's "latest", no SDK upload
 4. `tools/release/publish.sh ~/Kiln-release/kiln-$V-beta.$B --host <the web server's ssh name>` (try `--dry-run`
    first: it prints every remote command and runs none): `downloads/$V-beta.$B/` and `updates/beta/latest.json` on
    frostdev.io, the draft published as a pre-release, the `updates-beta` pointer (created the first time). It refuses
-   `--nexus` and a folder with another channel's manifest.
+   `--nexus` and a folder with another channel's manifest. For a test build of a release (1.0.0), add `--sdk-site` to
+   publish its SDK ("A test build's SDK" below).
 5. Tell the testers (the owner's channel on Discord; nothing in the tooling announces). Launchers following the beta
    see it at their next check.
 6. **The first beta** (test build 1 of 0.2.0-dev.29): players on 0.2.0-dev.28 have no Beta choice, so the first beta is
@@ -1081,15 +1220,53 @@ dev or stable manifest, no `updates-dev`, never GitHub's "latest", no SDK upload
    by hand over 0.2.0-dev.28 (the AppImage replaced, the setup run), it stays on the beta channel by itself (baked in),
    takes the copy from before the beta at its first start, and can switch back to the release in one click. From
    0.2.0-dev.29 on, the switch is in every launcher: Settings > Updates > Channel.
-7. **The final build:** `release.sh $V` as always. It also writes `updates/frostdev.io/beta/latest.json`, and
+7. **The final build:** `release.sh $V --to-publish` as always. It also writes `updates/frostdev.io/beta/latest.json`, and
    publish.sh moves the beta channel to it only after reading and comparing both frostdev.io and GitHub beta manifests. A newer build on either host, an unreadable manifest or an invalid version preserves both beta pointers and produces a closing warning; the release itself still publishes. `--no-beta-channel` always preserves Beta. `--force-beta-channel` explicitly overrides missing/newer live evidence (unless `--no-beta-channel` is also supplied). These checks precede either pointer update; they do not serialize concurrent publishing processes.
 8. **A bad test build:** publish the next beta number. Testers on the bad one are offered it; a switch back to the
    release always works.
 
 Tests: `python3 -I tools/release/test_beta.py` (the build order, beta manifests, release.sh's `--beta`/`--channel`
 handling, github-draft.sh and publish.sh dry runs on made-up folders signed with a throwaway key: a test build moves
-only the beta channel and publishes no SDK, a release moves dev and beta, a file signed for another build is refused),
-`tools/release/e2e-update.sh --only beta` (below).
+only the beta channel and publishes no SDK unless asked, a release moves dev and beta, a file signed for another build
+is refused), `python3 -I tools/release/test_beta_sdk.py` (a test build's SDK), `tools/release/e2e-update.sh --only beta`
+(below).
+
+#### A test build's SDK (1.0.0 on)
+Mod authors build and test against a release while it is in beta. `release.sh 1.0.0 --beta N` packs the SDK as
+`1.0.0-beta.N`: every `Kiln.*` package, their dependencies on each other, the templates' default, the examples and
+`kiln` (the CLI) all carry that version, never plain `1.0.0`, so no NuGet cache ever holds a beta's package under the
+release's number. The build stamp of Kiln.Api and the runtime bundle's version end `.beta.N`
+(`1.0.0+20261222.0f0a3f6.beta.2`, `KILN_BUILD_BETA`), which a mod built with it records as `kilnBuild`. Such a mod
+loads on later betas and on 1.0.0; kiln.log and the launcher's mod row say "built with 1.0.0 beta N; build it again for
+1.0.0" (or "for beta M"), and if it fails on a missing or changed member, that is named as the likely reason.
+
+`publish.sh --sdk-site` uploads the beta's whole `sdk/` to `downloads/1.0.0-beta.N/sdk/` and nowhere else. `/kiln/api/`,
+the hosted MCP server's data, the roadmap and the site, the templates' default of the release and the API record stay as
+they are; nothing goes to nuget.org, GitHub or Nexus Mods. Before anything is uploaded it refuses:
+- a package, dependency, template default, example, build stamp or runtime version that is not the beta's own
+  (`lib/beta_sdk.py versions`; release.sh's checks run it too);
+- a word of the **private list** in a file name or in the content of anything in `sdk/` and `samples/`, archives opened
+  (`lib/beta_sdk.py words`; the programs `sdk/kiln`, `kiln.exe` and `tools/`, which every release ships, are not
+  searched). A hit is named by file and by the list's line number. release.sh warns about one at build time;
+- no list;
+- another SDK already under this number on the server (`lib/beta_sdk.py same`): one number is never two SDKs, because
+  an author's NuGet cache keeps the first. A rerun of the same files goes on; anything else is beta `N+1`.
+
+The private list is the release owner's own file, **never in the repository**: `~/.config/kiln-release/private-words.txt`,
+or the file `KILN_PRIVATE_WORDS` names. One term a line, any case, whole words; a space or `-` in a term matches any run
+of spaces, `-` or `_`, and a plural "s" matches. `#` starts a comment; `!phrase` allows that phrase, so a term inside it
+does not count. `=term` matches only with the capitals as written: for a name that is also ordinary words, which the
+SDK's own pages and code may use in the ordinary sense.
+
+How a mod author uses a beta's feed and goes back: [mdk.md](../modding/mdk.md#a-test-builds-sdk).
+
+**The build that goes to players: `--to-publish`.** A trial run of a commit is built by the same command as the
+release, so nothing in it tells the two apart. Say it: `release.sh $V ... --to-publish` for the folder that will be
+published, a test build for the beta channel (`--beta N`) included. Only the launchers of such a folder send the usage
+counts ([app.md](app.md), "What the launcher sends"). Without the option they send nothing, README.txt says so, and
+publish.sh warns: publishing such a folder harms nobody, the counts are only missing. It is refused with `--worktree`
+and `--host-build`. A trial that turns out good becomes the release with the same command plus `--resume --to-publish`,
+which builds the launchers and everything after them again. Tests: `python3 -I tools/release/test_worktree_guard.py`.
 
 **Trial runs of the working tree.** `--worktree` builds the working tree (uncommitted and untracked files too)
 instead of a commit, for test runs only: it needs an explicit `--out` that is not a release folder
@@ -1198,6 +1375,8 @@ publishing status.
   `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, no .exe file, an
   .exe it has no rule for stopping the build, manifest paths and bytes, deterministic, safe names, tampered or unlisted
   files refused), also against the published dev.17 runtime zip when it is there (`KILN_SERVERPACK_RUNTIME`).
+  `python3 -I tools/release/test_runtime_pack.py`: the runtime's download and its pin (the format, names and addresses,
+  tampered files, the scan of a direct and a Nexus launcher, the folder's files).
   `python3 -I tools/release/test_linux_release.py` also checks the updater scanner and upload gate offline, using
   generated throwaway public keys (no release credentials, sockets or Docker daemon).
 

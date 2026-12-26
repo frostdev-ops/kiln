@@ -13,14 +13,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import * as api from "../../api/commands";
-import type { CrucibleShareResult, LibraryEntry, PlayersPackPart, PlayersPackPick, PlayersPackPlan } from "../../api/commands";
+import type { CrucibleShareResult, PlayersPackPart, PlayersPackPick, PlayersPackPlan } from "../../api/commands";
 import { useLibrary } from "../../api/hooks";
 import { useT } from "../../i18n";
 import { ModIcon } from "../../shell/modIcons";
-import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, runTask, toast } from "../../ui";
+import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, fmtTime, runTask, toast } from "../../ui";
 import { LinkRows, changeWords } from "../../crucible/Share";
 import { copyText, crucibleError, useCrucibleOn } from "../../crucible/state";
-import { clientOnly, pickRows } from "./playersPack";
+import { clientOnly, countPicks, partsOf, pickPairs, togglePick } from "./playersPack";
 
 export const ppk = {
   plan: (id: string) => ["server_players_pack", id] as const,
@@ -88,16 +88,20 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
   const fromServer = p?.mods.filter((m) => m.from === "server") ?? [];
   const forPlayers = p?.mods.filter((m) => m.from === "players") ?? [];
   const picks = p?.setup.clientMods ?? [];
+  // a mod and its settings part are one mod here too (the Mods list's pairing over the Library)
+  const lib = useLibrary(null);
+  const parts = useMemo(() => partsOf(lib.data ?? []), [lib.data]);
+  const paired = p?.mods.filter((m) => { const into = parts.get(m.kind + "/" + m.id); return !!into && p.mods.some((x) => x.kind + "/" + x.id === into); }).length ?? 0;
   return (
     <Card title={t("servers.playersPack.title")} sub={t("servers.playersPack.sub")} data-testid="players-pack">
       {plan.error && <Banner tone="warn" title={t("servers.playersPack.title")}>{api.toKilnError(plan.error).message}</Banner>}
       {p && (
         <div className="k-stack" style={{ gap: 12 }}>
-          <p className="k-hint" data-testid="players-pack-summary">{t("servers.playersPack.summary", { mods: p.mods.length, files: p.settings.length })}
+          <p className="k-hint" data-testid="players-pack-summary">{t("servers.playersPack.summary", { mods: p.mods.length - paired, files: p.settings.length })}
             {p.gameSettings ? " " + t("servers.playersPack.withGame") : ""}</p>
           {rented && (
             <div className="k-row" style={{ gap: 8, alignItems: "center" }} data-testid="players-pack-rented">
-              <span className="k-hint">{read.data ? t("servers.playersPack.rentedRead", { when: new Date(read.data.read).toLocaleString() }) : t("servers.playersPack.rentedNotRead")}</span>
+              <span className="k-hint">{read.data ? t("servers.playersPack.rentedRead", { when: fmtTime(read.data.read) }) : t("servers.playersPack.rentedNotRead")}</span>
               <span className="k-spacer" />
               <Button size="s" loading={reading} onClick={() => void readSettings()} data-testid="players-pack-read">{t("servers.playersPack.rentedReadButton")}</Button>
             </div>
@@ -110,7 +114,7 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
           </label>
           <section aria-label={t("servers.playersPack.fromServer")} data-testid="players-pack-server">
             <h4 className="kst-h3">{t("servers.playersPack.fromServer")}</h4>
-            {fromServer.length ? <ModTiles mods={fromServer} /> : <p className="k-hint">{t("servers.playersPack.noServerMods")}</p>}
+            {fromServer.length ? <ModTiles mods={fromServer} parts={parts} /> : <p className="k-hint">{t("servers.playersPack.noServerMods")}</p>}
           </section>
           <section aria-label={t("servers.playersPack.forPlayers")} data-testid="players-pack-players">
             <div className="k-row" style={{ gap: 8, alignItems: "center" }}>
@@ -119,7 +123,8 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
               <Button size="s" icon={<Plus size={14} />} onClick={() => setPicking(true)} data-testid="players-pack-add">{t("servers.playersPack.addMods")}</Button>
             </div>
             <p className="k-hint">{t("servers.playersPack.forPlayersHint")}</p>
-            {forPlayers.length > 0 && <ModTiles mods={forPlayers} onRemove={(m) => void setPicks(picks.filter((x) => !(x.kind === m.kind && x.id === m.id)))} />}
+            {forPlayers.length > 0 && <ModTiles mods={forPlayers} parts={parts}
+              onRemove={(gone) => void setPicks(picks.filter((x) => !gone.some((m) => x.kind === m.kind && x.id === m.id)))} />}
           </section>
           {p.leftOut.length > 0 && (
             <Banner tone="warn" title={t("servers.playersPack.leftOutTitle", { count: p.leftOut.length })}>
@@ -169,19 +174,29 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
   );
 }
 
-function ModTiles({ mods, onRemove }: { mods: PlayersPackPart[]; onRemove?: (m: PlayersPackPart) => void }) {
+/** The mods of one section as tiles; a settings part is part of its mod's tile (Remove takes both). One whose mod is in
+ *  the other section says it is settings. */
+function ModTiles({ mods, parts, onRemove }: { mods: PlayersPackPart[]; parts: Map<string, string>; onRemove?: (m: PlayersPackPart[]) => void }) {
   const t = useT();
+  const key = (m: PlayersPackPart) => m.kind + "/" + m.id;
+  const here = new Set(mods.map(key));
   return (
     <ul className="k-pp-tiles">
-      {mods.map((m) => (
-        <li key={m.kind + ":" + m.id} className="k-pp-tile" data-testid={"players-pack-mod-" + m.id} title={m.id}>
-          <ModIcon kind={m.kind} entry={{ kind: m.kind, id: m.id, version: m.version, hash: m.hash }} />
-          <span className="k-pp-name">{m.name ?? m.id} <span className="k-muted">{m.version}</span></span>
-          {m.needs === "server" && <span className="k-badge k-tone-idle">{t("servers.playersPack.serverOnly")}</span>}
-          {m.needs === "players" && <span className="k-badge k-tone-info">{t("servers.playersPack.playersOnly")}</span>}
-          {onRemove && <IconButton size="s" label={t("servers.playersPack.remove", { name: m.name ?? m.id })} icon={<X />} onClick={() => onRemove(m)} />}
-        </li>
-      ))}
+      {mods.filter((m) => !here.has(parts.get(key(m)) ?? "")).map((m) => {
+        const own = mods.filter((x) => parts.get(key(x)) === key(m));
+        const name = parts.has(key(m)) ? t("companions.label", { name: m.name ?? m.id }) : m.name ?? m.id;
+        return (
+          <li key={m.kind + ":" + m.id} className="k-pp-tile" data-testid={"players-pack-mod-" + m.id} title={m.id}>
+            <ModIcon kind={m.kind} entry={{ kind: m.kind, id: m.id, version: m.version, hash: m.hash }} />
+            <span className="k-pp-name">{name} <span className="k-muted">{m.version}</span></span>
+            {own.map((x) => <span key={key(x)} className="k-mod-companion-pill" title={[t("companions.pairedVersion", { version: m.version, companionVersion: x.version }),
+              x.needs === m.needs ? "" : x.needs === "players" ? t("servers.playersPack.playersOnly") : x.needs === "server" ? t("servers.playersPack.serverOnly") : ""].filter(Boolean).join(" · ")}>{t("companions.pairedBadge")}</span>)}
+            {m.needs === "server" && <span className="k-badge k-tone-idle">{t("servers.playersPack.serverOnly")}</span>}
+            {m.needs === "players" && <span className="k-badge k-tone-info">{t("servers.playersPack.playersOnly")}</span>}
+            {onRemove && <IconButton size="s" label={t("servers.playersPack.remove", { name })} icon={<X />} onClick={() => onRemove([m, ...own])} />}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -191,26 +206,37 @@ function PickDialog({ server, onServer, picks, onClose, onSave }: { server: stri
   const t = useT();
   const lib = useLibrary(null);
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState<Set<string>>(() => new Set(picks.map((p) => p.kind + "/" + p.id)));
-  const rows = useMemo(() => pickRows(lib.data ?? [], onServer, q), [lib.data, onServer, q]);
-  const toggle = (e: LibraryEntry) => setSel((s) => { const n = new Set(s); const k = e.kind + "/" + e.id; if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const picked = useMemo(() => new Set(picks.map((p) => p.kind + "/" + p.id)), [picks]);
+  const [sel, setSel] = useState<ReadonlySet<string>>(picked);
+  const all = useMemo(() => pickPairs(lib.data ?? [], onServer, "", picked), [lib.data, onServer, picked]);
+  const rows = useMemo(() => pickPairs(lib.data ?? [], onServer, q, picked), [lib.data, onServer, q, picked]);
+  const count = countPicks(sel, all);
   const save = () => onSave([...sel].map((k) => { const [kind, ...rest] = k.split("/"); return { kind: kind as PlayersPackPick["kind"], id: rest.join("/") }; }));
   return (
     <Modal open onClose={onClose} width={640} title={t("servers.playersPack.pickTitle", { server })}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" onClick={save} data-testid="players-pack-pick-save">{t("servers.playersPack.pickSave", { count: sel.size })}</Button></>}>
+        <Button variant="primary" onClick={save} data-testid="players-pack-pick-save">{t("servers.playersPack.pickSave", { count })}</Button></>}>
       <p className="kst-p">{t("servers.playersPack.pickLead")}</p>
       <WellInput label={t("servers.mods.filter")} value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} />
       <ul className="k-pp-pick" data-testid="players-pack-pick">
-        {rows.map((e) => {
+        {rows.map((r) => {
+          const e = r.entry;
           const k = e.kind + "/" + e.id;
           const v = e.versions.find((x) => !x.kept) ?? e.versions[0];
+          const on = sel.has(k);
+          // the mod is in without its settings part (an earlier pick, or this button): said, and put right here
+          const partKey = r.part ? r.part.kind + "/" + r.part.id : "";
+          const partOff = on && !!r.part && !sel.has(partKey);
+          const name = r.settings ? t("companions.label", { name: e.name || e.id }) : e.name || e.id;
           return (
             <li key={k}>
-              <label className={"k-pp-pick-row" + (sel.has(k) ? " on" : "")} data-testid={"players-pack-pick-" + e.id}>
-                <input type="checkbox" className="k-check" checked={sel.has(k)} onChange={() => toggle(e)} />
+              <label className={"k-pp-pick-row" + (on ? " on" : "")} data-testid={"players-pack-pick-" + e.id}>
+                <input type="checkbox" className="k-check" checked={on} onChange={() => setSel((s) => togglePick(s, r))} />
                 <ModIcon kind={e.kind} entry={v ? { kind: e.kind, id: e.id, version: v.version, hash: v.hash } : null} />
-                <span className="k-pp-name">{e.name || e.id} <span className="k-muted">{v?.version}</span></span>
+                <span className="k-pp-name">{name} <span className="k-muted">{v?.version}</span></span>
+                {r.part && (on ? <button type="button" className={"k-mod-companion-pill" + (partOff ? " off" : "")} aria-pressed={!partOff} data-testid={"players-pack-part-" + r.part.id}
+                  onClick={() => setSel((s) => { const n = new Set(s); if (partOff) n.add(partKey); else n.delete(partKey); return n; })}>{partOff ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}</button>
+                  : <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>)}
                 {clientOnly(e) && <span className="k-badge k-tone-info">{t("servers.playersPack.clientOnly")}</span>}
               </label>
             </li>

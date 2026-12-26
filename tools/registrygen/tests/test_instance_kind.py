@@ -363,11 +363,11 @@ class InstanceKind(unittest.TestCase):
                       rg.render(real, rg.read_lock(REPO))[f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"])
 
     def test_a_typed_builder_beside_a_published_key_only_builder(self):
-        """An action whose builder was published taking the key only (its request {}) keeps that builder byte for
+        """v1-gate-media: an action whose builder was published taking the key only (its request {}) keeps that builder byte for
         byte and gets its arguments through a builder of its own name (csBuilder); an overload under the old name would break
         `var f = LocalAudio.Voiceover;` (CS8917). csRequired makes an argument a required parameter of the typed builder while the
-        wire keeps it optional, so the old {} still parses. Both keys are checked, and the typed builder is a member of its class
-        like every other."""
+        wire keeps it optional, so the old {} still parses and the freeze reads the arguments as appended optional ones. Both
+        keys are checked, and the typed builder is a member of its class like every other."""
         base = copy.deepcopy(CREATURE)
         base["actions"]["poke"] = {"doc": "Pokes it."}
         typed = copy.deepcopy(base)
@@ -381,10 +381,11 @@ class InstanceKind(unittest.TestCase):
             t = self.tree(s)
             try:
                 rg.update_lock(t.root)
-                return rg.render(rg.load(t.root), t.lock())
+                m = rg.load(t.root)
+                return rg.render(m, t.lock()), m.registries["creatureState"]
             finally:
                 t.close()
-        before, after = render(base), render(typed)
+        (before, reg0), (after, reg1) = render(base), render(typed)
         path = f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"
         cs0, cs1 = before[path], after[path]
         start = cs0.index("    /// <summary>Pokes it.</summary>\n")
@@ -408,6 +409,13 @@ class InstanceKind(unittest.TestCase):
         self.assertIn("`hard` (bool, optional)", page)
         self.assertIn("Kiln.Gate: `CreatureState.PokeWith(key, ...)` with its arguments; `CreatureState.Poke(key)` builds the "
                       "request with none", page)
+        # The wire contract stays additive. The separate C# binding belongs to the registry's names in format 2.
+        import freeze
+        add, brk = freeze.actions_change(freeze.action_contracts(reg0), freeze.action_contracts(reg1))
+        self.assertEqual(brk, [])
+        self.assertIn("action poke: argument how (optional)", add)
+        self.assertNotIn("csBuilder", json.dumps(freeze.action_contracts(reg1)))
+        self.assertEqual(freeze.csharp_names(reg1)["builders"]["poke"]["name"], "PokeWith")
 
         def bad(change, needle):
             s = copy.deepcopy(typed)
@@ -470,6 +478,23 @@ class InstanceKind(unittest.TestCase):
         ok["actions"]["poke"]["arguments"].update({"key": {"type": "string", "required": False},  # keyArgument alone: fine too
                                                    "class": {"type": "string", "required": False}})
         self.assertEqual(self.errors_of(ok), [])
+
+        # the repository's three: the seven key-only builders as published, the four typed ones beside them
+        real = rg.load(REPO)
+        self.assertEqual(real.errors, [])
+        out = rg.render(real, rg.read_lock(REPO))
+        for cls, old_name, new_name, action in (("LocalAudio", "Voiceover", "PlayVoiceover", "voiceover"),
+                                                ("LocalAudio", "Narrate", "NarrateVoiceover", "narrate"),
+                                                ("LocalMarkers", "Set", "SetMarker", "set"),
+                                                ("PlayerMarkers", "Send", "SendMarker", "send")):
+            cs = out[f"{rg.GATE_CS_DIR}/{cls}.gen.cs"]
+            self.assertIn(f"    public static global::Kiln.GateAction {old_name}(global::Kiln.GateKey key)\n    {{\n"
+                          f"        var a = new global::Kiln.GateArgs();\n"
+                          f"        return global::Kiln.GateActions.Of(Name, key, \"{action}\", a);\n    }}\n", cs)
+            self.assertIn(f"    public static global::Kiln.GateAction {new_name}(global::Kiln.GateKey key, ", cs)
+            spec = real.registries[cls[0].lower() + cls[1:]].doc["actions"][action]
+            self.assertNotEqual(spec.get("state"), "unproven", action)  # on since 1.0: nothing ships switched off
+            self.assertTrue(all(a.get("required") is False for a in spec["arguments"].values()), action)
 
     def test_play_input_stands_beside_the_published_input(self):
         """localPlayer.input: Input(key) keeps its one signature and its empty request, PlayInput takes the arguments."""

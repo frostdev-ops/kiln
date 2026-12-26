@@ -50,6 +50,18 @@ test("mods that differ are named, and Update your profile from the pack says it 
   expect(buttons).toContain("Update your profile from the pack");
 });
 
+test("a mod and its settings part count as one mod, and the settings' own versions are named", () => {
+  const radiance = { kind: "greeneye", id: "radiance", name: "Radiance", profile: "2.1.0", pack: "2.0.0" } as const;
+  const settings = { kind: "kiln", id: "radiance-controls", name: "Radiance", profile: "1.1.0", pack: "1.0.0", settingsFor: { engine: "greeneye", id: "radiance" } } as const;
+  const both = own([radiance, settings]);
+  expect(ownSummary(both, "1.1.0")).toBe("Your profile differs from version 1.1.0 in 1 mod:");
+  expect(ownDiffLines(both)).toEqual(["Radiance: yours 2.1.0, the pack's 2.0.0", "Settings · Radiance: yours 1.1.0, the pack's 1.0.0"]);
+  // the settings part alone is not mistaken for the mod
+  const alone = own([settings]);
+  expect(ownSummary(alone, "1.1.0")).toBe("Your profile differs from version 1.1.0 in 1 mod:");
+  expect(ownDiffLines(alone)).toEqual(["Settings · Radiance: yours 1.1.0, the pack's 1.0.0"]);
+});
+
 test("Play waits while the game runs; everything waits while one choice runs", () => {
   const played = renderToStaticMarkup(<OwnPackButtons own={own(DIFFERS)} busy={null} block="Close Enshrouded first." onPlay={noop} onUpdate={noop} onCopy={noop} />);
   const tag = (html: string, id: string) => html.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? "";

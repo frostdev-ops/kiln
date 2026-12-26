@@ -130,7 +130,8 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.Equal(40, sizeof(UiNative.RumbleState));  // 0.2.0-dev.33.3 appended backend and slot (kiln#271)
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Sets)));
         Assert.Equal((int)UiNative.RumbleStateV1Size, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Backend)));
-        Assert.Equal((int)UiNative.InputTouchSize, sizeof(UiNative.InputTable));
+        Assert.Equal((int)UiNative.InputShareSize, sizeof(UiNative.InputTable));  // 1.0 appended the shares
+        Assert.Equal((int)UiNative.InputTouchSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.ShareTake)));
         Assert.Equal((int)UiNative.InputRumbleSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TouchStatusFn)));
         Assert.Equal((int)UiNative.InputV1Size, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.RumblePlay)));
         Assert.Equal(88, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.GameRumble)));
@@ -228,8 +229,39 @@ public sealed unsafe class PadRumbleTests : IDisposable
         finally { mod.Retire(); load.Unload(); }
     }
 
-    // 0.2.0-dev.33.4: PlayTail and StopAllTail are only a call of the API, so a tail call in a Release build (no frame of their
-    // own). The mod whose entry started the worker is what names them then (ModAttribution); no attribute on the fixture.
+    // The code that calls names the owner before the thread's flow does, as in 0.2.0-dev.33.23: a library mod's code on a worker
+    // another mod started plays as the library, and StopAll (which always asked the calling code first) stops what it plays.
+    [Fact]
+    public void A_library_mods_code_on_another_mods_worker_plays_and_stops_as_the_library()
+    {
+        _backend.TickThreadId = Environment.CurrentManagedThreadId;  // the worker is off the tick, where the flow names a mod
+        var app = HostAccess.CreateContext(new ModInfo("pad-app", "App", "1.0", "."), 77, ".");
+        var library = HostAccess.CreateContext(new ModInfo("pad-library", "Library", "1.0", "."), 78, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-library", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(PadWorker).Assembly.Location);
+            ModContext.Remember(code, library);
+            var run = code.GetType(typeof(PadWorker).FullName!)!.GetMethod(nameof(PadWorker.PlayAndStop))!;
+            var flow = ModAttribution.Enter(app);
+            Task<bool> work;
+            // a thread of its own: waiting for a pool task could run it here, on the tick
+            try { work = Task.Factory.StartNew(() => (bool)run.Invoke(null, null)!, TaskCreationOptions.LongRunning); }
+            finally { ModAttribution.Restore(flow); }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            Assert.True(work.GetAwaiter().GetResult());
+#pragma warning restore xUnit1031
+            var got = Got();
+            Assert.StartsWith("play owner 78 ", got[0]);
+            Assert.Equal("stop_owner 78", got[1]);
+            Assert.StartsWith("play owner 78 ", got[2]);
+        }
+        finally { app.Retire(); library.Retire(); load.Unload(); }
+    }
+
+    // 0.2.0-dev.33.4: PlayTail and StopAllTail are only a call of the API, which an optimized build turns into a jump with no frame of
+    // their own. Since 1.0 the API keeps that frame; under it is still the mod whose entry started the worker (ModAttribution). No
+    // attribute on the fixture.
     [Fact]
     public void A_worker_started_in_a_mods_entry_plays_and_stops_for_that_mod_whatever_the_jit_did_to_its_frame()
     {

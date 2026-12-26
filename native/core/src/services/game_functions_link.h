@@ -38,4 +38,17 @@ inline hooks::chain::Order tap_link_order(const functions_schema::FuncDesc& fd, 
     return order;
 }
 
+// wrap()'s raw link, placed like a mod's own raw_detour: the caller's KilnHookOrder (the core hands on a full-size copy,
+// its label filled in) as kiln.hooks' Order.
+inline hooks::chain::Order wrap_link_order(const KilnHookOrder& o) {
+    const auto text = [](KilnStr s) { return s.len ? std::string(s.ptr, s.len) : std::string(); };
+    hooks::chain::Order order;
+    order.priority = o.priority;
+    order.newest_first = (o.flags & KILN_HOOK_NEWEST_FIRST) != 0;
+    order.label = text(o.label);
+    order.before = text(o.before);
+    order.after = text(o.after);
+    return order;
+}
+
 }  // namespace kiln::gate::game_functions

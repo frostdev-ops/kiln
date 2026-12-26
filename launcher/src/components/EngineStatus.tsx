@@ -142,7 +142,10 @@ export function EngineRow({ s, gameId, sf }: { s: EngineStatus; gameId?: GameId;
   const tone: Tone = selfFile ? "info" : selfHosted ? "ok" : aside ? (aside.failed ? "warn" : "info") : toneOf(raw);
   // EML's line on ShroudForge's failed pass, in the current language (the backend's pointer is English)
   const emlFailed = s.kind === "eml" && (!!s.startupFailed || !!aside?.failed);
-  const reason = s.prerequisite?.text ?? s.error ?? (isObj(s.state) ? str(s.state.reason) ?? str(s.state.error) : null);
+  const hostedBy = s.kind === "greeneye" && isObj(s.state) && isObj(s.state.hostedBy) ? s.state.hostedBy : null;
+  const hostName = s.kind === "greeneye" && isObj(s.state) ? str(s.state.hostName) ?? (hostedBy ? str(hostedBy.name) : null) : null;
+  const pluginLabel = hostName && hostName !== s.plugin ? `${s.plugin} (${hostName})` : s.plugin;
+  const reason = s.prerequisite?.text ?? s.error ?? (isObj(s.state) ? str(s.state.reason) ?? str(s.state.error) ?? (hostedBy ? str(s.state.steppedAsideReason) : null) : null);
   const mods = modLines(s.state);
   const effects = s.kind === "shroudforge" ? s.effects : null;
   const current = effects?.state === "current";
@@ -151,7 +154,7 @@ export function EngineRow({ s, gameId, sf }: { s: EngineStatus; gameId?: GameId;
   return (
     <div className="k-list-item" data-engine={s.kind} style={{ flexWrap: "wrap", alignItems: "baseline", rowGap: 2 }} title={s.file}>
       <Badge tone={KIND_TONE[s.kind]} title={KIND_NAME[s.kind]}>{KIND_SHORT[s.kind]}</Badge>
-      <span className="k-mono k-muted">{s.plugin}</span>
+      <span className="k-mono k-muted">{pluginLabel}</span>
       <span className="k-spacer" />
       {s.prerequisite ? <>
         <span className={`k-word-sm k-tone-${s.prerequisite.available ? "info" : s.kind === "greeneye" ? "idle" : "warn"}`}>{s.prerequisite.available ? t("engineStatus.hostRecognized") : s.prerequisite.greeneye ? greeneyeText(s.prerequisite.greeneye) : s.kind === "greeneye" ? t("engineStatus.partOff") : t("engineStatus.requiresXhl")}</span>

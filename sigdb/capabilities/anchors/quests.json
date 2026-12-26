@@ -34,9 +34,15 @@
     "native/services/quests/kiln_knowledge.h#KILN_KNOWLEDGE_SERVICE": [
       "#define KILN_KNOWLEDGE_SERVICE"
     ],
+    "native/services/quests/kiln_knowledge_internal.h": [
+      "kiln.internal.knowledge v1 (1.0)"
+    ],
     "native/services/quests/knowledge.cpp": [
       "const bool ok = wr(b",
       "\nstd::string share_reason() {"
+    ],
+    "native/services/quests/knowledge.cpp#apply_player_hook": [
+      "auto sub_a = gf::quests::knowledgeApplyPlayer"
     ],
     "native/services/quests/knowledge.cpp#apply_request": [
       "// Applies one request"
@@ -45,8 +51,7 @@
       "// Post: catch-ups whose"
     ],
     "native/services/quests/knowledge.cpp#experience_guard_set": [
-      "if (!reg || !player_block(reg, player",
-      "auto sub_a = gf::quests::knowledgeApplyPlayer"
+      "if (!reg || !player_block(reg, player"
     ],
     "native/services/quests/knowledge.cpp#install_hooks": [
       "if (g_quest_state.load() == 2",
@@ -58,6 +63,9 @@
     ],
     "native/services/quests/knowledge.cpp#note_withheld": [
       "void note_withheld(const"
+    ],
+    "native/services/quests/knowledge.cpp#on_apply_player_after": [
+      "note_game_grant(static_cast<uint32_t>(ev.player), ev.op16)"
     ],
     "native/services/quests/knowledge.cpp#on_apply_player_before": [
       "f.mark = xp_mark(ev."
@@ -110,6 +118,9 @@
     ],
     "native/services/quests/local_journal.cpp#eval_one": [
       "uint8_t eval_one(uintptr_t"
+    ],
+    "native/services/quests/local_npc_dialogue.cpp#read_dialog_map": [
+      "// Reads occupied slots"
     ],
     "native/services/quests/native_pack.cpp#build_per_mod": [
       "caps->report(g_owner, kstr(\"quests.npc_body\"), KILN_CAP_UNAVAILABLE"
@@ -169,6 +180,9 @@
       "const bool staff_ok ="
     ],
     "native/services/quests/tests/local_journal_sigdb_test.py#verify": [
+      "def verify(build, path"
+    ],
+    "native/services/quests/tests/local_npc_dialogue_sigdb_test.py#verify": [
       "def verify(build, path"
     ],
     "sigdb/symbols/client.d/quests-summon-room.json": [

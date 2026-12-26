@@ -4,6 +4,7 @@
 // kiln.camera's LOCAL_VISUAL backend: render_tx.h says what it is and which thread may do what.
 #include "render_tx.h"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -37,8 +38,23 @@ const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
 }
 
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT;
+                                KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
+                                KILN_CAMERA_CAP_LOCAL_TILT;
 constexpr uint32_t kGraveyardMax = 64;
+
+// carry() for a view and for what of it the player aims by.
+void carry_both(View* view, View* aim, Hold* hold, const Sample* target) {
+    Hold same = *hold;
+    carry(aim, &same, target);
+    carry(view, hold, target);
+}
+
+// The picture is not where the player aims by: more than the rounding of the blends between them.
+bool sways(const View& view, const View& aim) {
+    const Vec3 d = view.position - aim.position;
+    const Quat &a = view.rotation, &b = aim.rotation;
+    return length(d) > 1e-6 || std::fabs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w) < 1 - 1e-12;
+}
 
 bool in_world(const Vec3& p) {
     int64_t f;
@@ -53,6 +69,7 @@ uint64_t LocalBackend::caps() const {
     // a faulted write, or a faulted capture (nothing could confirm a write any more): no visual write in this world
     if (write_fault_.load(std::memory_order_acquire) || frames_->faulted()) return 0;
     uint64_t bits = serving_.load(std::memory_order_acquire) & kLocalBits;
+    if (!aim_ || !aim_->available()) bits &= ~static_cast<uint64_t>(KILN_CAMERA_CAP_LOCAL_AIM);  // no input path to carry it
     const uint32_t fe = sample_fault_epoch_.load(std::memory_order_acquire);
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
     // staying clear of rock and going by the target's movement are parts of the follow profile
@@ -70,6 +87,14 @@ KilnResult LocalBackend::admit(Stored& request, uint32_t* reason, const char** t
     } else if (request.req.player_entity != me) {
         *reason = KILN_CAMERA_REASON_WRONG_ENDPOINT;
         *text = "a local camera is for this client's own player";
+    }
+    if (!*reason && request.req.input_policy == KILN_CAMERA_AIM_TOO) {
+        // the input path goes in now, before anything is drawn (kiln.client's one input observation, installed once)
+        const char* why = nullptr;
+        if (!aim_ || !aim_->bind(&why)) {
+            *reason = KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+            *text = why && *why ? why : "this client cannot carry the camera to the player's input";
+        }
     }
     return KILN_OK;
 }
@@ -122,6 +147,7 @@ void LocalBackend::cancel_update(KilnCameraLease lease, uint64_t revision) {
     std::lock_guard<std::mutex> lock(m_);
     if (!staged_ || staged_->lease != lease || staged_->revision != revision) return;
     staged_->stop.store(true, std::memory_order_release);
+    if (aim_gen_ == staged_->gen) aim_clear();
     retire(staged_);
     publish_mail();
 }
@@ -134,6 +160,7 @@ bool LocalBackend::release(KilnCameraLease lease, uint64_t) {
     if (!out || !active_->first_ns.load(std::memory_order_acquire) || write_fault_.load(std::memory_order_acquire) || frames_->faulted() ||
         active_->end_reason.load(std::memory_order_acquire) || active_->refusal.load(std::memory_order_acquire)) {
         active_->stop.store(true, std::memory_order_release);  // the next frame is the game's own
+        if (aim_gen_ == active_->gen) aim_clear();             // and so is the next input
         retire(active_);
         publish_mail();
         return true;
@@ -148,10 +175,18 @@ void LocalBackend::drop(KilnCameraLease lease) {
     for (std::shared_ptr<Plan>* p : {&active_, &staged_})
         if (*p && (*p)->lease == lease) {
             (*p)->stop.store(true, std::memory_order_release);  // at once: no blend that could keep dead state
+            if (aim_gen_ == (*p)->gen) aim_clear();             // the input too
             retire(*p);
             changed = true;
         }
     if (changed) publish_mail();
+}
+
+void LocalBackend::owner_gone(KilnOwner owner) {
+    // Synchronize with publication. The next input precedes Pre and must not take a retired owner's pose.
+    std::lock_guard<std::mutex> lock(m_);
+    for (const auto* p : {&active_, &staged_})
+        if (*p && (*p)->owner == owner && aim_gen_ == (*p)->gen) aim_clear();
 }
 
 uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKick& kick) {
@@ -204,12 +239,20 @@ bool LocalBackend::step() {
                 }
             if (epoch) write_fault_.store(false, std::memory_order_release);
             epoch_ = epoch;
+            aim_pose_ = {};  // a pose of another world is never carried (kiln.client forgot it at the world's stop too)
         }
 
         // what the frames showed
         Frames::Outcome o;
         while (frames_->next_outcome(&outcome_cursor_, &o)) {
+            // Drain to the newest frame before publishing. A visual match alone cannot commit AimToo.
+            if (o.pose && ((staged_ && o.gen == staged_->gen) || (active_ && o.gen == active_->gen)) && o.frame > aim_pose_.frame)
+                aim_pose_ = o;
             if (staged_ && o.gen == staged_->gen) {
+                if (staged_->aims()) {
+                    if (o.pose) continue;
+                    o.matched = false;  // changed or invalid capture
+                }
                 if (o.matched) {
                     reports.push_back({Report::Committed, staged_->lease, staged_->revision, 0, 0, 0, o.frame, ""});
                     if (active_) {
@@ -225,7 +268,7 @@ bool LocalBackend::step() {
                     retire(staged_);
                 }
                 mail = true;
-            } else if (active_ && o.gen == active_->gen && !o.matched) {
+            } else if (active_ && o.gen == active_->gen && (!o.matched || (active_->aims() && !o.pose))) {
                 reports.push_back({Report::Ended, active_->lease, active_->revision, KILN_CAMERA_END_SAFETY_REJECTED, KILN_CAMERA_REASON_FRAME_FAULT, 0, o.frame,
                                    "the frame did not show the camera that was written (another writer after kiln.camera?)"});
                 active_->stop.store(true, std::memory_order_release);
@@ -279,18 +322,21 @@ bool LocalBackend::step() {
             Plan& s = *staged_;
             const bool shown = s.first_selection.load(std::memory_order_acquire) != 0;
             uint32_t refusal = s.refusal.load(std::memory_order_acquire);
-            if (!shown && !refusal && s.expired(now)) refusal = KILN_CAMERA_REASON_EXPIRED_UPDATE;
+            if ((!shown || s.aims()) && !refusal && s.expired(now)) refusal = KILN_CAMERA_REASON_EXPIRED_UPDATE;
             if (s.follow() && !shown && !refusal) {
                 // this Pre's sampler asked for the target and the client world does not have it: TargetUnavailable
                 SampleSet set;
                 const Sample* t = samples_->try_read(&set) ? set.find(s.request.req.profile.follow_entity) : nullptr;
                 if (t && t->epoch == epoch && t->state == kSampleAbsent) refusal = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;
             }
-            if (refusal || now - s.staged_ns > kFrameDeadlineNs) {
+            const bool waiting = s.aims() && aim_gen_ == s.gen;
+            if (!refusal && waiting && now - s.staged_ns > kFrameDeadlineNs && aim_->status(s.gen) == AimSink::Status::Pending)
+                refusal = KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+            if (refusal || (!waiting && now - s.staged_ns > kFrameDeadlineNs)) {
                 // refused by the render path, or no frame confirmed it in time; a frame may have shown it already
                 reports.push_back({Report::Rejected, s.lease, s.revision, refusal ? refusal : static_cast<uint32_t>(KILN_CAMERA_REASON_NO_CAMERA_FRAME), 0,
                                    shown ? static_cast<uint32_t>(KILN_CAMERA_MAY_HAVE_APPLIED) : 0u, 0,
-                                   refusal ? "" : "no camera frame confirmed it within 1 s"});
+                                   refusal == KILN_CAMERA_REASON_CLIENT_CAPABILITY ? "no matching local input within 1 s" : refusal ? "" : "no camera frame confirmed it within 1 s"});
                 s.stop.store(true, std::memory_order_release);
                 retire(staged_);
                 mail = true;
@@ -317,6 +363,9 @@ bool LocalBackend::step() {
                 mail = true;
             }
         }
+
+        // AimToo: the active plan's newest confirmed pose to the input, or the input back to the game
+        if (aim_settle(now, reports)) mail = true;
 
         if (mail) publish_mail();
         // plans the render path has moved past
@@ -347,6 +396,95 @@ void LocalBackend::flush(std::vector<Report>& reports) {
     }
 }
 
+// ---- AimToo (client side, the backend's lock held) -----------------------------------------------------------------------------
+
+bool LocalBackend::aim_fresh(const Plan& p, int64_t now) const {
+    return aim_pose_.pose && aim_pose_.gen == p.gen && aim_pose_.frame == frames_->published() &&
+           now >= aim_pose_.captured_ns && now - aim_pose_.captured_ns < kSnapshotValidNs;
+}
+
+bool LocalBackend::aim_publish(const Plan& p) {
+    if (!aim_ || !p.live() || p.epoch != frames_->epoch() || world_->local_player() != p.request.req.player_entity) return false;
+    const int64_t until = aim_deadline(p);
+    if (aim_gen_ == p.gen && aim_sent_frame_ == aim_pose_.frame && aim_sent_until_ == until) return true;
+    if (!aim_->publish(p.epoch, p.gen, aim_pose_.position, aim_pose_.rotation, until)) return false;
+    aim_gen_ = p.gen;
+    aim_sent_frame_ = aim_pose_.frame;
+    aim_sent_until_ = until;
+    ++c_aim_published_;
+    return true;
+}
+
+bool LocalBackend::aim_settle(int64_t now, std::vector<Report>& reports) {
+    bool changed = false;
+    if (staged_ && staged_->aims() && staged_->update && !active_) {
+        // The holder ended while its update waited for input. Core::finish_holder cancels the update on flush.
+        staged_->stop.store(true, std::memory_order_release);
+        retire(staged_);
+        aim_clear();
+        return true;
+    }
+    const auto status = aim_gen_ ? aim_->status(aim_gen_) : AimSink::Status::Pending;
+    const auto failed = [&](const Plan& p) {
+        return (aim_gen_ == p.gen && status == AimSink::Status::Failed) || world_->local_player() != p.request.req.player_entity;
+    };
+    // An unconfirmed candidate may draw and feed input, but cannot displace a holder until its own writer step
+    // reaches the message. Check the receipt before replacing the frame number with a newer publication.
+    if (staged_ && staged_->aims() && staged_->live()) {
+        Plan& s = *staged_;
+        if (aim_gen_ == s.gen && status == AimSink::Status::Confirmed && !failed(s)) {
+            reports.push_back({Report::Committed, s.lease, s.revision, 0, 0, 0, aim_sent_frame_, ""});
+            if (active_) {
+                active_->stop.store(true, std::memory_order_release);
+                retire(active_);
+            }
+            active_ = std::move(staged_);
+            changed = true;
+        } else if (failed(s) || (aim_fresh(s, now) && !aim_publish(s))) {
+            reports.push_back({Report::Rejected, s.lease, s.revision, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0,
+                               s.first_selection.load() ? static_cast<uint32_t>(KILN_CAMERA_MAY_HAVE_APPLIED) : 0u, 0,
+                               "the player's input did not take the camera that was shown"});
+            s.stop.store(true, std::memory_order_release);
+            retire(staged_);
+            changed = true;
+        } else if (aim_gen_ == s.gen) {
+            if (aim_pose_.frame != frames_->published()) aim_clear();
+            return false;
+        }
+    }
+
+    const bool aims = active_ && active_->aims() && active_->live();
+    if (aims && (failed(*active_) || (aim_fresh(*active_, now) && !aim_publish(*active_)))) {
+        reports.push_back({Report::Ended, active_->lease, active_->revision, KILN_CAMERA_END_CAPABILITY_LOST, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0,
+                           frames_->published(), "the local input stopped carrying the shown camera"});
+        active_->stop.store(true, std::memory_order_release);
+        retire(active_);
+        aim_clear();
+        return true;
+    }
+    if (!aims || aim_gen_ != active_->gen || aim_pose_.frame != frames_->published() || aim_pose_.gen != active_->gen) aim_clear();
+    return changed;
+}
+
+int64_t LocalBackend::aim_deadline(const Plan& p) const {
+    int64_t until = std::min(aim_pose_.captured_ns + kSnapshotValidNs, p.expires_at());
+    if (&p == staged_.get()) {
+        // The writer runs before Pre can reject a timed-out candidate or cancel an expired holder's update.
+        until = std::min(until, p.staged_ns + kFrameDeadlineNs);
+        if (p.update && active_) until = std::min(until, active_->expires_at());
+    }
+    return until;
+}
+
+void LocalBackend::aim_clear() {
+    if (!aim_gen_) return;
+    if (aim_) aim_->clear(aim_gen_);
+    aim_gen_ = 0;
+    aim_sent_frame_ = 0;
+    aim_sent_until_ = 0;
+    ++c_aim_cleared_;
+}
+
 uint32_t LocalBackend::targets(uint32_t* out, uint32_t max) const {
     std::lock_guard<std::mutex> lock(m_);
     uint32_t n = 0;
@@ -361,7 +499,8 @@ uint32_t LocalBackend::targets(uint32_t* out, uint32_t max) const {
 }
 
 LocalBackend::Counters LocalBackend::counters() const {
-    return Counters{c_frames_.load(), c_pose_.load(), c_fov_.load(), c_faults_.load()};
+    std::lock_guard<std::mutex> lock(m_);
+    return Counters{c_frames_.load(), c_pose_.load(), c_fov_.load(), c_faults_.load(), c_aim_published_, c_aim_cleared_};
 }
 
 uint32_t LocalBackend::plans_held() const {
@@ -387,8 +526,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
     const KilnCameraRequest& q = p.request.req;
     const bool shown = p.first_ns.load(std::memory_order_acquire) != 0;
     // the view of the last frame, moved on to this one with the target it was drawn for
-    const auto last_view = [&] {
-        View v = last_out_;
+    const auto last_view = [&](const View& drawn) {
+        View v = drawn;
         Hold h = last_hold_;
         carry(&v, &h, usable_sample(h.entity ? samples.find(h.entity) : nullptr, p.epoch, now));
         return v;
@@ -403,7 +542,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         r.follow = p.follow();
         r.mode = q.profile.rotation_mode;
         r.commit_ns = now;
-        r.from = !natural_had_override ? natural : r.follow ? last_view() : last_out_;
+        r.from = !natural_had_override ? natural : r.follow ? last_view(last_out_) : last_out_;
+        r.from_aim = !natural_had_override ? natural : r.follow ? last_view(last_aim_) : last_aim_;
         r.from_held = natural_had_override ? last_held_ : 0;
         r.from_opened = natural_had_override && last_opened_;
         // a Preserve update of the same lease with the same target and rotation mode keeps the heading it had
@@ -423,7 +563,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         if (kicked && in_world(to)) v.position = to, out->kick = kick;
         return v;
     };
-    if (!p.pose()) r.from.position = natural.position, r.from.rotation = natural.rotation;
+    if (!p.pose()) {
+        r.from.position = r.from_aim.position = natural.position;
+        r.from.rotation = r.from_aim.rotation = natural.rotation;
+    }
     // a view that opened with the speed blends back to the game's own lens too, not only its place
     const bool closes = r.from_opened && now - r.commit_ns < static_cast<int64_t>(q.blend_in_ms) * 1'000'000;
     out->opened = (p.opens() || closes) && (r_caps_ & KILN_CAMERA_CAP_LOCAL_FOV);
@@ -441,7 +584,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         if (!r.releasing) {
             r.releasing = true;
             r.release_start_ns = now;
-            r.release_from = natural_had_override ? last_view() : natural;
+            r.release_from = natural_had_override ? last_view(last_out_) : natural;
+            r.release_from_aim = natural_had_override ? last_view(last_aim_) : natural;
             r.release_held = natural_had_override ? last_held_ : 0;
             r.release_opened = natural_had_override && last_opened_;
             began = true;
@@ -451,7 +595,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         if (r.follow && !p.adrift.load(std::memory_order_acquire)) {
             const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
             if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
-            carry(&r.release_from, &r.release_hold, t);
+            carry_both(&r.release_from, &r.release_from_aim, &r.release_hold, t);
             if (t) {
                 out->hold = r.release_hold;
                 out->motion = motion_.follow(q, *t, natural_had_override, now);
@@ -459,7 +603,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             } else {
                 // gone: the view it leaves stays where it is, as near as rock held it in the last frame
                 p.adrift.store(true, std::memory_order_release);
-                if (!began) r.release_from.position = r.release_left, r.release_held += r.release_left_held, r.release_moved = {};
+                if (!began) {
+                    r.release_from.position = r.release_left, r.release_from_aim.position = r.release_left_aim;
+                    r.release_held += r.release_left_held, r.release_moved = {};
+                }
             }
         }
         const double w = q.blend_out_ms ? smoothstep(static_cast<double>(now - r.release_start_ns) / 1e6 / q.blend_out_ms) : 1.0;
@@ -469,17 +616,21 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             return Eval::Nothing;
         }
         // the view it leaves moves with its target: it stays clear of rock on the way too (the game's own does by itself)
-        View left = r.release_from;
+        View left = r.release_from, left_aim = r.release_from_aim;
         if (!p.pose()) {
             const View at = pushed(natural);
             left.position = at.position, left.rotation = at.rotation;
+            left_aim.position = natural.position, left_aim.rotation = natural.rotation;
         }
         // and moves with its turning point when that meets rock on the way
         if (out->closer.on && began) r.release_shift = out->closer.state.shift;
         if (out->closer.on) r.release_moved = out->closer.state.shift - r.release_shift;
-        left.position = closer_.keep(&out->closer, left.position + r.release_moved, began);
-        r.release_left = left.position, r.release_left_held = out->closer.state.held;
+        const Vec3 way = left.position;
+        left.position = closer_.keep(&out->closer, way + r.release_moved, began);
+        left_aim.position = left_aim.position + (left.position - way);
+        r.release_left = left.position, r.release_left_aim = left_aim.position, r.release_left_held = out->closer.state.held;
         out->view = mix(left, natural, w);
+        out->aim = mix(left_aim, natural, w);
         out->held = (r.release_held + out->closer.state.held) * (1 - w);
     } else {
         View a = natural;
@@ -489,6 +640,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             a.rotation = pp.rotation;
             if (q.lens_source == KILN_CAMERA_LENS_KEYS) a.fov = radians(pp.fov_degrees);
         }
+        View still = a;  // what the player aims by: `a` without the lean, the tremble and a push
         if (p.follow()) {
             // the target's copy from the newest client Pre or render-path refresh, never older than 250 ms (the one
             // position that depends on a sample: a stale copy would freeze the view on a target that moves on)
@@ -515,30 +667,39 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             out->closer = closer_.turn(q, t->entity, pt, &pivot, &a.position, out->motion.lead, natural_had_override, now);
             if (first) r.opens = q.blend_in_ms && out->closer.fresh;
             a.position = a.position + out->motion.lead + out->closer.state.shift;
+            still = a;
             // it leans and trembles about where it is; where it looks stays (after the pivot above, which reads its rotation)
             a.rotation = leaned(a.rotation, &out->motion);
             a.position = a.position + rotate(a.rotation, tremble_offset(out->motion));
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
-            carry(&r.from, &r.from_hold, t);
+            carry_both(&r.from, &r.from_aim, &r.from_hold, t);
             out->hold = r.from_hold;
         }
         if (q.parts & KILN_CAMERA_SHAKE) {
             // after the path, the profile or the game's pose; Q stays
-            a.position = a.position + rotate(a.rotation, shake_offset(q.shake, elapsed, q.duration_ms));
+            const Vec3 shake = shake_offset(q.shake, elapsed, q.duration_ms);
+            a.position = a.position + rotate(a.rotation, shake);
+            still.position = still.position + rotate(still.rotation, shake);
         }
         a = pushed(a);
         if (q.lens_source == KILN_CAMERA_LENS_CONSTANT) a.fov = radians(q.fov_y_degrees);
         if (p.opens()) a.fov = std::clamp(a.fov + radians(out->motion.degrees), radians(1), radians(179));
         const double in_w = blend_in_weight(static_cast<double>(now - r.commit_ns) / 1e6, q.blend_in_ms);
         const double out_w = blend_out_weight(elapsed, q.duration_ms, q.blend_out_ms);
-        View in = mix(r.from, a, in_w);
+        View in = mix(r.from, a, in_w), aim = mix(r.from_aim, still, in_w);
         // then the way from there to the camera. The game's own view keeps clear by itself.
         const bool opens = r.opens && now - r.commit_ns < static_cast<int64_t>(q.closer.in_ms) * 1'000'000;
-        in.position = closer_.keep(&out->closer, in.position, first && q.blend_in_ms, opens);
+        const Vec3 way = in.position;
+        in.position = closer_.keep(&out->closer, way, first && q.blend_in_ms, opens);
+        aim.position = aim.position + (in.position - way);
         out->view = mix(in, natural, out_w);
+        out->aim = mix(aim, natural, out_w);
         out->held = (r.from_held * (1 - in_w) + out->closer.state.held) * (1 - out_w);
     }
-    if (!out->pose) out->view.position = natural.position, out->view.rotation = natural.rotation;
+    if (!out->pose) {
+        out->view.position = natural.position, out->view.rotation = natural.rotation;
+        out->aim = out->view;
+    }
     if (!out->fov) out->view.fov = natural.fov;
 
     if (!safe(*out)) {
@@ -707,7 +868,10 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         return frames_->epoch() == shown->epoch && !shown->stop.load(std::memory_order_acquire) &&
                (!shown->alive || shown->alive->load(std::memory_order_acquire));
     };
-    if (!still_live()) {
+    // A refusal and the first AimToo write can race. Claim it before touching the renderer.
+    // If the refusal won, leave stock. If this write won, the refusal must report uncertainty.
+    if (!still_live() || (shown->request.first_write && !shown->first_ns.load(std::memory_order_acquire) &&
+                          shown->request.first_write->exchange(true, std::memory_order_acq_rel))) {
         frames_->expect(selection, none);
         last_out_ = natural;
         last_overridden_ = false;
@@ -748,6 +912,27 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         ex.wrote |= Frames::kWrotePose;
         for (int i = 0; i < 3; ++i) ex.position[i] = w.position[i];
         for (int i = 0; i < 4; ++i) ex.rotation[i] = w.rotation[i];
+        Quat aim = out.aim.rotation;
+        if (sways(out.view, out.aim) && engine_unit(&aim) && metres_to_fixed(out.aim.position.x, &ex.aim_position[0]) &&
+            metres_to_fixed(out.aim.position.y, &ex.aim_position[1]) && metres_to_fixed(out.aim.position.z, &ex.aim_position[2])) {
+            ex.sways = 1;
+            ex.aim_rotation[0] = static_cast<float>(aim.x), ex.aim_rotation[1] = static_cast<float>(aim.y);
+            ex.aim_rotation[2] = static_cast<float>(aim.z), ex.aim_rotation[3] = static_cast<float>(aim.w);
+        }
+    }
+    const auto& req = shown->request.req;
+    if ((req.parts & KILN_CAMERA_CLIP) && (ex.wrote || still_live())) {
+        ex.clip[0] = req.near_plane;
+        ex.clip[1] = req.far_plane;
+        if (!r.read(l.sel_near, ex.original_clip, sizeof ex.clip, &fault) ||
+            (std::memcmp(ex.clip, ex.original_clip, sizeof ex.clip) && !r.write(l.sel_near, ex.clip, sizeof ex.clip, &fault))) {
+            write_fault_.store(true, std::memory_order_release);
+            c_faults_.fetch_add(1, std::memory_order_relaxed);
+            frames_->expect(selection, none);
+            last_overridden_ = false;
+            return;
+        }
+        ex.wrote |= Frames::kWroteClip;
     }
     if (out.fov && (ex.wrote || still_live())) {  // after a pose write the frame is committed to: the lens goes with it
         *fov = static_cast<float>(out.view.fov);  // the original instruction stores it
@@ -761,6 +946,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     }
     frames_->expect(selection, ex);
     last_out_ = out.view;
+    last_aim_ = out.aim;
     last_hold_ = out.hold;
     last_held_ = out.held;
     last_opened_ = out.opened;

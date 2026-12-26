@@ -2,9 +2,8 @@
   "registrySchema": 1,
   "registry": "localAudio",
   "typeName": "LocalAudio",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX032",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "Sounds this client plays (kiln.audio: cues in a scene, voice-over lines, narration). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
   "kind": "instance",
   "key": "world",
@@ -103,16 +102,62 @@
       "state": "proven"
     },
     "voiceover": {
-      "doc": "A voice-over line on the game's dialogue channel. Old calls are recorded here with their mod.",
-      "arguments": {},
-      "state": "unproven",
-      "reason": "performed through Kiln.Audio's Voiceover.Play (its calls are recorded here with their mod); not a Gate action yet"
+      "doc": "Speaks a voice-over line for the calling mod on the game's dialogue channel (kiln.audio voiceover_play, as Kiln.Audio's Voiceover.Play and PlayAt): as a speaker, at a place, or at the local player; it replaces the line playing there. Old calls are recorded here with their mod.",
+      "csBuilder": "PlayVoiceover",
+      "arguments": {
+        "line": {
+          "type": "string",
+          "doc": "The line's VoiceoverResource GUID (8-4-4-4-12 hex). Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        },
+        "speaker": {
+          "type": "int",
+          "doc": "A client-world entity that speaks it; the line stays at it (0 or absent: none).",
+          "min": 0,
+          "max": 4294967295,
+          "required": false
+        },
+        "at": {
+          "type": "vec3",
+          "doc": "Where it starts, world metres (absent: at the speaker, or with no speaker at the local player).",
+          "required": false
+        }
+      },
+      "receipt": {
+        "sound": "int"
+      },
+      "state": "proven"
     },
     "narrate": {
-      "doc": "A voice-over line through the lore queue. Old calls are recorded here with their mod.",
-      "arguments": {},
-      "state": "unproven",
-      "reason": "performed through Kiln.Audio's Voiceover.Narrate (its calls are recorded here with their mod); not a Gate action yet"
+      "doc": "Narrates a voice-over line for the calling mod through the lore queue (kiln.audio narrate, as Kiln.Audio's Voiceover.Narrate): at once or after the current lore line, per the player's setting. Old calls are recorded here with their mod.",
+      "csBuilder": "NarrateVoiceover",
+      "arguments": {
+        "line": {
+          "type": "string",
+          "doc": "The line's VoiceoverResource GUID (8-4-4-4-12 hex). Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        },
+        "nameLoca": {
+          "type": "int",
+          "doc": "A loca tag id the game's lore UI may show as its name (0 or absent: none).",
+          "min": 0,
+          "max": 4294967295,
+          "required": false
+        },
+        "descriptionLoca": {
+          "type": "int",
+          "doc": "A loca tag id the game's lore UI may show as its description (0 or absent: none).",
+          "min": 0,
+          "max": 4294967295,
+          "required": false
+        }
+      },
+      "receipt": {
+        "sound": "int"
+      },
+      "state": "proven"
     }
   }
 }

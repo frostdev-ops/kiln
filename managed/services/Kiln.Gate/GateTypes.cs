@@ -10,7 +10,6 @@ using System.Text.Json;
 namespace Kiln;
 
 /// <summary>Where a field's values live (kiln_gate.h KILN_GATE_SPACE_*).</summary>
-[Experimental("KILNX032")]
 public enum GateSpace
 {
     /// <summary>Definitions: today's registries (items, recipes, ...); a write is the mod's registry layer.</summary>
@@ -31,7 +30,6 @@ public enum GateSpace
 
 /// <summary>A relative or absolute write (kiln_gate.h KILN_GATE_OP_*). Relative ops compute on the field's value at the
 /// Gate's turn (the value beneath).</summary>
-[Experimental("KILNX032")]
 public enum GateOp
 {
     /// <summary>The value as given.</summary>
@@ -43,7 +41,6 @@ public enum GateOp
 }
 
 /// <summary>What happens to a write or a hold when its mod goes (unloaded, disabled, removed).</summary>
-[Experimental("KILNX032")]
 public enum GateRemoval
 {
     /// <summary>The default: <see cref="Revert"/> (for <see cref="GateHold.Release"/>: the hold's own choice).</summary>
@@ -55,9 +52,9 @@ public enum GateRemoval
     Keep = 2,
 }
 
-/// <summary>How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*). A mod may ask for <see cref="Step"/> of any field;
-/// <see cref="Change"/> and <see cref="Inline"/> only of a field whose default they are.</summary>
-[Experimental("KILNX032")]
+/// <summary>How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*). A mod may ask for <see cref="Step"/> of any field
+/// but one that is held inside the game's step only; <see cref="Change"/> of a field whose default it is; and
+/// <see cref="Inline"/> of a field whose default it is or that <see cref="Gate.CanHoldInStep{T}(GateField{T}, GateKey)"/> names.</summary>
 public enum GateCadence
 {
     /// <summary>The field's own cadence.</summary>
@@ -66,12 +63,12 @@ public enum GateCadence
     Step = 1,
     /// <summary>Re-applied when the field's binder sees it written.</summary>
     Change = 2,
-    /// <summary>Enforced inside the game's own code path (invulnerability).</summary>
+    /// <summary>Enforced inside the game's own code path: invulnerability, and since 1.0 the fields the game's own step can
+    /// hold (<see cref="Gate.CanHoldInStep{T}(GateField{T}, GateKey)"/>: a player's stamina, mana, velocity).</summary>
     Inline = 3,
 }
 
 /// <summary>A hold's kind (kiln_gate.h KILN_GATE_PIN ..).</summary>
-[Experimental("KILNX032")]
 public enum GateHoldKind
 {
     /// <summary>The field stays at the value.</summary>
@@ -85,7 +82,6 @@ public enum GateHoldKind
 }
 
 /// <summary>What became of a write (kiln_gate.h KILN_GATE_QUEUED ..).</summary>
-[Experimental("KILNX032")]
 public enum GateOutcome
 {
     /// <summary>Waiting for the Gate's next turn.</summary>
@@ -106,7 +102,6 @@ public enum GateOutcome
 }
 
 /// <summary>The kind of thing a key names (kiln_gate.h KILN_GATE_KEY_*).</summary>
-[Experimental("KILNX032")]
 public enum GateKeyKind
 {
     /// <summary>No key.</summary>
@@ -137,7 +132,6 @@ public enum GateKeyKind
 /// <summary>Which thing of a registry a value belongs to: one creature, one character, one item, the world, a definitions
 /// entry. Its <see cref="ToString"/> is the text form a ref holds between the brackets
 /// (<c>creatureState[e:4711.3].health</c>).</summary>
-[Experimental("KILNX032")]
 public readonly record struct GateKey
 {
     private GateKey(GateKeyKind kind, ulong a, ulong b, string? text)
@@ -167,7 +161,11 @@ public readonly record struct GateKey
     /// <see cref="B"/> (<c>e:16.1729383717199158107</c>). The key names the entity only while it carries that serial: a write
     /// or hold through it is DROPPED <c>gate:stale_key</c> once the id names another spawn, or (a player) once another session
     /// plays the slot. A ref without a serial is <see cref="Of(EntityId)"/>'s key.</summary>
-    public static GateKey Of(EntityRef entity) => new(GateKeyKind.Entity, entity.Id.Value, entity.Serial, null);
+    /// <remarks>A ref whose serial is kiln.world's incarnation of the id (since 1.0 <see cref="EntityRef.Of"/> gives one to
+    /// an entity no other source stamps, a prop the save loaded for one) is <see cref="Of(EntityId)"/>'s key as well, as it was
+    /// before 1.0 when such a ref had no serial: the Gate's binders check players' and spawn stamps, not that one.</remarks>
+    public static GateKey Of(EntityRef entity) =>
+        new(GateKeyKind.Entity, entity.Id.Value, IdentitySources.IsIncarnationStamp(entity.Serial) ? 0 : entity.Serial, null);
 
     /// <summary>One item in the world by its entity and serial.</summary>
     public static GateKey Of(ItemInstanceRef item) => new(GateKeyKind.Item, item.Entity.Id.Value, item.Entity.Serial, null);
@@ -228,7 +226,6 @@ public readonly record struct GateKey
 /// <typeparam name="T">The value's type: <see cref="bool"/>, <see cref="int"/>, <see cref="long"/>, <see cref="uint"/>,
 /// <see cref="float"/>, <see cref="double"/>, <see cref="EntityId"/> (an entity a field names, <see cref="EntityId.None"/>
 /// for none; since 0.2.0-dev.32.2), or <see cref="string"/> (enum names, ids, and any value as JSON).</typeparam>
-[Experimental("KILNX032")]
 public sealed class GateField<T>
 {
     /// <summary>A field of a registry: <c>new GateField&lt;int&gt;("creatureState", "health")</c>.</summary>
@@ -269,7 +266,6 @@ public sealed class GateField<T>
 /// <param name="Integer">The value as a whole number, for <see cref="GateValueType.Bool"/> (0 or 1) and
 /// <see cref="GateValueType.Int"/>.</param>
 /// <param name="Number">The value as a number, for <see cref="GateValueType.Float"/> and <see cref="GateValueType.Time"/>.</param>
-[Experimental("KILNX032")]
 public readonly record struct GateValue(GateValueType Type, long Integer, double Number)
 {
     /// <summary>The value as text: <c>true</c>, <c>250</c>, <c>1.5</c>, or empty for none.</summary>
@@ -283,7 +279,6 @@ public readonly record struct GateValue(GateValueType Type, long Integer, double
 }
 
 /// <summary>A <see cref="GateValue"/>'s type (kiln_content.h KILN_CV_*).</summary>
-[Experimental("KILNX032")]
 public enum GateValueType
 {
     /// <summary>No value.</summary>
@@ -307,7 +302,6 @@ public enum GateValueType
 /// <param name="Before">The field's value before the turn.</param>
 /// <param name="After">The field's value after the turn.</param>
 /// <param name="Reason">Why, starting with a stable <c>gate:</c> token; empty when applied as asked.</param>
-[Experimental("KILNX032")]
 public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, GateValue Before, GateValue After, string Reason) : IKilnResult
 {
     /// <summary>Applied (as asked, or clamped by a hold).</summary>
@@ -317,11 +311,19 @@ public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, G
 
     /// <summary>Another mod wrote the same field in the same turn (both applied, in order; the report names both).</summary>
     public bool SameTurn { get; init; }
+
+    /// <summary>Another mod declared (<see cref="Gate.DeclareInPlace(string)"/>) that its own code writes this field inside the
+    /// game's step, so the value may not stay as written; <see cref="Reason"/> names that mod. Since 1.0.</summary>
+    public bool InPlace { get; init; }
 }
+
+/// <summary>What became of <see cref="Gate.DeclareInPlace(string)"/>. Since 1.0.</summary>
+/// <param name="Ok">The Gate knows the calling mod's code writes the field.</param>
+/// <param name="Reason">Why not (a stable <c>gate:</c> token first); null when <paramref name="Ok"/>.</param>
+public readonly record struct GateDeclaration(bool Ok, string? Reason) : IKilnResult;
 
 /// <summary>A write's receipt: refused at once (<see cref="Ok"/> false, <see cref="Reason"/>), or queued for the Gate's next turn,
 /// whose outcome <see cref="Result"/> gives.</summary>
-[Experimental("KILNX032")]
 public readonly struct GateTicket : IKilnResult
 {
     internal GateTicket(ulong ticket, string? reason)
@@ -351,35 +353,81 @@ public readonly struct GateTicket : IKilnResult
 
 /// <summary>A hold on one field of one key: the Gate re-applies it at the field's cadence until it is released (or its mod goes,
 /// with its <see cref="GateRemoval"/> choice). Dispose releases it with that choice.</summary>
-[Experimental("KILNX032")]
 public sealed class GateHold : IDisposable, IKilnResult
 {
-    internal GateHold(ulong handle, ulong ticket, string? reason)
+    private const string Over =
+        "gate:no_hold: the Gate holds this no longer (a newer hold of the field replaced it, its creature or item is gone, its mod unloaded, or the world stopped)";
+
+    private readonly ulong _owner;
+    private readonly string? _refused;
+    private ulong _handle;        // 0: refused, released or over. Whoever takes it out ends the hold (any thread)
+    private volatile bool _over;
+
+    internal GateHold(ulong handle, ulong ticket, string? reason, ulong owner = 0)
     {
-        Handle = handle;
+        _handle = handle;
         Ticket = new GateTicket(ticket, reason);
-        Reason = reason;
+        _refused = reason;
+        _owner = owner;
     }
 
-    internal ulong Handle { get; private set; }
+    internal ulong Handle => Volatile.Read(ref _handle);
+
+    // the Gate ended the hold itself: asked while the handle is ours, remembered once. A Release on another thread that took
+    // the handle meanwhile is the mod's own end of it, no drop
+    private bool Ended()
+    {
+        var handle = Handle;
+        if (handle != 0 && Gate.HoldOver(_owner, handle) && Interlocked.CompareExchange(ref _handle, 0, handle) == handle) _over = true;
+        return _over;
+    }
+
+    /// <summary>The field as <c>registry.name</c> (<c>creatureState.health</c>), as asked: readable from a refused and
+    /// from an ended hold too, as <see cref="Key"/>, <see cref="Kind"/> and the values are. Since 1.0.</summary>
+    public string Field { get; internal init; } = "";
+
+    /// <summary>Whose value of the field. Since 1.0.</summary>
+    public GateKey Key { get; internal init; }
+
+    /// <summary>Pin, min, max or range. Since 1.0.</summary>
+    public GateHoldKind Kind { get; internal init; }
+
+    /// <summary>The value asked for: what a pin holds, the floor of a min, the ceiling of a max, the low end of a range.
+    /// Since 1.0.</summary>
+    public GateValue Value { get; internal init; }
+
+    /// <summary>The upper end of a <see cref="GateHoldKind.Range"/>; no value for the other kinds. Since 1.0.</summary>
+    public GateValue Max { get; internal init; }
+
+    /// <summary>True while the Gate holds the field, as <see cref="Ok"/>: false for a refused hold, after
+    /// <see cref="Release"/>, and once the Gate dropped it. Since 1.0.</summary>
+    [AnyThread]
+    public bool Active => Ok;
 
     /// <summary>The hold's first application (its result says whether the field took it).</summary>
     public GateTicket Ticket { get; }
 
-    /// <summary>True while the Gate holds the field for this hold.</summary>
-    public bool Ok => Handle != 0;
+    /// <summary>True while the Gate holds the field for this hold: false once it was released, and once the Gate dropped it
+    /// (a newer hold of the same mod on the field replaced it, its creature or item is gone, its mod unloaded, the world
+    /// stopped).</summary>
+    /// <remarks>It asks the Gate each time (two lookups, nothing allocated), so a mod can ask it for each hold every step, on
+    /// any thread. The Gate drops a hold in its turn, at the start of the world's step: read on another thread it can still
+    /// be true for the rest of that step.</remarks>
+    [AnyThread]
+    public bool Ok => !Ended() && Handle != 0;
 
-    /// <summary>Why the hold was refused; null when it holds.</summary>
-    public string? Reason { get; }
+    /// <summary>Why the hold was refused, or that the Gate dropped it since; null while it holds and after your own
+    /// <see cref="Release"/>.</summary>
+    [AnyThread]
+    public string? Reason => _refused ?? (Ended() ? Over : null);
 
-    /// <summary>Ends the hold. <paramref name="removal"/>: the hold's own choice (<see cref="GateRemoval.Default"/>), revert or keep.</summary>
+    /// <summary>Ends the hold, from any mod's code: it stays the hold of the mod that made it. <paramref name="removal"/>: the
+    /// hold's own choice (<see cref="GateRemoval.Default"/>), revert or keep. False: it was over already.</summary>
     [AnyThread]
     public bool Release(GateRemoval removal = GateRemoval.Default)
     {
-        if (Handle == 0) return false;
-        var ok = Gate.ReleaseHold(Handle, removal);
-        Handle = 0;
-        return ok;
+        var handle = Interlocked.Exchange(ref _handle, 0);
+        return handle != 0 && Gate.ReleaseHold(_owner, handle, removal);
     }
 
     /// <summary>Release with the hold's own removal choice.</summary>
@@ -390,18 +438,19 @@ public sealed class GateHold : IDisposable, IKilnResult
 /// recorded with the mod that asked. The arguments each action takes are in its registry's docs.</summary>
 /// <param name="Ref">The action's field with its key: <c>inventoryState[h:...].give</c>.</param>
 /// <param name="Arguments">Its arguments as one JSON object (<c>{"amount":25}</c>; <see cref="GateArgs"/> builds it).</param>
-[Experimental("KILNX032")]
 public sealed record GateAction(string Ref, string Arguments);
 
 /// <summary>Several writes in one turn, all or nothing (a refusal of one refuses all). Dispose without
 /// <see cref="Commit"/> aborts them.</summary>
-[Experimental("KILNX032")]
 public sealed class GateTransaction : IDisposable
 {
-    internal GateTransaction(ulong txn, string? reason)
+    private readonly ulong _owner;
+
+    internal GateTransaction(ulong txn, string? reason, ulong owner = 0)
     {
         Txn = txn;
         Reason = reason;
+        _owner = owner;
     }
 
     internal ulong Txn { get; private set; }
@@ -413,14 +462,15 @@ public sealed class GateTransaction : IDisposable
     [AnyThread]
     public GateTicket Write<T>(GateField<T> field, GateKey key, T value, GateOp op = GateOp.Set, GateRemoval removal = GateRemoval.Default,
         string? source = null) =>
-        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over") : Gate.WriteIn(field, key, value, op, removal, source, Txn);
+        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over")
+            : Gate.WriteIn(Gate.MakerOr(_owner), field, key, value, op, removal, source, Txn);
 
     /// <summary>Queues every write of the transaction for one turn; the ticket's result is the whole transaction's.</summary>
     [AnyThread]
     public GateTicket Commit()
     {
         if (Txn == 0) return new GateTicket(0, Reason ?? "gate:txn: the transaction is over");
-        var t = Gate.CommitTxn(Txn, out var queueFull);
+        var t = Gate.CommitTxn(Gate.MakerOr(_owner), Txn, out var queueFull);
         if (!queueFull) Txn = 0;
         return t;
     }
@@ -429,7 +479,7 @@ public sealed class GateTransaction : IDisposable
     public void Dispose()
     {
         if (Txn == 0) return;
-        Gate.AbortTxn(Txn);
+        Gate.AbortTxn(Gate.MakerOr(_owner), Txn);
         Txn = 0;
     }
 }
@@ -437,13 +487,11 @@ public sealed class GateTransaction : IDisposable
 /// <summary>The Gate's report: owners, holds, journals, refusals and the turn's cost, as JSON (registry.json's Gate sections
 /// are made from it).</summary>
 /// <param name="Json">The report as JSON; <c>{}</c> when the Gate is not available.</param>
-[Experimental("KILNX032")]
 public sealed record GateReport(string Json);
 
 /// <summary>A place of the raw tier (Advanced, the Native tier): <c>sym:&lt;name&gt;+0x18:4</c>, <c>addr:0x7ff6...:4</c>, or
 /// <c>game:&lt;view&gt;/&lt;id&gt;/&lt;member path&gt;</c>.</summary>
 /// <param name="Text">The place as text, without <c>raw[...]</c>: <c>sym:&lt;name&gt;+0x18:4</c>.</param>
-[Experimental("KILNX032")]
 public readonly record struct GateRawRef(string Text)
 {
     /// <summary>The ref as <c>raw[...]</c>.</summary>

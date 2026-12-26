@@ -256,12 +256,17 @@ docs/kiln/services/content.md "New items and recipes".
 - `workshop::WorkshopRegistry`: a game hash map at `+0x40` (bits `+0x48`, capacity `+0x50`, keys `+0x68`, values `+0x80`,
   count `+0x94`) of inline `keen::WorkshopResource` records (0x38 B). **[rt]** lab server 26430253: capacity 256, 51
   records; Kiln's records go in at 52.. and the server runs on.
-- `unlocked_recipes_ui` (`0x31b730`) skips a recipe whose workshop has no registry record; with one, the recipe goes into a
-  per-workshop list in a growable map (`+0x2240`, `0x2febb0`).
-- So kiln.content gives a station's own workshop a registry record (a copy of its menu workshop's, named after the station's
-  item) and an entry of its own in the menu configuration's workshops and trees (copied arrays; the tree takes the tabs and
-  subcategories of the menu workshop that its recipes are placed in), and the station's template points
-  `CraftingInteraction.workshopId` at it.
+- `unlocked_recipes_ui` (`0x31b730`; `0x31fafb..0x31fd40` on client `27410447`) skips a recipe whose workshop has no
+  registry record; with one, `ignoreInJournalUi` (`+0x01`) separates journal-visible workshops (`+0x60`) from ignored
+  ones (`+0xb8`, suppressing "new" journal badges for mod workshops that have no journal page), and when `isNpc` (`+0x00`)
+  is set it scans `NpcRegistry::GetAll` for a non-assistant matching `npc.workshopId == wid` and evaluates its
+  `unlockRequirement`. Recipe requirement tooltips (`0xd02c0c..0xd034c9` on client `27410447`) draw `WorkshopResource.item`
+  (`+0x1c`) and format the craftsman-missing text with `WorkshopResource.name` (`+0x18`). Server `WorkshopRegistry::Find`
+  (`0x942750` on server `27410843`) has zero callers.
+- So kiln.content gives a station's or villager's own workshop a client registry record (a copy of its menu workshop's,
+  with `isNpc = 1` for NPC workshops, `ignoreInJournalUi = 1`, `item`/`itemRef` from `stationItem`, and `name` from
+  `workshopNameTag` or `stationItem`'s name) and an entry of its own in the menu configuration's workshops and trees, and
+  the template points `CraftingInteraction.workshopId` (and `Crafting.workshopId`) at it.
 - "Special item acquired!" (`hudStrings.messages.specialLootAcquired`, FbUiBundle `+0x4380`): the pickup notice
   (`0xc22c80`) shows it for an item with item tag `dbb7fc02-04c8-43ad-acc3-0fa22233d71d` (`0xd53370` walks
   `ItemInfo.tags`, `+0x5e0`) when the stack's flag at `+0x39` is set, and for a Legendary weapon or gem. 151 game items
@@ -484,6 +489,15 @@ Lane research-loot-rolls (12-07), the disassembly of `0x1ab520`, `0x16ccb0`, `0x
   never reads it (the kill does, docs/re/creatures.md 6), and the lab confirmed it (Lab 2 above); `loot.slotsCap` on storage and creatures reads
   `InventorySetup.availableSlotCount` (read-only; a creature template has none, so it reads null there). Kiln refuses nothing about a
   minimum above the cap (mechanism, not policy); `kiln lint` KL409 points at an absolute minimum or floor above 8.
+
+**Emptying or refreshing a placed container (server 27410843, static).** `random_loot_on_interaction` 0x1ae7c0 asks
+0x16f460 for the loot version of the container's node (`SceneLootNodeId.id`, else `RandomLootContainer.parentNodeId`): one
+byte; node 0 answers version 1 without a lookup, an unknown node or a system not ready refuses. It goes on only when that
+version differs from `RandomLootContainer.spawnedLootVersion` (0x1aea73..0x1aea7a); the important items, the kept default
+stacks (`DefaultInventory.keepOnRandomLoot`, 0x19f040) and the random roll (0x1700c0) all come after that test. So a
+container with node 0 and `spawnedLootVersion` 1 never fills from it, and `DefaultInventory.applied` 1 stops
+`default_inventory`. Kiln's `PropLoot.None` writes exactly these; `PropLoot.Fresh` writes version 0 and a node. Not yet
+watched in a game.
 
 ### 8.4c What a container's drop table fills with: level, node and tier groups **[dis] [data] [refl]** (server 41bef056, build 27235125)
 kiln#244 (a level 50 enemy's fixed drops came out tier 1 at item level 5). Static analysis of the server exe (capstone over
@@ -918,6 +932,13 @@ and LootItems (`0x93d3b0` / `0xe96190`). Listings and the scan's JSON: `dev31/ou
   distinct ids), 57 none. The row reads a stations id, and Kiln has no stations registry (and so no stations id table)
   before dev.32, so every recipe's station decodes as none: the row stays unproven with that reason.
 
+**Game build 1326332 (server 27410843 `8fbc801b…`, client 27410447 `189a2b13…`): `fuelSetup.burnTime` still has no reader [dis].** Two
+independent static passes over each exe. (1) The returned item of every item lookup (server 240, client 483) was followed through
+its calls: the only `fuelSetup` member read is `isSet` `+0x6f4` (server `0x7d8cf`, client `0x26c67f`), the control. (2) Every
+instruction of the exe with the displacement or the immediate `0x6e8` was listed, aligned from its function's start: each is another
+object (strides and frames; a mutable 0x88-byte block the client also writes, `0x483094`). No instruction of either exe uses
+the size of a whole `ItemInfo` (`0x828`) as a copy's length.
+
 ## 12. Random loot tables and the world-wide rarity weights (server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`) **[dis] [data] [refl]**
 What the `lootRules` and `randomLoot` registries (0.2.0-dev.32) rest on. Source: the Loot Rarity Leveler lane's
 SPEC-core (`dev31/out/lrl/SPEC-core.md` section 2, static analysis of the server exe with client addresses by byte match,
@@ -1010,6 +1031,9 @@ function. Both exes resolve every row (`regmap_check.py --exe`, server and clien
   VeryEasy 0 .. VeryHard 4). `0x9375b0`, called from `server_player_fishing` (`0x1550ee`), copies element
   `GameSettings+0x2f` (the world's fishingDifficulty) out of the table at the BalancingRegistry's `+0x20`
   (`(d + 0x25) * 16`), or `{1, 1.0, 1.0, 1.0}` without a table, at each call. `balance.fishing.<difficulty>.*`: read now.
+  **Since game build 1313305 the index is the player's own:** `server_player_fishing` copies `PlayerInput.fromClientSettings`
+  `.fishingDifficulty` (`+0x5c0`) into that player's `NetworkFishing.difficulty` (`+0x24`; server 27410843 `0x15ee67` -> `0x15eec3`), and
+  the lookup (`0x948eb0`, called at `0x157aca`) takes it from there. The same code is in servers 27054986, 27094742 and 27235125.
   The game's own: very easy 1.5 / 1.5 / 1.5 with no harder fight; easy 6 rounds fewer and 1.25; normal 1 / 1 / 1.25; hard
   0.9 / 1 / 1; very hard 0.9 / 0.8 / 0.8.
 - **Ammunition** (`ItemInfo.ammunitionType` `+0xcd`, `keen::AmmunitionType` Invalid 0, Arrow 1, Spell 2, FishingBait 3) **[data]**:
@@ -1072,6 +1096,20 @@ worldtables) can nevertheless have consumed definitions already; a later OnLoad 
 There is no demonstrated single hook after all live registries populate but before every cooker/resource consumer.
 ResourceInit return is too late for merges inside it. Hosted/joined ordering and first-start activation of every
 content kind were not run; the pre-entry definition-only barrier and commit protocol stay in dossier chapter 08.
+
+### Two loader shapes
+**[dis]**, server build 27410843. The frame function (`0x7c68bc`) first runs one step of every registry loader (`0x7c6e45` →
+`0x23e920`), then the start of the world's frame (`0x7c6e77` → `0x6755e0`, which runs the template-info init `0x66b900` once), and
+later SimStep `0x6cccd0`, where Kiln's Pre is. The loaders that were read get their data through one wrapper (`0x8341e0`), keep the
+pointer and skip the request while the pointer is set, so **none of them asks for a resource again in the same world**:
+- **Single:** the pointer is taken in the first call, in the first frame, before a dedicated server's `OnLoad`: the balancing table, the
+  buff collection, the enemy arsenals, the skill tree, the recipe registry. The template table is filled in that frame too.
+- **List:** the first call makes the list of entries and the next one asks for each entry's data, from the second frame on, after a
+  dedicated server's `OnLoad`: items, action sequences, perks.
+
+What is served later under the same key reaches none of them until the next world. A change of the bytes they point to does, except where
+the game made a copy while it loaded (workshop records, the building tables, the maps and sorted lists some registries build). Not every
+loader was followed to its end: loot tables, knowledge, NPC and journal data are open.
 
 ## Loot-roll context (EMBER #13, dev.32.2)
 

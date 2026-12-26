@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.bases.client (kiln-items, 1.0): the bases a game client knows, on the client's input object (the object at clientitems/client.input). Patterns of GreeneyeDS's Find and Quick Deposit (MIT, Copyright (c) 2026 Greeneye0): the object's displacement to the base registry, to the permissions the registry points back at, and to the player's position. Read only, nothing is hooked here.",
+  "symbols": {
+    "@bases/client.Registry": {
+      "comment": "Where the client keeps its base registry pointer.",
+      "find": [
+        { "pattern": "89 87 {bases/client.registry:d32} 49 8B 04 24 48 89 44 24 60" },
+        { "pattern": "48 8B ?? {bases/client.registry:d32} E8 ?? ?? ?? ?? 48 8B ?? 08 E8 ?? ?? ?? ?? 48 8B ?? ?? 3E 00 00" }
+      ]
+    },
+    "@bases/client.Permissions": {
+      "comment": "Where the client keeps the permissions; the registry holds that address (the guard of the read).",
+      "find": [
+        { "pattern": "8D 87 {bases/client.permissions:d32} 40 88 7D 88 48 8D 54 24 40 48 89 7D 90 49 8B CD 48 C7 44 24 48 10 00 00 00" },
+        { "pattern": "8D 97 {bases/client.permissions:d32} 49 8B 0C 24 E8 ?? ?? ?? ??" }
+      ]
+    },
+    "@bases/client.PlayerPosition": {
+      "comment": "Where the client keeps its player's position, three 32.32 fixed-point values.",
+      "find": [
+        { "pattern": "11 8F {bases/client.player_pos:d32} 4D 89 AF ?? ?? ?? ??" },
+        { "pattern": "89 BB {bases/client.player_pos:d32} 48 89 BB ?? ?? ?? ?? 48 89 BB ?? ?? ?? ?? C7 83 ?? ?? ?? ?? 00 00 80 3F" }
+      ]
+    }
+  },
+  "constants": {
+    "bases/client.registry": { "min_votes": 1, "comment": "input object -> base registry pointer" },
+    "bases/client.permissions": { "min_votes": 1, "comment": "input object -> the permissions the registry points at" },
+    "bases/client.player_pos": { "min_votes": 1, "comment": "input object -> the player's position (s64[3], 32.32 metres)" },
+    "bases/client.registry_permissions": { "value": 16, "comment": "registry +0x10: the input object's permissions (Find's and Quick Deposit's layout)" },
+    "bases/client.count": { "value": 36, "comment": "registry +0x24: u32, how many bases" },
+    "bases/client.records": { "value": 48, "comment": "registry +0x30: the base records, in line" },
+    "bases/client.stride": { "value": 304, "comment": "bytes of one base record (0x130)" },
+    "bases/client.chests": { "value": 0, "comment": "record +0x00: pointer to the chests' entity ids (u32)" },
+    "bases/client.chest_count": { "value": 8, "comment": "record +0x08: u64, how many" },
+    "bases/client.min": { "value": 240, "comment": "record +0xF0: the box's smallest corner, float[3]" },
+    "bases/client.max": { "value": 256, "comment": "record +0x100: the box's largest corner, float[3]" }
+  },
+  "features": {
+    "bases.client": {
+      "comment": "kiln.bases.client: the base the player stands in, its box and the chests its flame altar lists, on a game client.",
+      "symbols": ["@bases/client.Registry", "@bases/client.Permissions", "@bases/client.PlayerPosition"],
+      "constants": ["clientitems/app.client_host", "clientitems/host.client", "clientitems/client.input", "bases/client.registry", "bases/client.permissions", "bases/client.player_pos", "bases/client.registry_permissions", "bases/client.count", "bases/client.records", "bases/client.stride", "bases/client.chests", "bases/client.chest_count", "bases/client.min", "bases/client.max"]
+    }
+  }
+}

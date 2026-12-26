@@ -14,14 +14,15 @@
 //   SleepCheck(ctx)         the game's own check (it puts the villager to bed when it says yes) runs exactly once for
 //                           a villager the service does not own, a suspended one, one whose task is the game's own
 //                           choice or Sleep, and an undecided one whose current window wants Vanilla or Sleep. For an
-//                           awake task of the plan (Idle, Roam, Sit, Inspect), and before the first decision when the
-//                           current window wants one, the keep-awake prefix runs instead and the answer is no: the marks
-//                           and the one flag write of the game's own "no" path, no setter, no state, decision or failure
-//                           count touched (chapter 16g §4.1). Before the first decision a pre-existing Sleep is finished
-//                           through FinishState(0) (FinishTask -> bedside teleport -> DecideTask) and a pre-existing trip
-//                           to bed (FindBed, or GoToTarget with WantsSleep) is ended through DecideTask, so the plan
-//                           starts promptly. Inside one decision the check runs once: a second call (a Sleep the game did
-//                           not allow, then a vanilla fallback whose chooser asks again) gets the first call's answer.
+//                           awake task of the plan (Idle, Roam, Sit, Inspect, GoTo, Job) — and before the first
+//                           decision when the current window wants one — the keep-awake prefix runs instead and the
+//                           answer is no: the marks and the one flag write of the game's own "no" path, no setter, no
+//                           state, decision or failure count touched (chapter 16g §4.1); before the first decision, a
+//                           pre-existing Sleep is finished through FinishState(0) (FinishTask -> bedside teleport ->
+//                           DecideTask) and a pre-existing trip to bed (FindBed, or GoToTarget with WantsSleep) is
+//                           ended through DecideTask so the plan starts promptly. Inside one decision the check runs
+//                           once: a second call (a Sleep the game did not allow, then a vanilla fallback whose chooser
+//                           asks again) gets the first call's answer.
 //   Holds (since 0.2.0-dev.31.33): a villager Kiln holds (Follow, GoTo with a hold) is owned like an assigned one with
 //                           hold_plan(): Idle at every decision, the keep-awake prefix at every SleepCheck outside one (also
 //                           before its first decision: it may be walking the GoTo that brought it), and no command it takes
@@ -41,6 +42,24 @@
 //                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
 //                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
 //                           sees him. A stale or foreign copy still runs the game's worker.
+//   A hold that rests the worker (since 1.0, KILN_ROUTINES_HOLD_REST_WORKER: a villager a mod's own brain drives): like the
+//                           hold above while he stands in Idle and nobody wants anything of his worker. Worker first looks
+//                           into the command list ProcessCommands is about to walk (read only): with a command for him, or
+//                           while he talks with a player, the game's whole worker runs, as under a plain hold, until he has
+//                           been quiet in Idle for kRestAfter updates. Never the command handler alone: the worker seeds
+//                           his random numbers before it calls it. While a brain drives him the game does not call his
+//                           worker at all (it needs the SteeringAgent the drive took): the book says then whether he is
+//                           still at rest (state.h, Stance), and ProcessCommands gets what was sent to him meanwhile once
+//                           it runs for him again (Kept).
+//   Travel (since 1.0, goTo and job): at a decision the plan's place for the window is walked to the way the game's GoTo
+//                           command walks (SetDecision(WantsRoam), SetState(Roam), the point into currentTargetPosition),
+//                           without a command, so a command the villager takes meanwhile is still a manual one; or, when
+//                           Pre saw him stand there, he stands (Idle). A Roam the game enters by itself while the walk
+//                           runs (after a player's talk, after its way home) gets the place's point again; a place that
+//                           moved is aimed again at the interrupt pass; a point the walker gave up ends the walk where he
+//                           stands (Idle, no roam around home). How the walk ended is noted only: the arrival is the tick
+//                           thread's, from the server's own position (state.cpp, Pre). A job at its station keeps its one
+//                           invocation through the game's idle cycles in the same window.
 #include "engine.h"
 
 #include <cmath>
@@ -60,6 +79,11 @@ struct Auth {
     // since 0.2.0-dev.32.3 (keep_home): his home at the start of this worker call, to keep; a Reset taken in this call
     bool keep = false, reset = false;
     uint8_t home[12] = {};
+    // since 1.0: the update's own command list while ProcessCommands walks one with a kept command instead
+    const uint8_t* own_list = nullptr;
+    bool swapped = false;
+    // since 1.0: invocation serial of a travel walk whose FinishState(1) is running right now (0 = none; a decision inside it is after that walk)
+    uint64_t walk_failed = 0;
 };
 thread_local Auth t_auth;
 // Inside the game's ProcessCommands on this thread: a SetState now is a command the worker took (Reset or GoTo).
@@ -76,6 +100,10 @@ inline T read(const void* base, uint32_t offset) noexcept {
     T v;
     std::memcpy(&v, static_cast<const char*>(base) + offset, sizeof v);
     return v;
+}
+template <class T>
+inline void put(void* base, uint32_t offset, T v) noexcept {
+    std::memcpy(static_cast<char*>(base) + offset, &v, sizeof v);
 }
 
 inline uint8_t terminal_of(Kind k) noexcept {
@@ -99,7 +127,9 @@ inline bool preparatory(Kind k, uint8_t state) noexcept {
     }
 }
 
-inline bool running(const Runtime& rt) noexcept { return rt.state == TaskState::Chosen || rt.state == TaskState::Started; }
+inline bool running(const Runtime& rt) noexcept {
+    return rt.state == TaskState::Chosen || rt.state == TaskState::Started || rt.state == TaskState::Working;
+}
 
 // Hours of the day as the game turns them into its clock's nanoseconds: double(hours) * 3.6e12, cut toward zero
 // (cvttsd2si; a value it cannot hold becomes INT64_MIN there, and here, without undefined behaviour).
@@ -126,13 +156,17 @@ const std::shared_ptr<const Plan>& hold_plan() {
 }
 
 const char* task_state_name(TaskState s) {
-    static const char* const names[] = {"None", "Chosen", "Started", "Completed", "Refused", "Suspended"};
+    static const char* const names[] = {"None", "Chosen", "Started", "Completed", "Refused", "Suspended", "Working"};
     return names[static_cast<size_t>(s)];
 }
 
 const char* reason_text(Reason r) {
     static const char* const names[] = {"",        "NativeSleepNotCurrentlyAllowed", "TaskFailed",      "NoTransition", "SafetyInterrupt",
-                                        "Interrupted", "Replaced",                   "ManualSuspended", "Removed",      "WorldStopped"};
+                                        "Interrupted", "Replaced",                   "ManualSuspended", "Removed",      "WorldStopped",
+                                        // since 1.0: travel
+                                        "PlaceMissing", "TargetGone", "StationBusy", "NoIngredients", "NoOutputSpace", "ShortOfPlace",
+                                        "OtherFloor", "Unreachable", "Teleported", "HomeReturn", "Unloaded", "LeftPlace", "JobFailed"};
+    static_assert(sizeof names / sizeof names[0] == static_cast<size_t>(Reason::JobFailed) + 1, "a name for every reason");
     return names[static_cast<size_t>(r)];
 }
 
@@ -256,6 +290,75 @@ bool Engine::target_dropped(void* ctx) const noexcept {
     return std::fabs(t[0]) <= epsilon && std::fabs(t[1]) <= epsilon && std::fabs(t[2]) <= epsilon;
 }
 
+// Since 1.0: the villager's command in this update's list, the first, as ProcessCommands finds it (S 0x1f6dd0, C 0x45c8a0).
+// `odd`: no list, no blocks, more events than a list can hold, an end before the count.
+const uint8_t* Engine::command_for(void* ctx, uint32_t npc_id, bool* odd) const noexcept {
+    *odd = true;
+    const auto* list = read<const uint8_t*>(ctx, layout.ctx_commands);
+    if (!list) return nullptr;
+    const uint32_t count = read<uint32_t>(list, layout.commands_count);
+    if (!count) return *odd = false, nullptr;
+    if (count > commands::kMost) return nullptr;
+    const auto* blocks = read<const uint8_t*>(list, layout.commands_blocks);
+    const auto block = [blocks](uint16_t number) { return number && blocks ? blocks + (number - 1u) * size_t{commands::kBlock} : nullptr; };
+    const uint8_t* b = block(read<uint16_t>(list, layout.commands_first));
+    uint32_t at = 0;
+    for (uint32_t i = 0; b && i < count; ++i, at += commands::kSize) {
+        if (at + commands::kSize > commands::kBlock - commands::kHead) {
+            at = 0;
+            if (!(b = block(read<uint16_t>(b, commands::kNext)))) break;
+        }
+        const uint8_t* event = b + commands::kHead + at;
+        if (read<uint32_t>(event, commands::kNpcId) == npc_id) return *odd = false, event;
+    }
+    *odd = !b;
+    return nullptr;
+}
+
+// Since 1.0: ProcessCommands is about to run for a villager with kept commands: it gets the oldest of them, through a list
+// of one in place of the update's own, so it takes it as it takes any. A command sent to him for this very update came
+// after them and waits its turn.
+void Engine::hand_over(void* ctx) noexcept {
+    const Bind* slot = t_auth.slot;
+    if (!slot || t_auth.ctx != ctx || t_auth.swapped || !slot->kept || !slot->kept->count || !layout.ctx_commands) return;
+    Kept& kept = *slot->kept;
+    bool odd = false;
+    if (const uint8_t* now = command_for(ctx, slot->npc_id, &odd)) {
+        kept.add(now);
+        stats.kept_commands.fetch_add(1, std::memory_order_relaxed);
+    }
+    std::memcpy(kept.block + commands::kHead, kept.events[0], commands::kSize);
+    kept.drop_first();
+    put<uint16_t>(kept.list, layout.commands_first, 1);
+    put<const uint8_t*>(kept.list, layout.commands_blocks, kept.block);
+    put<uint32_t>(kept.list, layout.commands_count, 1);
+    t_auth.own_list = read<const uint8_t*>(ctx, layout.ctx_commands);
+    t_auth.swapped = true;
+    put<const uint8_t*>(ctx, layout.ctx_commands, kept.list);
+    stats.handed_commands.fetch_add(1, std::memory_order_relaxed);
+}
+
+// Since 1.0: whether the game's worker rests in this update of a villager held with KILN_ROUTINES_HOLD_REST_WORKER. Only in
+// Idle: a walk, a seat or the way out of a bed is the worker's to finish.
+bool Engine::rests(void* ctx, const Bind& slot) noexcept {
+    Runtime& rt = *slot.runtime;
+    const void* common = layout.ctx_commands ? read<const void*>(ctx, layout.ctx_common) : nullptr;
+    // a command waits: one kept for him, one of this update, or a list that cannot be walked (the worker runs then, so that
+    // nothing sent to him is missed)
+    bool odd = false;
+    if (!common || state_of(ctx) != native::Idle || (read<uint8_t>(common, layout.common_flags) & layout.talking) ||
+        (slot.kept && slot.kept->count) || command_for(ctx, slot.npc_id, &odd) || odd) {
+        rt.quiet = 0;
+        return false;
+    }
+    if (rt.quiet < kRestAfter) {
+        ++rt.quiet;
+        return false;
+    }
+    rt.rested = true;
+    return true;
+}
+
 Engine::WorkerAction Engine::on_worker_before(void* ctx) {
     stats.workers.fetch_add(1, std::memory_order_relaxed);
     const Snapshot* snap = live_.load(std::memory_order_acquire);
@@ -276,6 +379,13 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
         stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
         return WorkerAction::Skip;
     }
+    if (slot->rest_worker) {
+        slot->runtime->called = true;
+        if (rests(ctx, *slot)) {
+            stats.rested_workers.fetch_add(1, std::memory_order_relaxed);
+            return WorkerAction::Skip;
+        }
+    }
     stats.owned.fetch_add(1, std::memory_order_relaxed);
     t_auth = Auth{ctx, slot, false};
     if (slot->keep_home) snapshot_home(ctx, *slot);
@@ -285,7 +395,18 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
 void Engine::on_worker_after(void* ctx, bool owned) {
     if (!owned) return;
     if (t_auth.slot && t_auth.ctx == ctx) t_auth.slot->runtime->native_state = state_of(ctx);
+    // The walker can clear its target after SleepCheck. Record that before the next Pre can judge proximity.
+    if (deciding(t_auth, ctx)) {
+        auto& rt = *t_auth.slot->runtime;
+        if (rt.state == TaskState::Started && travels(rt.task) && rt.walking && state_of(ctx) == native::Roam && target_dropped(ctx)) {
+            rt.walk = static_cast<uint8_t>(Walk::Dropped);
+            rt.walking = false;
+            rt.stop_walk = true;
+            stats.walks_dropped.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
     if (t_auth.keep) keep_home(ctx, false);  // defensive: any other home write in the worker
+    if (t_auth.swapped && t_auth.ctx == ctx) put<const uint8_t*>(ctx, layout.ctx_commands, t_auth.own_list);  // defensive: as on_commands_after
     t_auth = Auth{};
 }
 
@@ -323,14 +444,48 @@ void Engine::choose(void* ctx, uint8_t phase, const Bind& slot) {
     stats.decisions.fetch_add(1, std::memory_order_relaxed);
     if (slot.hold) stats.held_decisions.fetch_add(1, std::memory_order_relaxed);
     ++rt.decisions;
+    const void* time = read<const void*>(ctx, layout.ctx_time);
+    const int32_t minute = time ? minute_of(read<int64_t>(time, layout.time_now)) : 0;
+    int32_t window = slot.plan->select(minute);
+
+    // Since 1.0: a job at work, or a goTo that arrived. The game's Idle there ran out and asked again; the same window, the
+    // same place where he stands: the work goes on under its one invocation (its owner settles it), the arrival stays
+    // the arrival, and he stands again. Away from it (or the place moved) the window's task starts again: the walk back.
+    if (window == rt.window && ((rt.task == Kind::Job && rt.state == TaskState::Working) ||
+                                (rt.task == Kind::GoTo && rt.state == TaskState::Completed))) {
+        const Place* p = slot.place(window);
+        if (p && p->set && p->at && p->serial == rt.aim_serial) {
+            t_auth.choosing = true;
+            stand(ctx);
+            t_auth.choosing = false;
+            rt.native_state = state_of(ctx);
+            return;
+        }
+    }
+
+    // Since 1.0: a travel task whose walk just failed or dropped its point. The game goes from a failed Roam (or an Idle
+    // after a dropped target) on to the next decision in the same worker call, also inside its FinishState, so Pre never gets
+    // to judge that walk: refused here, with Unreachable for a dropped point or what Pre worked out from where he stands, and
+    // the fallback runs once. A place that moved since the walk was aimed is walked to again.
+    const bool walk_failed = t_auth.walk_failed != 0 && t_auth.walk_failed == rt.invocation;
+    t_auth.walk_failed = 0;
+    const bool dropped = rt.walk == static_cast<uint8_t>(Walk::Dropped);
+    const bool failed = walk_failed || rt.walk == static_cast<uint8_t>(Walk::Failed) || dropped;
+    if (failed && travels(rt.task) && rt.state == TaskState::Started) {
+        const Place* p = slot.place(rt.window);
+        if (p && p->set && p->serial == rt.aim_serial) {
+            rt.push(TaskState::Refused, dropped ? Reason::Unreachable : p->failed);
+            rt.skip_window = rt.window;
+            rt.walk = static_cast<uint8_t>(Walk::None);
+            rt.walking = false;
+        }
+    }
+
     // What the last decision started and nothing closed: the game's own choice has no end the hooks can name, so a
     // new decision is its end; a task of the plan that was still running was taken over by something else.
     if (running(rt)) rt.push(rt.task == Kind::Vanilla ? TaskState::Completed : TaskState::Suspended,
                              rt.task == Kind::Vanilla ? Reason::None : Reason::Interrupted);
 
-    const void* time = read<const void*>(ctx, layout.ctx_time);
-    const int32_t minute = time ? minute_of(read<int64_t>(time, layout.time_now)) : 0;
-    int32_t window = slot.plan->select(minute);
     if (window >= 0 && window == rt.skip_window) window = -1;  // refused last time: the fallback once, then again
     rt.skip_window = Runtime::kNoSkip;
     t_auth.sleep_answer = -1;  // a new decision asks the game's sleep check afresh
@@ -340,6 +495,9 @@ void Engine::choose(void* ctx, uint8_t phase, const Bind& slot) {
 void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, Kind kind) {
     Runtime& rt = *slot.runtime;
     rt.invocation = invocations_.fetch_add(1, std::memory_order_relaxed) + 1;
+    rt.stop_walk = false;
+    rt.walk = static_cast<uint8_t>(Walk::None);
+    rt.walking = false;
     rt.window = window;
     rt.task = kind;
     rt.state = TaskState::None;
@@ -368,6 +526,22 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
             // sleep is not allowed now and nothing forces it.
             if (!game.sleep_check(ctx)) started = false, refused = Reason::SleepNotAllowed;
             break;
+        case Kind::GoTo:
+        case Kind::Job: {
+            // Since 1.0: the window's place as Pre resolved it for him. None: refused with why (the fallback runs once).
+            // There already: he stands (Pre makes it the arrival, or the job's work). Else the game's own walk there.
+            const Place* p = slot.place(window);
+            if (!p || !p->set) {
+                started = false, refused = p ? p->refusal : Reason::PlaceMissing;
+                break;
+            }
+            std::memcpy(rt.aim, p->pos, sizeof rt.aim);
+            rt.aim_serial = p->serial;
+            if (p->at) stand(ctx);
+            else if (walk(ctx, p->pos)) rt.walking = true;
+            else started = false, refused = Reason::Unreachable;  // no target offset: never reached (travel is off then)
+            break;
+        }
         default:  // Vanilla: the game's chooser, once
             game.decide_next(ctx, phase);
             break;
@@ -388,16 +562,42 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
     rt.skip_window = window;
 }
 
+// Since 1.0: the game's GoTo command without a command (S 0x1f347a, 0x1f353c: SetState(Roam), then the target; Roam's
+// enter has already picked a point around home, which the target overwrites, as the command's does). The write goes
+// through NpcCommon's write tracker, and the record is read again after the mark (the tracker may move it).
+bool Engine::walk(void* ctx, const float pos[3]) {
+    if (!layout.common_target) return false;
+    game.set_decision(ctx, native::WantsRoam);
+    game.set_state(ctx, native::Roam);
+    mark(ctx, layout.ctx_common, layout.ctx_common_tracker);
+    uint8_t* common = read<uint8_t*>(ctx, layout.ctx_common);
+    if (!common) return false;
+    std::memcpy(common + layout.common_target, pos, 12);
+    stats.walks.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+// Since 1.0: he stands where he is, the game's own Idle (as a hold stands him).
+void Engine::stand(void* ctx) {
+    game.set_decision(ctx, native::WantsIdle);
+    game.set_state(ctx, native::Idle);
+}
+
 Engine::SetStateFrame Engine::on_set_state_before(void* ctx, uint8_t& state) {
     // since 0.2.0-dev.32.3: a Reset the worker takes (SetState(Start) inside ProcessCommands) writes the command's home
     if (t_in_command && state == native::Start && t_auth.slot && t_auth.ctx == ctx) t_auth.reset = true;
     const Auth a = t_auth;
-    if (t_in_command && deciding(a, ctx) && a.slot->resumed && !a.slot->hold) stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
-    if (t_in_command && deciding(a, ctx) && !a.slot->resumed && !a.slot->hold) {
+    if (t_in_command && a.ctx == ctx && a.slot && a.slot->tail && a.slot->keep) a.slot->keep->stop_walk = false;
+    // Only GoTo can be the Follow intent still in flight at Resume. A Reset is a new home order.
+    if (t_in_command && deciding(a, ctx) && a.slot->resumed && state == native::Roam && !a.slot->hold)
+        stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
+    if (t_in_command && deciding(a, ctx) && (!a.slot->resumed || state != native::Roam) && !a.slot->hold) {
         // The worker takes a Reset or GoTo for this villager (the game sets the state of a command it takes, also the
         // state it is in already): the routine is suspended until its owner resumes it, before the game's SetState runs
         // the new state's enter. From here on in this step the game decides; Post makes the suspension the assignment's.
         Runtime& rt = *a.slot->runtime;
+        rt.stop_walk = false;
+        rt.walking = false;
         rt.manual = true;
         stats.manual.fetch_add(1, std::memory_order_relaxed);
         if (running(rt)) rt.push(TaskState::Suspended, Reason::ManualSuspended);
@@ -409,7 +609,7 @@ Engine::SetStateFrame Engine::on_set_state_before(void* ctx, uint8_t& state) {
         stats.roams_stood.fetch_add(1, std::memory_order_relaxed);
         state = native::Idle;
     }
-    return SetStateFrame{a.slot, a.ctx, a.choosing};
+    return SetStateFrame{a.slot, a.ctx, a.choosing, t_in_command};
 }
 
 void Engine::on_set_state_after(void* ctx, uint8_t state, const SetStateFrame& frame) {
@@ -418,8 +618,26 @@ void Engine::on_set_state_after(void* ctx, uint8_t state, const SetStateFrame& f
     rt.native_state = state_of(ctx);
     const Auth a{frame.ctx, frame.slot, frame.choosing};
     if (frame.choosing || !deciding(a, ctx) || !running(rt)) return;
-    if (state == native::AvoidBuildingCursor || state == native::AvoidWater || state == native::InsideWater)
+    if (state == native::AvoidBuildingCursor || state == native::AvoidWater || state == native::InsideWater) {
         rt.push(TaskState::Suspended, Reason::Safety);
+        return;
+    }
+    if (travels(rt.task) && (state == native::WaitingCloseToPlayer || state == native::GoToTarget)) {
+        rt.push(TaskState::Suspended, Reason::Interrupted);
+        rt.walking = false;
+        return;
+    }
+    // Since 1.0: a Roam the game enters by itself while a travel task walks (after a player's talk, WaitingCloseToPlayer's
+    // success; after its way home's teleport) has a cleared point, and Roam's enter picked one around his home: the place's
+    // point goes back in, as a command's target would. A command's Roam is the command's (it suspends the routine).
+    if (state == native::Roam && !frame.command && travels(rt.task) && rt.state == TaskState::Started && rt.walking) {
+        const Place* p = frame.slot->place(rt.window);
+        if (p && p->set && walk_target(ctx, p->pos)) {
+            std::memcpy(rt.aim, p->pos, sizeof rt.aim);
+            rt.aim_serial = p->serial;
+            stats.reaims.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
 }
 
 void Engine::on_set_state(void* ctx, uint8_t state) {
@@ -428,14 +646,25 @@ void Engine::on_set_state(void* ctx, uint8_t state) {
     on_set_state_after(ctx, state, frame);
 }
 
-Engine::FinishFrame Engine::on_finish_state_before(void* ctx) {
+Engine::FinishFrame Engine::on_finish_state_before(void* ctx, uint8_t condition) {
     const Auth a = t_auth;
     const bool watch = deciding(a, ctx) && !a.choosing;
-    return FinishFrame{a.slot, a.ctx, watch, watch ? state_of(ctx) : uint8_t{0}, watch ? a.slot->runtime->invocation : 0ull};
+    FinishFrame frame{a.slot, a.ctx, watch, false, watch ? state_of(ctx) : uint8_t{0}, watch ? a.slot->runtime->invocation : 0ull};
+    if (watch) {
+        const Runtime& rt = *a.slot->runtime;
+        if (condition == 1 && frame.before == native::Roam && travels(rt.task) && rt.state == TaskState::Started && rt.walking &&
+            t_auth.walk_failed != frame.invocation) {
+            t_auth.walk_failed = frame.invocation;
+            frame.set_walk_failed = true;
+        }
+    }
+    return frame;
 }
 
-void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame) {
+void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame, bool ran) {
     if (!frame.watch) return;
+    if (frame.set_walk_failed && t_auth.walk_failed == frame.invocation) t_auth.walk_failed = 0;  // what follows in this call goes by Runtime::walk
+    if (!ran) return;
     Runtime& rt = *frame.slot->runtime;
     // The game's FinishState can enter DecideTask at once (its SetState runs the new state's enter): the plan then chose
     // the next task inside this call, and this finish belongs to the task before it, which that decision closed.
@@ -445,6 +674,16 @@ void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFra
     }
     rt.native_state = state_of(ctx);
     if (rt.state != TaskState::Started || rt.task == Kind::Vanilla || rt.task == Kind::None) return;
+    if (travels(rt.task)) {
+        // Since 1.0: the game's walk under a travel task ended: Roam's walker reached its point (FinishState(0), Roam to
+        // Idle) or failed (FinishState(1)). Only noted: Pre judges it from where the server has him, or the next decision
+        // does when the game asks before that (choose()).
+        if (frame.before == native::Roam && rt.walking) {
+            rt.walk = static_cast<uint8_t>(condition == 0 ? Walk::Arrived : Walk::Failed);
+            rt.walking = false;
+        }
+        return;
+    }
     const bool terminal = frame.before == terminal_of(rt.task);
     if (!terminal && !preparatory(rt.task, frame.before)) return;  // a state that is not this task's
     if (condition == 1) {
@@ -456,7 +695,7 @@ void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFra
 }
 
 bool Engine::on_finish_state(void* ctx, uint8_t condition) {
-    const FinishFrame frame = on_finish_state_before(ctx);
+    const FinishFrame frame = on_finish_state_before(ctx, condition);
     const bool moved = game.finish_state_next(ctx, condition);
     on_finish_state_after(ctx, condition, frame);
     return moved;
@@ -466,6 +705,18 @@ bool Engine::on_finish_state(void* ctx, uint8_t condition) {
 bool Engine::on_sleep_check(void* ctx) {
     stats.sleep_checks.fetch_add(1, std::memory_order_relaxed);
     const Auth a = t_auth;
+    // Stop a released routine's outstanding Roam once, before the game can continue walking to the old point.
+    // A manual command in this update already cleared the request.
+    if (a.ctx == ctx && a.slot && a.slot->tail && a.slot->keep && a.slot->keep->stop_walk && !a.choosing) {
+        a.slot->keep->stop_walk = false;
+        const auto* common = read<const uint8_t*>(ctx, layout.ctx_common);
+        if (state_of(ctx) == native::Roam && common && layout.common_target &&
+            std::memcmp(common + layout.common_target, a.slot->keep->aim, sizeof a.slot->keep->aim) == 0) {
+            t_auth.choosing = true;
+            stand(ctx);
+            t_auth.choosing = false;
+        }
+    }
     if (!deciding(a, ctx)) return game.sleep_check_next(ctx);
     if (a.choosing) {
         // Inside the plan's decision: the Sleep task asks first; a vanilla fallback's chooser asks again. The game's
@@ -528,11 +779,72 @@ bool Engine::on_sleep_check(void* ctx) {
         }
         case Kind::Vanilla:
         case Kind::Sleep: return game.sleep_check_next(ctx);
+        case Kind::GoTo:
+        case Kind::Job: steer(ctx, *a.slot); break;
         default: break;
     }
     stats.kept_awake.fetch_add(1, std::memory_order_relaxed);
     keep_awake(ctx);
     return false;
+}
+
+// Since 1.0, at the interrupt pass's SleepCheck (before the state's update) of a villager whose travel task walks or works:
+//  - its place was withdrawn (or its owner says its target is gone): the task is suspended with that why, and a walk to it
+//    ends where he stands (Idle);
+//  - the walker gave the point up (it wrote (0, 0, 0) into the target and keeps Roam, S 0x1ee45c / 0x1ee49c): Roam's next
+//    update would walk him to a random point around his home. The walk ends where he stands (Idle); Pre judges it.
+//  - the place moved since the walk was aimed (a new serial): the walk aims at it again, as a new GoTo would.
+void Engine::steer(void* ctx, const Bind& slot) {
+    Runtime& rt = *slot.runtime;
+    const uint8_t state = state_of(ctx);
+    if (rt.stop_walk) {
+        rt.stop_walk = false;
+        if (state == native::Roam) {
+            t_auth.choosing = true;
+            stand(ctx);
+            t_auth.choosing = false;
+            rt.native_state = state_of(ctx);
+        }
+        return;
+    }
+    if (rt.state != TaskState::Started && rt.state != TaskState::Working) return;
+    const Place* place = slot.place(rt.window);
+    // the setters below are this service's own, as a decision's are: no hook takes them for the game's
+    t_auth.choosing = true;
+    if (!place || !place->set) {
+        const bool walked = rt.walking;
+        rt.walking = false;
+        rt.walk = static_cast<uint8_t>(Walk::None);
+        rt.push(TaskState::Suspended, place ? place->refusal : Reason::PlaceMissing);
+        if (walked && state == native::Roam) stand(ctx);
+    } else if (rt.state != TaskState::Started) {
+        // at work: Pre watches where he stands
+    } else if (state == native::Roam && rt.walking && target_dropped(ctx)) {
+        rt.walk = static_cast<uint8_t>(Walk::Dropped);
+        rt.walking = false;
+        stats.walks_dropped.fetch_add(1, std::memory_order_relaxed);
+        stand(ctx);
+    } else if (place->serial != rt.aim_serial && (state == native::Roam || state == native::Idle)) {
+        rt.aim_serial = place->serial;
+        std::memcpy(rt.aim, place->pos, sizeof rt.aim);
+        rt.walk = static_cast<uint8_t>(Walk::None);
+        if (walk(ctx, place->pos)) {
+            rt.walking = true;
+            stats.reaims.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    t_auth.choosing = false;
+    rt.native_state = state_of(ctx);
+}
+
+// Since 1.0: the point of a walk already in Roam again (no SetState), through NpcCommon's write tracker.
+bool Engine::walk_target(void* ctx, const float pos[3]) {
+    if (!layout.common_target) return false;
+    mark(ctx, layout.ctx_common, layout.ctx_common_tracker);
+    uint8_t* common = read<uint8_t*>(ctx, layout.ctx_common);
+    if (!common) return false;
+    std::memcpy(common + layout.common_target, pos, 12);
+    return true;
 }
 
 void Engine::on_adopt_after(void* ctx) {
@@ -547,21 +859,26 @@ void Engine::on_adopt(void* ctx) {
     on_adopt_after(ctx);
 }
 
-bool Engine::on_commands_before() {
+bool Engine::on_commands_before(void* ctx) {
     stats.commands.fetch_add(1, std::memory_order_relaxed);
     const bool outer = t_in_command;
     t_in_command = true;
+    if (!outer) hand_over(ctx);
     return outer;
 }
 
-void Engine::on_commands_after(bool outer) {
+void Engine::on_commands_after(void* ctx, bool outer) {
+    if (!outer && t_auth.swapped && t_auth.ctx == ctx) {
+        put<const uint8_t*>(ctx, layout.ctx_commands, t_auth.own_list);
+        t_auth.swapped = false;
+    }
     t_in_command = outer;
 }
 
 void Engine::on_commands(void* ctx) {
-    const bool outer = on_commands_before();
+    const bool outer = on_commands_before(ctx);
     game.commands_next(ctx);
-    on_commands_after(outer);
+    on_commands_after(ctx, outer);
 }
 
 void Engine::mark(void* ctx, uint32_t record, uint32_t tracker) {

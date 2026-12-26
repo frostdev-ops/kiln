@@ -44,6 +44,25 @@ internal static class HostedReasons
     public const string Off = "side 'server': not loaded on a client (kiln.json mods.hosted is false)";
 }
 
+/// <summary>Why Kiln's crash guard skips a mod (<see cref="ModState.Skipped"/>), in the words kiln-core and every loader use
+/// (native/core/abi/services/kiln_start_guard.h): Kiln.Host writes them to <see cref="ModEntry.Error"/>, the core and the
+/// other loaders to their state files; Kiln.Saves and the Mods page read them. One place, so they cannot drift.</summary>
+internal static class StartGuardReasons
+{
+    /// <summary>Kiln saw the game crash in the mod's start (KILN_START_SKIPPED_CRASHED).</summary>
+    public const string Crashed = "skipped, the game crashed while it was starting";
+
+    /// <summary>Its start was cut off twice in a row, and Kiln saw no crash (KILN_START_SKIPPED_CUT_OFF).</summary>
+    public const string CutOff = "skipped, its start was cut off twice (the game crashed, was closed or was ended)";
+
+    /// <summary>The words <paramref name="error"/> ends with: the skipped mod's own reason, or that of a mod waiting behind
+    /// one. Null: not the crash guard's.</summary>
+    public static string? In(string? error) =>
+        error is null ? null
+        : error.EndsWith(Crashed, StringComparison.Ordinal) ? Crashed
+        : error.EndsWith(CutOff, StringComparison.Ordinal) ? CutOff : null;
+}
+
 /// <summary>Why Kiln.Host skipped a <c>kiln/mods</c> drop-in (<see cref="ModState.Skipped"/>): Kiln.Host writes it to
 /// <see cref="ModEntry.Error"/>, and the in-game Mods page reads it to offer moving that skipped copy aside (kiln#352).
 /// One place, so the two cannot drift.</summary>
@@ -169,6 +188,188 @@ public sealed class ModEntry
 /// <param name="Affected">Every mod id the operation unloaded or loaded (a reload cascades to dependents).</param>
 public sealed record ModOperationResult(bool Ok, string Message, IReadOnlyList<string> Affected);
 
+/// <summary>Which mod loader runs a mod Kiln knows about. Since 1.0.</summary>
+public enum ModLoader
+{
+    /// <summary>A loader name Kiln did not recognize; see <see cref="KnownModInfo.LoaderName"/>.</summary>
+    Unknown = 0,
+    /// <summary>Managed Kiln mod (<c>kiln/mods</c>).</summary>
+    Kiln = 1,
+    /// <summary>Kiln native mod (<c>kiln/native</c>).</summary>
+    Native = 2,
+    /// <summary>Kiln plugin DLL (<c>kiln/plugins</c>).</summary>
+    Plugin = 3,
+    /// <summary>EMF mod (<c>emf/mods</c>).</summary>
+    Emf = 4,
+    /// <summary>Enshrouded Mod Loader (EML) mod.</summary>
+    Eml = 5,
+    /// <summary>ShroudForge mod.</summary>
+    ShroudForge = 6,
+    /// <summary>Shrouded Engine Tweaks (SET) mod.</summary>
+    Set = 7,
+    /// <summary>Greeneye mod.</summary>
+    Greeneye = 8,
+    /// <summary>Flame mod.</summary>
+    Flame = 9,
+    /// <summary>Shroudtopia mod.</summary>
+    Shroudtopia = 10,
+    /// <summary>Enshwick mod.</summary>
+    Enshwick = 11,
+    /// <summary>ShroudLink mod.</summary>
+    ShroudLink = 12,
+    /// <summary>Ember mod.</summary>
+    Ember = 13,
+    /// <summary>Enshrouded ModLoader DLL mod.</summary>
+    DllMod = 14,
+}
+
+/// <summary>One mod Kiln knows about across any loader (installed, switched on for this process, and version).
+/// Read through <see cref="Mods.Known"/>, <see cref="Mods.FindKnown"/>, <see cref="Mods.IsInstalled"/> or
+/// <see cref="Mods.IsEnabled"/>; available in <see cref="Mod.OnBoot"/> as well as <see cref="Mod.OnLoad"/>.
+/// Since 1.0.</summary>
+public sealed record KnownModInfo
+{
+    private readonly string _displayName = "";
+
+    /// <summary>The mod's id as its loader or profile knows it.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Which loader runs this mod.</summary>
+    public ModLoader Loader { get; init; } = ModLoader.Unknown;
+
+    /// <summary>Canonical lowercase loader name (for example <c>"kiln"</c>, <c>"shroudforge"</c>, <c>"eml"</c>).</summary>
+    public string LoaderName { get; init; } = "";
+
+    /// <summary>Display name of the mod; never null or empty (falls back to <see cref="Id"/>).</summary>
+    public string DisplayName
+    {
+        get => string.IsNullOrWhiteSpace(_displayName) ? (Id ?? "") : _displayName;
+        init => _displayName = value ?? "";
+    }
+
+    /// <summary>Reported version string, or empty when the mod declares none.</summary>
+    public string Version { get; init; } = "";
+
+    /// <summary>True when the mod's files are present on disk.</summary>
+    public bool IsInstalled { get; init; }
+
+    /// <summary>True when the mod is installed and switched on for this process (side and profile taken into account).</summary>
+    public bool IsEnabled { get; init; }
+
+    /// <summary>Alternate ids the mod is known by (for example a folder name or profile id differing from its manifest id).</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
+    /// <summary>The loader, id, version and state, for logs.</summary>
+    public override string ToString()
+    {
+        var loader = string.IsNullOrEmpty(LoaderName) ? Loader.ToString().ToLowerInvariant() : LoaderName;
+        var ver = string.IsNullOrEmpty(Version) ? "" : " " + Version;
+        var state = IsEnabled ? "on" : IsInstalled ? "off" : "missing";
+        return $"{loader}:{Id}{ver} ({state})";
+    }
+}
+
+internal static class ModLoaderNames
+{
+    public static ModLoader Parse(string? name) => name?.ToLowerInvariant() switch
+    {
+        "kiln" => ModLoader.Kiln,
+        "native" => ModLoader.Native,
+        "plugin" => ModLoader.Plugin,
+        "emf" => ModLoader.Emf,
+        "eml" => ModLoader.Eml,
+        "shroudforge" => ModLoader.ShroudForge,
+        "set" => ModLoader.Set,
+        "greeneye" => ModLoader.Greeneye,
+        "flame" => ModLoader.Flame,
+        "shroudtopia" => ModLoader.Shroudtopia,
+        "enshwick" => ModLoader.Enshwick,
+        "shroudlink" => ModLoader.ShroudLink,
+        "ember" => ModLoader.Ember,
+        "dllmod" => ModLoader.DllMod,
+        _ => ModLoader.Unknown,
+    };
+
+    public static string NameOf(ModLoader loader) => loader switch
+    {
+        ModLoader.Kiln => "kiln",
+        ModLoader.Native => "native",
+        ModLoader.Plugin => "plugin",
+        ModLoader.Emf => "emf",
+        ModLoader.Eml => "eml",
+        ModLoader.ShroudForge => "shroudforge",
+        ModLoader.Set => "set",
+        ModLoader.Greeneye => "greeneye",
+        ModLoader.Flame => "flame",
+        ModLoader.Shroudtopia => "shroudtopia",
+        ModLoader.Enshwick => "enshwick",
+        ModLoader.ShroudLink => "shroudlink",
+        ModLoader.Ember => "ember",
+        ModLoader.DllMod => "dllmod",
+        _ => "unknown",
+    };
+
+    public static bool MatchesId(KnownModInfo mod, string id)
+    {
+        if (string.Equals(mod.Id, id, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (var a in mod.Aliases)
+            if (string.Equals(a, id, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    public static IReadOnlyList<KnownModInfo> ParseJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return [];
+            var list = new List<KnownModInfo>();
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                if (el.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                if (!el.TryGetProperty("id", out var idEl) || idEl.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                var id = idEl.GetString();
+                if (string.IsNullOrEmpty(id)) continue;
+                var loaderName = el.TryGetProperty("loader", out var lEl) && lEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? lEl.GetString()!.ToLowerInvariant()
+                    : "";
+                var name = el.TryGetProperty("name", out var nEl) && nEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? nEl.GetString()!
+                    : id;
+                var version = el.TryGetProperty("version", out var vEl) && vEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? vEl.GetString()!
+                    : "";
+                var installed = !el.TryGetProperty("installed", out var iEl) || iEl.ValueKind != System.Text.Json.JsonValueKind.False;
+                var enabled = el.TryGetProperty("enabled", out var eEl) && eEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                List<string>? aliases = null;
+                if (el.TryGetProperty("aliases", out var aEl) && aEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var a in aEl.EnumerateArray())
+                        if (a.ValueKind == System.Text.Json.JsonValueKind.String && a.GetString() is { Length: > 0 } s)
+                            (aliases ??= []).Add(s);
+                }
+                list.Add(new KnownModInfo
+                {
+                    Id = id,
+                    Loader = Parse(loaderName),
+                    LoaderName = loaderName,
+                    DisplayName = string.IsNullOrWhiteSpace(name) ? id : name,
+                    Version = version,
+                    IsInstalled = installed,
+                    IsEnabled = enabled,
+                    Aliases = aliases is null ? [] : aliases,
+                });
+            }
+            return list;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return [];
+        }
+    }
+}
+
 /// <summary>The mod list, per-mod state and inter-mod messages.</summary>
 public static class Mods
 {
@@ -177,7 +378,7 @@ public static class Mods
     /// A const is copied into the mod when it is built, so a mod reading it sees the API it was built against, not the
     /// running one: read <see cref="RuntimeApiVersion"/>.</summary>
     [Obsolete("Use Mods.RuntimeApiVersion: a const is copied into the mod at build time.")]
-    public const string ApiVersion = "0.2.79";
+    public const string ApiVersion = "1.0.0";
 
     /// <summary>The Kiln mod API version of the Kiln that is running (for example <c>0.2.37</c>); a manifest's
     /// <c>apiVersion</c> is checked against it. Read at run time, so a mod built against an older SDK still sees the
@@ -188,6 +389,76 @@ public static class Mods
 
     /// <summary>Every mod Kiln found, in load order (loaded first), then the ones that did not load.</summary>
     public static IReadOnlyList<ModEntry> All => ModsBackend.Current?.All ?? [];
+
+    /// <summary>Every mod Kiln sees across every loader (Kiln, native, plugins, EMF, EML, ShroudForge, SET, Greeneye,
+    /// Flame, Shroudtopia, Enshwick, ShroudLink, Ember, Enshrouded ModLoader): installed, switched on for this process,
+    /// and version. Available in <see cref="Mod.OnBoot"/> as well as <see cref="Mod.OnLoad"/>. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static IReadOnlyList<KnownModInfo> Known => ModsBackend.Current?.Known ?? [];
+
+    /// <summary>Finds a mod Kiln sees across any loader (or restricted to <paramref name="loader"/>).
+    /// When <paramref name="loader"/> is null, <paramref name="id"/> may also carry a loader prefix such as
+    /// <c>"shroudforge:skilltree-expanded"</c>. When multiple loaders share an id, an enabled entry is preferred.
+    /// Returns null when no known mod matches. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static KnownModInfo? FindKnown(string id, ModLoader? loader = null)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Length == 0) return null;
+        string? loaderName = null;
+        var targetId = id;
+        if (loader is null)
+        {
+            var colon = id.IndexOf(':');
+            if (colon > 0 && colon + 1 < id.Length)
+            {
+                var prefix = id[..colon];
+                var parsed = ModLoaderNames.Parse(prefix);
+                if (parsed != ModLoader.Unknown)
+                {
+                    loader = parsed;
+                    loaderName = ModLoaderNames.NameOf(parsed);
+                    targetId = id[(colon + 1)..];
+                }
+            }
+        }
+        else
+        {
+            loaderName = ModLoaderNames.NameOf(loader.Value);
+        }
+        KnownModInfo? best = null;
+        foreach (var m in Known)
+        {
+            if (loader is not null)
+            {
+                var loaderMatch = m.Loader == loader.Value ||
+                    (!string.IsNullOrEmpty(loaderName) && string.Equals(m.LoaderName, loaderName, StringComparison.OrdinalIgnoreCase));
+                if (!loaderMatch) continue;
+            }
+            if (!ModLoaderNames.MatchesId(m, targetId)) continue;
+            if (m.IsEnabled) return m;
+            best ??= m;
+        }
+        return best;
+    }
+
+    /// <summary>True when a mod with <paramref name="id"/> (optionally for <paramref name="loader"/>) is installed on
+    /// disk, whether switched on or off. Available in <see cref="Mod.OnBoot"/> and <see cref="Mod.OnLoad"/>. Any thread.
+    /// Since 1.0.</summary>
+    [AnyThread]
+    public static bool IsInstalled(string id, ModLoader? loader = null) => FindKnown(id, loader)?.IsInstalled == true;
+
+    /// <summary>True when a mod with <paramref name="id"/> (optionally for <paramref name="loader"/>) is installed and
+    /// switched on for this process. Available in <see cref="Mod.OnBoot"/> and <see cref="Mod.OnLoad"/>. Any thread.
+    /// Since 1.0.</summary>
+    [AnyThread]
+    public static bool IsEnabled(string id, ModLoader? loader = null) => FindKnown(id, loader)?.IsEnabled == true;
+
+    /// <summary>The declared version of <paramref name="id"/> (optionally for <paramref name="loader"/>), or null when
+    /// the mod is not known or declares no version. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static string? VersionOf(string id, ModLoader? loader = null) =>
+        FindKnown(id, loader) is { Version.Length: > 0 } m ? m.Version : null;
 
     /// <summary>The side this process runs as (from the core: dedicated server or client).</summary>
     public static ModSide Side => ModsBackend.Current?.Side ?? ModSide.Server;
@@ -215,20 +486,47 @@ public static class Mods
     /// <param name="method">A name the receiver understands, e.g. <c>"register-recipe"</c>.</param>
     /// <param name="payload">Any object. Use types both mods can see: BCL types, Kiln types, or types from an
     /// assembly the receiver exports (<c>exports</c> in its manifest) — not types private to the sender.</param>
-    /// <returns>False when the target is not loaded.</returns>
+    /// <returns>False when the target is not loaded, and for a late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload), which sends nothing, not even
+    /// as Kiln's (since 1.0).</returns>
     public static bool Send(string targetId, string method, object? payload = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(targetId);
         ArgumentException.ThrowIfNullOrEmpty(method);
-        return ModsBackend.Current?.Send(ModContext.CurrentMod, targetId, method, payload) ?? false;
+        if (!ModContext.TryCaller("Mods.Send", out var sender)) return false;
+        return ModsBackend.Current?.Send(sender, targetId, method, payload) ?? false;
+    }
+
+    /// <summary>The mods Kiln skips on this side because the game crashed in their start, or because their start was cut
+    /// off twice in a row: every loader's, not only .NET mods. Empty when there are none. Any thread. Since 1.0.</summary>
+    public static IReadOnlyList<SkippedStart> SkippedStarts => ModsBackend.Current?.SkippedStarts ?? [];
+
+    /// <summary>"Try again" for one of <see cref="SkippedStarts"/>: takes it off the list, so it starts at the next
+    /// start. A .NET mod can be started at once with <see cref="ReloadAsync"/> after this. Any thread. Since 1.0.</summary>
+    /// <param name="kind">The entry's <see cref="SkippedStart.Kind"/>.</param>
+    /// <param name="id">The entry's <see cref="SkippedStart.Id"/>.</param>
+    /// <returns>False when it was not listed, and for a late call (the calling mod has unloaded), which does
+    /// nothing.</returns>
+    public static bool TryAgain(string kind, string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (!ModContext.TryCaller("Mods.TryAgain", out _)) return false;
+        return ModsBackend.Current?.TryAgain(kind, id) ?? false;
     }
 
     /// <summary>Reloads a mod from disk at the start of the next step, together with every mod that depends on it
     /// (dependents unload first and load again after it). Completes on the tick thread; if the caller itself is part
     /// of the reload, its continuation is dropped with its old instance.</summary>
+    /// <remarks>The task completes once Kiln.Host has reloaded the mod's assembly. Data packs (<c>content/*.json</c>)
+    /// are re-applied by <c>kiln.content</c> on its next world tick (<c>ContentReadyEvent</c> with <c>Reload</c> true,
+    /// or <c>Content.OnReady</c>), not before this task returns. Registry entry additions and removals are
+    /// <c>GameStart</c>-only and keep their start-time definitions and texts until restart.</remarks>
     public static Task<ModOperationResult> ReloadAsync(string id) => Request(ModOperation.Reload, id);
 
     /// <summary>Unloads a mod (and its dependents) at the start of the next step.</summary>
+    /// <remarks>Data packs (<c>content/*.json</c>) are re-applied without the unloaded mod on <c>kiln.content</c>'s
+    /// next world tick (<c>ContentReadyEvent</c>). Items the mod added stay registered and keep their names until the
+    /// server or game restarts so saved stacks stay valid.</remarks>
     public static Task<ModOperationResult> UnloadAsync(string id) => Request(ModOperation.Unload, id);
 
     /// <summary>Loads a mod folder or <c>.kiln</c> filename beneath <c>kiln/mods/</c> at the start of the next step.</summary>
@@ -446,12 +744,24 @@ internal enum ModOperation
 internal interface IModsBackend
 {
     IReadOnlyList<ModEntry> All { get; }
+    IReadOnlyList<KnownModInfo> Known => [.. All.Select(static e => new KnownModInfo
+    {
+        Id = e.Id,
+        Loader = ModLoader.Kiln,
+        LoaderName = "kiln",
+        DisplayName = string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name,
+        Version = e.Version,
+        IsInstalled = true,
+        IsEnabled = e.State is ModState.Loaded or ModState.Pending,
+    })];
     ModSide Side { get; }
     ModEntry? Get(string id);
     ModStats Stats(string id);
     bool Send(ModContext? sender, string targetId, string method, object? payload);
     Task<ModOperationResult> Request(ModOperation op, string arg);
     void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller);
+    IReadOnlyList<SkippedStart> SkippedStarts => [];
+    bool TryAgain(string kind, string id) => false;
 }
 
 internal static class ModsBackend

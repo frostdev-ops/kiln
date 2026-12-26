@@ -218,9 +218,8 @@ inline bool validate(ProgramLayout& p, uintptr_t world, std::string& why, const 
     return true;
 }
 
-// ---- a program laid out by each world's type indices (KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X in
-// kiln_world_slots_internal.h; Kiln's tracked writer since 0.2.0-dev.32.11, lane world-writes-slots; kiln-emf's programs
-// since kiln#376) ----
+// ---- a program laid out by each world's type indices (KILN_PROGRAM_WORLD_SLOTS; Kiln's tracked writer since
+// 0.2.0-dev.32.11, lane world-writes-slots; any native program's since kiln#367) ----
 // Such a program never holds a slot before the world: program_slot answers -1 until a world registered it. So it is not
 // held to name order (validate). Each world's registration lays it out by THAT world's type indices (the engine's own
 // order, layout()) and keeps every name's slot for that world (WorldSlots); the tracked writer's first update also checks
@@ -282,7 +281,7 @@ inline bool engine_slots(ProgramLayout& p, uintptr_t world, WorldSlots& out, std
     return true;
 }
 
-// programs.cpp: the slots of a world-slots server program's registration into `world` (engine_slots); false
+// programs.cpp: the slots of a KILN_PROGRAM_WORLD_SLOTS server program's registration into `world` (engine_slots); false
 // when it is not registered there (another world registered since, or none did): a world change invalidates them. Any
 // thread.
 bool program_world_slots(KilnHandle program, uintptr_t world, WorldSlots* out);

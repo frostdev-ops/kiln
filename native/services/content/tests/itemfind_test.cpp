@@ -1297,6 +1297,23 @@ void case_uitex_alias_chain() {
     check(drawn_as(kLong + 30) == kGame, "a long way that ends: its end");
 }
 
+// What Kiln.Blocks keeps with an item whose look is like another's and has a PNG: the icon where the PNG isn't.
+void case_icon_fallback() {
+    boot();
+    const auto icon_of = [](const char* more) {
+        std::string rep;
+        const std::string def = std::string(R"({"guid":"0b7d2c1e-5a44-4c1b-9e0f-1c2d3e4f5a6b","name":"Test_Sword","base":"Weapon_T1_1H_SwordEpic_01")") + more + "}";
+        if (kc::nc_define(7, KILN_CONTENT_ITEMS, def, false, "test", &rep) != KILN_OK) return "refused: " + rep;
+        uint8_t g[16];
+        kc::guid_parse("0b7d2c1e-5a44-4c1b-9e0f-1c2d3e4f5a6b", g);
+        const kc::DefPtr d = kc::find_def(KILN_CONTENT_ITEMS, g);
+        return d->icon_file + "|" + (d->kitbash.contains("icon") ? d->kitbash["icon"].get<std::string>() : "base");
+    };
+    check(icon_of(R"(,"icon":"/mods/a/icons/x.png","iconFallback":"item:Cape")") == "/mods/a/icons/x.png|item:Cape", "a PNG with a fallback: the file, and the other item's icon under it");
+    check(icon_of(R"(,"icon":"/mods/a/icons/x.png")") == "/mods/a/icons/x.png|base", "a PNG alone: the base's under it");
+    check(icon_of(R"(,"icon":"item:Cape","iconFallback":"item:Hood")") == "|item:Cape", "an item's icon is the icon: a fallback beside it is nothing");
+}
+
 void case_cancelled_after_ignored() {
     boot();
     fake::server_world = 0;
@@ -1386,6 +1403,7 @@ int main(int argc, char** argv) {
         {"answering off (hook refused)", &case_answering_refused},
         {"uiTextureGet key restore and 32B alignment", &case_uitex_key_restore},
         {"uiTextureGet follows icons of new items to a key the game has", &case_uitex_alias_chain},
+        {"an icon under a PNG", &case_icon_fallback},
         {"cancelled itemRegistryFind after ignored", &case_cancelled_after_ignored},
         {"Kiln's own probes go downstream", &case_own_probes_downstream},
         {"a copy reaches the lists its record points at", &case_copy_reaches_its_lists},

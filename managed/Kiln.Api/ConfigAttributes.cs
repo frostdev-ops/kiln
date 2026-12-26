@@ -87,7 +87,6 @@ public sealed class RangeAttribute(double min, double max) : Attribute
     /// entries carry it; a blank unit, one longer than 12 characters or one with a control character is ignored (a warning
     /// in the mod's log names the entry). Command arguments ignore it. Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
     /// <example><c>[Range(40, 240, 10, Unit = "m")] public int TrackingRadius { get; set; } = 160;</c></example>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Unit { get; set; }
 }
 
@@ -101,7 +100,6 @@ public sealed class RangeAttribute(double min, double max) : Attribute
 /// </code></example>
 /// <param name="color">The colour, <c>#RRGGBB</c> (hex digits in either case).</param>
 [AttributeUsage(AttributeTargets.Field)]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class SwatchAttribute(string color) : Attribute
 {
     /// <summary>The colour as given (<c>#RRGGBB</c>).</summary>
@@ -122,11 +120,35 @@ public sealed class SwatchAttribute(string color) : Attribute
 /// mod adds is known by its debug name only where the world's item list is loaded; name it by its id (known wherever Kiln
 /// knows the item's name).</param>
 [AttributeUsage(AttributeTargets.Field)]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class ItemIconAttribute(string item) : Attribute
 {
     /// <summary>The item as given: a debug name or an id.</summary>
     public string Item { get; } = item;
+}
+
+/// <summary>The entry holds one of the game's items, or a list of them, and Kiln's settings form picks it from the game's
+/// items instead of having the player type a name: the setting shows the chosen items' icons, and a press opens a page with
+/// what is chosen, a search over every item and the item categories. For a <c>string</c> or <c>uint</c> entry (one item) or a
+/// list or array of them (any number). A text holds the item's debug name (<c>"Material_T1_Resin"</c>; an item a mod adds: its
+/// id, <c>"0x5b9329b8"</c>), a number its id (<c>ItemId.Value</c>). An empty text or 0 is no item, and the player can go back to
+/// it when that is the entry's default. Texts no item has stay in a list until the player removes them. Display only: the
+/// file, its comments and the schema snapshot are the same as without it, and it checks no value your mod reads. On an entry
+/// of another type, or a <c>uint</c> with a <see cref="RangeAttribute"/>, it is ignored (a warning in the mod's log names the
+/// entry). Since 1.0.0.</summary>
+/// <example><code>
+/// [Comment("Never picked up."), ItemPicker]
+/// public List&lt;string&gt; Skip { get; set; } = ["Material_T1_Twigs"];
+///
+/// [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+/// public uint Bait { get; set; }                     // 0: none
+/// </code></example>
+/// <param name="categories">The item categories the picker offers, by <c>Kiln.ItemCategory</c>'s names in any case
+/// (<c>"Materials"</c>); none: every item. A name Kiln does not know is ignored (a warning in the log names the entry).</param>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class ItemPickerAttribute(params string[] categories) : Attribute
+{
+    /// <summary>The item categories the picker offers, as given; empty: every item.</summary>
+    public IReadOnlyList<string> Categories { get; } = categories is { Length: > 0 } ? [.. categories] : [];
 }
 
 /// <summary>Kiln's Settings inspector shows a local PNG image (or an animated frame from a PNG sprite sheet) under this
@@ -152,7 +174,6 @@ public sealed class ItemIconAttribute(string item) : Attribute
 /// }
 /// </code></example>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class PreviewImageAttribute : Attribute
 {
     private int _frameWidth, _frameHeight, _frameCount;
@@ -201,7 +222,6 @@ public sealed class PreviewImageAttribute : Attribute
 /// (<see cref="PreviewImageAttribute"/>): a normalized mod-relative PNG path and, for sprite sheets, positive frame
 /// dimensions in pixels, frame count and finite positive rate in frames per second. Display only; never persisted.</summary>
 /// <param name="Path">Normalized mod-relative path to the PNG asset using <c>/</c> separators.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed record ConfigPreview(string Path)
 {
     /// <summary>Width of one sprite-sheet frame in pixels; 0 for a static image.</summary>

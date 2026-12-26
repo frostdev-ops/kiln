@@ -571,7 +571,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json#world.find",
         "native/services/world/world.cpp#resolve",
-        "native/services/queries/queries.cpp#t_entities"
+        "native/services/queries/queries.cpp#entities_listed"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."
@@ -887,32 +887,63 @@
     },
     "world.rider_realm": {
       "kind": "sigdb-feature",
-      "sides": ["server", "client"],
+      "sides": [
+        "server",
+        "client"
+      ],
       "producer": "kiln.world",
       "class": 1,
       "inputs": {
-        "capabilities": ["world.lifecycle", "tick.wait_jobs", "queries.voxel_ray", "kiln.window_clock"]
+        "capabilities": [
+          "world.lifecycle",
+          "tick.wait_jobs",
+          "queries.voxel_ray",
+          "kiln.window_clock"
+        ]
       },
-      "evidence": ["docs/re/rider-realm.md", "native/services/world/tests/rider_realm_test.cpp#main"],
+      "evidence": [
+        "docs/re/rider-realm.md",
+        "native/services/world/tests/rider_realm_test.cpp#main"
+      ],
       "confidence": "checked"
     },
     "kiln.internal.rider_realm": {
       "kind": "service",
-      "sides": ["server", "client"],
+      "sides": [
+        "server",
+        "client"
+      ],
       "producer": "kiln.world",
       "class": 1,
-      "inputs": { "capabilities": ["world.rider_realm"] },
-      "evidence": ["native/core/src/services/rider_realm.h#KilnRiderRealmApi", "docs/re/rider-realm.md#the-recovery-input"],
+      "inputs": {
+        "capabilities": [
+          "world.rider_realm"
+        ]
+      },
+      "evidence": [
+        "native/core/src/services/rider_realm.h#KilnRiderRealmApi",
+        "docs/re/rider-realm.md#the-recovery-input"
+      ],
       "confidence": "checked"
     },
     "world.rider_teleport": {
       "kind": "sigdb-feature",
-      "sides": ["server", "client"],
+      "sides": [
+        "server",
+        "client"
+      ],
       "producer": "kiln.world",
       "class": 4,
       "inputs": {
-        "capabilities": ["world.teleport", "world.entity_incarnation", "world.programs", "kiln.players"],
-        "literals": ["native/services/world/wraps.h#kEntryUpdateAt program update pointer at 0x28"]
+        "capabilities": [
+          "world.teleport",
+          "world.entity_incarnation",
+          "world.programs",
+          "kiln.players"
+        ],
+        "literals": [
+          "native/services/world/wraps.h#kEntryUpdateAt program update pointer at 0x28"
+        ]
       },
       "hooks": [
         {
@@ -924,16 +955,35 @@
       "writes": [
         {
           "what": "Stages a sealed recovery move in the stock Teleport component. Enables the single matching row for one update after the destination and rider are revalidated, then seals it again.",
-          "via": ["world/QueuePush", "world/GuardedTeleportUpdate", "@world/GuardedTeleportRemoveOnly"],
-          "constants": ["world/teleport.applied", "world/teleport.target_entity", "world/teleport.find_ground"],
-          "layouts": [
-            "keen::ecs::Teleport@size", "keen::ecs::Teleport.targetEntityId", "keen::ecs::Teleport.delayEndTime",
-            "keen::ecs::Teleport.applied", "keen::ecs::Teleport.searchBestSpawnPosition",
-            "keen::ecs::CurrentTransform.transform", "keen::WorldTransform.position",
-            "keen::ecs::PlayerSpawnPoint@size", "keen::ecs::PlayerSpawnPoint.target", "keen::ecs::PlayerSpawnPoint.landingPads",
-            "keen::ecs::Offset.localOffset", "keen::ecs::Offset.worldOffset"
+          "via": [
+            "world/QueuePush",
+            "world/GuardedTeleportUpdate",
+            "@world/GuardedTeleportRemoveOnly"
           ],
-          "enums": ["keen::ecs::PlayerSpawnType.StartLocation", "keen::ecs::PlayerSpawnType.SavePoint", "keen::ecs::PlayerSpawnType.Base"],
+          "constants": [
+            "world/teleport.applied",
+            "world/teleport.target_entity",
+            "world/teleport.find_ground"
+          ],
+          "layouts": [
+            "keen::ecs::Teleport@size",
+            "keen::ecs::Teleport.targetEntityId",
+            "keen::ecs::Teleport.delayEndTime",
+            "keen::ecs::Teleport.applied",
+            "keen::ecs::Teleport.searchBestSpawnPosition",
+            "keen::ecs::CurrentTransform.transform",
+            "keen::WorldTransform.position",
+            "keen::ecs::PlayerSpawnPoint@size",
+            "keen::ecs::PlayerSpawnPoint.target",
+            "keen::ecs::PlayerSpawnPoint.landingPads",
+            "keen::ecs::Offset.localOffset",
+            "keen::ecs::Offset.worldOffset"
+          ],
+          "enums": [
+            "keen::ecs::PlayerSpawnType.StartLocation",
+            "keen::ecs::PlayerSpawnType.SavePoint",
+            "keen::ecs::PlayerSpawnType.Base"
+          ],
           "literals": [
             "native/services/world/teleport.cpp#kTeleportSize Teleport size 80",
             "native/services/world/rider_teleport_permit.h#seal two four-byte serial halves in padding after targetEntityId and searchBestSpawnPosition"
@@ -1290,7 +1340,8 @@
         "features": [
           "world.keep_area.cells",
           "world.keep_area.creatures",
-          "world.keep_area.relevance"
+          "world.keep_area.relevance",
+          "world.resend"
         ]
       },
       "writes": [
@@ -1325,6 +1376,8 @@
         "KilnWorldAreaApi.info",
         "KilnWorldAreaApi.status",
         "KilnWorldAreaApi.parts",
+        "KilnWorldAreaApi.resend",
+        "KilnWorldAreaApi.send_range",
         "World.KeepAreaLoaded"
       ],
       "evidence": [
@@ -1602,6 +1655,16 @@
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
           "at": "native/services/world/lifetime.cpp#before_emplace"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/world/lifetime.cpp#observe_destroys"
+        },
+        {
+          "symbol": "spawn/DestroyEntity",
+          "mode": "observe",
+          "at": "native/services/world/lifetime.cpp#observe_destroys"
         }
       ],
       "api": [
@@ -1609,6 +1672,7 @@
         "KilnWorldLifetimeInternalApi.current",
         "KilnWorldLifetimeInternalApi.same",
         "KilnWorldLifetimeInternalApi.epoch",
+        "KilnWorldLifetimeInternalApi.retired",
         "KilnObjectRef.generation",
         "OwnedEntityEngine.EntityIncarnation"
       ],
@@ -1618,11 +1682,12 @@
         "native/services/world/lifetime.cpp#lifetime_init",
         "native/services/world/lifetime.cpp#lifetime_ready",
         "native/services/world/lifetime_ledger.h",
+        "native/services/world/lifetime_retired.h",
         "native/services/world/tests/entity_lifetime_sigdb_test.py",
         "docs/re/entity-lifetime.md#entity-lifetime-where-entities-are-born-and-retired-dev33-worldentity_incarnation"
       ],
       "confidence": "checked",
-      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build (dedicated 27054986, 27235125 and 27410843, hosted 27234833 and 27410447). Only server storage contributes identities. Entities from before coverage have no incarnation and refuse identity-bound writes; a storage stop forgets its incarnations. An unreadable point or capacity failure invalidates coverage. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
+      "note": "kiln.world's entity lifetime ledger: an incarnation per numeric entity ID from two gameFunctions entries (paired observers on entity map emplace and a before observer on the lower retirement routine), installed only where sigdb qualifies world.entity_incarnation on the exact build (dedicated 27054986, 27235125 and 27410843, hosted 27234833 and 27410447). Only server storage contributes identities. Entities from before coverage have no incarnation and refuse identity-bound writes; a storage stop forgets its incarnations. An unreadable point or capacity failure invalidates coverage. Since 1.0 it also observes spawn/DestroyEntity (no change to what the game does) to tell a world object the game destroyed from one its area unloaded; SimStep's destroy list is told by the call's return address, and without it, or without the observers, such a retirement stays unknown. Consumers: kiln.world's entity reads (KilnObjectRef.generation), ecs_compare_exchange, tracked writes, the Gate frame, attachments, kiln.creature_control's bodies, kiln.playeranim's actors, kiln.queries' placement exclusions, Kiln.Saves' owned restores."
     },
     "kiln.internal.world.lifetime": {
       "kind": "service",
@@ -1641,7 +1706,8 @@
         "KilnWorldLifetimeInternalApi.ready",
         "KilnWorldLifetimeInternalApi.current",
         "KilnWorldLifetimeInternalApi.same",
-        "KilnWorldLifetimeInternalApi.epoch"
+        "KilnWorldLifetimeInternalApi.epoch",
+        "KilnWorldLifetimeInternalApi.retired"
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h",
@@ -1649,7 +1715,7 @@
         "native/services/world/lifetime.cpp#lifetime_publish"
       ],
       "confidence": "checked",
-      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
+      "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). retired() hands Kiln.Saves (through kiln.saves' gate table) the world objects the server retired and why, with a count of what a reader missed. Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
     },
     "world.rider_mount_ids": {
       "kind": "sigdb-feature",
@@ -1833,6 +1899,537 @@
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody boards, or at the server's start when a mod calls RideSeats.Board. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."
+    },
+    "kiln.world.relevance": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "features": [
+          "world.relevance_range"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: set_template and set_registry record per-template horizontal visibility ranges in Kiln's table and install world.relevance_range's lazy hooks on the first non-zero range",
+          "via": [
+            "world/ObserverList",
+            "world/RelevanceScalar",
+            "world/RelevanceAvx2"
+          ],
+          "constants": [
+            "world/track.flags",
+            "world/relmasks.pred_inv",
+            "world/observers.count",
+            "world/observers.entries",
+            "world/observer.slot",
+            "world/observer.pos_z",
+            "world/observer.hot_x",
+            "world/observer.hot_z",
+            "world/observer.stride",
+            "world/observer.normal_radius",
+            "spawn/record.template",
+            "gamedata/tinfo.always_relevant",
+            "gamedata/tinfo.far_culling"
+          ],
+          "at": "native/services/world/relevance_range_core.h#apply_custom_range"
+        }
+      ],
+      "api": [
+        "KilnWorldRelevanceApi.available",
+        "KilnWorldRelevanceApi.set_template",
+        "KilnWorldRelevanceApi.clear_owner",
+        "KilnWorldRelevanceApi.set_registry",
+        "KilnWorldRelevanceApi.get_template",
+        "KilnWorldRelevanceApi.get_entity",
+        "KilnWorldRelevanceApi.status",
+        "World.GetTemplateVisibilityRange",
+        "World.GetEntityVisibilityRange"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_world_relevance.h",
+        "native/services/world/relevance_range.cpp#kRelevanceTable",
+        "native/services/world/relevance_range.cpp#relevance_range_register"
+      ],
+      "confidence": "checked",
+      "note": "Server-only per-template visibility range service table published by kiln-world.dll; nothing is hooked until a mod sets a non-zero range. See docs/re/world.md 'Per-template visibility range'."
+    },
+    "world.relevance_range": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world.storage",
+          "world/storage.entities",
+          "spawn/record.template",
+          "gamedata/tinfo.always_relevant",
+          "gamedata/tinfo.far_culling",
+          "world/track.flags",
+          "world/relmasks.pred_inv",
+          "world/observers.count",
+          "world/observers.entries",
+          "world/observer.slot",
+          "world/observer.pos_z",
+          "world/observer.hot_x",
+          "world/observer.hot_z",
+          "world/observer.stride",
+          "world/observer.normal_radius"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/ObserverList",
+          "mode": "observe",
+          "at": "native/services/world/relevance_range.cpp#ensure_hooked"
+        },
+        {
+          "symbol": "world/RelevanceScalar",
+          "mode": "steer",
+          "at": "native/services/world/relevance_range.cpp#ensure_hooked"
+        },
+        {
+          "symbol": "world/RelevanceAvx2",
+          "mode": "steer",
+          "at": "native/services/world/relevance_range.cpp#ensure_hooked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "after RelevanceScalar or RelevanceAvx2 evaluates an entity whose template has a custom visibilityRange (> 0 m) and is not alwaysRelevant, recomputes RelMasks.cur_main_inv (+0) per active observer using range * (normalRadius / 100), both player main and hot positions, and +-2 m hysteresis against the pre-call mask; leaves RelMasks.pred_inv untouched",
+          "via": [
+            "world/RelevanceScalar",
+            "world/RelevanceAvx2"
+          ],
+          "constants": [
+            "world/track.flags",
+            "world/relmasks.pred_inv",
+            "world/observers.count",
+            "world/observers.entries",
+            "world/observer.slot",
+            "world/observer.pos_z",
+            "world/observer.hot_x",
+            "world/observer.hot_z",
+            "world/observer.stride",
+            "world/observer.normal_radius"
+          ],
+          "literals": [
+            "native/services/world/relevance_range_core.h#apply_custom_range EntityTrack.flags bit 0 = alwaysRelevant",
+            "native/services/world/relevance_range_core.h#apply_custom_range +-2 m enter/leave hysteresis deadband",
+            "native/services/world/relevance_range_core.h#apply_custom_range RelMasks.cur_main_inv at +0"
+          ],
+          "at": "native/services/world/relevance_range_core.h#apply_custom_range"
+        }
+      ],
+      "api": [
+        "World.RelevanceRangeAvailable",
+        "World.RelevanceRangeStatus",
+        "World.GetTemplateVisibilityRange",
+        "World.GetEntityVisibilityRange",
+        "CreatureRef.VisibilityRange",
+        "CreatureRef.VisibilityRangeInfo",
+        "CreatureBlock.VisibilityRange"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-relevance.json",
+        "native/services/world/relevance_range.cpp#ensure_hooked",
+        "native/services/world/relevance_range.cpp#relevance_range_resolve",
+        "native/services/world/relevance_range_core.h#apply_custom_range",
+        "managed/services/Kiln.World/RelevanceRange.cs#World",
+        "managed/services/Kiln.World/WorldRows.cs#WorldRows.Report"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (dedicated server and hosted client server world); hooks install lazily on the first non-zero visibilityRange and fail closed on install failure or SEH fault without affecting other kiln.world features. Docs: docs/re/world.md 'Per-template visibility range'."
+    },
+    "kiln.world.travel": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.types"
+        ],
+        "features": [
+          "world.travel_rules",
+          "world.travel_casts",
+          "world.teleport_wait"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Falling",
+          "keen::actor::StateFlag.HangGliding",
+          "keen::actor::StateFlag.UnderWater",
+          "keen::actor::StateFlag.Dead",
+          "keen::actor::StateFlag.InSaveZone"
+        ],
+        "layouts": [
+          "keen::ecs::EnvironmentSensor.fogType"
+        ],
+        "symbols": [
+          "players/TravelRefusal",
+          "combat/ActorStateTest"
+        ]
+      },
+      "api": [
+        "KilnWorldTravelApi.parts",
+        "KilnWorldTravelApi.set",
+        "KilnWorldTravelApi.set_local",
+        "KilnWorldTravelApi.check",
+        "KilnWorldTravelApi.cast",
+        "KilnWorldTravelApi.cast_read",
+        "KilnWorldTravelApi.cast_of",
+        "KilnWorldTravelApi.cast_set_target",
+        "KilnWorldTravelApi.cast_cancel",
+        "KilnWorldTravelApi.cast_watch",
+        "Teleport.CanTravel"
+      ],
+      "evidence": [
+        "native/services/world/travel.cpp#t_check"
+      ],
+      "confidence": "checked",
+      "note": "check() reads the player's Actor and EnvironmentSensor and calls the game's travel check without any hook on it; set and set_local only record grants and place world.travel_rules' hooks, whose writes are on those rows (set refuses while the row is off). The cast members drive world.travel_casts, whose hooks and writes are on that row."
+    },
+    "world.travel_rules": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world/travel.mask",
+          "world/travel.ctx",
+          "storage.kind"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Falling",
+          "keen::actor::StateFlag.HangGliding"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "players/TravelRefusal",
+          "mode": "steer",
+          "at": "native/services/world/travel.cpp#answer_body"
+        },
+        {
+          "symbol": "world/TravelGateRet",
+          "mode": "steer",
+          "at": "native/services/world/travel.cpp#gate_body"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the travel check's answer byte, in the caller's own frame, right after the player system's call: the refusals that player's grants waive are taken out; on a client also the check's result for the local player (its map)",
+          "via": [
+            "players/TravelRefusal",
+            "world/TravelGateRet"
+          ],
+          "constants": [
+            "world/travel.mask",
+            "storage.kind"
+          ],
+          "at": "native/services/world/travel.cpp#gate_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.TravelFromShroud",
+        "PlayerRules.TravelWhileFalling",
+        "PlayerRules.TravelUnderWater"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-travel.json#symbols",
+        "native/services/world/travel.cpp",
+        "native/services/world/travel_core.h#waived"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first grant asks for it. Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT) showed where the game judges a travel; docs/re/world.md 'When travel is allowed'."
+    },
+    "world.travel_rules.glide": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "world.travel_rules"
+        ],
+        "constants": [
+          "world/travel.actor"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Falling",
+          "keen::actor::StateFlag.HangGliding"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/TravelStateTest",
+          "mode": "steer",
+          "at": "native/services/world/travel.cpp#start_body"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the result of the player system's test whether a travel may start while another action runs: yes for a falling or gliding character whose grants allow it",
+          "via": [
+            "world/TravelStateTest",
+            "combat/ActorStateTest"
+          ],
+          "constants": [
+            "world/travel.actor"
+          ],
+          "at": "native/services/world/travel.cpp#start_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.TravelWhileGliding",
+        "PlayerRules.TravelWhileFalling"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-travel.json#constants",
+        "native/services/world/travel.cpp#start_body"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first grant asks for it."
+    },
+    "world.resend": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world/storage.send_states",
+          "world/send_states.count",
+          "world/send_states.data",
+          "world/send_state.player",
+          "world/send_state.stride",
+          "world/send_state.factor"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/ObserverList",
+          "mode": "steer",
+          "at": "native/services/world/area.cpp#on_observers"
+        }
+      ],
+      "writes": [
+        {
+          "what": "before the game lists its observers, the send factor of a player a resend runs for: 0 for 300 ms, then the one it had before, unless something else set another meanwhile",
+          "via": [
+            "world/ObserverList"
+          ],
+          "constants": [
+            "world/storage.send_states",
+            "world/send_states.count",
+            "world/send_states.data",
+            "world/send_state.player",
+            "world/send_state.stride",
+            "world/send_state.factor"
+          ],
+          "at": "native/services/world/area.cpp#resend_body"
+        }
+      ],
+      "api": [
+        "Players.ResendWorld",
+        "Players.SendRangeOf"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-area.json#world.resend",
+        "native/services/world/area_core.h#Resends",
+        "native/services/world/area.cpp#read_factor"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only at the first resend (or lease with a player); the read hooks nothing. Server world only. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed that a player's factor held at 0 makes the game send everything near again; docs/re/world.md 'Sending a player everything near again'."
+    },
+    "world.teleport_wait": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.queries"
+        ],
+        "constants": [
+          "world/teleport_wait.component",
+          "world/teleport_wait.x",
+          "world/teleport_wait.z",
+          "world/teleport.applied",
+          "storage.kind"
+        ],
+        "symbols": [
+          "world/TeleportApplyNext",
+          "world/CurrentEntityId",
+          "items/JobStorage"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/TeleportApplyHold",
+          "mode": "steer",
+          "at": "native/services/world/wait.cpp#hold_body"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the next instruction of the teleport apply step for a traveller who waits: the step goes on with the next entity, as the game's own ground search does when it has no answer yet",
+          "via": [
+            "world/TeleportApplyHold"
+          ],
+          "at": "native/services/world/wait.cpp#hold_body"
+        },
+        {
+          "what": "the applied flag of a pending keen::ecs::Teleport whose wait ran out or whose traveller died, set between two steps, so that the game removes it without moving anybody",
+          "constants": [
+            "world/teleport.applied"
+          ],
+          "at": "native/services/world/wait.cpp#drop_teleport"
+        }
+      ],
+      "api": [
+        "TeleportOptions.WaitForGround",
+        "TeleportCastOptions.WaitForGround",
+        "PlayerRules.TravelWaitForGround"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-teleport-wait.json#world/TeleportApplyHold",
+        "native/services/world/wait_core.h#Holds",
+        "native/services/world/wait.cpp#pending_teleport"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first travel asks to wait; with nobody waiting the hook reads nothing of the game. PlayerRules.TravelWaitForGround also needs world.travel_casts, whose world/TravelStarted tells a travel from a respawn or a rescue. Embervale Teleport, Town Portals and Hollow Halls Progression (Greeneye0, MIT) showed that a traveller can be left for the next step; docs/re/world.md 'Landing where the ground is loaded'."
+    },
+    "world.travel_casts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "world.travel_rules",
+          "world.teleport"
+        ],
+        "constants": [
+          "world/travel.ctx",
+          "world/travel.mask",
+          "storage.kind"
+        ],
+        "enums": [
+          "keen::ecs::TeleporterType.Normal",
+          "keen::actor::StateFlag.Dead"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/TravelAsk",
+          "mode": "steer",
+          "at": "native/services/world/cast.cpp#ask_body"
+        },
+        {
+          "symbol": "world/TravelStarted",
+          "mode": "observe",
+          "at": "native/services/world/cast.cpp#started_body"
+        },
+        {
+          "symbol": "world/TravelPassEnd",
+          "mode": "steer",
+          "at": "native/services/world/cast.cpp#end_body"
+        },
+        {
+          "symbol": "world/TravelGateRet",
+          "mode": "steer",
+          "at": "native/services/world/cast.cpp#cast_at_gate"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the travel request in one player's input (target entity, teleporter type, action count), written before the player system compares the count and put back, with the control's consumed count, before the system leaves that player",
+          "via": [
+            "world/TravelAsk",
+            "world/TravelPassEnd"
+          ],
+          "at": "native/services/world/cast_core.h#inject"
+        },
+        {
+          "what": "the travel check's answer byte, in the caller's own frame, in a pass that carries a cast's request: cleared, so a mod's cast starts where the game would refuse a map travel",
+          "via": [
+            "world/TravelGateRet"
+          ],
+          "constants": [
+            "world/travel.mask"
+          ],
+          "at": "native/services/world/cast.cpp#cast_at_gate"
+        },
+        {
+          "what": "the game's pending Teleport component at the landing: the cast's target (with yaw and ground search), or applied, so nobody is moved",
+          "constants": [
+            "world/teleport.applied",
+            "world/teleport.find_ground",
+            "world/teleport.target_entity"
+          ],
+          "layouts": [
+            "keen::ecs::Teleport.targetTransform"
+          ],
+          "at": "native/services/world/cast.cpp#apply_body"
+        }
+      ],
+      "api": [
+        "Teleport.Cast",
+        "Teleport.CurrentCast",
+        "TeleportCastEvent",
+        "PlayerRules.TravelWaitForGround"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-travel.json#world.travel_casts",
+        "native/services/world/cast_core.h#inject",
+        "native/services/world/cast.cpp#look"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first cast or watcher asks. A request is in the input only between two places of one player's pass. Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way; docs/re/world.md 'The travel action'."
     }
   }
 }

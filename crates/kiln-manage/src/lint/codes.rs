@@ -52,7 +52,7 @@ rules! {
     CLIENTS_SKILLS = "KL207", "clients-skills", Error, "game-tree nodes need \"clients\": \"mod\" (a talent tree needs it for its screen)";
     MANIFEST_REFUSED = "KL209", "manifest-refused", Error, "a manifest Kiln.Host (or the native loader) refuses";
     NATIVE_PREFIX = "KL208", "native-prefix", Warning, "a Kiln native named after another mod id";
-    CLIENTS_QUESTS = "KL210", "clients-quests", Error, "a quest in the game's own journal needs \"clients\": \"mod\"";
+    CLIENTS_QUESTS = "KL210", "clients-quests", Error, "a quest or a guide in the game's own journal needs \"clients\": \"mod\"";
     CLIENTS_VFX = "KL211", "clients-vfx", Error, "a new VFX or material needs \"clients\": \"mod\"";
     LOCALE_KEY = "KL212", "locale-key", Warning, "a locale file lacks texts the English file has, or has a key English lacks";
     REGISTRY_CLIENTS = "KL213", "registry-clients", Warning, "a registry-only pack's client requirement differs from its fields";

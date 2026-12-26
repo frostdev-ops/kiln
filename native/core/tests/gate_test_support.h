@@ -174,6 +174,7 @@ struct Creatures {
         std::string json;    // the bind write's json (list ops, or a saved list)
         uint32_t flags;      // the bind write's flags (KILN_GATE_BIND_F_SAVED)
         std::string source;  // the bind write's source (a removal's: the removed mod, G5b)
+        uint64_t ticket = 0;  // the bind write's ticket (a revert's own: the binder may answer it later)
     };
     std::vector<Call> calls;
     bool pending = false;       // writes answer PENDING (ECS-like)
@@ -182,6 +183,7 @@ struct Creatures {
     uint64_t refuse_key = 0;    // the binder refuses writes of this entity
     std::set<uint64_t> away;    // entities not here now that come back with their key (a character not in game): key_alive 2
     int64_t health_keep_max = 0;  // INT3: the game keeps health at most this (0: no bound); a write above it is CLAMPED
+    bool hide_clamp = false;      // the binder answers APPLIED though the game kept health_keep_max (a binder that learns it later)
     bool stamina_f32 = false;     // stores stamina as float32 and reports the rounded float32 in out->after on APPLIED
     bool fault_next = false;    // the next call throws (a fault)
     std::vector<KilnGateFieldDesc> descs;
@@ -284,7 +286,7 @@ struct Creatures {
             if (c->record)
                 c->calls.push_back(Call{w->bind, w->field, w->value, w->hi, w->owner, w->generation, k->a,
                                         w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags,
-                                        w->source.len ? std::string(w->source.ptr, w->source.len) : std::string()});
+                                        w->source.len ? std::string(w->source.ptr, w->source.len) : std::string(), w->ticket});
             if (c->refuse_writes || (c->refuse_key && c->refuse_key == k->a)) {
                 out->outcome = KILN_GATE_REFUSED;
                 std::snprintf(out->reason, sizeof out->reason, "gate:save_check:test: the binder refused");
@@ -324,7 +326,7 @@ struct Creatures {
             default: return KILN_ERR_INVALID_ARGUMENT;
             }
             if (c->pending) out->outcome = KILN_GATE_PENDING;
-            else if (kept_other) out->outcome = KILN_GATE_CLAMPED, out->after = vi(e.health);
+            else if (kept_other && !c->hide_clamp) out->outcome = KILN_GATE_CLAMPED, out->after = vi(e.health);
             return KILN_OK;
         };
         kind.action = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {

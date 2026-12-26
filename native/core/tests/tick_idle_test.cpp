@@ -14,7 +14,8 @@
 
 #include "../src/tick_idle.h"
 
-static_assert(offsetof(KilnApi, run_idle) == 216 && sizeof(KilnApi) == 224, "run_idle is appended after session");
+static_assert(offsetof(KilnApi, run_idle) == 216 && offsetof(KilnApi, engine_host) == 224 && sizeof(KilnApi) == 232,
+              "run_idle at 216, engine_host appended at 224");
 
 namespace {
 int checks = 0, failures = 0;

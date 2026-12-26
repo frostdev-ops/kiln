@@ -36,6 +36,9 @@
     "managed/services/Kiln.World/ProgramBudget.cs#ProgramBudgetNative.Capability": [
       "public const string Capability"
     ],
+    "managed/services/Kiln.World/RelevanceRange.cs#World": [
+      "public static unsafe"
+    ],
     "managed/services/Kiln.World/TransformScale.cs#TransformScale": [
       "public const string Capability"
     ],
@@ -52,7 +55,8 @@
       "public const string Capability"
     ],
     "managed/services/Kiln.World/WorldRows.cs#WorldRows.Report": [
-      "// world.keep_area ("
+      "// world.keep_area (",
+      "WorldNative.T == null ? \"kiln.world is not loaded\" : \"this kiln.world has no kiln.world.area"
     ],
     "native/core/abi/services/kiln_world.h#KILN_WORLD_SERVICE": [
       "#define KILN_WORLD_SERVICE"
@@ -76,7 +80,7 @@
       "Reason resolve_owners",
       "if (!view.image || !add(view.image, layout.write"
     ],
-    "native/services/queries/queries.cpp#t_entities": [
+    "native/services/queries/queries.cpp#entities_listed": [
       "const KilnResult rc = g_world->find"
     ],
     "native/services/world/ai_target_codec.h#slot_of": [
@@ -115,11 +119,20 @@
       "void on_unload(gf::world",
       "ev.cancel(0);"
     ],
+    "native/services/world/area.cpp#read_factor": [
+      "// The player's send"
+    ],
     "native/services/world/area.cpp#relevance_body": [
       "// Each RELEVANT point"
     ],
     "native/services/world/area.cpp#report_row": [
       "void report_row() {"
+    ],
+    "native/services/world/area.cpp#resend_body": [
+      "// Since 1.0: each running"
+    ],
+    "native/services/world/area_core.h#Resends": [
+      "class Resends {"
     ],
     "native/services/world/area_core.h#append_creature_point": [
       "inline bool append_creature_point"
@@ -134,6 +147,28 @@
     "native/services/world/area_core.h#set_hot_point": [
       "inline bool set_hot_point",
       "base[L.hot_set] = 1;"
+    ],
+    "native/services/world/cast.cpp#apply_body": [
+      "void apply_body(void"
+    ],
+    "native/services/world/cast.cpp#ask_body": [
+      "void ask_body(void* p"
+    ],
+    "native/services/world/cast.cpp#cast_at_gate": [
+      "void cast_at_gate(uint8_t"
+    ],
+    "native/services/world/cast.cpp#end_body": [
+      "void end_body(void*)"
+    ],
+    "native/services/world/cast.cpp#look": [
+      "cast::Seen look(uint32_t"
+    ],
+    "native/services/world/cast.cpp#started_body": [
+      "void started_body(void"
+    ],
+    "native/services/world/cast_core.h#inject": [
+      "// Writes a travel request",
+      "inline bool inject(uint8_t"
     ],
     "native/services/world/ecs_prod.cpp#ecs_prod_ready": [
       "std::string why;",
@@ -199,6 +234,10 @@
     "native/services/world/lifetime.cpp#lifetime_ready": [
       "void lifetime_ready()"
     ],
+    "native/services/world/lifetime.cpp#observe_destroys": [
+      "auto entering = destroy",
+      "auto leaving = destroy"
+    ],
     "native/services/world/lifetime.cpp#t_current": [
       "KilnResult KILN_CALL t_current"
     ],
@@ -261,6 +300,26 @@
     ],
     "native/services/world/programs.cpp#write_other": [
       "const auto tracker ="
+    ],
+    "native/services/world/relevance_range.cpp#ensure_hooked": [
+      "auto s_obs = gf::world",
+      "auto s_sc_b = gf::world",
+      "auto s_av_b = gf::world"
+    ],
+    "native/services/world/relevance_range.cpp#kRelevanceTable": [
+      "const KilnWorldRelevanceApi"
+    ],
+    "native/services/world/relevance_range.cpp#relevance_range_register": [
+      "KilnResult relevance_range_register"
+    ],
+    "native/services/world/relevance_range.cpp#relevance_range_resolve": [
+      "void relevance_range_resolve"
+    ],
+    "native/services/world/relevance_range_core.h#apply_custom_range": [
+      "inline bool apply_custom_range",
+      "if ((track_flags & 1u",
+      "const uint64_t enter",
+      "std::memcpy(masks_base"
     ],
     "native/services/world/rider_airborne.cpp#publish": [
       "void publish() {"
@@ -347,6 +406,37 @@
     "native/services/world/transform_layout.h": [
       "bool fits(int64_t offset"
     ],
+    "native/services/world/travel.cpp": [
+      "int world_kind_of(void"
+    ],
+    "native/services/world/travel.cpp#answer_body": [
+      "void answer_body(void"
+    ],
+    "native/services/world/travel.cpp#gate_body": [
+      "void gate_body(void*"
+    ],
+    "native/services/world/travel.cpp#start_body": [
+      "void start_body(void"
+    ],
+    "native/services/world/travel.cpp#t_check": [
+      "KilnResult KILN_CALL t_check"
+    ],
+    "native/services/world/travel_core.h#waived": [
+      "// The answer bits `"
+    ],
+    "native/services/world/wait.cpp#drop_teleport": [
+      "void drop_teleport(uint32_t"
+    ],
+    "native/services/world/wait.cpp#hold_body": [
+      "void hold_body(void*",
+      "ev.nextIp = static_cast"
+    ],
+    "native/services/world/wait.cpp#pending_teleport": [
+      "// The applied flag of"
+    ],
+    "native/services/world/wait_core.h#Holds": [
+      "Verdict at_apply(uint32_t"
+    ],
     "native/services/world/world.cpp#kiln_plugin_main": [
       "area_resolve();",
       "wraps_define_row(F.programs",
@@ -354,7 +444,6 @@
     ],
     "native/services/world/world.cpp#resolve": [
       "F.names = feature(\"world",
-      "F.singletons = feature",
       "F.events = feature(\"",
       "F.teleport = feature",
       "// Tracked path already",
@@ -466,8 +555,26 @@
     "sigdb/symbols/server.d/world-area.json#world.keep_area.relevance": [
       "\"world.keep_area.relevance"
     ],
+    "sigdb/symbols/server.d/world-area.json#world.resend": [
+      "\"world.resend\": {"
+    ],
     "sigdb/symbols/server.d/world-area.json#world/SceneCellUnload": [
       "\"world/SceneCellUnload\":"
+    ],
+    "sigdb/symbols/server.d/world-relevance.json": [
+      "\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/world-teleport-wait.json#world/TeleportApplyHold": [
+      "\"world/TeleportApplyHold\":"
+    ],
+    "sigdb/symbols/server.d/world-travel.json#constants": [
+      "\"constants\": {"
+    ],
+    "sigdb/symbols/server.d/world-travel.json#symbols": [
+      "\"world/TravelGateRet\":"
+    ],
+    "sigdb/symbols/server.d/world-travel.json#world.travel_casts": [
+      "\"world.travel_casts\":"
     ],
     "sigdb/symbols/server.d/world.json#world.component_bits": [
       "\"world.component_bits"

@@ -36,12 +36,15 @@ public sealed record VisualBlock : IBlock
     /// <remarks>A consumable (a potion, food) has no held model: with a GUID here and a <see cref="Carry"/> this model is also what a player holds
     /// in the right hand (since 0.2.0-dev.33.28). Every other item keeps the held model of the game item it starts from, so a model alone shows on
     /// the ground only.</remarks>
+    [ClientsModWhen(WornLook.OwnModel)]
     public string? Model { get; init; }
     /// <summary>How the item is carried: the pose a player takes with it, as with the game's weapons of that family (<c>"carry": "GreatSword"</c>).
     /// It sets the item's <c>equipment.primaryAnimationSet</c>. Unset: the starter's. On a consumable with a <see cref="Model"/> of the mod's own it
     /// also puts that model into the hand (<c>"None"</c> holds it plainly). Since 0.2.0-dev.33.28.</summary>
     public CarryStyle? Carry { get; init; }
-    /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder (then <c>clients: mod</c>).</summary>
+    /// <summary>The icon alone: <c>item:&lt;name&gt;</c>, or a PNG in the mod's folder. A PNG is never sent to players and asks nothing more of them: with
+    /// <c>clients: kiln</c>, a player who has the mod sees the PNG, and a player who hasn't gets the item with <see cref="Like"/>'s icon, or its starter's
+    /// without one.</summary>
     public string? Icon { get; init; }
     /// <summary>A game item, or an item of this mod, whose model this item shows lying on the ground. Unset: a <see cref="Model"/> of
     /// the mod's own (a GUID) lies on the ground as itself; an <c>item:</c> model or <see cref="Like"/> lies there as that item does.</summary>
@@ -53,25 +56,33 @@ public sealed record VisualBlock : IBlock
     /// the crafting toggle. Choose one of this effect, <see cref="PropBlock.Light"/> or <see cref="RunningBlock.Vfx"/>. A VFX of what happens goes on that: an on-hit, a status, an effect.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
-    /// <summary>A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip. The item holds it in the hand its
-    /// class is held in, with <see cref="Vfx"/> on it; <see cref="Model"/> is set on the item as for any look and stands in where the moving model is not cooked; the icon and the dropped model are
-    /// <see cref="Icon"/> and <see cref="Dropped"/>, as for any look. Then <c>clients: mod</c>.</summary>
-    [RequiresCapability("blocks.animated_held")]
+    /// <summary>A model with moving parts: a skinned model of the mod's own and the graph that moves it. Then <c>clients: mod</c>.
+    /// <para>On an item for the hand (capability <c>blocks.animated_held</c>): the item holds it in the hand its class is held in, with <see cref="Vfx"/> on it;
+    /// <see cref="Model"/> is set on the item as for any look and stands in where the moving model is not cooked; the icon and the dropped model are
+    /// <see cref="Icon"/> and <see cref="Dropped"/>, as for any look.</para>
+    /// <para>On a <see cref="ContainerBlock"/> or a <see cref="DoorBlock"/> (capability <c>blocks.animated_furniture</c>): its lid opens or it swings, when the game
+    /// opens it. The graph is a <c>graph</c> step with <c>furniture</c>; <see cref="Model"/> is only the picture of the item and the ghost while it is placed. Where
+    /// the model and the graph do not go together it looks and moves as the game's chest or door it starts from, and the log says why. Other placed things refuse it.</para></summary>
+    [RequiresCapability("blocks.animated_held"), RequiresCapability("blocks.animated_furniture")]
     public AnimatedModel? Animated { get; init; }
 }
 
-/// <summary>A held model that moves: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
+/// <summary>A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the <c>model</c> or <c>graph</c> step of <c>assets/cook.json</c> that makes
 /// it (the cook derives the GUID from the mod and that name). Daggers are held in both hands: <see cref="LeftModel"/> and <see cref="LeftGraph"/> are the left one's.</summary>
 public sealed record AnimatedModel
 {
     /// <summary>The skinned model: a GUID, or the name of its <c>model</c> step.</summary>
+    [ClientsModWhen(".")]
     public string? Model { get; init; }
     /// <summary>The graph that plays its clip: a GUID, or the name of its <c>graph</c> step.</summary>
+    [ClientsModWhen(".")]
     public string? Graph { get; init; }
     /// <summary>Daggers only: the left hand's model. Null: the left hand holds <see cref="Model"/> too.</summary>
     public string? LeftModel { get; init; }
     /// <summary>Daggers only: the left hand's graph. Null: <see cref="Graph"/>.</summary>
     public string? LeftGraph { get; init; }
+    /// <summary>Its name for people, never null or empty: <see cref="Model"/> as written, else "Animated model".</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Model) ? "Animated model" : Model;
 }
 
 /// <summary>What an item does to what its wearer hits. A list of effects works wherever this is asked for: <c>OnHit = [burst]</c>.</summary>
@@ -82,6 +93,11 @@ public sealed record OnHitBlock : IBlock
     /// <summary>A VFX where a hit lands, as an effect with only a <see cref="EffectBlock.Vfx"/> would show it.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
+    /// <summary>Which targets count: everything (<see cref="TriggerTargets.All"/>, the default), creatures and players only
+    /// (<see cref="TriggerTargets.Creatures"/>), or objects only (<see cref="TriggerTargets.Objects"/>). Creatures and
+    /// players are identified by the game's <c>Movement</c> component. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TriggerTargets Targets { get; init; } = TriggerTargets.All;
 }
 
 /// <summary>Effects on a hit: <c>[burst]</c>, an <see cref="OnHitBlock"/> inline or from <see cref="Blocks.Define{T}"/>, or a block's name.</summary>
@@ -843,7 +859,7 @@ public sealed record AmmoBlock
 /// at a game station. Alone it needs <see cref="Output"/>.</summary>
 public sealed record RecipeBlock : IBlock
 {
-    /// <summary><see cref="Stations.Hand"/>, a <c>GameWorkshops</c> constant, or a <see cref="StationBlock"/> of this mod.</summary>
+    /// <summary><see cref="Stations.Hand"/>, a <c>GameWorkshops</c> constant, a <see cref="StationBlock"/>, or a villager <see cref="NpcBlock"/> (since 1.0).</summary>
     public StationRef Station { get; init; } = Stations.Hand;
     /// <summary>How many one craft gives.</summary>
     public int Makes { get; init; } = 1;
@@ -876,9 +892,12 @@ public sealed record RecipeBlock : IBlock
     /// <summary>Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a <see cref="KnowledgeBlock"/> with <see cref="KnowledgeTrigger.Craft"/> puts the
     /// recipe in the game's knowledge table, which the mark reads. False: no mark. Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
     public bool TrackCrafted { get; init; }
-    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player. <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
+    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player whose game would list a game recipe with these ingredients (some ingredients
+    /// count only once the player has picked one up). <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
     /// <c>quests/*.json</c> declares under <c>"knowledge"</c> (a bool or a counter; another mod's: <c>"knowledge:other-mod:name"</c>). It is the requirement the game's own
-    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28.</summary>
+    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28. Since 1.0 also
+    /// <c>"start"</c> (listed from the start, also before anything was picked up) and <c>"pickup:&lt;item&gt;"</c> or <c>"pickup:a,b"</c> (a player who has picked
+    /// up one of those items: <c>GameItems</c> constants or your own items).</summary>
     public string? Unlock { get; init; }
 }
 
@@ -888,15 +907,17 @@ public static partial class Stations
     public const string Hand = "hand";
 }
 
-/// <summary>Where a recipe is crafted: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station block by handle or name.</summary>
-/// <param name="Value">The place as written: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station block's name.</param>
+/// <summary>Where a recipe is crafted: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, a station block, or a villager block by handle or name.</summary>
+/// <param name="Value">The place as written: <c>"hand"</c>, a workshop's <c>"0x…"</c> id, or a station or villager block's name.</param>
 [JsonConverter(typeof(StationRefConverter))]
 public readonly record struct StationRef(string Value)
 {
-    /// <summary>A place by name: <c>"hand"</c> (<see cref="Stations.Hand"/>), a workshop's <c>"0x…"</c> id or a <c>GameWorkshops</c> constant, or a station block's name.</summary>
+    /// <summary>A place by name: <c>"hand"</c> (<see cref="Stations.Hand"/>), a workshop's <c>"0x…"</c> id or a <c>GameWorkshops</c> constant, or a station or villager block's name.</summary>
     public static implicit operator StationRef(string value) => new(value);
     /// <summary>The station that <see cref="Blocks.Define{T}"/> returned.</summary>
     public static implicit operator StationRef(BlockHandle<StationBlock> handle) => new(handle.ToString());
+    /// <summary>The villager that <see cref="Blocks.Define{T}"/> returned. Since 1.0.</summary>
+    public static implicit operator StationRef(BlockHandle<NpcBlock> handle) => new(handle.ToString());
     /// <summary>The place as written, the same as <see cref="Value"/>.</summary>
     public override string ToString() => Value;
 }

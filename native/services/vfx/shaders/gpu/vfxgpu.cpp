@@ -21,7 +21,8 @@ namespace {
 struct Buffer { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void* map = nullptr; VkDeviceSize size = 0; };
 struct Image { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkFormat format = VK_FORMAT_UNDEFINED;
                uint32_t w = 0, h = 0, d = 1; uint32_t bytes = 4; VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-               VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED; };   // targets only, kept by the recording functions
+               VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // targets only, kept by the recording functions
+               bool storage = false; };                            // kind 5: stays in the general layout
 struct Layout { VkPipelineLayout layout = VK_NULL_HANDLE; std::vector<VkDescriptorSetLayout> setLayouts; std::vector<VkDescriptorSet> sets;
                 std::vector<std::vector<VkDescriptorType>> types; };
 
@@ -668,7 +669,8 @@ int vg_graphics_pipeline(int layout, const void* vs, size_t vsSize, const char* 
 
 // ---- images -----------------------------------------------------------------------------------------------------------
 // kind 0: sampled, uploaded from pixels. kind 1: colour target. kind 2: depth target. kind 3: colour target that is also sampled.
-// kind 4: depth target that is also sampled. kind 5: storage image (the dummy of vg_init), left in the general layout.
+// kind 4: depth target that is also sampled. kind 5: storage image a compute shader writes and vg_read_image reads (also the dummy of
+// vg_init), left in the general layout.
 int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPixel, int kind, const void* pixels)
 {
     ALIVE();
@@ -688,7 +690,8 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_IMAGE_USAGE_STORAGE_BIT};
+                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    im.storage = kind == 5;
     ci.usage = usage[kind];
     CHECK(vkCreateImage(g_dev, &ci, nullptr, &im.img), "image");
     VkMemoryRequirements mr{};
@@ -727,7 +730,7 @@ int vg_image(uint32_t w, uint32_t h, uint32_t d, int format, uint32_t bytesPerPi
     }
     if (kind == 5) {
         int r = oneShot([](VkCommandBuffer c, void* u) {
-            imageBarrier(c, *(Image*)u, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_READ_BIT,
+            imageBarrier(c, *(Image*)u, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                          VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         }, &im, 2000);
         if (r) return r;
@@ -796,7 +799,7 @@ int vg_image_bc(uint32_t w, uint32_t h, int format, uint32_t levels, uint32_t bl
 
 int vg_image_bc7(uint32_t w, uint32_t h, int format, uint32_t levels, const void* data, uint64_t size) { return vg_image_bc(w, h, format, levels, 16, data, size); }
 
-// Copies a colour target (left in TRANSFER_SRC by vg_cmd_render_end) out to memory.
+// Copies a colour target (left in TRANSFER_SRC by vg_cmd_render_end) or a storage image (left in GENERAL) out to memory.
 int vg_read_image(int id, void* out)
 {
     ALIVE();
@@ -809,7 +812,13 @@ int vg_read_image(int id, void* out)
         VkBufferImageCopy rg{};
         rg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         rg.imageExtent = {x.im.w, x.im.h, 1};
+        if (x.im.storage)
+            imageBarrier(c, x.im, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         vkCmdCopyImageToBuffer(c, x.im.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, x.b, 1, &rg);
+        if (x.im.storage)
+            imageBarrier(c, x.im, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;

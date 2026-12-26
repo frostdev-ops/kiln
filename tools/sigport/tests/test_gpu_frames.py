@@ -66,8 +66,9 @@ SHARED_CONSTANTS = ["preview/app.target_renderer", "preview/owner.device", "prev
 SHARED_VALUES = {"preview/app.target_renderer": 0x5A0, "preview/owner.device": 8, "preview/device.backend": 0x278}
 OWN = ["@render/BeginFrame", "@render/EndFrame", "@render/DeviceDrain", "@render/RenderGraphOwner.field"]
 # names of the fragment another feature reads on purpose: kiln.ui.native_image takes the same way to the device
-# (native_images.cpp: renderer -> render-graph owner -> device) and needs the clock anyway
-SHARERS = {"render/renderer.graph_owner": {"ui.native_images"}}
+# (native_images.cpp: renderer -> render-graph owner -> device) and needs the clock anyway, and so does 1.0's model
+# overlay (overlay_store.cpp)
+SHARERS = {"render/renderer.graph_owner": {"ui.native_images", "ui.model_overlay"}}
 
 
 def held_by(names):

@@ -133,7 +133,10 @@ internal static unsafe class MarkersNative
         public uint Appearance;
         public float Bar;
         public ulong Image;
-        public uint Shape, Reserved;
+        public uint Shape;
+        public float Scale;
+        public float MapScale;  // 128: read by kiln.markers when Size is 136 (kiln#330)
+        public uint Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -144,13 +147,99 @@ internal static unsafe class MarkersNative
         public delegate* unmanaged[Cdecl]<ulong, uint, SpecEx*, Result*, int> SendEx;
     }
 
-    internal static bool HasAppearance(MarkerSpec marker) => marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue;
+    // ---- since 1.0: the records read back (kiln_markers.h KilnMarkerRecord, get_local, list_client, list_sent) ----
+
+    // KilnMarkerRecord.flags
+    public const uint RecordFollows = 1, RecordSuppressed = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Record
+    {
+        public uint Size, Source, Recipient, Flags;
+        public ulong Owner, PublisherGeneration, Follow;
+        public uint FollowEntity, Surfaces;
+        public Vec3 Position;
+        public float Height, MaxDistance;
+        public uint IconType, Rgba;
+        public int Priority;
+        public uint MapLabelMode, TextStyle, ShowIcon, Appearance;
+        public float Bar;
+        public ulong Image;
+        public uint Shape;
+        public float Scale;
+        public fixed byte Ns[65];
+        public fixed byte Key[65];
+        public fixed byte Text[129];
+        public fixed byte Pad[5];  // 387
+        public float MapScale;     // 392 (kiln#330): 0 from a kiln.markers that writes 392 bytes
+        public fixed byte Pad2[4];
+    }
+
+    /// <summary>The table with the 1.0 reads appended after <see cref="AppearanceTable"/>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ReadTable
+    {
+        public AppearanceTable Prefix;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, Record*, int> GetLocal;
+        public delegate* unmanaged[Cdecl]<Record*, uint, uint*, int> ListClient;
+        public delegate* unmanaged[Cdecl]<ulong, uint, Record*, uint, uint*, int> ListSent;
+    }
+
+    /// <summary>The table when its header.size covers the reads (a kiln.markers of 1.0 or later), else null: an older one
+    /// has no read.</summary>
+    public static ReadTable* Reads
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= sizeof(ReadTable) ? (ReadTable*)t : null;
+        }
+    }
+
+    // ---- since 1.0 (kiln#427): compass strip scale and limit ----
+
+    public const uint CompassMaxCount = 1, CompassMaxDistance = 2, CompassKeepPriority = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CompassLimit
+    {
+        public uint Size, Flags, MaxCount;
+        public float MaxDistance;
+        public int KeepPriorityAtLeast;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CompassTable
+    {
+        public ReadTable Prefix;
+        public delegate* unmanaged[Cdecl]<ulong, double, int> SetCompassScale;
+        public delegate* unmanaged[Cdecl]<double*, ulong*, int> GetCompassScale;
+        public delegate* unmanaged[Cdecl]<ulong, CompassLimit*, int> SetCompassLimit;
+        public delegate* unmanaged[Cdecl]<CompassLimit*, ulong*, uint*, int> GetCompassLimit;
+    }
+
+    /// <summary>The table when its header.size covers the compass strip controls (kiln#427), else null.</summary>
+    public static CompassTable* Compass
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= sizeof(CompassTable) ? (CompassTable*)t : null;
+        }
+    }
+
+    internal static bool HasAppearance(MarkerSpec marker) =>
+        marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue || marker.Scale.HasValue || marker.MapScale.HasValue;
     internal static SpecEx Extend(Spec spec, MarkerSpec marker) => new()
     {
         Base = spec with { Size = (uint)sizeof(SpecEx) },
-        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u),
+        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u) | (marker.Scale.HasValue ? 16u : 0u) |
+                     (marker.MapScale.HasValue ? 32u : 0u),
         Bar = marker.Bar ?? 0,
         Shape = (uint)(marker.Shape ?? MarkerShape.Diamond),
+        Scale = marker.Scale ?? 0,
+        MapScale = marker.MapScale ?? 0,
     };
 
     // ---- kiln.markers.bridge (internal; used by the built-in receiver) ----

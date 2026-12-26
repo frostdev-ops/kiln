@@ -23,13 +23,15 @@ namespace Kiln;
 /// </code>
 /// Everything has a default: a material with no maps is a flat colour. A mod with a new material needs <c>clients: "mod"</c>: the textures have to be on every player's game.
 /// The game lists every material's textures once at start, so one defined from code that it hasn't seen is there from the next start. One in a data file is there at once.
+/// <para><see cref="MaterialKind.Transparent"/> is the exception to "the game's own shaders": a surface drawn by the mod's own <see cref="Shader"/> in the game's transparent pass
+/// (docs/kiln/modding/materials.md).</para>
 /// </summary>
 [BlockClients(ClientsLevel.Mod)]
 public sealed record MaterialBlock : IBlock
 {
     /// <summary>What it is, and where every other field starts from. Default <see cref="MaterialKind.Opaque"/>.</summary>
     public MaterialKind? Kind { get; init; }
-    /// <summary>Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 16384 (above 4096 warns: heavy on memory). Its alpha is what a cutout cuts by.</summary>
+    /// <summary>Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). Its alpha is what a cutout cuts by.</summary>
     public string? Albedo { get; init; }
     /// <summary><c>#rrggbb</c>, sRGB: multiplies the albedo. Without one it is the colour.</summary>
     public string? Tint { get; init; }
@@ -71,8 +73,11 @@ public sealed record MaterialBlock : IBlock
     public DissolveBlock? Dissolve { get; init; }
     /// <summary>Repeats of every map: a number, or <c>(u, v)</c>. Default 1.</summary>
     public MaterialUvScale? UvScale { get; init; }
-    /// <summary>Reserved for surface shaders, which aren't built yet. Naming one is an error: a material must not silently draw without the shader it asks for.</summary>
+    /// <summary>For <see cref="MaterialKind.Transparent"/>, and required there: its compiled surface hook, a <c>.spv</c> in your mod's folder by a relative path.
+    /// Any other kind draws with the game's own shaders, so naming one there is an error: a material must not silently draw without the shader it asks for.</summary>
     public string? Shader { get; init; }
+    /// <summary>For <see cref="MaterialKind.Transparent"/>: up to 16 finite numbers its <see cref="Shader"/> reads, in order. Null: none. Since 1.0.</summary>
+    public IReadOnlyList<float>? ShaderConstants { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name.</summary>
     public string? Was { get; init; }
     /// <summary>The GUID of one of the game's materials: this block draws in its place on every model that uses it, items, props and creatures alike.
@@ -103,6 +108,10 @@ public enum MaterialKind
     Emissive,
     /// <summary>Soft edges from a dither pattern. The nearest thing to transparency on the game's shaders.</summary>
     Dithered,
+    /// <summary>See-through, drawn by the mod's own <see cref="MaterialBlock.Shader"/> in the game's transparent pass: unlit, on rigid (unskinned) models only.
+    /// It takes <see cref="MaterialBlock.Tint"/>, <see cref="MaterialBlock.Shader"/> and <see cref="MaterialBlock.ShaderConstants"/>; every other field is an error.
+    /// Until the game's pass can run the shader (capability <c>vfx.surface_transparent</c>), it draws a faint grid in its tint instead (docs/kiln/modding/materials.md). Since 1.0.</summary>
+    Transparent,
 }
 
 /// <summary>A normal map: a PNG (<c>"n.png"</c>), or with a <see cref="Strength"/>.</summary>

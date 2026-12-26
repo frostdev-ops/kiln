@@ -35,6 +35,10 @@ if (look is not null)
 is what the game's own bytes hold (what players without Kiln see). Both are for the server world (server or host) on the
 tick thread, for players and villagers alike.
 
+On a client, also one joined to a server without Kiln, `Appearance.ClientOf` (since 1.0) is the game's look as that
+player's own game holds it, for the local player or any other it draws: the voice a character speaks with, for one. It has
+none of Kiln's layer, and answers null when the game cannot tell ([Reading a joined client](../modding/client-reads.md)).
+
 Ids are the game's: FNV-1a-32 of the preset's, colour's or voice's GUID, and the item id for a hairstyle or beard. A look
 may name ids the game doesn't have, and Kiln refuses none. `CharacterCatalog` lists the game's own, in the creator's
 order, with names that match the creator's tiles: "Preset 07" (the 25 presets the creator offers; the game's other 29
@@ -50,7 +54,7 @@ var hero = CharacterCatalog.FindPreset("Preset 07")!;
 Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(hero.Id));
 ```
 
-`WithPreset` applies a preset the way the creator's preset tile does: its body type, voice, hairstyle, beard and colours.
+`WithPreset` applies the preset's body type, voice, hairstyle, beard, colours and body parts.
 `Appearance.Set` raises `CharacterLookChangingEvent` first, writes the look, then raises `CharacterLookChangedEvent`. It
 returns false when the entity has no character setup, when the bytes can't be written (tracked writes off on this build,
 or kiln.visuals' write of `CharacterSetup` not taken), or when a handler canceled. A preset of `CharacterPresetRef.None`
@@ -76,8 +80,10 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
   as a tint of its slot, a hair or beard colour on the hair or beard. A mod's preset is kept and returned by `Of`; what it
   looks like are its fields. A body type other than female or male is kept, but nothing draws it yet.
 - **A player's layer** travels with the character (`CharacterData.Carried` of Kiln's owner `kiln-looks`, key `look`). A
-  villager's lasts for the session. Changing preset at the barber or via `WithPreset` clears custom body parts in `Parts`;
-  changing other fields at the barber keeps them.
+  villager's lasts for the session. Applying a preset with `WithPreset` replaces the character's custom parts with
+  `CharacterPresetInfo.Parts` and keeps the body shape. The game's presets have no overrides. A new preset in the
+  barber's game bytes also replaces the parts. Changing another field keeps them. If the unlock rule refuses a
+  preset in those bytes, Kiln restores the previous preset and parts.
 
 **An NPC's look goes on the living NPC, on the server (`Appearance.Set`), not into its template as well.** The server sends
 an entity as the difference from its template, and the client fills in the rest from its own copy of that template. With the
@@ -105,8 +111,8 @@ void OnLook(CharacterLookChangingEvent e)
 
 | `Source` | When | Cancel |
 |---|---|---|
-| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had, for this visit. The one that arrived stays saved, and the next join offers it again |
-| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln | the old bytes go back; the player's game may show the barber's pick for a moment |
+| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had, for this visit. The one that arrived stays saved, and at the next join it is part of the look the character comes with |
+| `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. A hosted barber draft staged with `CharacterEditor.SetDraft` is one change, raised when the editor finishes ([character-editor.md](character-editor.md)) | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
 
@@ -114,7 +120,7 @@ void OnLook(CharacterLookChangingEvent e)
 and `GameLook` give the look before the change, and `Appearance.Set` or `Barber.Wear` on the same character edits the
 change being decided (no second event; `Set` returns true unless the change is canceled already). Kiln reads each
 player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
-Both events run on the tick thread on the server world.
+Both events run on the server tick thread. An `Appearance.Of` call or edit can process a pending join, carried layer import or barber change before the regular player check. A slot edit then builds on the accepted look.
 
 ## Body shape
 
@@ -264,7 +270,7 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new Chara
 | Block | Fields |
 |---|---|
 | `CharacterColorBlock` (`characterColors`) | `Kind` (`skin`, `hair`, `beard`, `eyes`, `eyeBrows`), `Color` (`#rrggbb`), `Tips` (hair and beard: the colour at the tips; default the colour), `Base` (the game colour of the kind the bytes keep; default the closest), `Unlock`, `Was` |
-| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet items, kept for a later phase: nothing draws them yet), `Places` (parts in mods' [places](#places-and-parts), since 0.2.0-dev.33.34: `{ "my-mod:back": "my-mod:pack" }`, or block names of this mod), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
+| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet: a `bodyParts` block of that slot, by name, `mod:name` or its handle, one of the game's parts of the slot such as `VC_Body_Chest_01`, or `none` to hide it; see below), `Places` (parts in mods' [places](#places-and-parts), since 0.2.0-dev.33.34: `{ "my-mod:back": "my-mod:pack" }`, or block names of this mod), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
 | `HairBlock`, `BeardBlock` | `Colors` (the colours a picker offers it in: mod colours or the game's), `Unlock`, `Preview` |
 
 Colours and presets are server data (`clients: none`): a Kiln client draws a mod's colour from the colour itself, sent with
@@ -287,8 +293,47 @@ travels with the character's carried data, which a modified game can edit like t
 ([server-characters.md](server-characters.md)). Previews are PNGs in the mod's folder for pickers, shown where the mod's
 files are; a missing or broken one is left out with an error, and the block stays.
 
-A block removed from a mod leaves the layer's id in place: nothing draws it until the mod is back, and the bytes show its
-base. Body shape is not part of a preset yet.
+For example, `"parts": { "head": "races:horns", "hands": "VC_Body_Hands_01", "feet": "none" }`
+selects a mod's head, the game's hands and hidden feet. Each omitted slot uses the base preset.
+Use `mod:name` to identify a block unambiguously. A part can register before or after the preset. A missing
+part or one for the wrong slot leaves that slot at its base and produces a block diagnostic. The preset still loads.
+When a provider loads or reloads, a fresh catalog lookup gives the parts available for the next application. If a serialized handle such as `races.horns` also names a local block, use `races:horns` to select the provider explicitly.
+
+Use `WithPreset` or `CharacterPresetInfo.Look` to apply the preset. Applying it again resets the parts again.
+`WithPart` then overrides a slot and `WithoutPart` returns it to the base. `Appearance.Set` stores the resulting
+look as supplied. Setting the `Preset` id alone does not apply the preset. The game's bytes keep the base preset.
+The layer keeps the chosen item ids even if a mod disappears. Missing items fall back to the game mesh.
+Hidden slots and available items still apply. Loading a saved layer preserves those choices, including an empty
+list of overrides. A preset leaves the character's size unchanged.
+
+[CharacterEditor](character-editor.md) stages these parts with the draft. The creator saves them in the new
+character's sidecar. A hosted barber applies them on the host. On a joined server, only the vanilla draft fields
+apply. If a character instead arrives with a known mod preset id in the game bytes, Kiln supplies its parts
+on join unless the layer already has a preset or parts, or its unlock rule refuses the pick.
+
+If the game refuses a write, `Appearance.GameLook` shows the bytes that remain. Kiln keeps the accepted
+preset and its parts for subsequent edits in that session. An unrelated slot edit cannot restore a
+refused preset. If the character's saved data cannot be read right now, on join or after an import, `Appearance.Of`
+returns null and edits return false. Kiln retries on the next appearance access, import or visit.
+A profile edit that needs the previous layer fails then too.
+Changing one part preserves unknown item ids, unrecognized slot names and other saved fields.
+Kiln draws only the slots it recognizes.
+
+**A character's saved layer is only replaced by a change made after it was read.** Reading it writes
+nothing.
+
+- While the world's saved data isn't read yet, and before the character's id has arrived, the character
+  isn't known: a change lasts for the session and is joined with the saved layer once the character is.
+  Where both have something, the saved layer wins; of two presets, the saved one stays with its own
+  parts.
+- A handler that cancels the `Join` change of a late layer keeps what shows. The saved one stays, and a
+  later change puts only what it changes into it.
+- A saved layer that can be read and holds no look Kiln understands (another Kiln's format, an edited
+  file) isn't shown and isn't written over. When another look has to be saved, the old text is kept
+  beside it in the character's carried data first, as `look-unreadable` (then `look-unreadable-2` to
+  `-4`; Kiln 33.x uses the same names). With all four taken, a new look lasts for that visit only.
+  `kiln.log` says each of these once. A server profile that names part of a look builds on nothing then, and
+  the old text is kept the same way.
 
 ## Places and parts
 
@@ -307,6 +352,7 @@ var worn = BodyPlaces.Of(player.Entity);                       // server and cli
 BodyPlaces.Clear(player.Entity, "my-mod:back");
 
 BodyPlaces.TryOn(player.Entity, "my-mod:back", parts[0].Id);   // client: only on this PC, not saved
+var tried = BodyPlaces.TriedOn(player.Entity);                 // client: what is tried on, by place (since 1.0)
 BodyPlaces.EndTryOn(player.Entity);
 var state = BodyPlaces.StateOf(player.Entity, "my-mod:back");  // client: drawn, or why not
 
@@ -315,6 +361,13 @@ BodyRegions.Show(player.Entity, "my-mod:ears");
 var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
 ```
 
+- **Undo one try-on.** Since 1.0, `BodyPlaces.EndTryOnAt(player.Entity, "my-mod:back")` removes just your mod's
+  choice for that place. It returns true if there was one. `TryOn` with a null part shows the place empty.
+  Each mod keeps its latest choice per place. The last mod to choose wins, and `TriedOn` shows those visible
+  choices. Undoing a choice or unloading that mod reveals the next one, or what the character wears now.
+  `EndTryOn(player.Entity)` still clears all mods' choices on that character. Changing worlds clears them too.
+  Try-ons stay on this PC. A 1.0 client can undo one place with a 33.x server. A 33.x client keeps its old
+  controls with a 1.0 server. The new behaviour has been tested with a simulated client and still needs a game check.
 - **Saved and sent.** What a character wears is in Kiln's look layer: saved with the character, restored on join and
   respawn, sent to players who have Kiln. The game's own bytes don't change, so players without Kiln, and an older Kiln,
   see the plain character. A layer without places is saved byte for byte as before. The parts of a mod that isn't loaded
@@ -349,7 +402,8 @@ The fields are `body` (`female` or `male`), `preset`, `voice`, `hair`, `beard` (
 `beardColor`, `skin`, `eyeBrows` and `eyes`, by `CharacterCatalog` name, and (since 0.2.0-dev.33.18) `parts`: an object
 mapping a `BodyPartSlot` name such as `head`, `eyeBrow`, `chest`, `hands` or `feet` to a mod block key, a
 `CharacterCatalog` part name, or `"none"` to hide that slot (the hairstyle and beard are named by `hair` and `beard`, not
-in `parts`). The preset applies first, as the creator applies it, then each named field and body part. They apply over
+in `parts`). The preset applies first, as the creator applies it (a mod preset's own body parts with it), then each
+named field and body part. They apply over
 `data` when it is given, else over the character's own look, so a server can choose a race by preset and keep the rest
 of what the player made. Raw hex ids are refused.
 
@@ -357,8 +411,8 @@ A mod's look is named by its block name, `mod:block` or the block alone (`"prese
 `"skin": "ember-skin"`), or by its display name. The game's bytes get each one's base and stay vanilla-valid; Kiln's look
 layer (the character's carried `kiln-looks` data) gets the mod's ids and the body parts after the character's carried
 data is in place, so `modData: "reset"` does not clear them. Only the named fields change there: naming a preset sets
-every field and the body parts (the stored parts go, the named ones are set); otherwise only the named fields and body
-part slots. Raw `data` without names sets every field the bytes hold, so the layer's looks and body parts go (its shape
+every field and the body parts (the stored parts go, the preset's own and then the named ones are set; the stored body
+shape stays); otherwise only the named fields and body part slots. Raw `data` without names sets every field the bytes hold, so the layer's looks and body parts go (its shape
 stays), before the profile's `modData` is put in place: a captured profile, whose `modData` holds the layer its bytes go
 with, keeps the captured mod looks. `"appearance": "reset"` clears the whole layer, after the `modData`. An unknown name fails the profile with the part, the name and the
 choices, the mods' by block name, so a mod that isn't loaded on the server shows.
@@ -413,7 +467,8 @@ race's own look; an enabled mod without content is read for its looks too). A pi
 it (`launcher/src/editor/kiln/mod-looks.js`, `AppearanceRuntime.Split`): the look Kiln draws with the pick in it, split
 into the game's bytes (only the game's own looks: a mod style's game like-style, a mod colour's base or the game colour
 of the field closest to it, else the bytes' own) and Kiln's layer (the mod's look). A race is `WithPreset`: the race's
-preset, then every look it names, its body parts cleared and the body size kept, then the split. The Body parts tab
+preset, then every look it names, its body parts cleared and the body size kept, then the split (the launcher does not
+give a race's own `parts` yet; the game's `WithPreset` does). The Body parts tab
 shows each slot on a small figure; a slot offers "The game's" (no part set), "Hidden" (0), the mods' parts and the
 game's own (the parts table Kiln ships, `character-looks.json` `parts`); a pick writes the layer's `Parts`. The Body
 size tab has the profile editor's height and width figure tiles; a pick writes the layer's `Shape` height and width and
@@ -488,10 +543,19 @@ save editor that shows a character's look puts the layer's set fields over the b
   one a character joins with gets its base).
 - No picker of Kiln's shows `Preview`s or asks `Unlock` yet: today only mods read them, through `CharacterCatalog` (a
   mod's `EditorTab` can show them).
-- A preset's `Parts` are kept, not drawn (its `Places` are).
+- A preset's `Parts` draw once the preset is applied, but the creator's and barber's 3D preview
+  ([CharacterEditor](character-editor.md)) doesn't draw body parts yet, and the launcher's race pick clears them (its
+  `editor-assets/modded/looks.json` names them; it doesn't apply them). Eyebrows are no preset part (`parts.eyeBrow` is
+  refused): a preset gives its eyebrow colour only.
 - Parts in mods' places and hidden regions are drawn in the world only: the equipment screen's paper doll,
   `Ui.CreateCharacterPreview`, the character creator and the barber show the character without them.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
+- A barber pick put back after two failed writes. If a hosted barber draft is decided while a mod's look write is still
+  on its way, a refused hairstyle or beard is put back to the style that write sets (what `Appearance.Of` reads then).
+  When that write and the draft's own write both fail, Kiln applies the put-back once the game's update for the draft
+  arrives. If a later write of Kiln's has already left exactly the bytes of that update, Kiln can't see it arrive: the
+  character keeps the style its game bytes have, the one from before the failed writes, and no event says so. The
+  `Barber` events gave the put-back style. The refused style is never given, and the bytes keep only the game's ids.
 
 RE: [character-editor-body.md](../../re/character-editor-body.md) (body colours, scale),
 [character-editor-creator.md](../../re/character-editor-creator.md) (the creator, the barber's write).

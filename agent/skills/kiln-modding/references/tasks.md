@@ -74,6 +74,7 @@ private string Scan(CommandContext c, Player player)
   `Changed`, `Busy`, `Unsupported`. A miss never throws.
 - Writes: `TryCompareExchange<T>(entity, component, expected, desired)`, made under the engine's write gate between
   frames; `WritePolicy(component)` says whether a type can be written; `CanWrite`. In tick code it is always busy.
+  On a server that runs behind its 30 steps a second it can stay busy for many seconds: after some tries, write on the tick.
 - `WorldConcurrent.IsAvailable` (rows `world.ecs_read`, `world.ecs_write`) says whether this build has the exact profile
   needed here. Without it every call answers `Unavailable`; [versions.md](versions.md) lists the builds Kiln is measured on.
   Always have a tick fallback: `WorldConcurrent.OrOnTick(ctx, offTick, onTick)`.

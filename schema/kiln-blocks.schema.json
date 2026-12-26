@@ -73,7 +73,7 @@
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/strength" }
     },
-    "materials": { "$ref": "kiln-vfx.schema.json#/$defs/materialSection", "description": "Surfaces for models, on the game's own shaders. No base to name, no game data. Built by the game client at start." },
+    "materials": { "$ref": "kiln-vfx.schema.json#/$defs/materialSection", "description": "Surfaces for models, on the game's own shaders or (kind transparent) a surface shader of the mod's. No base to name, no game data. Built by the game client at start." },
     "screenEffects": {
       "type": "object",
       "description": "Full-screen effects: colour grading, a tint, a vignette, fades and flashes. Drawn by each Kiln client; players' games need nothing for them.",
@@ -210,6 +210,16 @@
         "$ref": "#/$defs/dialogue"
       }
     },
+    "guides": {
+      "type": "object",
+      "description": "Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs \"clients\": \"mod\".",
+      "propertyNames": {
+        "$ref": "kiln-quests.schema.json#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/guide"
+      }
+    },
     "windows": {
       "type": "object",
       "description": "Windows and screens of rows: text, values, buttons, toggles and sliders on the mod's config. Drawn by each player's game from the mod's own file, so needs \"clients\": \"mod\"; on a dedicated server checked and kept, nothing drawn.",
@@ -242,7 +252,7 @@
     },
     "affixes": {"type": "object", "description": "Affix kinds: rolled modifiers on one item (\"+5 Strength\" on this sword), a stat with tiers and the range each rolls in. A pool rolls them onto an item, and Kiln applies them while it is worn or in hand. Server; asks nothing of players' games. Rolled items keep the id \"mod:name\", the same as Affixes.Define gives.", "propertyNames": {"$ref": "#/$defs/affixName"}, "additionalProperties": {"$ref": "#/$defs/affix"}},
     "affixPools": {"type": "object", "description": "Affix pools: which items roll which affixes, and how many. Code rolls one onto an item (AffixPoolHandle.Roll); its entries name affixes of this mod's code or blocks files, in either order.", "propertyNames": {"$ref": "#/$defs/affixName"}, "additionalProperties": {"$ref": "#/$defs/affixPool"}},
-    "routines": { "type": "object", "description": "Day plans for villagers: windows of the game day, each with one of the game's own villager tasks, and a fallback. Bound to a villager by code (Routines.Assign) or by an NPC block's routine. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/routine" } },
+    "routines": { "type": "object", "description": "A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/routine" } },
     "pets": { "type": "object", "description": "Pets: creatures an owner keeps, summons, orders and revives (docs/kiln/modding/pets.md). Kiln keeps the records, makes and retires the bodies and protects them; every choice is the block's. A pet on a game creature asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/pet" } },
     "tamings": { "type": "object", "description": "Tamings (Kiln.Taming, docs/kiln/modding/taming.md): which creatures, the steps in order (feed, weaken, use a tool, the game's own step), timeouts, the refund policy and the pet a tame makes. Items, creatures and pets are named as every block names them (a game item, an item block of this mod or another). Its id is <mod id>:<name>; Taming.Begin takes it. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/taming" } },
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
@@ -254,6 +264,12 @@
       "description": "Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with \"boot\": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_.-]{0,95}$" },
       "additionalProperties": { "$ref": "#/$defs/resourcePatch" }
+    },
+    "resourceCopies": {
+      "type": "object",
+      "description": "A mod's own changed copies of game resources, served under new GUIDs before the game reads its resources while leaving the originals untouched (a mod with \"boot\": true; docs/kiln/modding/resource-patches.md, Resource copies). Not blocks: kiln.content makes and serves them.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_.-]{0,95}$" },
+      "additionalProperties": { "$ref": "#/$defs/resourceCopy" }
     },
     "baseRules": {
       "type": "object",
@@ -638,6 +654,33 @@
         }
       }
     },
+    "resourceCopy": {
+      "type": "object",
+      "description": "A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since 1.0). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.",
+      "required": ["resource", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "format": { "const": 1 },
+        "resource": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The base game resource's GUID to copy from." },
+        "type": { "type": "string", "minLength": 1, "description": "The resource's qualified type name, such as keen::VfxResource." },
+        "guid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Optional GUID for the copy. When omitted, Kiln derives a deterministic GUID from the mod id, copy name and type (for keen::VfxResource, matching VfxId.Named)." },
+        "part": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The part index; 0 when left out." },
+        "personal": { "type": "boolean", "default": false, "description": "Declares this copy client-local. Dedicated server processes skip it; clients, including hosts, apply it normally." },
+        "omitVfxLayers": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "description": "For keen::VfxResource, skip these zero-based particle indices after other edits. An emitter and its child are one layer."
+        },
+        "set": { "$ref": "#/$defs/resourcePatch/properties/set" },
+        "removeComponents": { "$ref": "#/$defs/resourcePatch/properties/removeComponents" },
+        "addComponents": { "$ref": "#/$defs/resourcePatch/properties/addComponents" },
+        "copyComponents": { "$ref": "#/$defs/resourcePatch/properties/copyComponents" },
+        "clear": { "$ref": "#/$defs/resourcePatch/properties/clear" },
+        "remove": { "$ref": "#/$defs/resourcePatch/properties/remove" },
+        "replace": { "$ref": "#/$defs/resourcePatch/properties/replace" },
+        "append": { "$ref": "#/$defs/resourcePatch/properties/append" }
+      }
+    },
     "strength": {
       "type": "object",
       "description": "What it takes to dig a material. Cost per block = health / (the tool's damage for this hardness x the server's mining factor x the class modifier). A field left out stays what it was.",
@@ -811,6 +854,7 @@
       "properties": {
         "radius": { "type": "number", "exclusiveMinimum": 0, "description": "Metres." },
         "affects": { "enum": ["enemies", "friends"], "description": "Default enemies." },
+        "hitProps": { "enum": ["none", "props", "propsAndPlants"], "description": "Whether breakable props in the area also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Hits run through the game's damage path credited to the caster, so Flame Altar base permissions apply. Since 1.0." },
         "effects": { "$ref": "#/$defs/effects" },
         "vfx": { "$ref": "#/$defs/vfx", "description": "A VFX where the area is, once. Its size is the VFX's own." }
       },
@@ -834,7 +878,7 @@
             "size": { "type": "number", "minimum": 0, "description": "How big it draws: a Kiln VFX's size factor, a game VFX's scaleMultiplier, scale or size parameter. On a zone or an area a game VFX's radius follows the zone's by itself (by GUID; by name when tint, size or parameters are set too)." },
             "parameters": {
               "type": "object",
-              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
+              "description": "Named parameters: a game VFX's own (Vfx.Layout lists them; \"#1a2b3c4d\" names one by its hash), or a Kiln VFX's color, size, speed, brightness, count, age. Every place takes them (cast, status, effect, area, delivery, projectile, prop) except a held item's look; a name or type the VFX does not have is refused at load with what it takes.",
               "additionalProperties": {
                 "oneOf": [
                   { "type": "number", "description": "A float." },
@@ -999,7 +1043,8 @@
             "color": { "type": "string", "description": "The colour of what is left of the pool on its holder's health bars: #rrggbb, #rrggbbaa or a name (white, black, gray, red, green, yellow, orange, cyan). Default a pale ice blue, #aadcff (since 0.2.0-dev.32.37)." }
           }
         },
-        "controls": { "enum": ["none", "root", "stun"], "description": "Since 0.2.0-dev.32.37: root (no moving: move-speed -1) or stun (a creature stands and does nothing; a player is rooted)." },
+        "controls": { "enum": ["none", "root", "stun"], "description": "Since 0.2.0-dev.32.37: root (no moving: move-speed -1) or stun (a creature stands and does nothing; since 1.0.0 a player's actions are also held and cut unless stunPlayers is false)." },
+        "stunPlayers": { "type": "boolean", "description": "With controls: stun, whether the stun also holds a player's actions until it ends (moving, gliding, dodging, building, attacking, casting, blocking and using items; what is running is cut), after the game's trap stagger (about 1.1 s) as it starts. Default: true in a mod made for mod API 1.0.0 or later, false in one made for 0.x (the player is only rooted). Since 1.0.0." },
         "invisible": { "type": "boolean", "description": "Since 0.2.0-dev.32.37. Hides the player on every client, including their own, for the duration of the status. Add shelter to prevent enemies from targeting them." },
         "shelter": { "type": "boolean", "description": "Since 0.2.0-dev.32.37: a player who has it is no one's target while it lasts (Combat.Shelter: enemies lose track of them, and no creature's hit or debuff lands)." },
         "breakOnAction": { "type": "boolean", "description": "Since 0.2.0-dev.32.37: the status ends when whoever has it attacks, casts, uses an item or their special ability, or deals a hit (not the action that applied it)." },
@@ -1020,7 +1065,8 @@
             "hits": { "type": "integer", "minimum": 1, "description": "How many hits each application gives. None: every hit while it lasts (with consume, the first)." },
             "attacks": { "type": "string", "pattern": "^(none|melee|ranged|magic|tool|other|area|skillShot)(, *(melee|ranged|magic|tool|other|area|skillShot))*$", "description": "Only hits of these kinds count: \"melee\", \"melee, magic\". None: every kind." },
             "consume": { "type": "boolean", "description": "The status ends with its last hit." },
-            "countKilnHits": { "type": "boolean", "description": "Kiln's own hits count too: Combat.Damage hits and building-block effects' hits, these included (then bound it with hits or consume). Default false: only the game's hits." }
+            "countKilnHits": { "type": "boolean", "description": "Kiln's own hits count too: Combat.Damage hits and building-block effects' hits, these included (then bound it with hits or consume). Default false: only the game's hits." },
+            "targets": { "enum": ["all", "creatures", "objects"], "description": "Which targets count: all (default: creatures, players and objects), creatures (creatures and players only, via Movement), or objects (objects without Movement). Since 1.0." }
           }
         },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/buffTag" }, "description": "What kind of status it is (since 0.2.0-dev.32.37): what cleanses and Abilities.RemoveBuffsTagged take off." },
@@ -1043,7 +1089,7 @@
           ]
         },
         "releaseAt": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds into the animation the spell leaves the staff." },
-        "channel": { "type": "object", "description": "Hold to cast (a spell only): the game's channel motion, the beam lasts while it is held, and the game takes mana while it is held. The delivery is a beam. Since 0.2.0-dev.32.37.", "properties": { "manaPerSecond": { "type": "integer", "minimum": 0, "description": "Mana each second it is held, paid twice a second." } }, "additionalProperties": false },
+        "channel": { "type": "object", "description": "Hold to cast (a spell only): the game's channel motion, the beam lasts while it is held, and the game takes mana while it is held. The delivery is a beam. What shows on the caster while it charges is the Shroud Beam's effect; cast.vfx replaces it (since 1.0.0). Since 0.2.0-dev.32.37.", "properties": { "manaPerSecond": { "type": "integer", "minimum": 0, "description": "Mana each second it is held, paid twice a second." }, "shroudFatigue": { "type": "boolean", "description": "Whether holding the cast brings Shroud Fatigue, as the game's Shroud Beam does (the game takes Time in the Shroud). false: no Shroud Fatigue on the cast and no Time in the Shroud taken by the item. Default: false in a mod made for mod API 1.0.0 or later, true in one made for 0.x. Since 1.0.0." } }, "additionalProperties": false },
         "aim": { "enum": ["view", "ground"], "description": "How the player aims it (a spell only). ground: the spell's item shows the game's ground ring while the staff aims (Pillar of Flames'), and its aim (at: aim, a teleport to the aim) is the ring's point. Default view: no ring, the view ray. Since 0.2.0-dev.32.37." },
         "aimRadius": { "type": "number", "exclusiveMinimum": 0, "maximum": 50, "description": "With aim ground: the ring's radius in metres. Default: the radius of what the spell puts at the aim (a zone, an area, a dig), else the ring's own size." },
         "aimRange": { "type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "With aim ground: how far the ring reaches, in metres (the game's cursor reaches 31 m at most). Default: the longest aimRange of what the spell puts at the aim, else 50 (a like spell: its own)." },
@@ -1093,7 +1139,7 @@
     },
     "delivery": {
       "description": "How it gets there: a flight, or one of the deliveries placed where the caster is.",
-      "oneOf": [{"$ref": "#/$defs/projectile"}, {"type": "object", "required": ["type", "effects"], "description": "Only the caster.", "properties": {"type": {"const": "self"}, "effects": {"$ref": "#/$defs/effects"}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "radius", "effects"], "description": "Everyone around the caster.", "properties": {"type": {"const": "around"}, "radius": {"type": "number", "exclusiveMinimum": 0, "description": "Metres."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "effects"], "description": "Everyone in a cone in front of the caster.", "properties": {"type": {"const": "cone"}, "range": {"type": "number", "exclusiveMinimum": 0, "description": "Metres (default 8)."}, "angle": {"type": "number", "exclusiveMinimum": 0, "description": "Whole cone aperture in degrees, more than 0 and at most 360; 360 reaches all around.", "maximum": 360}, "vfxAhead": {"type": "number", "minimum": 0, "description": "Metres along the aim from the hand where its vfx shows, facing the aim (at most its range). Default: the cone's middle for a game VFX with a radius of its own, else the hand; put an area VFX (a storm) out in the cone. Since 0.2.0-dev.32.37."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "effects"], "description": "Everyone along a line in front of the caster, through walls. With cast.channel: the game's channel beam, held, aimed by the camera, stopped by the first wall.", "properties": {"type": {"const": "beam"}, "range": {"type": "number", "exclusiveMinimum": 0, "description": "Metres (default 20). On a channel, the beam's longest."}, "width": {"type": "number", "exclusiveMinimum": 0, "description": "Metres across (default 1)."}, "seconds": {"type": "number", "minimum": 0, "description": "How long it keeps hitting, turning with the caster. 0 (default): one hit. A channel lasts while held: leave it 0."}, "tickEvery": {"type": "number", "exclusiveMinimum": 0, "description": "Seconds between hits (default 0.25)."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "seconds", "effects"], "description": "A place that keeps hitting whoever is in it: a circle, a line or a ring, staying, moving or going with the caster.", "properties": {"type": {"const": "zone"}, "radius": {"type": "number", "exclusiveMinimum": 0, "description": "Metres: a circle's or a ring's."}, "shape": {"enum": ["circle", "line", "ring"], "description": "Default circle. Since 0.2.0-dev.32.37."}, "length": {"type": "number", "exclusiveMinimum": 0, "description": "A line's length in metres, from where it is put along where it faces, or with across from side to side, centred there."}, "width": {"type": "number", "exclusiveMinimum": 0, "description": "A line's width in metres (default 2)."}, "inner": {"type": "number", "exclusiveMinimum": 0, "description": "A ring's inside: metres from its middle that are not in it."}, "vfxSpacing": {"type": "number", "exclusiveMinimum": 0, "description": "Metres between copies of its vfx: along a line (default its width), around a ring or a circle's edge; at most 16. Since 0.2.0-dev.32.37."}, "seconds": {"type": "number", "exclusiveMinimum": 0}, "tickEvery": {"type": "number", "exclusiveMinimum": 0, "description": "Default 1."}, "ahead": {"type": "number", "description": "Metres in front of the caster (default 0)."}, "followsCaster": {"type": "boolean", "description": "It goes with the caster at each hit: an aura."}, "moves": {"type": "object", "description": "It moves while it lasts, a step at each hit.", "properties": {"speed": {"type": "number", "exclusiveMinimum": 0, "description": "Metres per second (default 2)."}, "toward": {"enum": ["forward", "nearestEnemy", "aim"], "description": "Default forward."}, "seekRange": {"type": "number", "exclusiveMinimum": 0, "description": "With nearestEnemy: metres it looks (default 15)."}, "aimRange": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "With aim: metres from the caster their aim point is looked for (default 50, at most 200)."}}, "additionalProperties": false}, "onStart": {"$ref": "#/$defs/effects", "description": "What each one in it gets at its first hit, before that hit's effects."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}, "at": {"enum": ["here", "aim"], "description": "In front of the caster (default), or at the point the caster aims at (in front of the caster when there is none, or with onFail not at all). Since 0.2.0-dev.32.37."}, "aimRange": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "How far the caster's view reaches for at: aim, in metres (default 50)."}, "onFail": {"$ref": "#/$defs/effects", "description": "With at: aim, effects on the caster when there is no aim; then it does not happen at all (without onFail, in front of the caster); [] just refuses. On the server a step later. Since 0.2.0-dev.32.37."}, "groundAim": {"type": "boolean", "description": "With at: aim, the zone stands on the floor under the aim point (looked for within aimRange), not in the air where the aim ends. Not with moves or followsCaster. Since 0.2.0-dev.32.38."}, "across": {"type": "boolean", "description": "A line runs across where it faces, its length from side to side, centred on where it is put: a wall at the aim (at: aim, groundAim) or ahead of the caster. Default false: from where it is put on along where it faces. A line's only. Since 0.2.0-dev.33.23."}, "facing": {"enum": ["aim", "level"], "description": "aim (default): where the caster aims, up or down too. level: that heading alone; aiming up or down tilts neither the zone, the way it is put ahead, its line nor its VFX. Since 0.2.0-dev.33.23."}, "followsGround": {"type": "boolean", "description": "A line puts each stretch (each copy of its vfx, and whom it hits there) on the ground under it, found once where it is put, within maxGroundOffset above or below the line; a stretch with no ground within that stays at the line's height. It faces level. A line that stays where it is put only (no moves, no followsCaster). Since 0.2.0-dev.33.23."}, "maxGroundOffset": {"type": "number", "exclusiveMinimum": 0, "description": "With followsGround: metres above or below the line the ground under a stretch is looked for (default 4; tested 0.5 to 32 m, values outside warn; voxel rays stop at 256 m). Since 0.2.0-dev.33.23."}}, "allOf": [{"$ref": "#/$defs/placed"}, {"if": {"properties": {"shape": {"const": "line"}}, "required": ["shape"]}, "then": {"required": ["length"]}, "else": {"required": ["radius"]}}, {"if": {"properties": {"shape": {"const": "ring"}}, "required": ["shape"]}, "then": {"required": ["inner"]}}, {"if": {"properties": {"followsCaster": {"const": true}}, "required": ["followsCaster"]}, "then": {"not": {"anyOf": [{"required": ["moves"]}, {"properties": {"at": {"const": "aim"}}, "required": ["at"]}]}}}, {"if": {"properties": {"groundAim": {"const": true}}, "required": ["groundAim"]}, "then": {"properties": {"at": {"const": "aim"}}, "required": ["at"], "not": {"anyOf": [{"required": ["moves"]}, {"properties": {"followsCaster": {"const": true}}, "required": ["followsCaster"]}]}}}, {"if": {"anyOf": [{"properties": {"across": {"const": true}}, "required": ["across"]}, {"properties": {"followsGround": {"const": true}}, "required": ["followsGround"]}]}, "then": {"properties": {"shape": {"const": "line"}}, "required": ["shape"]}}, {"if": {"properties": {"followsGround": {"const": true}}, "required": ["followsGround"]}, "then": {"not": {"anyOf": [{"required": ["moves"]}, {"properties": {"followsCaster": {"const": true}}, "required": ["followsCaster"]}]}}}, {"if": {"required": ["maxGroundOffset"]}, "then": {"properties": {"followsGround": {"const": true}}, "required": ["followsGround"]}}], "additionalProperties": false}, {"type": "object", "required": ["type", "effects"], "description": "From the first in front of the caster on to the next within reach of each, never the same twice.", "properties": {"type": {"const": "chain"}, "range": {"type": "number", "exclusiveMinimum": 0, "description": "Metres to the first (default 15)."}, "angle": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 180, "description": "How wide the caster looks for the first (default 120)."}, "jumps": {"type": "integer", "minimum": 0, "maximum": 8, "description": "How many after the first (default 2)."}, "jumpRange": {"type": "number", "exclusiveMinimum": 0, "description": "Metres from one to the next (default 6)."}, "targets": {"enum": ["enemy", "ally", "allyOrSelf", "self", "any"], "description": "Whom it reaches, the caster included or not, in place of affects. jumps 0: one target. Since 0.2.0-dev.32.37."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "template"], "description": "Something spawned in front of the caster, as its child, at its level and of its faction (or the side it is given).", "properties": {"type": {"const": "summon"}, "template": {"type": "string", "minLength": 1, "description": "A game template's name, or a template's GUID."}, "count": {"type": "integer", "minimum": 1, "maximum": 16}, "ahead": {"type": "number", "description": "Metres in front of the caster (default 2)."}, "seconds": {"type": "number", "exclusiveMinimum": 0, "description": "Their lifetime in seconds. Default: they live until something else takes them (their caster, with despawnWith caster)."}, "side": {"enum": ["environment", "hitAll", "fogger", "vukah", "scavenger", "wildlife", "wildBeast", "player", "automatedPlayer", "hitOthers", "skeleton", "playerAlly", "farmAnimal", "cyclops", "drak", "ancients"], "description": "Whose side: a game faction; playerAlly fights for the players. Default: the caster's."}, "style": {"type": "object", "description": "A look of its own: a copy of the template with these.", "properties": {"scale": {"type": "number", "exclusiveMinimum": 0}, "vfx": {"$ref": "#/$defs/vfx"}, "tweak": {"type": "object", "description": "Game fields of the copy (ModelResource.model, ...)."}}, "additionalProperties": false}, "look": {}, "vfx": {}, "tweak": {}, "at": {"enum": ["here", "aim"], "description": "In front of the caster (default), or at the point the caster aims at (in front of the caster when there is none, or with onFail not at all). Since 0.2.0-dev.32.37."}, "aimRange": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "How far the caster's view reaches for at: aim, in metres (default 50)."}, "onFail": {"$ref": "#/$defs/effects", "description": "With at: aim, effects on the caster when there is no aim; then it does not happen at all (without onFail, in front of the caster); [] just refuses. On the server a step later. Since 0.2.0-dev.32.37."}, "despawnWith": {"enum": ["caster", "never"], "description": "caster (default): Kiln takes them away when the caster dies or leaves, when the mod unloads and when the world ends; never: they stay in the world. Since 0.2.0-dev.32.37."}, "max": {"type": "integer", "minimum": 1, "description": "The most a caster has of this block's summons at once (at least count). Default: no cap. Since 0.2.0-dev.32.37."}, "onMax": {"enum": ["replaceOldest", "refuse"], "description": "With max: replaceOldest (default) takes the oldest away; refuse summons none. Since 0.2.0-dev.32.37."}, "noLoot": {"type": "boolean", "description": "A kill of them gives no experience and their bodies no loot. Default: true for side playerAlly, else false. Since 0.2.0-dev.32.37."}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}]
+      "oneOf": [{"$ref": "#/$defs/projectile"}, {"type": "object", "required": ["type", "effects"], "description": "Only the caster.", "properties": {"type": {"const": "self"}, "effects": {"$ref": "#/$defs/effects"}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "radius", "effects"], "description": "Everyone around the caster.", "properties": {"type": {"const": "around"}, "radius": {"type": "number", "exclusiveMinimum": 0, "description": "Metres."}, "hitProps": {"enum": ["none", "props", "propsAndPlants"], "description": "Whether breakable props in the area also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Since 1.0."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "effects"], "description": "Everyone in a cone in front of the caster.", "properties": {"type": {"const": "cone"}, "range": {"type": "number", "exclusiveMinimum": 0, "description": "Metres (default 8)."}, "angle": {"type": "number", "exclusiveMinimum": 0, "description": "Whole cone aperture in degrees, more than 0 and at most 360; 360 reaches all around.", "maximum": 360}, "hitProps": {"enum": ["none", "props", "propsAndPlants"], "description": "Whether breakable props in the cone also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Since 1.0."}, "vfxAhead": {"type": "number", "minimum": 0, "description": "Metres along the aim from the hand where its vfx shows, facing the aim (at most its range). Default: the cone's middle for a game VFX with a radius of its own, else the hand; put an area VFX (a storm) out in the cone. Since 0.2.0-dev.32.37."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "effects"], "description": "Everyone along a line in front of the caster, through walls. With cast.channel: the game's channel beam, held, aimed by the camera, stopped by the first wall.", "properties": {"type": {"const": "beam"}, "range": {"type": "number", "exclusiveMinimum": 0, "description": "Metres (default 20). On a channel, the beam's longest."}, "width": {"type": "number", "exclusiveMinimum": 0, "description": "Metres across (default 1)."}, "hitProps": {"enum": ["none", "props", "propsAndPlants"], "description": "Whether breakable props along the beam also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Since 1.0."}, "seconds": {"type": "number", "minimum": 0, "description": "How long it keeps hitting, turning with the caster. 0 (default): one hit. A channel lasts while held: leave it 0."}, "tickEvery": {"type": "number", "exclusiveMinimum": 0, "description": "Seconds between hits (default 0.25)."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "seconds", "effects"], "description": "A place that keeps hitting whoever is in it: a circle, a line or a ring, staying, moving or going with the caster.", "properties": {"type": {"const": "zone"}, "radius": {"type": "number", "exclusiveMinimum": 0, "description": "Metres: a circle's or a ring's."}, "hitProps": {"enum": ["none", "props", "propsAndPlants"], "description": "Whether breakable props in the zone also take its damage at each hit: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Since 1.0."}, "shape": {"enum": ["circle", "line", "ring"], "description": "Default circle. Since 0.2.0-dev.32.37."}, "length": {"type": "number", "exclusiveMinimum": 0, "description": "A line's length in metres, from where it is put along where it faces, or with across from side to side, centred there."}, "width": {"type": "number", "exclusiveMinimum": 0, "description": "A line's width in metres (default 2)."}, "inner": {"type": "number", "exclusiveMinimum": 0, "description": "A ring's inside: metres from its middle that are not in it."}, "vfxSpacing": {"type": "number", "exclusiveMinimum": 0, "description": "Metres between copies of its vfx: along a line (default its width), around a ring or a circle's edge; at most 16. Since 0.2.0-dev.32.37."}, "seconds": {"type": "number", "exclusiveMinimum": 0}, "tickEvery": {"type": "number", "exclusiveMinimum": 0, "description": "Default 1."}, "ahead": {"type": "number", "description": "Metres in front of the caster (default 0)."}, "followsCaster": {"type": "boolean", "description": "It goes with the caster at each hit: an aura."}, "moves": {"type": "object", "description": "It moves while it lasts, a step at each hit.", "properties": {"speed": {"type": "number", "exclusiveMinimum": 0, "description": "Metres per second (default 2)."}, "toward": {"enum": ["forward", "nearestEnemy", "aim"], "description": "Default forward."}, "seekRange": {"type": "number", "exclusiveMinimum": 0, "description": "With nearestEnemy: metres it looks (default 15)."}, "aimRange": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "With aim: metres from the caster their aim point is looked for (default 50, at most 200)."}}, "additionalProperties": false}, "onStart": {"$ref": "#/$defs/effects", "description": "What each one in it gets at its first hit, before that hit's effects."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}, "at": {"enum": ["here", "aim"], "description": "In front of the caster (default), or at the point the caster aims at (in front of the caster when there is none, or with onFail not at all). Since 0.2.0-dev.32.37."}, "aimRange": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "How far the caster's view reaches for at: aim, in metres (default 50)."}, "onFail": {"$ref": "#/$defs/effects", "description": "With at: aim, effects on the caster when there is no aim; then it does not happen at all (without onFail, in front of the caster); [] just refuses. On the server a step later. Since 0.2.0-dev.32.37."}, "groundAim": {"type": "boolean", "description": "With at: aim, the zone stands on the floor under the aim point (looked for within aimRange), not in the air where the aim ends. Not with moves or followsCaster. Since 0.2.0-dev.32.38."}, "across": {"type": "boolean", "description": "A line runs across where it faces, its length from side to side, centred on where it is put: a wall at the aim (at: aim, groundAim) or ahead of the caster. Default false: from where it is put on along where it faces. A line's only. Since 0.2.0-dev.33.23."}, "facing": {"enum": ["aim", "level"], "description": "aim (default): where the caster aims, up or down too. level: that heading alone; aiming up or down tilts neither the zone, the way it is put ahead, its line nor its VFX. Since 0.2.0-dev.33.23."}, "followsGround": {"type": "boolean", "description": "A line puts each stretch (each copy of its vfx, and whom it hits there) on the ground under it, found once where it is put, within maxGroundOffset above or below the line; a stretch with no ground within that stays at the line's height. It faces level. A line that stays where it is put only (no moves, no followsCaster). Since 0.2.0-dev.33.23."}, "maxGroundOffset": {"type": "number", "exclusiveMinimum": 0, "description": "With followsGround: metres above or below the line the ground under a stretch is looked for (default 4; tested 0.5 to 32 m, values outside warn; voxel rays stop at 256 m). Since 0.2.0-dev.33.23."}}, "allOf": [{"$ref": "#/$defs/placed"}, {"if": {"properties": {"shape": {"const": "line"}}, "required": ["shape"]}, "then": {"required": ["length"]}, "else": {"required": ["radius"]}}, {"if": {"properties": {"shape": {"const": "ring"}}, "required": ["shape"]}, "then": {"required": ["inner"]}}, {"if": {"properties": {"followsCaster": {"const": true}}, "required": ["followsCaster"]}, "then": {"not": {"anyOf": [{"required": ["moves"]}, {"properties": {"at": {"const": "aim"}}, "required": ["at"]}]}}}, {"if": {"properties": {"groundAim": {"const": true}}, "required": ["groundAim"]}, "then": {"properties": {"at": {"const": "aim"}}, "required": ["at"], "not": {"anyOf": [{"required": ["moves"]}, {"properties": {"followsCaster": {"const": true}}, "required": ["followsCaster"]}]}}}, {"if": {"anyOf": [{"properties": {"across": {"const": true}}, "required": ["across"]}, {"properties": {"followsGround": {"const": true}}, "required": ["followsGround"]}]}, "then": {"properties": {"shape": {"const": "line"}}, "required": ["shape"]}}, {"if": {"properties": {"followsGround": {"const": true}}, "required": ["followsGround"]}, "then": {"not": {"anyOf": [{"required": ["moves"]}, {"properties": {"followsCaster": {"const": true}}, "required": ["followsCaster"]}]}}}, {"if": {"required": ["maxGroundOffset"]}, "then": {"properties": {"followsGround": {"const": true}}, "required": ["followsGround"]}}], "additionalProperties": false}, {"type": "object", "required": ["type", "effects"], "description": "From the first in front of the caster on to the next within reach of each, never the same twice.", "properties": {"type": {"const": "chain"}, "range": {"type": "number", "exclusiveMinimum": 0, "description": "Metres to the first (default 15)."}, "angle": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 180, "description": "How wide the caster looks for the first (default 120)."}, "jumps": {"type": "integer", "minimum": 0, "maximum": 8, "description": "How many after the first (default 2)."}, "jumpRange": {"type": "number", "exclusiveMinimum": 0, "description": "Metres from one to the next (default 6)."}, "targets": {"enum": ["enemy", "ally", "allyOrSelf", "self", "any"], "description": "Whom it reaches, the caster included or not, in place of affects. jumps 0: one target. Since 0.2.0-dev.32.37."}, "effects": {"$ref": "#/$defs/effects"}, "affects": {}, "look": {}, "vfx": {}, "tweak": {}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}, {"type": "object", "required": ["type", "template"], "description": "Something spawned in front of the caster, as its child, at its level and of its faction (or the side it is given).", "properties": {"type": {"const": "summon"}, "template": {"type": "string", "minLength": 1, "description": "A game template's name, or a template's GUID."}, "count": {"type": "integer", "minimum": 1, "maximum": 16}, "ahead": {"type": "number", "description": "Metres in front of the caster (default 2)."}, "seconds": {"type": "number", "exclusiveMinimum": 0, "description": "Their lifetime in seconds. Default: they live until something else takes them (their caster, with despawnWith caster)."}, "side": {"enum": ["environment", "hitAll", "fogger", "vukah", "scavenger", "wildlife", "wildBeast", "player", "automatedPlayer", "hitOthers", "skeleton", "playerAlly", "farmAnimal", "cyclops", "drak", "ancients"], "description": "Whose side: a game faction; playerAlly fights for the players. Default: the caster's."}, "style": {"type": "object", "description": "A look of its own: a copy of the template with these.", "properties": {"scale": {"type": "number", "exclusiveMinimum": 0}, "vfx": {"$ref": "#/$defs/vfx"}, "tweak": {"type": "object", "description": "Game fields of the copy (ModelResource.model, ...)."}}, "additionalProperties": false}, "look": {}, "vfx": {}, "tweak": {}, "at": {"enum": ["here", "aim"], "description": "In front of the caster (default), or at the point the caster aims at (in front of the caster when there is none, or with onFail not at all). Since 0.2.0-dev.32.37."}, "aimRange": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "How far the caster's view reaches for at: aim, in metres (default 50)."}, "onFail": {"$ref": "#/$defs/effects", "description": "With at: aim, effects on the caster when there is no aim; then it does not happen at all (without onFail, in front of the caster); [] just refuses. On the server a step later. Since 0.2.0-dev.32.37."}, "despawnWith": {"enum": ["caster", "never"], "description": "caster (default): Kiln takes them away when the caster dies or leaves, when the mod unloads and when the world ends; never: they stay in the world. Since 0.2.0-dev.32.37."}, "max": {"type": "integer", "minimum": 1, "description": "The most a caster has of this block's summons at once (at least count). Default: no cap. Since 0.2.0-dev.32.37."}, "onMax": {"enum": ["replaceOldest", "refuse"], "description": "With max: replaceOldest (default) takes the oldest away; refuse summons none. Since 0.2.0-dev.32.37."}, "noLoot": {"type": "boolean", "description": "A kill of them gives no experience and their bodies no loot. Default: true for side playerAlly, else false. Since 0.2.0-dev.32.37."}}, "allOf": [{"$ref": "#/$defs/placed"}], "additionalProperties": false}]
     },
     "state": {
       "type": "string",
@@ -1282,7 +1328,7 @@
         "identity": { "$ref": "#/$defs/identity" },
         "menuGroup": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]{1,8}/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$", "description": "The tab of the game's crafting menu that lists it, one the game has (CraftingGroups in C#): \"0x<workshop>/<tab GUID>\", or with \"/<subcategory GUID>\". Its workshop is the station's (\"hand\": 0x00000000). Default: Kiln picks the place (since 0.2.0-dev.30.5)." },
         "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." },
-        "unlock": { "type": "string", "pattern": "^(always|knowledge:\\S.*)$", "x-kiln-message": "\"always\" or \"knowledge:<name>\"", "description": "Who has it in the crafting menu: \"always\" (the default), or \"knowledge:<name>\", a player with that knowledge: a bool or a counter your quests/*.json declares under \"knowledge\" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28)." }
+        "unlock": { "type": "string", "pattern": "^(always|start|knowledge:\\S.*|pickup:\\S.*)$", "x-kiln-message": "\"always\", \"start\", \"knowledge:<name>\" or \"pickup:<item>[,<item>]\"", "description": "Who has it in the crafting menu: \"always\" (the default), \"start\" (also before anything was picked up, since 1.0), \"knowledge:<name>\", a player with that knowledge: a bool or a counter your quests/*.json declares under \"knowledge\" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28), or \"pickup:<item>\" / \"pickup:a,b\", a player who has picked up one of those items (since 1.0)." }
       },
       "additionalProperties": false
     },
@@ -1369,7 +1415,7 @@
         "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon." },
         "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model." },
         "carry": { "enum": ["None", "SingleAndShield", "SingleNoShield", "DualWield", "TwoHanded", "Bow", "Staff", "Wand", "GreatSword"], "description": "How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand." },
-        "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder (then clients \"mod\")." },
+        "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients \"kiln\" a player without the mod sees like's icon, or the starter's." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
         "vfx": { "$ref": "#/$defs/vfx", "description": "A VFX on the thing itself while it is there: in the hand while held (right hand, at the grip, by default), or on what stands there for a placed thing." },
@@ -1379,10 +1425,10 @@
     },
     "animatedModel": {
       "type": "object",
-      "description": "A held model with moving parts: a skinned model of the mod's and the graph that plays its clip, held in the class's hand with the look's vfx on it (then clients \"mod\"). Each is a GUID or the name of its model or graph step of assets/cook.json.",
+      "description": "A model that moves: a skinned model of the mod's and the graph that moves it (then clients \"mod\"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.",
       "properties": {
         "model": { "type": "string", "minLength": 1, "description": "The skinned model: a GUID or its model step's name." },
-        "graph": { "type": "string", "minLength": 1, "description": "The graph that plays its clip: a GUID or its graph step's name." },
+        "graph": { "type": "string", "minLength": 1, "description": "The graph that moves it: a GUID or its graph step's name." },
         "leftModel": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's model. Default: model." },
         "leftGraph": { "type": "string", "minLength": 1, "description": "Daggers only: the left hand's graph. Default: graph." }
       },
@@ -1395,7 +1441,8 @@
       "description": "What an item does to what its wearer hits.",
       "properties": {
         "effects": { "$ref": "#/$defs/effects" },
-        "vfx": { "$ref": "#/$defs/vfx", "description": "A VFX where each hit lands." }
+        "vfx": { "$ref": "#/$defs/vfx", "description": "A VFX where each hit lands." },
+        "targets": { "enum": ["all", "creatures", "objects"], "description": "Which targets count: all (default: creatures, players and objects), creatures (creatures and players only, via Movement), or objects (objects without Movement). Since 1.0." }
       },
       "additionalProperties": false
     },
@@ -1923,7 +1970,12 @@
       "properties": {
         "like": {
           "enum": ["workbench", "carpenter", "kitchen", "forge", "oven", "alchemy", "drying-rack", "charcoal-kiln", "kiln", "smelter", "fireplace", "grinder", "tannery", "table-saw", "loom"],
-          "description": "Default: the station's kind. With tabs: the menu whose tabs lend theirs their icons."
+          "description": "Default: the station's kind (or, on a villager, workshop or the body's workshop). With tabs: the menu whose tabs lend theirs their icons. Not together with workshop."
+        },
+        "workshop": {
+          "type": "string",
+          "pattern": "^0[xX][0-9a-fA-F]{1,8}$",
+          "description": "A game workshop's 0x id (including NPC workshops such as Fisher 0xc4acc104) whose menu tabs and icons this workshop borrows. Not together with like. Since 1.0."
         },
         "tabs": {
           "type": "array",
@@ -1986,8 +2038,6 @@
       "type": "object",
       "description": "What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.",
       "anyOf": [ { "required": ["model"] }, { "required": ["like"] } ],
-      "if": { "required": ["bones"] },
-      "else": { "properties": { "attach": { "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ] } } },
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
@@ -2027,7 +2077,7 @@
           "type": "string",
           "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "pattern": "^item:", "x-kiln-ref": "items", "x-kiln-ref-forms": ["item:"] } ],
           "x-kiln-message": "item:<name>, or a PNG in the mod's folder by a path relative to it (no full path, no '..')",
-          "description": "A PNG in the mod's folder, or item:<name>. Default: the game draws the model."
+          "description": "A PNG in the mod's folder, or item:<name>. Default: like's icon, or the starter's, which is also what a player without the mod sees in place of a PNG (clients \"kiln\")."
         }
       },
       "if": { "required": ["bones"] },
@@ -2195,6 +2245,7 @@
         "colliders": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/collider" } },
         "slots": { "type": "object", "description": "The game's attachment slots on joints: { \"HandR\": \"hand_r\" }.", "additionalProperties": { "type": "string" } },
         "attachmentPoints": { "type": "array", "maxItems": 36, "items": { "$ref": "#/$defs/bodyPoint" }, "description": "Case-sensitive names for slots on an authored body's skeleton." },
+        "hitShapes": { "type": "array", "items": { "$ref": "#/$defs/bodyHitShape" }, "description": "Joint-attached combat hit shapes (boxes, capsules, spheres) on an authored body's skeleton, without using attachment slots." },
         "visualBounds": { "$ref": "#/$defs/bodyVisualBounds" },
         "size": {
           "type": "object",
@@ -2206,7 +2257,30 @@
         "tool": { "type": "string" },
         "cloth": { "type": "array", "maxItems": 255, "items": { "$ref": "#/$defs/modelCloth" }, "description": "Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1." },
         "chains": { "type": "array", "items": { "$ref": "#/$defs/modelChain" }, "description": "Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1." }
-      }, "allOf": [{"anyOf": [{"required": ["model"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["model"]}, {"required": ["colliders"]}, {"required": ["slots"]}, {"required": ["size"]}]}}}, {"if": {"required": ["attachmentPoints"], "properties": {"attachmentPoints": {"minItems": 1}}}, "then": {"required": ["model", "slots"], "properties": {"slots": {"maxProperties": 36}}}}] },
+      }, "allOf": [{"anyOf": [{"required": ["model"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["model"]}, {"required": ["colliders"]}, {"required": ["slots"]}, {"required": ["size"]}, {"required": ["hitShapes"]}]}}}, {"if": {"required": ["attachmentPoints"], "properties": {"attachmentPoints": {"minItems": 1}}}, "then": {"required": ["model", "slots"], "properties": {"slots": {"maxProperties": 36}}}}, {"if": {"required": ["hitShapes"], "properties": {"hitShapes": {"minItems": 1}}}, "then": {"required": ["model"]}}] },
+    "bodyHitShape": {
+      "type": "object",
+      "required": ["joint"],
+      "additionalProperties": false,
+      "description": "One combat hit shape attached to a skeleton joint in unscaled joint-local game axes.",
+      "properties": {
+        "joint": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "Skeleton joint name." },
+        "shape": { "type": "string", "enum": ["box", "capsule", "sphere"], "description": "Shape kind: box (default), capsule (along joint X), or sphere." },
+        "center": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "description": "Shape centre [x, y, z] in unscaled joint-local game axes, default [0, 0, 0]." },
+        "halfSize": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 }, "description": "Box half-extents [hx, hy, hz] in metres (required for box)." },
+        "radius": { "type": "number", "exclusiveMinimum": 0, "description": "Capsule or sphere radius in metres (required for capsule and sphere)." },
+        "halfLength": { "type": "number", "minimum": 0, "description": "Half of the capsule cylinder length in metres (default 0; total length is 2 * halfLength + 2 * radius)." },
+        "orientation": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" }, "description": "Optional joint-local rotation quaternion [x, y, z, w], default [0, 0, 0, 1]." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 63, "pattern": "\\S", "description": "Optional free shape name reported in combat events and used by runtime enable/disable toggles. Multiple shapes may share a name." },
+        "damageFactor": { "type": "number", "minimum": 0, "description": "Damage multiplier applied before combat hooks (default 1; any finite value >= 0)." },
+        "enabled": { "type": "boolean", "description": "Whether the shape starts enabled when the creature spawns (default true)." }
+      },
+      "allOf": [
+        { "if": { "properties": { "shape": { "const": "capsule" } }, "required": ["shape"] }, "then": { "required": ["radius"], "not": { "required": ["halfSize"] } } },
+        { "if": { "properties": { "shape": { "const": "sphere" } }, "required": ["shape"] }, "then": { "required": ["radius"], "not": { "anyOf": [{ "required": ["halfSize"] }, { "required": ["halfLength"] }] } } },
+        { "if": { "not": { "properties": { "shape": { "enum": ["capsule", "sphere"] } }, "required": ["shape"] } }, "then": { "required": ["halfSize"], "not": { "anyOf": [{ "required": ["radius"] }, { "required": ["halfLength"] }] } } }
+      ]
+    },
     "bodyPoint": {
       "type": "object", "required": ["name", "slot"], "additionalProperties": false,
       "properties": {
@@ -2308,12 +2382,12 @@
       "additionalProperties": false,
       "description": "How it notices and chases: a game creature's tuning to start from, and what to change.",
       "properties": {
-        "like": { "type": "string", "enum": ["vukah", "scavenger", "heavy", "still"] },
+        "like": { "type": "string", "enum": ["vukah", "scavenger", "heavy", "still", "companion"] },
         "template": { "type": "string" },
         "sight": { "type": "number", "description": "Metres (tested 0 to 1000 m; larger values warn).", "minimum": 0 },
         "sightAngle": { "type": "number", "description": "Half its view, degrees.", "minimum": 0, "maximum": 180 },
         "aggro": { "type": "number", "description": "Metres (tested 0 to 1000 m; larger values warn).", "minimum": 0 },
-        "leash": { "type": "number", "description": "Its home zone's radius, metres (tested 0 to 1000 m; larger values warn).", "minimum": 0 },
+        "leash": { "type": "number", "description": "How far from its home it chases a target, metres (tested 0 to 1000 m; larger values warn); a target farther out is left alone. 0: no limit. Not set: as its spawner has it. A villager with combat: from his post in a Hold (the shorter of this and the order's leash) or an alarmed Watch, from the player on an Escort; an Attack has none.", "minimum": 0 },
         "faction": { "type": "string" },
         "moves": { "type": "boolean" },
         "fights": { "type": "boolean" },
@@ -2509,7 +2583,8 @@
         "spawns": { "type": "array", "items": { "$ref": "#/$defs/creatureSpawn" } },
         "drops": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/lootTable" } ], "description": "What it drops when it dies, besides what the game gives it: a lootTables block by name, or a table written here. Kiln rolls it where the death is reported." },
         "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own." },
-        "tweak": { "$ref": "#/$defs/tweak" }
+        "tweak": { "$ref": "#/$defs/tweak" },
+        "visibilityRange": { "type": "number", "minimum": 0, "description": "Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked." }
       }
     },
     "npcMotions": {
@@ -2624,11 +2699,34 @@
         }
       }
     },
+    "needsCombat": { "not": {}, "x-kiln-message": "a villager without a combat body has no enemy brain: add \"combat\", or leave this out" },
     "npc": {
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "body"],
-      "allOf": [{"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}}],
+      "allOf": [
+        {"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}},
+        {"properties": {"ai": {"properties": {"flight": {"not": {}, "x-kiln-message": "a villager doesn't fly: leave flight out"}}}}},
+        {"if": {"not": {"required": ["combat"]}}, "then": {"properties": {
+          "ai": {"properties": {
+            "like": { "const": "still", "x-kiln-message": "the villagers' own brain is not a creature's: add \"combat\" for an enemy brain, or leave this out (only \"still\" works without)" },
+            "template": { "$ref": "#/$defs/needsCombat" }, "fights": { "const": false, "x-kiln-message": "a villager without a combat body doesn't fight: add \"combat\", or leave this out" },
+            "sightAngle": { "$ref": "#/$defs/needsCombat" }, "aggro": { "$ref": "#/$defs/needsCombat" }, "leash": { "$ref": "#/$defs/needsCombat" },
+            "nightSight": { "$ref": "#/$defs/needsCombat" }, "hears": { "$ref": "#/$defs/needsCombat" }, "hearing": { "$ref": "#/$defs/needsCombat" },
+            "threat": { "$ref": "#/$defs/needsCombat" }, "flee": { "$ref": "#/$defs/needsCombat" }, "returnsHome": { "$ref": "#/$defs/needsCombat" },
+            "callsForHelp": { "$ref": "#/$defs/needsCombat" }, "helpRadius": { "$ref": "#/$defs/needsCombat" },
+            "relations": { "maxProperties": 0, "x-kiln-message": "relations say whom an enemy brain fights: add \"combat\", or leave this out (his side is \"faction\")" },
+            "senseFilter": { "$ref": "#/$defs/needsCombat" }, "senseEvery": { "$ref": "#/$defs/needsCombat" }, "pickTarget": { "$ref": "#/$defs/needsCombat" }, "pickEvery": { "$ref": "#/$defs/needsCombat" },
+            "roam": { "properties": {
+              "min": { "not": {}, "x-kiln-message": "the villagers' own brain has no shortest walk: \"fromHome\" says how far from home he wanders" },
+              "max": { "not": {}, "x-kiln-message": "the villagers' own brain has no longest walk: \"fromHome\" says how far from home he wanders" } } } } },
+          "behaviour": {"properties": {
+            "like": { "const": "none", "x-kiln-message": "a creature's attacks and rules run in an enemy brain: add \"combat\", or leave this out" }, "template": { "$ref": "#/$defs/needsCombat" },
+            "attacks": { "maxItems": 0, "x-kiln-message": "attacks go on the arsenal of an enemy brain: add \"combat\", or leave this out" },
+            "rules": { "maxItems": 0, "x-kiln-message": "rules run in an enemy brain's arsenal: add \"combat\", or leave this out" },
+            "phases": { "maxItems": 0, "x-kiln-message": "phases are the rules' of an enemy brain: add \"combat\", or leave this out" },
+            "pickAttack": { "$ref": "#/$defs/needsCombat" }, "pickEvery": { "$ref": "#/$defs/needsCombat" } } } } } }
+      ],
       "description": "A friendly NPC on a game NPC's body: talk, wares, a place in the roster.",
       "properties": {
         "name": { "type": "string", "minLength": 1 },
@@ -2645,8 +2743,8 @@
             "styles": { "$ref": "#/$defs/villagerCombat/properties/styles" }
           }
         },
-        "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "not": {} },
-        "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "not": {} },
+        "ai": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/ai" } ], "description": "How he behaves. Every villager takes faction, moves, roam.fromHome, the features Move, Roaming and Interact, and tune for a component he has. The rest needs combat: it tunes his enemy brain. A fight order takes precedence over settings it controls, and faction and target selection apply only while he fights." },
+        "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ], "description": "Decides for him. Without combat: a brain drives him whenever no talk, command, follow or other order wants him; not together with routine. With combat: a brain or an attack picker while he fights, and attacks, rules and phases of his own after his fight style's moves. The compiler rejects template: his style's moves are what he starts from." },
         "talk": { "type": "string", "description": "A dialogue block or quests/*.json dialogue of this mod. Another mod's dialogue is not supported by the startup build." },
         "names": { "type": "object", "additionalProperties": { "type": "string" } },
         "routine": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/routine" } ], "description": "Its day plan: a routines block of this mod by name, or a plan written here (it becomes the block <this block's name>.routine). Only the server follows it." },
@@ -2672,7 +2770,12 @@
             "unlockedBy": { "type": "string" },
             "summonTool": { "type": "string" },
             "description": { "type": "string" },
-            "roamingRange": { "type": "number", "description": "Metres.", "minimum": 0, "maximum": 200 }
+            "roamingRange": { "type": "number", "description": "Metres.", "minimum": 0, "maximum": 200 },
+            "ownWorkshop": { "type": "boolean", "description": "Gives this villager a crafting workshop of its own: its own workshop id and menu (only its recipes), roster entry, and CraftingInteraction. Not together with workshop. Since 1.0." },
+            "workshop": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]{1,8}$", "description": "An existing game workshop's 0x id to share instead of the body's default workshop. Not together with ownWorkshop true. Since 1.0." },
+            "profession": { "$ref": "#/$defs/uiText", "description": "Localized profession / workshop label shown in the crafting menu, Survivors list, Summoning Staff tooltip, and craftsman requirement text. Since 1.0." },
+            "menu": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/menu" } ], "description": "Crafting menu for a villager with ownWorkshop: borrowed from a game workshop (like or workshop; default: body's workshop) or custom tabs. Since 1.0." },
+            "previewModel": { "type": "string", "minLength": 1, "description": "Placement preview model shown under the cursor while placing this villager (equipment.cursorModel): \"item:<name>\", \"item:<name>.<field>\", a model GUID, or a .glb/.gltf file in the mod's folder. Since 1.0." }
           }
         },
         "place": {
@@ -4689,6 +4792,144 @@
         }
       }
     },
+    "guideCategory": {
+      "description": "Lore category for a lore guide: a string id (\"0x...\", a GUID, a local custom category id, or \"mod:id\") or a custom category object {\"id\", \"title\", ...}. An object without a title names a category, like the string.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "$ref": "kiln-quests.schema.json#/$defs/text"
+            },
+            "art": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pivot": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "The tile art's pivot [x, y]. Not given: the copied art's own, or [0.5, 0.5] with a texture of your own."
+            },
+            "scale": {
+              "type": "number",
+              "description": "The tile art's scale. Not given: the copied art's own, or 1 with a texture of your own."
+            }
+          }
+        }
+      ]
+    },
+    "guidePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "kiln-quests.schema.json#/$defs/id"
+        },
+        "title": {
+          "$ref": "kiln-quests.schema.json#/$defs/text"
+        },
+        "text": {
+          "$ref": "kiln-quests.schema.json#/$defs/text"
+        },
+        "itemIcon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional item thumbnail in the Document Reader's item box (an item block of this mod by name, another's as \"mod:name\", a \"0x...\" item id, or a GUID; not a game item's name)."
+        },
+        "voice": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unlock": {
+          "enum": [
+            "inherit",
+            "start",
+            "code",
+            "knowledge"
+          ]
+        },
+        "knowledge": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "guide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "pages"
+      ],
+      "description": "A tutorial-style or lore-style journal guide in the game's native journal (since 1.0). Players need the mod (clients \"mod\").",
+      "properties": {
+        "title": {
+          "$ref": "kiln-quests.schema.json#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "tutorial",
+            "lore"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "player",
+            "world"
+          ]
+        },
+        "category": {
+          "$ref": "#/$defs/guideCategory"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unlock": {
+          "enum": [
+            "start",
+            "code",
+            "knowledge"
+          ]
+        },
+        "knowledge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/guidePage"
+          }
+        }
+      }
+    },
     "uiText": {
       "oneOf": [
         {
@@ -4715,7 +4956,30 @@
     "uiBind": {
       "type": "string",
       "pattern": "^(game|config|state|mod|world|stats|row|node)\\.[A-Za-z0-9_.\\-/:]+$",
-      "description": "A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path)."
+      "description": "A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, menuTab, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path)."
+    },
+    "uiKeyContext": {
+      "type": "object",
+      "required": [
+        "of",
+        "is"
+      ],
+      "description": "When the key fires: only while the value named in \"of\" equals \"is\". Keys that follow one value and wait for different values can never fire together, so the Keys page does not show them as sharing a key. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.",
+      "properties": {
+        "of": {
+          "$ref": "#/$defs/uiBind",
+          "description": "The value's name, any single value but a window's state, a row's or a node's: game.screen, game.menuTab, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>."
+        },
+        "is": {
+          "type": [
+            "boolean",
+            "number",
+            "string"
+          ],
+          "description": "What it has to be: true or false, a number, or a text; one of its names for game.screen, game.menuTab, game.state, game.language and an enum entry."
+        }
+      },
+      "additionalProperties": false
     },
     "uiSet": {
       "type": "object",
@@ -5845,11 +6109,19 @@
         },
         "description": {
           "$ref": "#/$defs/uiText",
-          "description": "What the Keys tab says. Default: the block's name."
+          "description": "What the Keys tab says. Default: the block's name. Plain or per language; since 1.0 it follows a change of the game's language."
         },
         "help": {
           "$ref": "#/$defs/uiText",
           "description": "Optional help text shown in the Keys page's Binding Inspector while this binding is selected."
+        },
+        "contextLabel": {
+          "$ref": "#/$defs/uiText",
+          "description": "When the key works, in a few words (\"While gliding\", \"World map\"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires (context does). Since 1.0."
+        },
+        "context": {
+          "$ref": "#/$defs/uiKeyContext",
+          "description": "Fire only while a value is this one: { \"of\": \"game.screen\", \"is\": \"Map\" }. Left out: everywhere. Since 1.0."
         },
         "category": {
           "type": "string",
@@ -6000,7 +6272,7 @@
         "eyes": { "$ref": "#/$defs/lookRef", "description": "An eye colour block or one of the game's eye colours." },
         "parts": {
           "type": "object",
-          "description": "Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet.",
+          "description": "Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or \"none\" to hide the part. Use \"mod:name\" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic.",
           "propertyNames": { "enum": ["head", "neck", "collar", "chest", "waist", "crotch", "upperArms", "lowerArms", "hands", "upperLegs", "lowerLegs", "feet"] },
           "additionalProperties": { "$ref": "#/$defs/itemRef" }
         },
@@ -6076,10 +6348,20 @@
     "routineTask": {
       "type": "object",
       "required": ["kind"],
-      "description": "One of the game's own villager tasks. It takes no values in this version: how long an idle lasts and how far a roam goes are the villager's own.",
+      "description": "The villager's task for this window. A goTo needs a place, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.",
       "properties": {
-        "kind": { "type": "string", "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect"], "description": "vanilla: the game's own choice. idle: stand. roam: walk around home. sleep: go to the assigned bed, when the game lets this villager sleep now (else the fallback runs). sit: find a seat. inspect: find something to look at or work on." }
+        "kind": { "type": "string", "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect", "goTo", "job"], "description": "The game chooses the vanilla task. Other choices let the villager stand, roam, sleep when allowed, sit, inspect, walk to a place or work at a station." },
+        "place": { "$ref": "#/$defs/name", "description": "The place's local name for goTo, set with Routines.SetPlace." },
+        "station": { "$ref": "#/$defs/name", "description": "Local station or place name for job." },
+        "radius": { "type": "number", "minimum": 0.0005, "exclusiveMaximum": 2147483.6475, "description": "Horizontal arrival tolerance in metres, rounded to whole millimetres." },
+        "height": { "type": "number", "minimum": 0.0005, "exclusiveMaximum": 2147483.6475, "description": "Vertical arrival tolerance in metres, rounded to whole millimetres." },
+        "minutes": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "Game minutes of work before the station calls Work." }
       },
+      "oneOf": [
+        { "properties": { "kind": { "const": "goTo" } }, "required": ["place", "radius", "height"], "not": { "anyOf": [{ "required": ["station"] }, { "required": ["minutes"] }] } },
+        { "properties": { "kind": { "const": "job" } }, "required": ["station", "radius", "height", "minutes"], "not": { "required": ["place"] } },
+        { "properties": { "kind": { "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect"] } }, "maxProperties": 1 }
+      ],
       "additionalProperties": false
     },
     "routineFallback": {

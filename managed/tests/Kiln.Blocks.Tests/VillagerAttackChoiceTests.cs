@@ -57,6 +57,7 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         {
             PlayedAs = ModContext.CurrentMod;
             Calls.Add($"play {v.Value} {(s == BowShot ? "bow" : s)}");
+            OnPlay?.Invoke();  // a SequenceCostEvent handler (mod code)
             if (PlayThrows is { } x) throw x;
             if (PlayOk) Run[v] = (77u, Now * 1000);
             return PlayOk;
@@ -65,10 +66,17 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         public string? CastAbility(EntityId v, string id)
         {
             Calls.Add($"cast {v.Value} {id}");
+            OnPlay?.Invoke();  // an AbilityCastEvent handler (mod code)
             return CastWhy;
         }
 
         public (uint Sequence, long TriggerTime)? Running(EntityId v) => Run.TryGetValue(v, out var r) ? r : (0u, 0L);
+
+        // his fight order's generation: one per order while he fights (Reissue: a Fight or Order, even with the same order)
+        public readonly Dictionary<EntityId, object> Gens = [];
+        public Action? OnPlay;
+        public object? Generation(EntityId v) => !Fighting.ContainsKey(v) ? null : Gens.TryGetValue(v, out var g) ? g : Gens[v] = new object();
+        public void Reissue(EntityId v) => Gens[v] = new object();
     }
 
     public VillagerAttackChoiceTests()
@@ -92,6 +100,49 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         ModContext.CurrentMod = mod;
         try { return VillagerAttacks.Choose(c); }
         finally { ModContext.CurrentMod = _outer; }
+    }
+
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln: its chooser
+    // used to be listed for good (as Kiln's when no mod was on the thread), with a cleanup on the retired mod that never ran.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_lists_no_chooser()
+    {
+        var old = Mod("choose-late", 0x7a01);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = VillagerAttacks.Choose(_ => VillagerAttackChoice.Default), () => VillagerAttackChoices.Count);
+    }
+
+    // The dispatcher (the late-call plan's R4): a chooser whose mod is gone with its registration still listed (a boot
+    // author's OnBoot returned: nothing unregisters what it registered) never runs again, and Kiln's own chooser and a live
+    // mod's are asked as before, in their order.
+    [Fact]
+    public void A_gone_mods_chooser_is_never_asked_and_the_others_keep_their_order()
+    {
+        var boot = Mod("choose-boot", 0x7a02);
+        var live = Mod("choose-live", 0x7a03);
+        var asked = new List<string>();
+        using var a = Choose(_ =>
+        {
+            asked.Add("kiln");
+            return null;
+        });
+        using var b = Choose(_ =>
+        {
+            asked.Add("boot");
+            return VillagerAttackChoice.Handled(TimeSpan.FromSeconds(1));
+        }, boot);
+        using var c = Choose(_ =>
+        {
+            asked.Add("live");
+            return null;
+        }, live);
+        boot.EndBoot();
+        Assert.Equal(3, VillagerAttackChoices.Count);  // still listed: only its code is skipped
+        Fighting(Archer, Sword);
+        Tick(1000);
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Equal(["kiln", "live"], asked);
+        Assert.Equal("allow 200 all", _fake.Calls[^1]);  // nobody chose: his own attack, not the gone mod's Handled
+        live.Retire();
     }
 
     private void Fighting(EntityId v, Guid arsenal, ModInfo? owner = null) => _fake.Fighting[v] = (arsenal, owner);
@@ -367,6 +418,111 @@ public sealed class VillagerAttackChoiceTests : IDisposable
         Tick(VillagerAttackChoices.NaturalMs);
         Assert.Equal("clear 200", _fake.Calls[^1]);  // the next attack asks again
         Assert.False(VillagerAttackChoices.Busy);
+    }
+
+    [Theory]
+    [InlineData("reissue")]  // a Fight or Order with the very same order object
+    [InlineData("stand")]
+    public void AChooserThatChangesHisOrderEndsTheAskAndTheNextAttackAsksAgain(string change)
+    {
+        var mod = Mod("alicerce", 41);
+        Fighting(Archer, Sword, mod.Info);
+        var asked = new List<string>();
+        object? seen = null;
+        using var first = Choose(ask =>
+        {
+            asked.Add("owner");
+            seen = ask.Generation;
+            if (change == "reissue") _fake.Reissue(Archer);
+            else _fake.Fighting.Remove(Archer);
+            return VillagerAttackChoice.Default;  // its answer was for the order he had: it is not his now
+        }, mod);
+        using var later = Choose(_ =>
+        {
+            asked.Add("later");
+            return VillagerAttackChoice.Sequence(BowShot);
+        });
+        Tick(1000);
+        _fake.Calls.Clear();
+        Assert.True(VillagerAttackChoices.Asked(Archer.Value, Sword));
+        Assert.NotNull(seen);
+        Assert.Equal(["owner"], asked);           // the rest are not asked under a stale order
+        Assert.Equal(["clear 200"], _fake.Calls);  // no answer: the pick is armed again, nothing allowed, nothing played
+        Assert.False(VillagerAttackChoices.Busy);
+    }
+
+    [Fact]
+    public void ACostHandlerThatChangesHisOrderDropsAChoiceThatDidNotStart()
+    {
+        Fighting(Archer, Sword);
+        var results = new List<VillagerAttackResult>();
+        VillagerAttackChoices.Add(_ => VillagerAttackChoice.Sequence(BowShot), null, results.Add);
+        Tick(1000);
+        _fake.PlayOk = false;
+        _fake.OnPlay = () => _fake.Reissue(Archer);
+        _fake.Calls.Clear();
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Equal(["play 200 bow", "clear 200"], _fake.Calls);  // no skip hold: asked again under the new order
+        Assert.False(VillagerAttackChoices.Busy);
+        Assert.False(Assert.Single(results).Started);
+    }
+
+    [Fact]
+    public void ASequenceThatStartedRunsOnHeldWhenACostHandlerChangedHisOrder()
+    {
+        Fighting(Archer, Sword);
+        VillagerAttackChoices.Add(_ => VillagerAttackChoice.Sequence(BowShot), null);
+        Tick(1000);
+        _fake.OnPlay = () => _fake.Reissue(Archer);
+        _fake.Calls.Clear();
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Equal(["play 200 bow", "allow 200 none"], _fake.Calls);  // it plays: his own attacks wait for its end
+        Assert.True(VillagerAttackChoices.Busy);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void KilnsOwnChoosersHearWhetherTheirChoiceStarted(bool plays, bool ability)
+    {
+        Fighting(Archer, Sword);
+        var results = new List<VillagerAttackResult>();
+        var choice = ability ? VillagerAttackChoice.Ability("arrow-rain") : VillagerAttackChoice.Sequence(BowShot);
+        VillagerAttackChoices.Add(_ => choice, null, results.Add);
+        Tick(1000);
+        _fake.PlayOk = plays;
+        _fake.CastWhy = plays ? null : "cooldown";
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        var r = Assert.Single(results);
+        Assert.Equal((Archer, choice, plays), (r.Villager, r.Choice, r.Started));
+        Assert.Same(_fake.Generation(Archer), r.Generation);
+        // a Default or Handled answer starts nothing of Kiln's: nothing to hear
+        results.Clear();
+        choice = VillagerAttackChoice.Handled(TimeSpan.Zero);
+        Tick(VillagerAttackChoices.MaxHoldMs);
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Empty(results);
+    }
+
+    [Fact]
+    public void AnAskFromInsideHisOwnAskIsAnsweredOnceByTheOuterOne()
+    {
+        Fighting(Archer, Sword);
+        var inner = true;
+        using var c = Choose(_ =>
+        {
+            if (inner)
+            {
+                inner = false;
+                Assert.True(VillagerAttackChoices.Asked(Archer.Value, Sword));
+            }
+            return VillagerAttackChoice.Handled(TimeSpan.FromSeconds(1));
+        });
+        Tick(1000);
+        _fake.Calls.Clear();
+        VillagerAttackChoices.Asked(Archer.Value, Sword);
+        Assert.Equal(["allow 200 none"], _fake.Calls);
     }
 
     [Fact]

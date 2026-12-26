@@ -12,6 +12,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -24,6 +25,7 @@ constexpr double kMaxDown = 256.0;         // ground: metres
 constexpr double kMaxCast = 64.0;          // cast: metres
 constexpr double kMaxHalf = 4.0;           // cast: a ball's radius, a box's half sides (metres)
 constexpr double kSpacing = 0.45;          // a shape's sample points are no further apart: no building's block slips between
+constexpr uint32_t kMaxBoxSide = 128;      // box: cells along one side
 
 struct Grid {
     double origin[3] = {0, 0, 0};  // the world place of cell 0, 0, 0's low corner
@@ -38,6 +40,11 @@ public:
     virtual ~Source() = default;
     // The 8x8x8 cells from `first` on (multiples of 8, inside the grid): x first, then y, then z.
     virtual Read read(const int32_t first[3], uint16_t out[kBlockCells]) = 0;
+    // Whether that block is loaded, without copying it where the source can tell without.
+    virtual Read ready(const int32_t first[3]) {
+        uint16_t scratch[kBlockCells];
+        return read(first, scratch);
+    }
 };
 
 // A packed cell: material in the low byte (1..127 terrain, 128..255 a building's block), fill in the high byte.
@@ -133,6 +140,36 @@ inline bool inside_grid(const Grid& g, double x, double y, double z) {
         if (!(c >= 0 && c < g.cells[a])) return false;
     }
     return true;
+}
+
+// The n[0]*n[1]*n[2] cells from the one holding `from` on, x first, then y, then z, into `out` (null: only whether they are
+// loaded), and `first`: that first cell. Read as they are now, past the cache. All or nothing: Clear is every cell, and
+// NotLoaded says one block is not there (`out` is then not to be used).
+inline Answer box(const Grid& g, Source& source, const double from[3], const uint32_t n[3], uint16_t* out, int32_t first[3]) {
+    int32_t last[3];
+    for (int a = 0; a < 3; ++a) {
+        const double c = std::floor((from[a] - g.origin[a]) / g.cell);
+        if (!(c >= 0 && c + n[a] <= g.cells[a])) return Answer::OutOfGrid;
+        first[a] = static_cast<int32_t>(c);
+        last[a] = first[a] + static_cast<int32_t>(n[a]) - 1;
+    }
+    uint16_t block[kBlockCells];
+    for (int32_t bz = first[2] & ~(kEdge - 1); bz <= last[2]; bz += kEdge)
+        for (int32_t by = first[1] & ~(kEdge - 1); by <= last[1]; by += kEdge)
+            for (int32_t bx = first[0] & ~(kEdge - 1); bx <= last[0]; bx += kEdge) {
+                const int32_t at[3] = {bx, by, bz};
+                const Read r = out ? source.read(at, block) : source.ready(at);
+                if (r == Read::Failed) return Answer::ReadFailed;
+                if (r == Read::NotLoaded) return Answer::NotLoaded;
+                if (!out) continue;
+                const int32_t x0 = bx > first[0] ? bx : first[0], x1 = bx + kEdge - 1 < last[0] ? bx + kEdge - 1 : last[0];
+                for (int32_t z = bz > first[2] ? bz : first[2]; z <= last[2] && z < bz + kEdge; ++z)
+                    for (int32_t y = by > first[1] ? by : first[1]; y <= last[1] && y < by + kEdge; ++y)
+                        std::memcpy(out + (static_cast<size_t>(z - first[2]) * n[1] + static_cast<size_t>(y - first[1])) * n[0] +
+                                        static_cast<size_t>(x0 - first[0]),
+                                    block + ((z - bz) * 8 + (y - by)) * 8 + (x0 - bx), static_cast<size_t>(x1 - x0 + 1) * sizeof *out);
+            }
+    return Answer::Clear;
 }
 
 // How solid the world is at a point (kiln.camera's VoxelField::solid, but 1 anywhere in a building's block): 0 air, 1

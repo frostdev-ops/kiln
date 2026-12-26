@@ -34,13 +34,17 @@
       "g_api->constant(kstr(\"emf/chat_add",
       "auto flush_sub = gf::"
     ],
+    "native/plugins/emf/src/api_windows.cpp#window_service": [
+      "const KilnEmfWindowApi*"
+    ],
     "native/plugins/emf/src/canvas_host.cpp#g_service": [
       "const KilnEmfCanvasApi g_service"
     ],
     "native/plugins/emf/src/plugin.cpp#kiln_plugin_main": [
       "api->register_service(owner, kstr(KILN_EMF_SETTINGS_SERVICE",
       "api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE",
-      "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE"
+      "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE",
+      "api->register_service(owner, kstr(KILN_EMF_WINDOW_SERVICE"
     ],
     "native/plugins/emf/src/settings.cpp#hosting_here": [
       "return g_api->session"
@@ -64,7 +68,7 @@
       "cst(\"gameplay/events.map.count",
       "if (feat(\"gameplay.emit"
     ],
-    "native/services/queries/queries.cpp#t_entities": [
+    "native/services/queries/queries.cpp#entities_listed": [
       "if (!g_world || !g_transform_hash ||"
     ],
     "native/services/saves/saves.cpp#kiln_plugin_main": [

@@ -263,7 +263,7 @@ BASIC_STEPS = [
     {"op": "sound", "name": "t1", "src": "../audio/t1.wav"},
     {"op": "sound", "name": "t2", "src": "../audio/t2.wav"},
     {"op": "cue", "name": "blips", "sounds": ["t1", {"sound": "t2", "chance": 0.5}], "positional": {"min": 2, "max": 40},
-     "sleep": 0.25, "stealingMode": "Oldest"},
+     "sleep": 0.25, "stealingMode": "Oldest", "pitch": 0.8, "pitchRandomness": 0.1},
     {"op": "cue", "name": "music", "sounds": ["long"], "scene": "Music", "loop": True},
     {"op": "voiceover", "name": "hello", "volume": 0.7, "languages": {"en": ["../audio/en.wav"], "De_De": ["../audio/de.wav"]},
      "subtitles": {"en": "Hello.", "de": "Hallo."}},
@@ -334,6 +334,8 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(idx["sounds"]["chime"]["guid"], g("sound", "chime"))
         self.assertEqual(idx["cues"]["chime"]["playScene"], "Ui")
         self.assertEqual(idx["cues"]["music"]["playScene"], "Music")
+        # a dedicated server gets no cue, so it knows a take's longest length from these two
+        self.assertEqual([(idx["cues"][n]["pitch"], idx["cues"][n]["pitchRandomness"]) for n in ("blips", "chime")], [(0.8, 0.1), (1.0, 0.0)])
         self.assertFalse(idx["sounds"]["chime"]["streamed"])
         self.assertTrue(idx["sounds"]["long"]["streamed"])
         # the voiced line: en + de cooked, fr/es/zh filled from the mod-wide fallback en
@@ -411,6 +413,16 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
         files = {e["file"] for e in json.loads((self.root / "assets" / "assets.json").read_text())["entries"]}
         self.assertNotIn("cooked/sound/music.cue.bin", files)
+        # a finished file of the author's for a cooked sound stays after the cook's entry: the later one wins
+        path = self.root / "assets" / "assets.json"
+        want = json.loads(path.read_text())["entries"]
+        at = next(i for i, e in enumerate(want) if e["file"] == "cooked/sound/chime.sound.bin")
+        want.insert(at + 1, dict(want[at], file="own/chime.bin"))
+        for given in ([dict(e, mode="override") if e["file"] == "cooked/sound/chime.sound.bin" else e for e in want],
+                      [e for e in want if e["file"] != "cooked/sound/chime.sound.bin"]):
+            path.write_text(json.dumps({"format": 1, "entries": given}))
+            self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+            self.assertEqual(json.loads(path.read_text())["entries"], want)
 
     @unittest.skipUnless(NATIVE, "kiln-soundcook not built")
     def test_python_path_gives_the_same_files(self):
@@ -679,6 +691,18 @@ class GoneSoundTests(unittest.TestCase):
         first = [self.takes(n)[2] for n in cues]
         self.cook(cues, inputs)
         self.assertEqual([self.takes(n)[2] for n in cues], first)     # the same build, the same bytes
+
+    def test_the_index_of_a_cue_that_lost_a_take(self):
+        """audio.json is all a dedicated server knows of a cue: its takes, their length and its pitch are the cooked cue's."""
+        _, r, _ = self.cook({"left": {"sounds": [self.GONE, self.snd, "chime"], "pitch": 0.7, "pitchRandomness": 0.1},
+                             "plain": {"sounds": [self.snd, "chime"], "pitch": 0.7, "pitchRandomness": 0.1}})
+        self.assertTrue(r["ok"])
+        cues = json.loads((self.root / "assets" / "cooked" / "audio.json").read_text())["cues"]
+        self.assertEqual(cues["left"]["takes"], self.takes("left")[0])
+        self.assertGreater(cues["left"]["durationMs"], 0)
+        for k in ("takes", "durationMs", "pitch", "pitchRandomness"):
+            self.assertEqual(cues["left"][k], cues["plain"][k], k)
+        self.assertEqual((cues["left"]["pitch"], cues["left"]["pitchRandomness"]), (0.7, 0.1))
 
     def test_the_warning_is_in_the_cooks_output(self):
         path, _, _ = self.cook({"mix": {"sounds": [self.GONE, "chime"]}})

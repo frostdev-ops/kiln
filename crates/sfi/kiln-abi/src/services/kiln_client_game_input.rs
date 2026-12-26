@@ -5,15 +5,18 @@ use crate::*;
 pub type KilnGameInputDoneFn = Option<unsafe extern "C" fn(*const KilnGameInputResult, *mut core::ffi::c_void)>;
 pub type KilnGameInputFn = Option<unsafe extern "C" fn(*mut KilnGameInputSample, *mut core::ffi::c_void)>;
 pub type KilnGameInputCondFn = Option<unsafe extern "C" fn(*const KilnGameInputSample, *mut core::ffi::c_void) -> bool>;
+pub type KilnGameInputTapHoldFn = Option<unsafe extern "C" fn(u32, *const KilnGameInputSample, *mut core::ffi::c_void)>;
 pub const KILN_CLIENT_GAME_INPUT_SERVICE: &[u8] = b"kiln.client.game_input\0";
-pub const KILN_CLIENT_GAME_INPUT_VERSION: u32 = 4;
+pub const KILN_CLIENT_GAME_INPUT_VERSION: u32 = 5;
 pub const KILN_GAME_ACTION_BLOCK: i32 = 2;
-pub const KILN_GAME_ACTION_COUNT: i32 = 9;
+pub const KILN_GAME_ACTION_COUNT: i32 = 11;
 pub const KILN_GAME_ACTION_DODGE: i32 = 3;
+pub const KILN_GAME_ACTION_GLIDE: i32 = 9;
 pub const KILN_GAME_ACTION_INTERACT: i32 = 5;
 pub const KILN_GAME_ACTION_JUMP: i32 = 4;
 pub const KILN_GAME_ACTION_PRIMARY_ATTACK: i32 = 0;
 pub const KILN_GAME_ACTION_SECONDARY_ATTACK: i32 = 1;
+pub const KILN_GAME_ACTION_SECONDARY_BUTTON: i32 = 10;
 pub const KILN_GAME_ACTION_SNEAK: i32 = 6;
 pub const KILN_GAME_ACTION_SPECIAL: i32 = 8;
 pub const KILN_GAME_ACTION_SPRINT: i32 = 7;
@@ -21,6 +24,7 @@ pub const KILN_GAME_HELD_BOW: i32 = 1;
 pub const KILN_GAME_HELD_MELEE: i32 = 0;
 pub const KILN_GAME_HELD_NONE: i32 = -1;
 pub const KILN_GAME_HELD_TOOL: i32 = 2;
+pub const KILN_GAME_HOLD: i32 = 2;
 pub const KILN_GAME_HOLD_ACTIONBAR: i32 = 1;
 pub const KILN_GAME_INPUT_BOW_DRAWN: i32 = 1;
 pub const KILN_GAME_INPUT_FRESH_NS: u64 = 250000000;
@@ -35,6 +39,7 @@ pub const KILN_GAME_INPUT_REASON_NONE: i32 = 0;
 pub const KILN_GAME_INPUT_REASON_NO_SAMPLE: i32 = 1;
 pub const KILN_GAME_INPUT_REASON_STALE: i32 = 2;
 pub const KILN_GAME_INPUT_WHILE_UNFOCUSED: i32 = 1;
+pub const KILN_GAME_MOVEMENT_SHARED: i32 = 1;
 pub const KILN_GAME_PLAY_MAX_SAMPLES: u32 = 36000;
 pub const KILN_GAME_PLAY_MAX_STEPS: u32 = 16;
 pub const KILN_GAME_REFUSED_BLOCKED: i32 = 8;
@@ -60,6 +65,7 @@ pub const KILN_GAME_STEP_RELEASE: i32 = 3;
 pub const KILN_GAME_STEP_SELECT: i32 = 4;
 pub const KILN_GAME_STEP_SELECT_AMMO: i32 = 5;
 pub const KILN_GAME_STEP_STICK: i32 = 1;
+pub const KILN_GAME_TAP: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -88,6 +94,28 @@ pub struct KilnGameInputHold {
     pub flags: u32,
     pub release: u32,
     pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnGameInputTapHold {
+    pub size: u32,
+    pub source: u32,
+    pub tap: u32,
+    pub hold: u32,
+    pub hold_ms: u32,
+    pub tap_gap_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnGameInputMovement {
+    pub size: u32,
+    pub flags: u32,
+    pub player_x: f32,
+    pub player_y: f32,
+    pub game_x: f32,
+    pub game_y: f32,
 }
 
 #[repr(C)]
@@ -131,4 +159,7 @@ pub struct KilnClientGameInputApi {
     pub play: Option<unsafe extern "C" fn(KilnOwner, u32, KilnGameInputDoneFn, *mut KilnHandle) -> KilnResult>,
     pub play_step: Option<unsafe extern "C" fn(KilnHandle, *const KilnGameInputStep, *mut core::ffi::c_void, *mut KilnGameInputResult) -> KilnResult>,
     pub play_held: Option<unsafe extern "C" fn(KilnHandle, *mut u32) -> KilnResult>,
+    pub held_in_game: Option<unsafe extern "C" fn(*mut u32) -> KilnResult>,
+    pub movement: Option<unsafe extern "C" fn(*mut KilnGameInputMovement) -> KilnResult>,
+    pub tap_or_hold: Option<unsafe extern "C" fn(KilnOwner, *const KilnGameInputTapHold, KilnGameInputCondFn, KilnGameInputTapHoldFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
 }

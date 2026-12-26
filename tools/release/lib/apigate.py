@@ -6,8 +6,9 @@ Microsoft.CodeAnalysis.PublicApiAnalyzers, see managed/Directory.Build.props) an
 
   apigate.py [--repo DIR] removed OLD [NEW|--worktree]      exit 1 when a shipped line is gone (each one named)
   apigate.py [--repo DIR] record [REV|--worktree]           exit 1 when an Unshipped.txt holds a *REMOVED* line that
-                                                            the removal rule does not allow, or a PublicAPI file a
-                                                            merge conflict marker (no old tag needed)
+                                                            the removal rule does not allow, a PublicAPI file a
+                                                            merge conflict marker, or (the 1.0 rule) the API version
+                                                            is not sound (no old tag needed)
   apigate.py [--repo DIR] pending [REV|--worktree]          the Unshipped.txt files that hold lines, with counts
   apigate.py [--repo DIR] version-rule OLD [NEW|--worktree] exit 1 when new API is pending and the API version is
                                                             still the one at OLD
@@ -36,6 +37,30 @@ The removal rule (one function, removal_case, used by removed, record and promot
 "Beside" is the same Unshipped.txt for a `*REMOVED*` entry, the project's record for a line gone since a tag (after a
 promote the pair sits in Shipped.txt). Everything else, a bare `*REMOVED*` included, is a refusal.
 
+The 1.0 rule (rule_for; the C# API freezes as API 1.0.0 and only grows after that): it binds when the mod API version
+(Kiln.Mods.ApiVersion in Mods.cs, not the product version) is 1.0.0 or later at NEW, at OLD, or at a release of NEW's API
+history ledger, so the move from the last 0.x release to 1.0.0 is held to it too. Under it a stable line stays stable:
+  - "made experimental" is a refusal (a stable line marked [KILNX...] could go later as a lab line), in every form: the
+    Unshipped.txt pair, the pair after promote (in Shipped.txt), the working tree, tag to tag;
+  - Every stable forward, including a promoted one, needs a single target whose record ships the plain line.
+    Members and nested types move with their declaring type.
+    If a type moves again, both earlier assemblies must resolve to the same plain declaration. Promotion applies
+    removals last. An experimental entry or a removed line cannot serve as a target.
+  - Every record needs both files and a project with a known assembly name. Both release checks compare the
+    assembly names and stable lines against OLD and check pending removals before release.
+  - The version must be a canonical X.Y.Z that both runtimes can read. The SDK, launcher and exactly one effective
+    Kiln.Api carrier must agree with Mods.cs. Only an increase can replace the carrier. A missing or invalid stamp
+    cannot undo a cutover evident in the other stamps, the record, the cutoff or the ledger.
+  - The final 0.x mod API must be recorded in Kiln.Host ApiRequirement.cs, kiln-manage semver.rs and the parity
+    fixture schema/fixtures/semver/api-requirement.json. The last 0.x release may already record its own API as
+    the cutoff without activating the freeze. At cutover use that last 0.x release as OLD. Its API and Kiln.Api
+    record must match the cutoff exactly. On subsequent releases the cutoff must still equal OLD's recorded
+    value. In both cases it must cover the confirmed 0.x releases in history.
+  - Worktree record and promote checks without a release revision also enforce a stable HEAD's version and cutoff.
+Still allowed under it: graduation (`*REMOVED*[KILNX...]<line>` with `<line>`), removing a line that is experimental at
+OLD (lab, outside the promise; that includes lines made experimental by a 0.x release), a forward with a target that
+records the plain line, a new assembly before its first release. Historical 0.x releases keep their original rules.
+
 `removed`: every line shipped at OLD that is not shipped at NEW. For a project without Shipped.txt at OLD, compare
 with the commit that introduced its Shipped.txt, including when the file was deleted before NEW. This covers the first
 release with the gate. `#nullable enable` and experimental lines are not removals. A removal the rule allows is listed
@@ -44,9 +69,12 @@ with its case. Deleting a Shipped.txt removes all its lines.
 `record`: every `*REMOVED*` line of every Unshipped.txt, judged by the rule, and merge conflict markers (`<<<<<<<`,
 `|||||||`, `=======`, `>>>>>>>`) in any PublicAPI file; without an old tag (tools/check.sh's first stage).
 
-`version-rule`: new API means non-experimental lines shipped at NEW but not OLD, compared per project. For a project
-without Shipped.txt at OLD, only its Unshipped.txt additions count. The API version at NEW must be higher than at OLD
-(`bump-api` raises it). An OLD whose Mods.cs cannot be read: a warning, no refusal.
+`version-rule`: new API means non-experimental lines shipped at NEW but not OLD, compared per project. For an existing
+project without Shipped.txt at OLD, only its Unshipped.txt additions count in 0.x. From 1.0 a new assembly's entire
+stable surface counts. An existing assembly newly under the gate keeps its first Shipped.txt as the baseline, so
+early promotion cannot hide later additions. At this initial commit only Shipped.txt is evidence of prior releases.
+Pending edits count as shipped at actual release tags. The API version at NEW must be higher than at OLD
+(`bump-api` raises it). An OLD whose Mods.cs cannot be read: a warning, no refusal, except under the 1.0 rule.
 
 `promote`: per project, additions go into Shipped.txt in ordinal order (UTF-16 code units, as the analyzer's code fix
 sorts; `#nullable enable` stays first), `*REMOVED*<line>` deletes <line> from Shipped.txt when the rule allows it
@@ -54,6 +82,7 @@ sorts; `#nullable enable` stays first), `*REMOVED*<line>` deletes <line> from Sh
 forwarded pair leaves the forwarded line in Shipped.txt in place of the old one: that is the record the analyzer
 wants for a forwarded type. Nothing is written unless every project passes; a second run changes nothing.
 --if-same-as REV: only when every PublicAPI.*.txt of the working tree is the one at REV (else exit 3, nothing written).
+From 1.0 the version and the recorded projects' assembly names must also match REV.
 The API history ledger (managed/api-history.tsv, when the repository has one) gets a row for each line promote moves and
 for each native table row (native/core/abi headers at REV, else the working tree) it has none for: the first release and
 mod API version of every public entry, see apihistory.py. The release is --release NAME (release.sh gives it), else the
@@ -69,16 +98,23 @@ when the ledger does not match the tags and the working tree's record (every dif
 --major is given. It writes managed/Kiln.Api/Mods.cs (the const's text), managed/Kiln.Sdk/Sdk/Kiln.Version.props
 (KilnModApiVersion: major.minor, or the full version when the patch is not 0) and crates/kiln-manage/src/profile.rs
 (KILN_API), after checking that the three agree, and the const's exact record line in Kiln.Api's PublicAPI files.
-It prints the doc lines that name the old version.
+It prints the doc lines that name the old version. Leaving 0.x (0.x to 1.x or later) also records the stamp it leaves as
+the final 0.x mod API in the three FINAL_ZERO places (each there with one declaration, unset or naming it, in agreement);
+a later bump checks the recorded value against HEAD when available. A 0.x bump leaves an unset cutoff alone and
+keeps an explicitly recorded 0.x stamp in sync if the patch train continues. At cutover and
+afterwards, the carrier must match both before and after the proposed edit. All validation precedes the first write.
 
 Exit codes: 0 fine, 1 refused (the reasons are printed), 2 usage or a revision/file that cannot be read, 3 promote
 skipped by --if-same-as.
 """
 import argparse
+import functools
+import json
 import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import apihistory  # noqa: E402  (the ledger of every entry's first release; no import of this file)
@@ -97,13 +133,33 @@ VERSION_PROPS = "managed/Kiln.Sdk/Sdk/Kiln.Version.props"
 PROFILE_RS = "crates/kiln-manage/src/profile.rs"
 # the const's text, as tools/package/stage.sh and crates/kiln-manage/tests/profiles.rs read it
 API_RE = re.compile(r'ApiVersion = "([^"]+)"')
-CONST_RE = re.compile(r'(public const string ApiVersion = ")([^"]*)(")')
-CONST_RECORD_RE = re.compile(r'const Kiln\.Mods\.ApiVersion = "[^"]*" -> string!')
+CONST_RE = re.compile(r'^([ \t]*public const string ApiVersion = ")([^"\r\n]*)(";)', re.M)
+CONST_RECORD_RE = re.compile(r'const Kiln\.Mods\.ApiVersion = "([^"]*)" -> string!')
 PROPS_RE = re.compile(r"(<KilnModApiVersion>)([^<]*)(</KilnModApiVersion>)")
-PROFILE_RE = re.compile(r'(pub const KILN_API: &str = ")([^"]*)(")')
+PROFILE_RE = re.compile(r'^([ \t]*pub const KILN_API: &str = ")([^"\r\n]*)(";)', re.M)
 DOC_HINT = re.compile(r"(?i)apiversion|kiln api|mod api|kiln\.api\b|api version|KILN_API")
 SKIP_DOCS = ("docs/kiln/release-notes/",)
 SHOW_MAX = 40
+# the mod API version from which the shipped API is frozen (the 1.0 rule, see the module doc)
+FREEZE = (1, 0, 0)
+REFUSAL = "a shipped line may not be removed (the mod API is additive): allowed only next to its [KILNX...] or its " \
+          "(forwarded, contained in ...) line"
+STABLE_REFUSAL = "a shipped line may not be removed (from API 1.0.0 on the API only grows): keep it, mark it " \
+                 "[Obsolete]; allowed only next to its (forwarded, contained in ...) line, with a target that records it"
+# The final 0.x mod API: the cutoff of the 0.x bridge (a bare 0.x apiVersion up to it loads on a stable 1.x API; Kiln.Host
+# ApiRequirement, kiln-manage semver.rs). Unset or the current stamp while the API is 0.x. Frozen by bump-api when the API
+# leaves 0.x (the stamp it leaves), the same in three places, and never changed after: (path, its one declaration, group 2 the value
+# token, group 3 the value, the token when unset, a value's token).
+FINAL_ZERO = (
+    ("managed/Kiln.Host/ApiRequirement.cs",
+     re.compile(r'^([ \t]*public const string\? FinalZeroApi = )(null|"([^"\\\n]*)")(;)', re.M), "null", '"{}"'),
+    ("crates/kiln-manage/src/semver.rs",
+     re.compile(r'^([ \t]*pub const FINAL_ZERO_API: Option<&str> = )(None|Some\("([^"\\\n]*)"\))(;)', re.M),
+     "None", 'Some("{}")'),
+    ("schema/fixtures/semver/api-requirement.json",
+     re.compile(r'("finalZeroApi"\s*:\s*)(null|"([^"\\\n]*)")()'), "null", '"{}"'),
+)
+FINAL_ZERO_PATHS = ", ".join(f[0] for f in FINAL_ZERO)
 
 
 class Fail(Exception):
@@ -123,6 +179,7 @@ class GitTree:
         self.rev = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").strip()
         self.label = rev
         self._files = None
+        self._blobs = {}
 
     def files(self):
         if self._files is None:
@@ -135,7 +192,9 @@ class GitTree:
         self.files()
         if path not in self._set:
             return None
-        return git(self.repo, "cat-file", "blob", f"{self.rev}:{path}", binary=True).decode("utf-8-sig")
+        if path not in self._blobs:
+            self._blobs[path] = git(self.repo, "cat-file", "blob", f"{self.rev}:{path}", binary=True).decode("utf-8-sig")
+        return self._blobs[path]
 
 
 class WorkTree:
@@ -174,6 +233,14 @@ def tree(repo, rev, worktree):
         raise Fail(f"not a commit in {repo}: {rev}")
 
 
+def current_head(repo):
+    """An export or a newly initialized fixture can have no HEAD."""
+    try:
+        return GitTree(repo, "HEAD")
+    except Fail:
+        return None
+
+
 def api_files(t, name):
     return [p for p in t.files() if p.startswith("managed/") and p.rsplit("/", 1)[-1] == name]
 
@@ -187,13 +254,24 @@ def project(path):
     return path.rsplit("/", 1)[0]
 
 
-def shipped_at(t, proj):
+def effective_lines(shipped, entries):
+    """Promotion always applies removals last, regardless of the order in Unshipped.txt."""
+    drop = {l[len(REMOVED):] for l in entries if l.startswith(REMOVED)}
+    added = [l for l in entries if not l.startswith(REMOVED)]
+    return [l for l in shipped + added if l not in drop]
+
+
+def shipped_at(t, proj, *, stable=False):
     """The lines shipped at t in project proj (see the module doc), or None when it has no Shipped.txt there."""
     s = t.read(f"{proj}/{SHIPPED}")
     if s is None:
         return None
+    entries = lines(t.read(f"{proj}/{UNSHIPPED}"))
+    if stable:
+        return set(effective_lines(lines(s), entries))
+    # Preserve the 0.x comparison, including its order for conflicting add/remove pairs.
     have = set(lines(s))
-    for l in lines(t.read(f"{proj}/{UNSHIPPED}")):
+    for l in entries:
         if l.startswith(REMOVED):
             have.discard(l[len(REMOVED):])
         else:
@@ -206,71 +284,535 @@ def unprefixed(line):
     return EXPERIMENTAL.sub(r"\1", line, count=1)
 
 
+def csprojs(t):
+    """The .csproj files of t (a list, for assemblies())."""
+    return [f for f in t.files() if f.endswith(".csproj")]
+
+
+def msbuild_property(src, name, default=None):
+    """One unconditional literal. MSBuild treats differently cased property names as the same property."""
+    try:
+        root = ET.fromstring(src)
+    except ET.ParseError:
+        return None
+    if root.tag.split("}")[-1] != "Project":
+        return None
+    nodes = [e for e in root.iter() if e.tag.split("}")[-1].lower() == name.lower()]
+    if not nodes:
+        return default
+    if len(nodes) != 1 or len(nodes[0]) or nodes[0].attrib:
+        return None
+    # A conditional PropertyGroup, Target or Choose branch cannot establish the value on every build.
+    if not any(g.tag.split("}")[-1] == "PropertyGroup" and nodes[0] in g
+               and not any(k.lower() == "condition" for k in g.attrib) for g in root):
+        return None
+    value = (nodes[0].text or "").strip()
+    return value if value and "$(" not in value else None
+
+
+def assemblies(t, proj, projects=None, *, stable=False):
+    """The names of the assemblies the .csproj files right in folder proj build (<AssemblyName>, else the file's name).
+    projects: csprojs(t), when the caller has it."""
+    out = set()
+    for c in projects if projects is not None else csprojs(t):
+        if c.startswith(proj + "/") and c.count("/") == proj.count("/") + 1:
+            src = t.read(c) or ""
+            default = c.rsplit("/", 1)[-1][: -len(".csproj")]
+            if not stable:
+                m = re.search(r"<AssemblyName>\s*([^<\s]+)\s*</AssemblyName>", src)
+                out.add(m.group(1) if m else default)
+                continue
+            name = msbuild_property(src, "AssemblyName", default)
+            if name:
+                out.add(name)
+    return out
+
+
 class Records:
     """The PublicAPI records of a tree by assembly name (a project's <AssemblyName>, else its .csproj's name)."""
 
-    def __init__(self, t):
+    def __init__(self, t, stable=False):
         self.t = t
+        self.stable = stable
         self._by_asm = None
+        self._effective = {}
 
     def lines(self, asm):
-        """Every line the assembly's project records (Shipped.txt and Unshipped.txt additions), or None without one."""
+        """Every line the assembly's project records (Shipped.txt and Unshipped.txt additions), or None without one.
+        Under the 1.0 rule, only the lines that will survive promotion count."""
         if self._by_asm is None:
             self._by_asm = {}
-            files = set(self.t.files())
+            projects = csprojs(self.t)
             for s in api_files(self.t, SHIPPED):
                 proj = project(s)
-                for c in (f for f in files if f.startswith(proj + "/") and f.count("/") == proj.count("/") + 1
-                          and f.endswith(".csproj")):
-                    m = re.search(r"<AssemblyName>\s*([^<\s]+)\s*</AssemblyName>", self.t.read(c) or "")
-                    self._by_asm[m.group(1) if m else c.rsplit("/", 1)[-1][: -len(".csproj")]] = proj
+                for name in assemblies(self.t, proj, projects, stable=self.stable):
+                    self._by_asm[name] = None if self.stable and name in self._by_asm else proj
         proj = self._by_asm.get(asm)
         if proj is None:
             return None
+        if self.stable:
+            if proj not in self._effective:
+                self._effective[proj] = shipped_at(self.t, proj, stable=True)
+            return self._effective[proj]
         return set(lines(self.t.read(f"{proj}/{SHIPPED}"))) | {
             l for l in lines(self.t.read(f"{proj}/{UNSHIPPED}")) if not l.startswith(REMOVED)}
 
 
-def removal_case(line, beside, records):
+class Rule:
+    """The rule a check judges by (rule_for): stable (the 1.0 rule) or not; api, the mod API version text of the tree
+    whose record is judged (the version carrier is bound to it); problems, refusals of the check whatever its lines (the
+    API version gone down, or unreadable, after a 1.0 release; a record that names another API version); notes."""
+
+    def __init__(self, stable=False, api=None, problems=(), notes=()):
+        self.stable, self.api, self.problems, self.notes = stable, api, list(problems), list(notes)
+
+
+LEGACY = Rule()
+
+
+def version_text(v):
+    return "%d.%d.%d" % v
+
+
+@functools.lru_cache(maxsize=256)
+def parse_version(v):
+    """An X.Y.Z stamp whose components both the host and kiln-manage can parse."""
+    parts = (v or "").split(".")
+    if len(parts) != 3 or any(not re.fullmatch(r"0|[1-9][0-9]{0,9}", p) for p in parts):
+        return None
+    numbers = tuple(map(int, parts))
+    return numbers if max(numbers) <= 2147483647 else None
+
+
+def props_form(v):
+    return f"{v[0]}.{v[1]}" if v[2] == 0 else version_text(v)
+
+
+def disabled_or_conditional(text, match, *, rust):
+    """Require the same literal for every build, including release builds without DEBUG or cfg(test)."""
+    prefix = text[:match.start()]
+    if prefix.rfind("/*") > prefix.rfind("*/"):
+        return True
+    if rust:
+        # An outer cfg applies to the following item, across comments and other attributes.
+        return bool(re.search(r"(?m)^[ \t]*#\s*\[\s*cfg(?:_attr)?\b[^\]]*\]\s*"
+                              r"(?:(?://[^\n]*|#\s*\[[^\]]*\]|/\*(?:[^*]|\*(?!/))*\*/)\s*)*\Z", prefix))
+    directives = re.findall(r"(?m)^[ \t]*#[ \t]*(if|endif)\b", prefix)
+    return directives.count("if") != directives.count("endif")
+
+
+def declaration(text, rx):
+    """Require one active literal and agreement with the readers used by packaging and history."""
+    matches = list(rx.finditer(text or ""))
+    if len(matches) != 1:
+        return None
+    value = matches[0].group(2)
+    if rx is PROPS_RE:
+        if msbuild_property(text, "KilnModApiVersion") != value:
+            return None
+    elif disabled_or_conditional(text, matches[0], rust=rx is PROFILE_RE) or (
+            rx is CONST_RE and API_RE.findall(text) != [value]):
+        return None
+    return value
+
+
+def api_state(t):
+    """(t has Mods.cs, the text of its ApiVersion const or None, that text as (x, y, z) or None when it is not X.Y.Z)."""
+    text = t.read(MODS_CS)
+    value = declaration(text, CONST_RE)
+    return text is not None, value, parse_version(value)
+
+
+def unreadable(t, has, text):
+    what = f"no {MODS_CS}" if not has else f"missing or ambiguous ApiVersion in {MODS_CS}" if text is None else \
+        f"{text!r} is not X.Y.Z"
+    return f"cannot read the API version at {t.label} ({what})"
+
+
+def ledger_top(t, *, exact_zero=False):
+    """The highest mod API version of a release in t's API history ledger (apihistory.LEDGER), (x, y, z), or None (no
+    ledger, no row with one). `<=0.2.1` counts as 0.2.1 except when looking for confirmed 0.x releases at
+    cutover. A malformed row is for history --check to report."""
+    top = None
+    for row in (t.read(apihistory.LEDGER) or "").split("\n")[1:]:
+        cells = row.rstrip("\r").split("\t")
+        if len(cells) == len(apihistory.COLUMNS):
+            if exact_zero and not cells[-1].startswith("0."):
+                continue
+            v = parse_version(cells[-1][2:] if cells[-1].startswith("<=") else cells[-1])
+            if v and (top is None or v > top):
+                top = v
+    return top
+
+
+def carrier(version):
+    return f'const Kiln.Mods.ApiVersion = "{version}" -> string!'
+
+
+def carrier_problem(t, version):
+    """Check the two files before converting to a set. Equal duplicates are still two declarations."""
+    proj = project(MODS_CS)
+    s, u = (t.read(f"{proj}/{name}") for name in (SHIPPED, UNSHIPPED))
+    if s is None or u is None:
+        return f"missing {proj}/{SHIPPED if s is None else UNSHIPPED} for the API version line"
+    found = [l for l in effective_lines(lines(s), lines(u)) if CONST_RECORD_RE.fullmatch(l)]
+    if found != [carrier(version)]:
+        return (f"the API version line of {proj}'s record ({'; '.join(found) or 'missing'}) must name "
+                f"{MODS_CS}'s {version} exactly once (bump-api writes both)")
+
+
+class Texts:
+    """Files by path, read like a tree (read(path) -> text or None): bump-api's texts before they are written."""
+
+    def __init__(self, texts):
+        self.texts = texts
+
+    def read(self, path):
+        return self.texts.get(path)
+
+
+def unique_cutoff(pairs):
+    """Reject duplicate cutoff keys even when only one value matches the editable literal."""
+    if sum(k == "finalZeroApi" for k, _ in pairs) > 1:
+        raise ValueError("duplicate finalZeroApi")
+    return dict(pairs)
+
+
+def final_zero(t):
+    """The final 0.x mod API in t's three places (FINAL_ZERO): (state, value, problems). state "absent" (a tree from
+    before the 0.x bridge), "unset" (all three unset), "set" (all three name value, a 0.x X.Y.Z), or
+    None with the problems: a place missing (when another is there), not exactly one declaration, not JSON or not the
+    top-level key, the three disagree, or a value that is not a 0.x release X.Y.Z."""
+    found, missing, problems = {}, [], []
+    for path, rx, _, _ in FINAL_ZERO:
+        text = t.read(path)
+        # semver.rs predates both the bridge and the other two files.
+        if text is None or (path.endswith(".rs") and "FINAL_ZERO_API" not in text):
+            missing.append(path)
+            continue
+        ms = list(rx.finditer(text))
+        if len(ms) != 1:
+            problems.append(f"{path}: {len(ms)} declarations of the final 0.x API, not one ({rx.pattern})")
+            continue
+        value = ms[0].group(3)
+        if path.endswith(".json"):
+            try:
+                doc = json.loads(text.lstrip("\ufeff"), object_pairs_hook=unique_cutoff)
+            except ValueError as e:
+                problems.append(f"{path}: not JSON ({e})")
+                continue
+            if not isinstance(doc, dict) or "finalZeroApi" not in doc or doc["finalZeroApi"] != value:
+                problems.append(f"{path}: its top-level \"finalZeroApi\" is not the declaration found")
+                continue
+        elif disabled_or_conditional(text, ms[0], rust=path.endswith(".rs")):
+            problems.append(f"{path}: the final 0.x API declaration is commented out or conditional")
+            continue
+        found[path] = value
+    if len(missing) == len(FINAL_ZERO):
+        return "absent", None, []
+    problems += [f"{p}: missing (the final 0.x API is kept in all of {FINAL_ZERO_PATHS})" for p in missing]
+    if not problems and len(set(found.values())) > 1:
+        problems.append("the three places of the final 0.x API disagree: "
+                        + "; ".join(f"{p} {'unset' if v is None else v}" for p, v in found.items()))
+    if problems:
+        return None, None, problems
+    value = next(iter(found.values()))
+    if value is None:
+        return "unset", None, []
+    v = parse_version(value)
+    if v is None or v[0] != 0:
+        return None, None, [f"the recorded final 0.x API {value!r} is not a 0.x release X.Y.Z ({FINAL_ZERO_PATHS})"]
+    return "set", value, []
+
+
+def with_final_zero(texts, value):
+    """{path: text} of the three places with value recorded (final_zero read them as sound)."""
+    out = {}
+    for path, rx, _, form in FINAL_ZERO:
+        m = rx.search(texts[path])
+        out[path] = texts[path][:m.start(2)] + form.format(value) + texts[path][m.end(2):]
+    return out
+
+
+def cutoff_problems(new, old, v_old):
+    """The release baseline is the last 0.x API at cutover, then carries that same cutoff forever."""
+    state, value, why = final_zero(new)
+    if why:
+        return [f"the final 0.x API at {new.label}: {w}" for w in why]
+    if state != "set":
+        return [f"the final 0.x API is not recorded at {new.label}: bump-api records it when the API leaves 0.x, "
+                f"in {FINAL_ZERO_PATHS}"]
+    if v_old and v_old < FREEZE:
+        # A last 0.x release with conflicting stamps cannot establish the cutoff.
+        for path, rx, expected in ((VERSION_PROPS, PROPS_RE, props_form(v_old)),
+                                   (PROFILE_RS, PROFILE_RE, version_text(v_old))):
+            if declaration(old.read(path), rx) != expected:
+                return [f"cannot verify the final 0.x API at {old.label}: {path} must declare {expected}"]
+        if parse_version(value) != v_old:
+            direction = "below" if parse_version(value) < v_old else "above"
+            return [f"the final 0.x API {value} at {new.label} is {direction} the API of {old.label} "
+                    f"({version_text(v_old)}): use the last 0.x release as the baseline and record exactly its API"]
+    elif v_old:
+        state, was, why = final_zero(old)
+        if state != "set":
+            return [f"cannot verify the final 0.x API at {old.label}: {'; '.join(why) or state}"]
+        if value != was:
+            return [f"the final 0.x API changed from {was} (at {old.label}) to {value} at {new.label}: "
+                    f"recorded once, on the move out of 0.x, it stays ({FINAL_ZERO_PATHS})"]
+    # Restoring missing history can reveal a missed 0.x patch even after the cut.
+    # Fail on the contradiction without ever raising the cutoff from the ledger.
+    for t in (old, new):
+        released = ledger_top(t, exact_zero=True) if t else None
+        if released and parse_version(value) < released:
+            return [f"the final 0.x API {value} is below {version_text(released)} in {apihistory.LEDGER} "
+                    f"at {t.label}: verify the last 0.x release and its recorded cutoff"]
+    return []
+
+
+def rule_for(new, old=None):
+    """Use the release baseline when supplied. A worktree-only check can still see a rollback past HEAD,
+    even when a release with no new entries left no row in the API history ledger."""
+    # Read the supplied release on its own too. A missing or partially rolled-back Mods.cs at OLD
+    # must not hide stable stamps, an orphaned Unshipped.txt, or an unreadable assembly identity.
+    baseline = rule_for(old) if old is not None else None
+    if old is None and isinstance(new, WorkTree):
+        head = current_head(new.repo)
+        if head and (api_state(head)[2] or ()) >= FREEZE:
+            old = head
+    has_new, text_new, v_new = api_state(new)
+    has_old, text_old, v_old = api_state(old) if old else (False, None, None)
+    shipped = []
+    if v_old:
+        shipped.append((v_old, f"at {old.label}"))
+    top = ledger_top(new)
+    if top:
+        shipped.append((top, f"in {apihistory.LEDGER}"))
+    floor, where = max(shipped) if shipped else (None, None)
+    sdk = declaration(new.read(VERSION_PROPS), PROPS_RE)
+    rust = declaration(new.read(PROFILE_RS), PROFILE_RE)
+    # A partial rollback of Mods.cs alone must not turn the guard off. Historical 0.x
+    # trees without a bridge, a project record or even Mods.cs retain the old rule.
+    sdk_version = parse_version(sdk + ".0" if sdk and sdk.count(".") == 1 else sdk)
+    unreadable_stamp = ((has_new or has_old) and v_new is None) or (has_old and v_old is None)
+    stamps = (v_new, floor, parse_version(rust), sdk_version)
+    if not (baseline and baseline.stable) and not unreadable_stamp and not any(v and v >= FREEZE for v in stamps):
+        record = shipped_at(new, project(MODS_CS)) or ()
+        marked = any((parse_version(m.group(1)) or ()) >= FREEZE for l in record if (m := CONST_RECORD_RE.fullmatch(l)))
+        state, cutoff, why = final_zero(new)
+        if not marked and why:
+            # A partial bridge is invalid even before cutover. Keep 0.x removal rules.
+            return Rule(problems=[f"the final 0.x API at {new.label}: {w}" for w in why])
+        # Both compatibility readers allow the final 0.x release to record its own stamp.
+        # A cutoff alone cannot prove cutover when every API stamp still agrees with it.
+        matches_zero = (v_new and cutoff == text_new == rust and sdk == props_form(v_new)
+                        and not carrier_problem(new, text_new))
+        if not marked and (state in ("absent", "unset") or matches_zero):
+            return LEGACY
+
+    notes = [f"the 1.0 rule applies (mod API {text_new or '?'} at {new.label}"
+             + (f"; shipped: {version_text(floor)} {where}" if floor else "") + "): a stable line stays stable"]
+    problems = []
+    if baseline is not None:
+        # A tag carries its pending removals. Validate them under that tag's own rules before
+        # subtracting them. At cutover a valid 0.x demotion remains outside the freeze.
+        if not baseline.stable:
+            problems.extend(f"release baseline {old.label}: {why}" for why in stable_record_problems(old, baseline))
+            # Kiln.Api carries the stamp. It cannot use the first-record exemption
+            # for a newly gated assembly when both baseline files are missing.
+            if v_old:
+                why = carrier_problem(old, text_old)
+                if why:
+                    problems.append(f"release baseline {old.label}: {why}")
+        bad, _ = record_problems(old, baseline)
+        problems.extend(f"release baseline {old.label}: {p}: {line}: {why}" for p, line, why in bad)
+    if old and v_old is None:
+        problems.append(unreadable(old, has_old, text_old) + ": the release baseline needs X.Y.Z")
+    if v_new is None:
+        problems.append(unreadable(new, has_new, text_new) + ": the release needs X.Y.Z")
+    else:
+        if floor and floor >= FREEZE and v_new < floor:
+            problems.append(f"the API version went down from {version_text(floor)} ({where}) to {text_new} at "
+                            f"{new.label}: from API 1.0.0 on it only rises")
+        elif v_new < FREEZE:
+            problems.append(f"{MODS_CS} says {text_new} at {new.label} but the API stamps indicate a move out of 0.x")
+        if sdk != props_form(v_new) or rust != text_new:
+            problems.append(f"the API stamps disagree: {MODS_CS} {text_new}, {VERSION_PROPS} KilnModApiVersion "
+                            f"{sdk or 'missing or ambiguous'}, {PROFILE_RS} KILN_API {rust or 'missing or ambiguous'}")
+        why = carrier_problem(new, text_new)
+        if why:
+            problems.append(why)
+    problems.extend(cutoff_problems(new, old, v_old))
+    rule = Rule(True, text_new, problems, notes)
+    rule.problems.extend(stable_record_problems(new, rule))
+    return rule
+
+
+def removal_case(line, beside, records, rule=LEGACY, *, proj=None):
     """The one rule for a removed line (an Unshipped.txt `*REMOVED*<line>`, or a line gone since a tag): (case, None)
     when it is allowed, (None, why) when not. `beside`: the lines next to it (the same Unshipped.txt for an entry, the
     project's whole record for a line gone since a tag). Allowed only:
-      experimental   `[KILNX...]<line>` beside it: an existing member made experimental
+      experimental   `[KILNX...]<line>` beside it: an existing member made experimental (not under the 1.0 rule)
       forwarded      `<line> (forwarded, contained in <Assembly>)` beside it: a type moved with a type forward; the
-                     project of <Assembly>, when it has a record, must record <line> (a forward to nowhere is a break)
+                     project of <Assembly>, when it has a record, must record <line> (a forward to nowhere is a break);
+                     under the 1.0 rule it must have a record, and ship <line> plain there
       lab            <line> is itself experimental (`[KILNX...]`): not part of the promise, it may go
-      API version    only the value of the exact Mods.ApiVersion const record changes
+      API version    only the value of the exact Mods.ApiVersion const record changes; under the 1.0 rule only in the
+                     Kiln.Api project and only to Mods.cs's version (rule.api), upward
+    rule: rule_for's Rule (default: the 0.x rule).
     """
-    if CONST_RECORD_RE.fullmatch(line) and any(b != line and CONST_RECORD_RE.fullmatch(b) for b in beside):
-        return "API version const value changed", None
+    if (version := CONST_RECORD_RE.fullmatch(line)) and (not rule.stable or proj == project(MODS_CS)):
+        others = [b for b in beside if b != line and CONST_RECORD_RE.fullmatch(b)]
+        if others and not rule.stable:
+            return "API version const value changed", None
+        if others:
+            was, now = parse_version(version.group(1)), parse_version(rule.api)
+            if now and others == [carrier(rule.api)] and was and was < now:
+                return "API version const value changed", None
+            return None, (f"the API version line may change only to {MODS_CS}'s version ({rule.api}), upward: "
+                          f"{'; '.join(others)} in place of it")
     if EXPERIMENTAL.match(line):
         return "lab member removed: experimental, not part of the promise", None
-    for b in beside:
-        if EXPERIMENTAL.match(b) and unprefixed(b) == line:
-            return f"made experimental ({EXPERIMENTAL.match(b).group(2)})", None
+    if rule.stable and (previous := FORWARDED.fullmatch(line)):
+        # A second move changes the analyzer's destination suffix. The old target must forward
+        # to the same declaration, including when the type moves back to this very project.
+        source = previous.group("line")
+        former = records.lines(previous.group("asm")) or ()
+        if source in beside and proj:
+            for asm in assemblies(records.t, proj, stable=True):
+                if f"{source} (forwarded, contained in {asm})" in former:
+                    return f"forwarded back to {asm}", None
+        for b in beside:
+            m = FORWARDED.fullmatch(b)
+            if m and m.group("line") == source and b in former and source in (records.lines(m.group("asm")) or ()):
+                return f"forwarded again to {m.group('asm')}", None
+        return None, f"the previous forward to {previous.group('asm')} must still resolve to the same type"
+    made = next((b for b in beside if EXPERIMENTAL.match(b) and unprefixed(b) == line), None)
+    if made and not rule.stable:
+        return f"made experimental ({EXPERIMENTAL.match(made).group(2)})", None
     for b in beside:
         m = FORWARDED.match(b)
         if m and m.group("line") == line:
             asm = m.group("asm")
             there = records.lines(asm)
             if there is None:
-                return f"forwarded to {asm} (no PublicAPI record of {asm} to check)", None
+                if not rule.stable:
+                    return f"forwarded to {asm} (no PublicAPI record of {asm} to check)", None
+                return None, (f"forwarded to {asm}, which has no PublicAPI record in this tree (a missing, ungated or "
+                              "outside assembly): from API 1.0.0 on a forward needs a target whose record has the line")
             if line in there:
                 return f"forwarded to {asm}", None
+            lab = next((x for x in there if EXPERIMENTAL.match(x) and unprefixed(x) == line), None)
+            if rule.stable and lab:
+                return None, (f"forwarded to {asm}, whose record has it only as experimental "
+                              f"({EXPERIMENTAL.match(lab).group(2)}): a stable line may not move into the lab")
             return None, f"forwarded to {asm}, whose PublicAPI record does not have it (a forward to nowhere)"
-    return None, "a shipped line may not be removed (the mod API is additive): allowed only next to its [KILNX...] or " \
-                 "its (forwarded, contained in ...) line"
+    if made:
+        return None, (f"made experimental ({EXPERIMENTAL.match(made).group(2)}) at mod API {rule.api or '?'}: from API "
+                      "1.0.0 on a stable line stays stable (the other way, [KILNX...] to plain, is fine)")
+    return None, STABLE_REFUSAL if rule.stable else REFUSAL
 
 
-def removals(old, new):
-    """(problems, allowed, notes, compared): problems and allowed are (file, text)."""
+def member_forward_problems(proj, destinations):
+    """TypeForwardedTo moves a type as a whole. A copy of one member elsewhere is not a forward."""
+    types = {line.lstrip("~"): asm for line, asm in destinations.items() if " -> " not in line}
+    for line, asm in destinations.items():
+        # Match the longest recorded type prefix, including generic and nested types.
+        # Drop modifiers first, and ignore parameter, return and constant value text.
+        name = re.sub(r"^(?:\w+ )*", "", line.lstrip("~"))
+        name = re.split(r" -> | = |\(|\[", name, maxsplit=1)[0]
+        while "." in name:
+            name = name.rsplit(".", 1)[0]
+            if name in types:
+                break
+        else:
+            if " -> " not in line:  # top-level type, no enclosing type to follow
+                continue
+        if types.get(name) != asm:
+            yield f"{proj}: member must move with its declaring type: {line}"
+
+
+def stable_record_problems(t, rule):
+    """Check both sides' project structure. Check stable forwards even after promotion."""
+    records = Records(t, stable=True)
+    projects = csprojs(t)
+    shipped = {project(p) for p in api_files(t, SHIPPED)}
+    pending = {project(p) for p in api_files(t, UNSHIPPED)}
+    for proj in sorted(shipped | pending):
+        if proj not in shipped or proj not in pending:
+            yield f"{proj}: missing {SHIPPED if proj not in shipped else UNSHIPPED}"
+            continue
+        builds = [p for p in projects if project(p) == proj]
+        names = assemblies(t, proj, builds, stable=True)
+        if len(builds) != 1 or len(names) != 1:
+            yield f"{proj}: the record needs one .csproj with an unambiguous assembly name"
+        before = lines(t.read(f"{proj}/{SHIPPED}"))
+        entries = lines(t.read(f"{proj}/{UNSHIPPED}"))
+        have, pending_lines = set(before), set(entries)
+        for name, body in ((SHIPPED, before), (UNSHIPPED, entries)):
+            for l in body:
+                if MERGE_MARKER.match(l):
+                    yield f"{proj}/{name}: a merge conflict marker: {l}"
+        for l in before:
+            if l.startswith(REMOVED):
+                yield f"{proj}/{SHIPPED}: removal markers belong in {UNSHIPPED}: {l}"
+        for l in entries:
+            if l.startswith(REMOVED):
+                x = l[len(REMOVED):]
+                if x not in have:
+                    yield f"{proj}/{UNSHIPPED}: {l}: not in {SHIPPED}"
+                if x in pending_lines:
+                    yield f"{proj}/{UNSHIPPED}: both added and removed: {x}"
+        if not rule.stable:  # the last 0.x tag can still contain a legal pre-freeze demotion
+            continue
+        symbols, destinations = {}, {}
+        for l in effective_lines(before, entries):
+            m = FORWARDED.match(l)
+            symbol = unprefixed(m.group("line") if m else l)
+            if symbols.setdefault(symbol, l) != l:
+                yield f"{proj}: conflicting records for {symbol}: {symbols[symbol]} and {l}"
+            if EXPERIMENTAL.match(l):
+                continue
+            destinations[symbol] = m.group("asm") if m else None
+            if not m:
+                continue
+            if FORWARDED.fullmatch(m.group("line")):
+                yield f"{proj}: a forward must name a plain line: {l}"
+                continue
+            if m.group("asm") in names:
+                yield f"{proj}: cannot forward to itself: {l}"
+                continue
+            _, why = removal_case(m.group("line"), [l], records, rule, proj=proj)
+            if why:
+                yield f"{proj}: {l}: {why}"
+        if any(destinations.values()):
+            yield from member_forward_problems(proj, destinations)
+
+
+def initial_record(old, rev, path, *, stable):
+    """The first committed Shipped.txt for a newly gated project, or None for a worktree-only record."""
+    # Deleting and restoring the file must not reset the baseline. Stay within this release interval
+    # so an earlier occupant of the same path cannot become the initial record. Keep 0.x lookup intact.
+    args = ("--no-renames", "--topo-order", "--reverse", f"{old.rev}..{rev}") if stable else ("-1", rev)
+    commits = git(old.repo, "log", "--diff-filter=A", "--format=%H", *args, "--", path).splitlines()
+    return GitTree(old.repo, commits[0]) if commits else None
+
+
+def removals(old, new, rule=None):
+    """(problems, allowed, notes, baselines): problems and allowed are (file, text), baselines maps file to tree."""
     problems, allowed, notes = [], [], []
+    rule = rule or rule_for(new, old)
+    notes.extend(rule.notes)
+    if rule.stable or rule.problems:
+        # The effective delta alone can hide a still-pending edit that promotion would refuse.
+        bad, _ = record_problems(new, rule)
+        problems.extend((p, f"{line}: {why}") for p, line, why in bad)
     baselines = {p: old for p in api_files(old, SHIPPED)}
     if not baselines:
         notes.append(f"no {SHIPPED} at {old.label}: comparing initial records (the first release with the gate)")
     rev = new.rev if isinstance(new, GitTree) else "HEAD"
     # Include records deleted before NEW too: removing a whole newly gated project must not bypass the gate.
-    added = git(old.repo, "log", "--format=", "--name-only", "--diff-filter=A", f"{old.rev}..{rev}", "--",
+    added = git(old.repo, "log", "--format=", "--name-only", "--diff-filter=A",
+                *(["--no-renames"] if rule.stable else []), f"{old.rev}..{rev}", "--",
                 f":(glob)managed/**/{SHIPPED}").splitlines()
     old_files = old.files()
     for p in sorted(set(added) | set(api_files(new, SHIPPED))):
@@ -280,48 +822,71 @@ def removals(old, new):
             # an assembly that did not exist at OLD: nothing of it shipped, so its API may still change before its first release
             notes.append(f"{project(p)}: new since {old.label}: nothing of it has shipped, not compared")
             continue
-        first = git(old.repo, "log", "--diff-filter=A", "--format=%H", "-1", rev, "--", p).strip()
-        if first:
-            baselines[p] = GitTree(old.repo, first)
-            notes.append(f"{project(p)}: comparing its initial record at {first[:8]} (no {SHIPPED} at {old.label})")
-        else:
+        first = initial_record(old, rev, p, stable=rule.stable)
+        if first is None and rule.stable and new.read(p) is not None:
+            first = new  # initial record in the worktree only
+        if first is None:
             notes.append(f"WARNING: {project(p)}: no committed initial {SHIPPED}: not compared")
+            continue
+        if rule.stable and not (assemblies(old, project(p), stable=True) & assemblies(first, project(p), stable=True)):
+            notes.append(f"{project(p)}: new assembly since {old.label}: nothing of it has shipped, not compared")
+            continue
+        baselines[p] = first
+        where = first.rev[:8] if isinstance(first, GitTree) else first.label
+        notes.append(f"{project(p)}: comparing its initial record at {where} (no {SHIPPED} at {old.label})")
+    records = Records(new, rule.stable)
+    projects = {}  # tree -> its .csproj files (the 1.0 rule's assembly check)
     for p, baseline in sorted(baselines.items()):
         proj = project(p)
-        before = shipped_at(baseline, proj)
-        after = shipped_at(new, proj)
+        # OLD was released with its pending changes. A first record committed later was not.
+        before = (set(lines(baseline.read(p))) if rule.stable and baseline is not old
+                  else shipped_at(baseline, proj, stable=rule.stable))
+        after = shipped_at(new, proj, stable=rule.stable)
         kept = sorted(l for l in before if not EXPERIMENTAL.match(l))
         if after is None:
             problems.append((p, f"deleted at {new.label}: a removal of all its {len(kept)} shipped lines"))
             problems.extend((p, f"removed: {l}") for l in kept)
             continue
-        records = Records(new)
+        if rule.stable:
+            # the record stays but the assembly goes (its .csproj deleted, or renamed): mods bind to its name
+            for t in (baseline, new):
+                if t not in projects:
+                    projects[t] = csprojs(t)
+            now = assemblies(new, proj, projects[new], stable=True)
+            for asm in sorted(assemblies(baseline, proj, projects[baseline], stable=True) - now):
+                problems.append((p, f"the assembly {asm} is gone at {new.label} ({proj} "
+                                    + (f"builds {', '.join(sorted(now))}" if now else "has no .csproj")
+                                    + "): from API 1.0.0 on a shipped assembly stays"))
         for l in kept:
             if l in after:
                 continue
-            case, why = removal_case(l, after, records)
+            case, why = removal_case(l, after, records, rule, proj=proj)
             if case:
                 allowed.append((p, f"({case}): {l}"))
             else:
                 where = f"{proj}/{UNSHIPPED}" if f"{REMOVED}{l}" in lines(new.read(f"{proj}/{UNSHIPPED}")) else p
-                problems.append((where, f"removed: {l}" + (f" ({why})" if why.startswith("forwarded") else "")))
-    return problems, allowed, notes, len(baselines)
+                problems.append((where, f"removed: {l}" + ("" if why in (REFUSAL, STABLE_REFUSAL) else f" ({why})")))
+    return problems, allowed, notes, baselines
 
 
-def record_problems(t):
-    """(problems, allowed): every `*REMOVED*` entry of every Unshipped.txt of t, judged by removal_case."""
-    problems, allowed = [], []
-    for f in api_files(t, SHIPPED) + api_files(t, UNSHIPPED):
-        for i, l in enumerate((t.read(f) or "").split("\n"), 1):
-            if MERGE_MARKER.match(l):
-                problems.append((f, f"line {i}: {l.rstrip()}", "a merge conflict marker"))
-    records = Records(t)
+def record_problems(t, rule=None):
+    """(problems, allowed): every `*REMOVED*` entry of every Unshipped.txt of t, judged by removal_case under rule
+    (default rule_for(t)), and rule's own problems."""
+    rule = rule or rule_for(t)
+    problems = [(t.label, "API record", p) for p in rule.problems]
+    allowed = []
+    if not rule.stable:
+        for f in api_files(t, SHIPPED) + api_files(t, UNSHIPPED):
+            for i, l in enumerate((t.read(f) or "").split("\n"), 1):
+                if MERGE_MARKER.match(l):
+                    problems.append((f, f"line {i}: {l.rstrip()}", "a merge conflict marker"))
+    records = Records(t, rule.stable)
     for u in api_files(t, UNSHIPPED):
         entries = lines(t.read(u))
         beside = [l for l in entries if not l.startswith(REMOVED)]
         for l in entries:
             if l.startswith(REMOVED):
-                case, why = removal_case(l[len(REMOVED):], beside, records)
+                case, why = removal_case(l[len(REMOVED):], beside, records, rule, proj=project(u))
                 (allowed if case else problems).append((u, l, case or why))
     return problems, allowed
 
@@ -340,14 +905,7 @@ def pending(t):
 
 
 def api_version(t):
-    text = t.read(MODS_CS)
-    m = API_RE.search(text) if text is not None else None
-    return m.group(1) if m else None
-
-
-def parse_version(v):
-    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", v or "")
-    return tuple(int(x) for x in m.groups()) if m else None
+    return api_state(t)[1]
 
 
 def ordinal(line):
@@ -367,20 +925,25 @@ def cmd_removed(a):
     for f, what in allowed:
         print(f"api-gate: {f}: allowed {what}")
     if problems:
-        print(f"api-gate: {len([x for x in problems if x[1].startswith('removed: ')])} shipped API line(s) removed since "
-              f"{old.label} (the mod API is additive: keep the member, mark it [Obsolete]):", file=sys.stderr)
+        n = len([x for x in problems if x[1].startswith("removed: ")])
+        print(f"api-gate: {n} shipped API line(s) removed since {old.label} (the mod API is additive: keep the member, "
+              f"mark it [Obsolete]):" if n else f"api-gate: the API at {new.label} is refused against {old.label}:",
+              file=sys.stderr)
         for f, what in problems[:SHOW_MAX * 5]:
             print(f"  {f}: {what}", file=sys.stderr)
         if len(problems) > SHOW_MAX * 5:
             print(f"  ... {len(problems) - SHOW_MAX * 5} more", file=sys.stderr)
         return 1
-    print(f"api-gate: no shipped API removed since {old.label} ({compared} projects compared)")
+    print(f"api-gate: no shipped API removed since {old.label} ({len(compared)} projects compared)")
     return 0
 
 
 def cmd_record(a):
     t = tree(a.repo, a.rev or "HEAD", a.worktree)
-    problems, allowed = record_problems(t)
+    rule = rule_for(t)
+    for n in rule.notes:
+        print(f"api-gate: {n}")
+    problems, allowed = record_problems(t, rule)
     for u, l, case in allowed:
         print(f"api-gate: {u}: allowed ({case}): {l}")
     if problems:
@@ -406,20 +969,42 @@ def cmd_pending(a):
 
 def cmd_api_version(a):
     t = tree(a.repo, a.rev or "HEAD", a.worktree)
-    v = api_version(t)
+    has, text, v = api_state(t)
     if v is None:
-        raise Fail(f"no ApiVersion = \"...\" in {MODS_CS} at {t.label}")
-    print(v)
+        raise Fail(unreadable(t, has, text))
+    print(text)
     return 0
 
 
 def cmd_version_rule(a):
     old = tree(a.repo, a.old, False)
     new = tree(a.repo, a.new or "HEAD", a.worktree)
+    rule = rule_for(new, old)
+    for n in rule.notes:
+        print(f"api-gate: {n}")
+    refused = rule.problems
+    baselines = {}
+    if rule.stable and not refused:
+        # A higher version cannot authorize a removal, even when this check runs alone.
+        lost, _, _, baselines = removals(old, new, rule)
+        refused = [f"{p}: {why}" for p, why in lost]
+    if refused:
+        print(f"api-gate: the API version rule refuses {new.label} against {old.label}:", file=sys.stderr)
+        for r in refused[:SHOW_MAX]:
+            print(f"  {r}", file=sys.stderr)
+        if len(refused) > SHOW_MAX:
+            print(f"  ... {len(refused) - SHOW_MAX} more", file=sys.stderr)
+        return 1
     added = []
     for p in sorted(set(api_files(new, SHIPPED) + api_files(new, UNSHIPPED))):
         proj = project(p)
-        before = shipped_at(old, proj)
+        before = shipped_at(old, proj, stable=rule.stable)
+        if before is None and rule.stable:
+            if not p.endswith("/" + SHIPPED):
+                continue
+            # A new assembly ships all its public lines. For an existing assembly only the initial
+            # Shipped.txt is exempt, even if promote has already moved the first pending additions.
+            before = set(lines(baselines[p].read(p))) if p in baselines else set()
         if before is None:
             # A newly gated project's Shipped.txt is its initial baseline, not newly added API.
             if not p.endswith("/" + UNSHIPPED):
@@ -428,7 +1013,7 @@ def cmd_version_rule(a):
         else:
             if not p.endswith("/" + SHIPPED):
                 continue
-            additions = (shipped_at(new, proj) or set()) - before
+            additions = (shipped_at(new, proj, stable=rule.stable) or set()) - before
         n = sum(not EXPERIMENTAL.match(l) for l in additions)
         if n:
             added.append((p, n))
@@ -469,6 +1054,7 @@ def write(path, text):
 
 def cmd_promote(a):
     wt = WorkTree(a.repo)
+    at = None
     if a.if_same_as:
         at = tree(a.repo, a.if_same_as, False)
         mine, theirs = api_record(wt), api_record(at)
@@ -479,8 +1065,20 @@ def cmd_promote(a):
                 print(f"  {p}")
             print("  When the working tree holds the released API files, run: tools/release/api-gate.sh promote")
             return 3
-    plans, problems, promoted = [], [], []
-    records = Records(wt)
+    rule = rule_for(wt, at)
+    for n in rule.notes:
+        print(f"api-gate: promote: {n}")
+    plans, problems, promoted = [], list(rule.problems), []
+    if rule.stable and at:
+        if api_version(at) != rule.api:
+            problems.append(f"{MODS_CS}: the released API version at {at.label} differs from the working tree")
+        # Identical PublicAPI files can belong to different assemblies after a project edit.
+        released, current = csprojs(at), csprojs(wt)
+        for s in api_files(at, SHIPPED):
+            proj = project(s)
+            if assemblies(at, proj, released, stable=True) != assemblies(wt, proj, current, stable=True):
+                problems.append(f"{proj}: the assembly at {at.label} differs from the working tree")
+    records = Records(wt, rule.stable)
     for u in api_files(wt, UNSHIPPED):
         proj = project(u)
         s_path = f"{proj}/{SHIPPED}"
@@ -500,7 +1098,7 @@ def cmd_promote(a):
             if not l.startswith(REMOVED):
                 continue
             x = l[len(REMOVED):]
-            case, why = removal_case(x, adds, records)
+            case, why = removal_case(x, adds, records, rule, proj=proj)
             if x not in has:
                 problems.append(f"{u}: {l}: not in {SHIPPED}")
             elif case:
@@ -513,7 +1111,7 @@ def cmd_promote(a):
             problems.append(f"{s_path}: has no {NULLABLE}, {u} has: move the lines by hand")
             continue
         nl = "\r\n" if "\r\n" in s_text else "\n"
-        body = sorted((has | set(adds)) - drop, key=ordinal)
+        body = sorted(set(effective_lines(shipped, entries)), key=ordinal)
         head = [NULLABLE] if (s_nullable or u_nullable) else []
         plans.append((proj, s_path, nl.join(head + body) + nl, u, NULLABLE + nl, len(set(adds) - has), len(drop)))
         promoted.extend((proj.rsplit("/", 1)[-1], l) for l in set(adds) - has)
@@ -631,6 +1229,67 @@ def doc_lines(repo, old):
     return out
 
 
+def final_zero_bump(a, cur, new):
+    """bump-api's part for the final 0.x API (FINAL_ZERO), checked before anything is written: {path: new text} to write
+    (empty: nothing to change), or an exit code. A 0.x bump only updates an already recorded stamp, so checkouts
+    from before the bridge bump as before. Leaving 0.x records the stamp it leaves, cur, in all three places: each
+    must be there with one declaration, unset (or naming cur already) and in agreement. A later bump (cur 1.x or later)
+    needs it recorded and sound, and the same as at HEAD when HEAD is past the move (bump-api's baseline; the release gate
+    holds it against the last release)."""
+    head = current_head(a.repo)
+    h_api = api_state(head)[2] if head else None
+    floor = max(h_api or (), ledger_top(WorkTree(a.repo)) or ())
+    if head and cur < FREEZE <= new:
+        floor = max(floor, ledger_top(head, exact_zero=True) or ())
+    if (new >= FREEZE or floor >= FREEZE) and cur < floor:
+        print(f"api-gate: bump-api refused, nothing written: the API version went down from {version_text(floor)} "
+              f"to {version_text(cur)} before the bump", file=sys.stderr)
+        return 1
+    stamp = version_text(cur)
+    texts = {}
+    for path, *_ in FINAL_ZERO:
+        p = os.path.join(a.repo, path)
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8", newline="") as f:
+                texts[path] = f.read()
+    state, value, why = final_zero(Texts(texts))
+    if new < FREEZE and state in ("absent", "unset"):
+        return {}
+    if state == "absent":
+        why = [f"none of {FINAL_ZERO_PATHS} is here"]
+
+    def refuse(lines):
+        print(f"api-gate: bump-api refused, nothing written: the final 0.x API (the 0.x bridge's cutoff) "
+              + ("cannot be recorded on the move out of 0.x:" if cur < FREEZE <= new else f"is not kept at API {stamp}:"),
+              file=sys.stderr)
+        for l in lines:
+            print(f"  {l}", file=sys.stderr)
+        return 1
+
+    if why:
+        return refuse(why)
+    if cur[0] == 0:
+        if state == "set" and value != stamp:
+            return refuse([f"it already names {value}, and the API being left is {stamp}"])
+        cutoff = version_text(new) if new < FREEZE else stamp
+        out = with_final_zero(texts, cutoff)
+        if final_zero(Texts(out)) != ("set", cutoff, []):  # the writes as the readers will read them
+            return refuse([f"recording {cutoff} would not read back as it"])
+        print(f"api-gate: the final 0.x API {cutoff} (a bare 0.x apiVersion up to it loads on stable API 1.x): "
+              f"{FINAL_ZERO_PATHS}")
+        return {k: t for k, t in out.items() if t != texts[k]}
+    if state != "set":
+        return refuse([f"it is not recorded ({FINAL_ZERO_PATHS} unset): it is recorded when the API leaves 0.x"])
+    if not head:
+        print(f"api-gate: bump-api: no HEAD to compare the final 0.x API {value} with")
+    elif h_api is None:
+        return refuse([f"cannot read {MODS_CS} at HEAD"])
+    why = cutoff_problems(WorkTree(a.repo), head, h_api)
+    if why:
+        return refuse(why)
+    return {}
+
+
 def cmd_bump_api(a):
     paths = {k: os.path.join(a.repo, k) for k in (MODS_CS, VERSION_PROPS, PROFILE_RS)}
     texts = {}
@@ -641,16 +1300,12 @@ def cmd_bump_api(a):
             texts[k] = f.read()
     found = {}
     for k, rx in ((MODS_CS, CONST_RE), (VERSION_PROPS, PROPS_RE), (PROFILE_RS, PROFILE_RE)):
-        ms = rx.findall(texts[k])
-        if len(ms) != 1:
-            raise Fail(f"bump-api: {k}: expected one {rx.pattern!r}, found {len(ms)}")
-        found[k] = ms[0][1]
+        found[k] = declaration(texts[k], rx)
+        if found[k] is None:
+            raise Fail(f"bump-api: {k}: expected one active, unambiguous {rx.pattern!r}")
     cur = parse_version(found[MODS_CS])
     if cur is None:
         raise Fail(f"bump-api: the API version in {MODS_CS} is not X.Y.Z: {found[MODS_CS]}")
-
-    def props_form(v):
-        return f"{v[0]}.{v[1]}" if v[2] == 0 else f"{v[0]}.{v[1]}.{v[2]}"
 
     if found[PROFILE_RS] != found[MODS_CS] or found[VERSION_PROPS] != props_form(cur):
         print(f"api-gate: bump-api refused: the three places disagree: {MODS_CS} {found[MODS_CS]}, "
@@ -664,19 +1319,38 @@ def cmd_bump_api(a):
             return 2
     else:
         new = (cur[0] + 1, 0, 0) if a.major else (cur[0], cur[1] + 1, 0)
-    text = "%d.%d.%d" % new
+    text = version_text(new)
+    if parse_version(text) is None:
+        print(f"api-gate: bump-api: {text} exceeds the runtime's version component range", file=sys.stderr)
+        return 2
     if new <= cur:
         print(f"api-gate: bump-api refused: {text} is not higher than the current API version {found[MODS_CS]}",
               file=sys.stderr)
         return 1
     if new[0] != cur[0] and not a.major:
-        print(f"api-gate: bump-api refused: {text} changes the major ({cur[0]} -> {new[0]}), which breaks every mod "
-              f"that names API {cur[0]}.x: pass --major if that is meant", file=sys.stderr)
+        print(f"api-gate: bump-api refused: {text} changes the major ({cur[0]} -> {new[0]}): pass --major if that is "
+              f"meant. The API gate's removal rule holds across it (from API 1.0.0 on, the 1.0 rule), and whether a mod "
+              f"that names API {cur[0]}.x still loads is the host's API requirement rule (Kiln.Host), not this tool's",
+              file=sys.stderr)
         return 1
     old = found[MODS_CS]
-    texts[MODS_CS] = CONST_RE.sub(lambda m: m.group(1) + text + m.group(3), texts[MODS_CS])
-    texts[VERSION_PROPS] = PROPS_RE.sub(lambda m: m.group(1) + props_form(new) + m.group(3), texts[VERSION_PROPS])
-    texts[PROFILE_RS] = PROFILE_RE.sub(lambda m: m.group(1) + text + m.group(3), texts[PROFILE_RS])
+    final = final_zero_bump(a, cur, new)
+    if isinstance(final, int):
+        return final
+    if new >= FREEZE or final:
+        why = carrier_problem(WorkTree(a.repo), old)
+        if why:
+            print(f"api-gate: bump-api refused, nothing written: {why}", file=sys.stderr)
+            return 1
+    for k, t in final.items():
+        paths[k], texts[k] = os.path.join(a.repo, k), t
+    for k, rx, value in ((MODS_CS, CONST_RE, text), (VERSION_PROPS, PROPS_RE, props_form(new)),
+                         (PROFILE_RS, PROFILE_RE, text)):
+        texts[k] = rx.sub(lambda m: m.group(1) + value + m.group(3), texts[k])
+        # An inactive literal can have the same old value as the active declaration.
+        if declaration(texts[k], rx) != value:
+            print(f"api-gate: bump-api refused, nothing written: {k} would not declare {value}", file=sys.stderr)
+            return 1
     # This exact record line carries the API version, not a removed member. Keep its location and newline style.
     for name in (SHIPPED, UNSHIPPED):
         k = f"{project(MODS_CS)}/{name}"
@@ -687,8 +1361,14 @@ def cmd_bump_api(a):
             updated = "".join(l.replace(f'"{old}"', f'"{text}"', 1)
                               if CONST_RECORD_RE.fullmatch(l.rstrip("\r\n")) else l
                               for l in record.splitlines(keepends=True))
+            texts[k] = updated
             if updated != record:
-                paths[k], texts[k] = p, updated
+                paths[k] = p
+    if new >= FREEZE or final:
+        why = carrier_problem(Texts(texts), text)
+        if why:
+            print(f"api-gate: bump-api refused, nothing written: {why}", file=sys.stderr)
+            return 1
     for k, p in paths.items():
         write(p, texts[k])
     print(f"api-gate: API version {old} -> {text}: {MODS_CS}, {VERSION_PROPS} (KilnModApiVersion {props_form(new)}), "

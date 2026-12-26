@@ -9,41 +9,71 @@ namespace Kiln;
 
 internal static partial class Compiler
 {
-    /// <summary>The room for new materials when the game's own count isn't known: the 4,096 it can hold less the 3,403 it has. The builder reads the real one.</summary>
-    internal const int MaterialRoom = 4096 - 3403;
+    /// <summary>The room for new materials when the game's own count isn't known: the 4,096 it can hold less the 3,471 it has (client 27410447). The builder reads the real one.</summary>
+    internal const int MaterialRoom = 4096 - 3471;
+    // kvb::Capacity::grid_materials. The building grid shares this pool, so this is an upper bound.
+    private const int GridCapacity = 128;
 
     internal static JsonObject MaterialDefinition(MaterialBlock m) => (JsonObject)JsonSerializer.SerializeToNode(m, VfxWrite)!;
+
+    internal static Guid MaterialId(string mod, string name, MaterialBlock m) =>
+        m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
 
     private static BlockHandle DefineMaterial(BlockContext ctx, Lowered low, string name, MaterialBlock m)
     {
         ctx.Need(ClientsLevel.Mod, null, "a new material has to be on every player's game: the server does not send assets");
         CheckMaterial(ctx, m);
         var mod = ctx.Mod.Id;
-        if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) throw new BlockError(ctx.Block, "replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
-        if (m.Replaces != null && m.Was != null) throw new BlockError(ctx.Block, "replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
         // A replacement is served under this mod's lifetime by kiln.vfx: the mod's owner (passed with the definition) unloading takes it off.
-        var guid = m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
+        var guid = MaterialId(mod, name, m);
+        // cook_mods admits only one block per material id. A second name could pair the wrong mesh
+        // with the served resource, or select another surface's hook. Reloading the same name is fine.
+        void CheckOwner(string other, bool surface)
+        {
+            if (other != name && (m.Kind == MaterialKind.Transparent || surface))
+                throw new BlockError(ctx.Block, "was", $"material \"{other}\" already uses this id. Keep only the renamed block");
+        }
+        if (ctx.Mod.Authored.Data is { } data && data.MaterialOwners.TryGetValue(guid, out var pending))
+            CheckOwner(pending.Name, pending.IsSurface);
+        foreach (var other in ctx.Mod.Handles.Values.OfType<MaterialBlockHandle>())
+            if (other.Guid == guid) CheckOwner(other.Name, other.Block.Kind == MaterialKind.Transparent);
         var definition = MaterialDefinition(m);
         low.Json["material"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
 
         var handle = new MaterialBlockHandle(mod, name, guid, m, VfxBlockStatus.NotHere);
-        // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
+        // Grid matches parsed fields at boot, so code and data use one serialized definition. Pbr carry keys still use the original JSON.
         ctx.Mod.VfxRaw.Remove(name, out var raw);
-        handle.Status = BuildMaterial(ctx, low, name, raw ?? definition.ToJsonString(), guid);
+        handle.Status = BuildMaterial(ctx, low, handle, m.Kind == MaterialKind.Transparent || raw == null ? definition.ToJsonString() : raw);
         if (m.Replaces != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
         return handle;
     }
 
-    private static VfxBlockStatus BuildMaterial(BlockContext ctx, Lowered low, string name, string blockJson, Guid guid)
+    private static VfxBlockStatus BuildMaterial(BlockContext ctx, Lowered low, MaterialBlockHandle handle, string blockJson)
     {
         var mod = ctx.Mod;
+        var name = handle.Name;
+        var guid = handle.Guid;
         if (StartRefusals(mod) is not { } refused)
         {
             // Nothing is built on this side. What would overflow a client's game is still the author's to hear.
-            var count = Blocks.AllMods.Sum(m => m.Handles.Values.Count(h => h is MaterialBlockHandle && h.Name != name));
-            if (count >= MaterialRoom)
-                ctx.Warn("materials", $"over the game's material pool ({MaterialRoom} new materials across all mods, and {count} are defined already): materials without a slot do not draw");
+            if (handle.Block.Replaces != null) return VfxBlockStatus.NotHere;
+            var grid = handle.Block.Kind == MaterialKind.Transparent;
+            var room = grid ? GridCapacity : MaterialRoom;
+            var count = Blocks.AllMods.SelectMany(m => m.Handles.Values).OfType<MaterialBlockHandle>()
+                .Where(h => h.Block.Replaces == null && (h.Block.Kind == MaterialKind.Transparent) == grid &&
+                            (h.Mod != mod.Id || h.Name != name) && h.Guid != guid)
+                .Select(h => h.Guid).Distinct().Count();
+            if (count >= room)
+            {
+                var pool = grid ? "transparent materials (shared with the building grid)" : "Pbr materials";
+                var key = grid ? "Blocks.Materials.GridRoom" : "Blocks.Materials.PbrRoom";
+                // Overflowing Pbr (4,096) or Grid (128) material tables puts excess materials into state 4 so their
+                // models do not draw (not fatal; docs/re/vfx.md 5.1, MaterialAcquire 0xcf540 / MaterialUpdate 0xd1490).
+                SoftLimits.WarnOnce(key,
+                    () => $"blocks: {mod.Id}: {ctx.Block}: {count + 1} new {pool} exceed the game's {room}-slot room across all mods; once the table is full, models that need another material do not draw, the game's own included",
+                    scope: mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+            }
             return VfxBlockStatus.NotHere;
         }
         if (refused.Count > 0) throw new BlockError(ctx.Block, null, refused[0]);
@@ -106,7 +136,7 @@ internal static partial class Compiler
     }
 
     // The builder's rules, for the side that has no builder: a mistake should not wait for someone to start a client. The words are the builder's.
-    private static void CheckMaterial(BlockContext ctx, MaterialBlock m)
+    internal static void CheckMaterial(BlockContext ctx, MaterialBlock m)
     {
         void Fail(string field, string text) => throw new BlockError(ctx.Block, field, text);
         void Unit(string field, double? x)
@@ -122,14 +152,20 @@ internal static partial class Compiler
         }
         void Colour(string field, string? c)
         {
-            var t = c?.TrimStart('#');
-            if (c != null && (t!.Length is not (3 or 6) || !t.All(char.IsAsciiHexDigit))) Fail(field, $"\"{c}\" is not a colour: #rrggbb");
+            if (c == null) return;
+            var t = c.StartsWith('#') ? c[1..] : c;
+            if (t.Length is not (3 or 6) || !t.All(char.IsAsciiHexDigit)) Fail(field, $"\"{c}\" is not a colour: #rrggbb");
         }
         void Png(string field, string? file)
         {
             if (file == null) return;
             if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Fail(field, $"\"{file}\" is not a PNG in your mod");
             if (file.StartsWith('/') || file.Contains("..", StringComparison.Ordinal) || file.Contains(':')) Fail(field, $"\"{file}\" must be relative, inside the mod's folder");
+        }
+        if (m.Kind == MaterialKind.Transparent)
+        {
+            CheckSurface(ctx, m, Fail, Colour);
+            return;
         }
         Png("albedo", m.Albedo);
         Colour("tint", m.Tint);
@@ -171,6 +207,48 @@ internal static partial class Compiler
             if (!float.IsFinite(uv.U) || !float.IsFinite(uv.V) || uv.U < 0 || uv.V < 0) Fail("uvScale", "must be 0 or more");
             if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is outside 0..{VfxHuge}{Untried}");
         }
-        if (m.Shader != null) Fail("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
+        if (m.Shader != null) Fail("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
+        if (m.ShaderConstants != null) Fail("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+        if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
+        if (m.Replaces != null && m.Was != null) Fail("replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
+    }
+
+    /// <summary>The most numbers a transparent material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
+    internal const int SurfaceMaxConstants = 16;
+
+    private static void WarnConstant(BlockContext ctx, int at, float value) =>
+        SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{ctx.Block}",
+            () => $"blocks: {ctx.Mod.Id}: {ctx.Block}: shaderConstants[{at}] = {value:G} is outside the tested -1e30..1e30; used as it is",
+            scope: ctx.Mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+
+    // A transparent surface: what it takes is tint, shader and shaderConstants, as the builder's kSurfaceFields. A field of the game's shaders on one is an error, never ignored.
+    private static void CheckSurface(BlockContext ctx, MaterialBlock m, Action<string, string> fail, Action<string, string?> colour)
+    {
+        const string Other = "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)";
+        foreach (var (field, set) in new (string, bool)[]
+                 {
+                     ("albedo", m.Albedo != null), ("normal", m.Normal != null), ("params", m.Params != null), ("metallicRoughness", m.MetallicRoughness != null),
+                     ("occlusion", m.Occlusion != null), ("roughness", m.Roughness != null), ("metallic", m.Metallic != null), ("reflectance", m.Reflectance != null),
+                     ("emissive", m.Emissive != null), ("alphaTest", m.AlphaTest != null), ("doubleSided", m.DoubleSided != null), ("shadows", m.Shadows != null),
+                     ("contactShadows", m.ContactShadows != null), ("frost", m.Frost != null), ("snow", m.Snow != null), ("wetness", m.Wetness != null),
+                     ("vertexColor", m.VertexColor != null), ("translucent", m.Translucent != null), ("dissolve", m.Dissolve != null), ("uvScale", m.UvScale != null),
+                 })
+            if (set) fail(field, Other);
+        if (m.Replaces != null)
+            fail("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
+        if (m.Was == "") fail("was", "expected the block's old name");
+        colour("tint", m.Tint);
+        if (m.Shader == null) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+        else if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
+        // The client cook checks containment before reading and warns with a tinted grid on rejection.
+        // A server only needs the same material identity, and never opens a shader file.
+        if (m.ShaderConstants is { } k)
+        {
+            if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
+            for (var i = 0; i < k.Count; i++)
+                if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
+                else if (MathF.Abs(k[i]) > 1e30f)
+                    WarnConstant(ctx, i, k[i]);
+        }
     }
 }

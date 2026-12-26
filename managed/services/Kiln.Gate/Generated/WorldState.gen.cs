@@ -4,14 +4,13 @@
 namespace Kiln;
 
 /// <summary>The running server world's live values: the time of day and the clock's speed, the weather of each layer, the world settings and the Mother Flame's level. The server owns them; the game sends them to every player itself (the day/night clock, the weather sync, the settings block). A write applies at the Gate's next turn and the game carries on from it; a hold is re-applied until released. The Gate's instance registry worldState: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class WorldState
 {
     /// <summary>The registry's name: <c>worldState</c>.</summary>
     public const string Name = "worldState";
     /// <summary>The time of day in seconds after midnight, 0 to 86400 (the day/night clock moves it every step). A write jumps forward to the next time the clock shows it (wrapped into one day: add 3600 is an hour later); the game clock keeps counting, so weather keeps running. Not held: hold timeScale at 0 to stop the sun.</summary>
     public static readonly global::Kiln.GateField<double> TimeOfDay = new("worldState", "timeOfDay");
-    /// <summary>The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once (the game changes it again while players sleep); a pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin). (holds pin (inline))</summary>
+    /// <summary>The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once: the game puts its own speed back at its next step (1, faster while everyone sleeps), so hold a speed that must last. A pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin). (holds pin (inline))</summary>
     public static readonly global::Kiln.GateField<double> TimeScale = new("worldState", "timeScale");
     /// <summary>Real seconds the day phase lasts now (write settings.dayTimeDuration to change it). (read-only)</summary>
     public static readonly global::Kiln.GateField<double> DayLength = new("worldState", "dayLength");
@@ -84,7 +83,7 @@ public static class WorldState
         public static readonly global::Kiln.GateField<bool> EnableGliderTurbulences = new("worldState", "settings.enableGliderTurbulences");
         /// <summary>The world setting weatherFrequency (enshrouded_server.json gameSettings, group World): new weather follows it. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused. (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<int> WeatherFrequency = new("worldState", "settings.weatherFrequency");
-        /// <summary>The world setting fishingDifficulty (enshrouded_server.json gameSettings, group Other): the next bite. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused. (holds pin (step))</summary>
+        /// <summary>The world setting fishingDifficulty (enshrouded_server.json gameSettings, group Other), on game builds before 1313305 only: the next bite. Since then each player picks their own in the game's options, so there is no such world setting and a write is refused; edit balance.fishing to change the fight itself. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused. (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<int> FishingDifficulty = new("worldState", "settings.fishingDifficulty");
         /// <summary>The world setting miningDamageFactor (enshrouded_server.json gameSettings, group Rates): the next mining hit. A factor; no Kiln limit beyond a float32 (owner: no limits for mods). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> MiningDamageFactor = new("worldState", "settings.miningDamageFactor");

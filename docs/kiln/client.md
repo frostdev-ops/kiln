@@ -66,7 +66,8 @@ Measured (kiln.log, tick-stats.jsonl, probe mod):
 - **A modded world loaded without Kiln's mods loses their content** (vanilla, without mods, or Kiln idle on an
   unverified build): the game has no template for a block, prop or item a Kiln mod added, drops them as the world loads
   and saves about 30 s later. The launcher says so where you pick such a start and backs up the saves and Kiln's world
-  records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`) before every
+  records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`, and since 1.0
+  `kiln.build/transient` and `spawn`) before every
   one (0.2.0-dev.32.8, `kiln_manage::launch::without_mods`). With Steam's Play button Kiln makes the copy itself: at the
   first start of a game version it has not verified ([below](#a-new-game-version-backs-up-your-saves-first-020-dev3214)),
   and since 0.2.0-dev.33.23 whenever a world is about to lose something from a mod
@@ -85,13 +86,17 @@ wrong (a field that moved in the update), so this copy is from before the first 
 - **What:** the save folders the game uses (every Steam account's `userdata/<account>/<app>/remote` of the app Steam
   started, the game's own rolling copies in `remote/backup` left out; `Saved Games/keen games/Enshrouded` and
   `Saved Games/Enshrouded`) and Kiln's records of your worlds (`kiln/data/characters`, `worlds`, `worldtables/worlds`,
-  `kiln.build/regions`, `kiln.terrain`), each file with its checksum, read only: nothing in your save folders is ever
-  moved, changed or deleted.
+  `kiln.build/regions`, `kiln.terrain`, plus since 1.0 temporary-block journals in `kiln.build/transient` and
+  Kiln-spawned entity lists in `spawn`, stored under `worldFiles` in `backup.json`), each file with its checksum, read
+  only: nothing in your save folders is ever moved, changed or deleted.
 - **Where:** in the game folder, `kiln/backups/new-build/<UTC time>-<build>/`, in the launcher's backup format. The
   launcher's **Saves**, **Backups** list shows it as "before a new game version", and **Restore** puts it back like any of
-  its own backups (your saves as they are now are backed up first). By hand: close the game and copy each folder's files
+  its own backups (your saves as they are now are backed up first; replaced or extra live `kiln.build/transient` and
+  `spawn` files are moved aside to `<name>.before-restore-<stamp>` and never deleted, while an older backup made before
+  1.0 without `worldFiles` leaves them as they are and says so). By hand: close the game and copy each folder's files
   back (`steam-<account>/` into that account's `remote/`, `local/` into `Saved Games/keen games/Enshrouded/`,
-  `kiln-worlds/` into `kiln/data/worlds/`, and so on).
+  `kiln-worlds/` into `kiln/data/worlds/`, `kiln-transient/` into `kiln/data/kiln.build/transient/`, `kiln-spawn/` into
+  `kiln/data/spawn/`, and so on).
 - **When:** once per game build: `kiln/backups/new-build/builds/<exe sha256>.json` marks a build as done (delete it to
   back up that build again at its next start). A verified build never backs up here.
 - **The question names it:** on a client the copy is made before Kiln's unverified-version question, which then ends
@@ -113,12 +118,62 @@ wrong (a field that moved in the update), so this copy is from before the first 
 - A start Steam did not make (the launcher's direct start of a folder no Steam library knows) names no Steam app, so its
   copy has no Steam account folder, only the local folders and Kiln's records, and it still counts as the build's one copy.
 
+## Moving a hosted world to another PC
+
+Save backups, world archives, save transfers, and isolated profile save sets carry your world file together with Kiln's
+per-world records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`,
+`kiln.build/transient`, and `spawn`) and your characters (`kiln/data/characters`).
+
+If you hosted a world with `Kiln.Admin` or base membership lists (`kiln/data/kiln-bases/`) in use (or are moving a
+dedicated server's world onto another machine), your **bases, base members, protected objects, zones, teams, PvP rules,
+saved places, custom spawners, raids, and tallies** stay behind: those settings live in shared host files rather than
+per-world sidecars, so backups and save transfers do not mix them between worlds or machines.
+
+To bring them along by hand, close the game (or stop the server) on both machines and copy the files you want from the
+old game folder into the same paths in the new game folder:
+
+- `kiln/data/kiln-bases/members.json` — base membership lists
+- `kiln/data/kiln-admin/bases.json` — registered bases
+- `kiln/data/kiln-admin/objects.json` — protected objects and locks
+- `kiln/data/kiln-admin/zones.json` — custom zones
+- `kiln/data/kiln-admin/teams.json` — teams
+- `kiln/data/kiln-admin/pvp.json` — PvP rules
+- `kiln/data/kiln-admin/places.json` — saved places
+- `kiln/data/kiln-admin/spawners.json` — custom spawners
+- `kiln/data/kiln-admin/raids.json` and `kiln/data/kiln-admin/groups.json` — raids and raid groups
+- `kiln/data/kiln-admin/tally.json` — optional counters
+
+**Leave these files behind** (they belong to the old machine or contain local access tokens):
+`kiln/data/kiln-admin/endpoint.json`, `admin-token`, `config.json`, `registry-edits.json`, `supervisor.json`,
+`supervisor-state.json`, and `restart.json`.
+
 ## A world that misses a mod is copied first (0.2.0-dev.33.23)
 
 A chest, station or decoration from a mod stays in your world only while the game knows it. When the mod is missing for one
-start (removed, switched off, failed to load, or one of its blocks was refused), the game leaves those things out as it
-loads the world, with everything inside them, and its next save makes that final. So Kiln copies the world first, whoever
-started the game: the Kiln Launcher, Steam's Play button, or a server's own start.
+start (removed, switched off, failed to load, or one of its blocks was refused), the game leaves out what it does not know
+as it loads the world, with everything inside it, and its next save makes that final. Since 1.0 Kiln keeps most placed
+things as plain ones of the game (below). It still copies the world first, whoever started the game: the Kiln Launcher,
+Steam's Play button, or a server's own start. When everything stays as plain things, it copies the world at the first such
+start only: later starts lose nothing more.
+
+### What stays as a plain thing (since 1.0)
+
+Before the game reads a world, Kiln gives each placed thing of a missing mod a **stand-in** where it can: the game's own thing
+the mod's one was built on, with the same parts and at least as many slots, at the same place.
+
+- **Stays:** chests, decoration, crafting benches, beds (with their villager), signs, doors, levers and teleporters, with
+  their items, name, lock, text, links and open or shut. Items of a missing mod inside them stay as `[Missing: mod:item]`.
+- **Plain while the mod is away:** open, take out, put in and rename work as with the game's own. What the mod's own code did
+  does not, and **locks and rules the mod enforced by code don't hold while it is away.** Taking one down is allowed.
+- **Does not stay:** stations that work on their own (forges, drying racks and other factories), plants, water sources,
+  wells and barrels that hold water, anything else that goes on by itself, pets and villagers. kiln.log names each and why.
+  The copy has them.
+- **When the mod is back,** its next start has the mod's own thing again, with whatever changed meanwhile. A mod loaded while
+  the world runs takes effect at the next start: until then its things stay plain.
+- **Limits:** a world last saved by a Kiln before 0.2.0-dev.33.23 has no record to build stand-ins from. Removing Kiln, or a
+  start of the plain game, loses the things: only the copy and your backups help then. A game-hosted world needs the game's
+  load step to reach Kiln in time; when it does not, kiln.log says `no stand-ins for this load` and the copy covers it.
+  Stand-ins are new: they are tested without the game so far.
 
 - **With Kiln running:** every save of a world records which placeable things of mods the game had. When the world is loaded
   again and one of them is missing, Kiln copies that world and its own records of it, before the first save.
@@ -153,8 +208,9 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
   Kiln either: what mods had added is gone from it already.
 - **Worlds you host** (single-player and co-op): the check and the copy run there too. Items of a missing mod are to stay in
   chests and bags as "[Missing: ...]": before a world is loaded, Kiln reads what your worlds recorded and makes those
-  stand-ins. Should one not be there when the world has loaded, Kiln counts the item as missing and copies the world. None
-  of this is tested in a hosted game yet, so back up a world yourself before you start it without one of its mods.
+  stand-ins (and again at the load step for that save's own items, perks, buffs and placed things). Should an item's stand-in
+  not be there when the world has loaded, Kiln counts the item as missing and copies the world. None of this is tested in a
+  hosted game yet, so back up a world yourself before you start it without one of its mods.
 - **Not checked:** a world Kiln has no record of in this game folder (it was never saved with Kiln here, a second game folder
   plays the same Steam saves, or the saves were moved without `kiln/data`). A world saved without this Kiln since its last
   record is checked against that record only. kiln.log says so in both cases, and the world is not copied. Things a mod adds
@@ -277,6 +333,10 @@ written to kiln.log; it is lost when the game exits. The scrollback panel is a s
 `"ui": {"chatLinks": false}` (0.2.0-dev.32.11, GitHub #44 phase 3): links in servers' chat lines off: they are not offered
 when a line is clicked. On by default, and each link still asks first (the Open/Copy/Cancel dialog with the full host,
 https only); read by Kiln.Ui when kiln.json changes, shown in the launcher's Settings ("Links in chat").
+`"ui": {"wheelRings": false}` (1.0, GitHub #407): a mod's wheel whose entries have entries of their own shows one ring
+with every choice ("Pets: Wolf") in place of an outer ring per group. On by default; kiln.ui reads it again when kiln.json
+changed, so it needs no restart. Shown in the launcher's Settings ("Wheel rings"). Mods read it as `Ui.WheelRingsEnabled` (kiln.ui
+`wheel_rings_shown`).
 `"ui": {"kilnMenusAndNotices": false}`: Kiln quiet in the game (the player's setting "Show Kiln in the game's menus and notices",
 for players who want Kiln out of the way once it is set up): Kiln's own **Mods** entry leaves the game's main menu and pause
 menu, and so do Kiln's line in the main menu's footer and the **What's new** window. What the player has to act on still shows
@@ -316,6 +376,16 @@ installed either, and every light's fog looks as it does today. Where a patched 
 is written to `kiln/state/fog-patch.off` (a game that ended while one was being compiled leaves `kiln/state/fog-patch.trying`,
 which becomes an entry in that list at the next start); delete `fog-patch.off` to let Kiln try again. The details and kiln.log lines
 are in [render.md](render.md#the-fog-shader-patch-kiln203).
+
+`"ui": {"surfacePatch": false}` disables custom shaders on [transparent materials](modding/materials.md#transparent).
+Kiln reads this setting at startup. It defaults to on. `KILN_SURFACE_PATCH=0` or `1` overrides the setting.
+With the patch or the overlay off, transparent materials show the game's grid in the mod's tint. Kiln also uses
+the tinted grid and logs a warning if a shader fails validation. Check `vfx.surface_transparent` for the current status.
+
+If the driver rejects a patched shader, Kiln records it in `kiln/state/surface-patch.off`. An interrupted pipeline
+build leaves `kiln/state/surface-patch.trying`, which Kiln processes at the next start. Kiln tries a changed shader
+again automatically. To retry the same shader, close the game and delete `surface-patch.off`.
+
 `"ui": {"backpackScroll": false}` (kiln#206): native Backpack grid scrolling and >128-slot inventory model growth off, as
 `KILN_BACKPACK_SCROLL=0` (which wins where it is set; `KILN_BACKPACK_SCROLL=1` turns it on over kiln.json). On by default when
 sigdb feature `ui.backpack_scroll` resolves, read by kiln.ui at start. Vanilla backpacks that fit on screen keep their exact

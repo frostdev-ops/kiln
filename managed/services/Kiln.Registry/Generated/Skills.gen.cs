@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the skills registry. The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public sealed partial class SkillNodeEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -23,7 +22,7 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
 
-    /// <summary>The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole tree at their next join.</summary>
+    /// <summary>The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gives back levels, one at a time, until the rest is paid for at their next join (the points come back; before Kiln 1.0.0 the game reset the whole tree).</summary>
     [RegistryField("skills.cost", RegistryApplies.Now, JoinedClient = "now")]
     public int Cost { get => RegistryCells.Int(_c, SkillNodeFields.Cost, _i); set => RegistryCells.Set(_c, SkillNodeFields.Cost, _i, value); }
 
@@ -57,7 +56,6 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
 }
 
 /// <summary>The node's kind: a root of the tree, an attribute, an active skill (it unlocks an ability) or a passive skill.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public enum SkillNodeKind
 {
     /// <summary>root</summary>
@@ -76,7 +74,6 @@ internal static class SkillNodeKindNames
 }
 
 /// <summary>The class the node belongs to (its colour on the skill screen).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public enum SkillNodeClass
 {
     /// <summary>warrior</summary>

@@ -4,7 +4,6 @@
 
 namespace DocSnippets.docs_config_2
 {
-#pragma warning disable KILNX033
 #line 78 "docs/kiln/config.md"
 public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather }
 
@@ -27,12 +26,25 @@ public sealed class AltarSettings
     public int TrackingRadius { get; set; } = 160;                             // the slider reads "180 m"
 }
 #line default
-#pragma warning restore KILNX033
 }
 
 namespace DocSnippets.docs_config_3
 {
 #line 133 "docs/kiln/config.md"
+public sealed class LootSettings
+{
+    [Comment("Never picked up."), ItemPicker]
+    public List<string> Skip { get; set; } = ["Material_T1_Twigs"];
+
+    [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+    public uint Bait { get; set; }                          // 0: none
+}
+#line default
+}
+
+namespace DocSnippets.docs_config_4
+{
+#line 208 "docs/kiln/config.md"
 public sealed class LookSettings
 {
     [Personal("only changes what you see")] public bool ShowSightRays { get; set; }
@@ -43,9 +55,9 @@ public sealed class LookSettings
 #line default
 }
 
-namespace DocSnippets.docs_config_4
+namespace DocSnippets.docs_config_5
 {
-#line 155 "docs/kiln/config.md"
+#line 230 "docs/kiln/config.md"
 public enum CameraMotion { Full, Calm, Off }
 
 public sealed class RidingSettings

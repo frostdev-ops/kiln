@@ -147,6 +147,12 @@ enum {
      * If the current presentation selector is missing or unknown, the regular SUPERMAN look applies when available.
      * No change to movement or gameplay actions. */
     KILN_RULES_FLIGHT_POSE_LEVITATE = 0xC000000u,
+    /* since 1.0 (HOOK2_AIR_JUMPS): air_jumps below counts; without the bit the game's own double jump stands */
+    KILN_RULES_AIR_JUMPS = 0x10000000u,
+    /* since 1.0 (HOOK2_UPDRAFTS): updrafts below counts; without the bit the game's one updraft stands */
+    KILN_RULES_UPDRAFTS = 0x20000000u,
+    /* since 1.0 (HOOK2_LANDING_ROLL): no roll at the end of a braced landing out of a glide; the landing stays */
+    KILN_RULES_NO_LANDING_ROLL = 0x40000000u,
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */
@@ -166,7 +172,7 @@ enum {
 };
 
 typedef struct KilnRulesPlayer {
-    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72-, 76- and 92-byte layouts are still accepted */
+    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72-, 76-, 92- and 100-byte layouts are still accepted */
     uint32_t flags;       /* KILN_RULES_* */
     float build_cost;     /* x what placing takes (1 = the game's; 0 = free: also clears "missing materials") */
     float build_refund;   /* x what dismantling and undo give back (1 = the game's) */
@@ -214,8 +220,59 @@ typedef struct KilnRulesPlayer {
      * both, or the client is corrected every step) */
     float flight_vertical_speed;
     float flight_vertical_sprint;
+    /* since 1.0 (size 108): jumps in the air (HOOK2_AIR_JUMPS). air_jumps: with KILN_RULES_AIR_JUMPS, how many jumps the
+     * character has in one time in the air (also out of a fall) instead of the game's learned double jump; 0 = none; 250
+     * and more never run out. air_jump_speed: a character that was falling leaves such a jump going up at least this fast,
+     * m/s (0, negative, non-finite or an older struct = the game's). Server world and the client's prediction world (the
+     * same values on both, or the client is corrected every step) */
+    uint32_t air_jumps;
+    float air_jump_speed;
+    /* since 1.0 (size 112): with KILN_RULES_UPDRAFTS (HOOK2_UPDRAFTS), how many updrafts the glider gives before the
+     * character is back on the ground, instead of the game's one; 0 = none. At least a second apart. Server world and the
+     * client's prediction world (the same number on both, or the client is corrected) */
+    uint32_t updrafts;
+    /* since 1.0 (size 124): the glide boost's shape, read with KILN_RULES_GLIDE_BOOST (0, negative, non-finite or an older
+     * struct = none). glide_min_speed: the glider is not slower than this over the ground, m/s: reached at 15 m/s^2, let go
+     * of in a fall of 9 to 15 m/s, not applied to a glider that has stopped. glide_dive_thrust: m/s^2 added while the
+     * glider dives (nose 15 degrees or more below level, falling), up to glide_dive_max m/s (0 = twice glide_max_speed).
+     * Server world and the client's prediction world (the same values on both, or the client is corrected every step) */
+    float glide_min_speed;
+    float glide_dive_thrust;
+    float glide_dive_max;
+    /* since 1.0 (size 128): with KILN_RULES_GLIDE_STEER, x the game's pitch rate while the stick raises the nose: any
+     * number, below 0 that stick lowers it (to the game's 80 degrees nose down at most). 0 says nothing (the game's rate),
+     * as does a non-finite number or an older struct; 0 with KILN_RULES_GLIDE_PULL_UP_SET is a stick that does not raise
+     * the nose. Read by the same steering step on both sides */
+    float glide_pull_up;
+    /* since 1.0 (size 136): with HOOK2_GLIDE_TURN (with or without KILN_RULES_GLIDE_STEER), x the game's turn rate of
+     * the player's glider: any number, below 0 it turns the other way. 0 says nothing (the game's rate), as does a
+     * non-finite number or an older struct; 0 with KILN_RULES_GLIDE_TURN_SET is a glider that does not turn. The
+     * player's yaw step only; the glider item every player shares is not changed. Server world and the client's
+     * prediction world (the same number on both) */
+    float glide_turn;
+    /* since 1.0 (size 136): KILN_RULES_GLIDE_* option bits (an older struct = 0; GLIDE_PULL_UP_SET is read with
+     * KILN_RULES_GLIDE_STEER, the rest with or without it) */
+    uint32_t glide_options;
+    /* since 1.0 (size 140): with HOOK2_GLIDE_TURN, x the game's turn rate while Back (S, or back on the movement stick
+     * in stick mode 0) is held; while held it takes the place of glide_turn. 0 says nothing (glide_turn counts), as does
+     * a non-finite number or an older struct; 0 with KILN_RULES_GLIDE_TURN_BACK_SET stops turning while Back is held.
+     * Read from PlayerInput on both sides so the server and the player's prediction agree */
+    float glide_turn_back;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
+
+/* KilnRulesPlayer.glide_options */
+enum {
+    /* a forward stick held since before the glide dives as soon as the glider is open (HOOK2_GLIDE_DIVE); without it the
+     * game ignores forward until the stick has been let go once */
+    KILN_RULES_GLIDE_DIVE_ON_HELD = 0x1u,
+    /* glide_turn counts although it is 0 (any other number counts without the bit; get answers with the bit) */
+    KILN_RULES_GLIDE_TURN_SET = 0x2u,
+    /* the same for glide_pull_up */
+    KILN_RULES_GLIDE_PULL_UP_SET = 0x4u,
+    /* the same for glide_turn_back */
+    KILN_RULES_GLIDE_TURN_BACK_SET = 0x8u,
+};
 
 /* KilnRulesStatus.hooks bits: which hooks are installed on this build and side */
 enum {
@@ -274,6 +331,16 @@ enum {
     KILN_RULES_HOOK_FLIGHT_RANGED = 0x80000000u,
 };
 
+/* KilnRulesStatus.hooks2 bits (since 1.0): available on this build and side; the hooks go in only while some rule set
+ * asks, on the tick after the first world, and come out again when none does */
+enum {
+    KILN_RULES_HOOK2_AIR_JUMPS = 0x01u, /* the game's double jump (AIR_JUMPS, air_jump_speed) */
+    KILN_RULES_HOOK2_UPDRAFTS = 0x02u,  /* the glider's updraft (UPDRAFTS) */
+    KILN_RULES_HOOK2_LANDING_ROLL = 0x04u, /* the roll of a braced landing (NO_LANDING_ROLL) */
+    KILN_RULES_HOOK2_GLIDE_TURN = 0x08u, /* the glider's turn step (glide_turn, glide_turn_back) */
+    KILN_RULES_HOOK2_GLIDE_DIVE = 0x10u, /* the dive's "let go of forward first" (KILN_RULES_GLIDE_DIVE_ON_HELD) */
+};
+
 /* map_reveal modes (client) */
 enum {
     KILN_RULES_MAP_DEFAULT = 0u, /* the game's own discovery range */
@@ -322,6 +389,9 @@ typedef struct KilnRulesStatus {
     uint64_t tools_skipped;      /* terraforming calls of a player with a tool radius rule left as the game's: their
                                     arguments did not read as the Terraforming native's (a mod's program, another build) */
     uint64_t mine_any;           /* materials MINE_ANY made breakable (a softer hardness answered) */
+    /* since 1.0 (size 288): the hooks word above is full */
+    uint32_t hooks2;             /* KILN_RULES_HOOK2_* available on this build and side */
+    uint32_t reserved2;          /* 0 */
 } KilnRulesStatus;
 
 /* since 0.2.0-dev.27: NoClip as the hook sees it (noclip below) */

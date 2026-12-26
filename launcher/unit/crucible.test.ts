@@ -83,6 +83,18 @@ test("what a first share sends: every mod but the player layer, the Library's si
   expect(shareEstimate(undefined, library)).toBeNull();
 });
 
+test("a share counts a mod and its settings part as one mod, and both files' sizes", () => {
+  const mods = { greeneye: [{ id: "radiance", version: "1.0.0", hash: "kdh1:g", enabled: true }],
+    kiln: [{ id: "radiance-controls", version: "1.0.0", hash: "kdh1:k", enabled: true }] };
+  const profile = { id: "my-mods", name: "My mods", mods } as unknown as Profile;
+  const v = (hash: string, size: number, extra: object = {}) => ({ version: "1.0.0", hash, size, ...extra });
+  const library = [
+    { kind: "greeneye", id: "radiance", name: "Radiance", versions: [v("kdh1:g", 100)] },
+    { kind: "kiln", id: "radiance-controls", name: "Radiance", versions: [v("kdh1:k", 7, { settingsFor: { engine: "greeneye", id: "radiance" } })] },
+  ] as unknown as LibraryEntry[];
+  expect(shareEstimate(profile, library)).toEqual({ mods: 1, bytes: 107 });
+});
+
 test("the preview's check line from Crucible's report", () => {
   expect(checksLine(null)).toBeNull();
   expect(checksLine(undefined)).toBeNull();

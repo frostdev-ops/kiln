@@ -187,7 +187,9 @@ public static partial class Render
 
     /// <summary>A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is
     /// disposed. Never null: where world faces do not work it is Unavailable, past a limit (a ring counts as a face, see
-    /// <see cref="CreateFaces"/>) Failed, and <see cref="WorldRingBatch.Detail"/> says why. A ring costs graphics time for every
+    /// <see cref="CreateFaces"/>) Failed, and <see cref="WorldRingBatch.Detail"/> says why. A late call (your mod has unloaded: its
+    /// own thread, a timer or an await that resumes after the unload) gets a batch that has already Ended, with the reason
+    /// OwnerUnloaded (its Detail "the mod has unloaded"), and that Kiln does not keep (since 1.0). A ring costs graphics time for every
     /// pixel its ball covers on the screen, whatever its line: a few big ones, or many small ones, but not hundreds of big ones
     /// over each other. Any thread.</summary>
     /// <param name="rings">The rings (0..131,072), copied.</param>
@@ -202,6 +204,7 @@ public static partial class Render
         ValidateRings(rings);
         options ??= new WorldRingOptions();
         var name = string.IsNullOrWhiteSpace(displayName) ? "World rings" : displayName;
-        return new WorldRingBatch(CreateFaces(MemoryMarshal.Cast<WorldRing, WorldFace>(rings), options.ToFaces(), name), options, rings);
+        return new WorldRingBatch(CreateFaces("Render.CreateRings", MemoryMarshal.Cast<WorldRing, WorldFace>(rings), options.ToFaces(), name),
+            options, rings);
     }
 }

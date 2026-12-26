@@ -65,6 +65,19 @@ owner    = "game data"
 protects = "Kiln's own declared registries"
 why      = "declared_kiln.g.h and declared.g.json are what schema/registry/kiln gives"
 
+[check.gen-usage-names]
+run      = "pipeline/run/rule.py tools/launcher/usage_names.py --check"
+fix      = "pipeline/run/generate.py tools/launcher/usage_names.py"
+fixes    = ["launcher/src-tauri/usage/names.json"]
+src      = ["launcher/src-tauri/usage/names.json", "tools/launcher/usage_names.py", "tools/docs-site/api_index.py", "sigdb/symbols/**",
+            "schema/registry/**", "managed/**/PublicAPI.*.txt"]
+tier     = "full"
+class    = "pure"
+est_s    = 2
+owner    = "launcher"
+protects = "that usage counts name only Kiln's own hooks, functions, registries, events and areas"
+why      = "launcher/src-tauri/usage/names.json is what the tree gives"
+
 [check.gen-vendor-pins]
 run      = "pipeline/run/rule.py tools/release/vendor_pins_header.py --check"
 fix      = "pipeline/run/generate.py tools/release/vendor_pins_header.py --write"

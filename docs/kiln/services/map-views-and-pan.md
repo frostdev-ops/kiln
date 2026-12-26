@@ -5,7 +5,8 @@ Since 0.2.0-dev.33.3 ([#142](https://github.com/frostdev-ops/kiln/issues/142),
 (hosted or joined world alike):
 
 - **Map canvases**: the game's own map, drawn by the game's own map renderer into a rectangle of the in-game HUD a mod
-  names (a minimap), north up. kiln.map draws it on the play HUD without a mod draw callback.
+  names (a minimap), north up or, since 1.0, [turned to a bearing](#turning-a-canvas). kiln.map draws it on the play HUD
+  without a mod draw callback.
 - **Pan limits**: the world map (the M map and the in-game menu's map tab) keeps what it shows inside the bounds the
   mods set, whatever moves it. Zoom is not limited.
 
@@ -16,11 +17,13 @@ API (view, clicks, menu, control, fog, layers) is [map.md](map.md); the mod guid
 | Part | Where | What |
 |---|---|---|
 | `kiln.map` v5 | the same table's tail (`native/core/abi/services/kiln_map.h` "v5"; `KILN_MAP_V5_SIZE` 216, the version stays 4) | `canvas_create`, `canvas_update`, `canvas_destroy`, `canvas_info`, `pan_limit`, `pan_limit_remove`, `pan_info` |
+| `kiln.map`, since 1.0 | after v5 (`KILN_MAP_V6_SIZE` 224) | `pan_limit_info` |
 | the producer | `native/core/src/services/ui_map_canvas.cpp`, `ui_map_pan.cpp`, `ui_map_canvas_core.h` (the pure parts) | the HUD close link, the map view update link |
 | sigdb | `sigdb/symbols/client.d/map-canvas.json` (feature `map.canvas`), `map-pan.json` (`map.pan_bounds`) | qualified static for client 27234833 |
-| `Kiln.Map` | `managed/services/Kiln.Map/MapCanvas.cs`, `MapPan.cs`, `MapCanvasNative.cs` | `Map.DrawCanvas`, `MapCanvasView`, `MapCanvas`, `Map.LimitPan`, `Map.PanBounds` |
+| `Kiln.Map` | `managed/services/Kiln.Map/MapCanvas.cs`, `MapPan.cs`, `MapPanRead.cs`, `MapCanvasNative.cs` | `Map.DrawCanvas`, `MapCanvasView`, `MapCanvas`, `Map.LimitPan`, `Map.PanBounds`, `Map.PanLimitOf` |
 
-A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot (an older kiln-core's table is shorter).
+A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot, and `header.size >= KILN_MAP_V6_SIZE` before
+`pan_limit_info` (an older kiln-core's table is shorter).
 
 ## Map canvases
 
@@ -34,6 +37,7 @@ A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot (an 
 | `display_name` | UTF-8, not empty, no NUL; up to 127 bytes kept (cut on a character boundary) |
 | `world` | the world to show, metres (x east, z north): finite, max > min, no edge beyond 10 000 km |
 | `clip_x`, `clip_y`, `clip_width`, `clip_height` | where on the HUD: the game's UI units (the units of `KilnMapView`'s `clip_*`), top-left corner and size. Each component must be within ±1,000,000, with positive width, height and finite positive float scale |
+| `rotation` (since 1.0) | the compass bearing at the top, degrees clockwise from north: 0 north up, 90 east at the top; any finite value ([turning](#turning-a-canvas)). A kiln-core before 1.0 refuses a value other than 0 |
 | `reserved` | 0 |
 
 The world is drawn whole and centred at one scale: `units_per_metre = min(clip_width / world width, clip_height / world
@@ -54,9 +58,13 @@ retires; it exists while no world is loaded and while a screen covers the HUD, a
 | `KILN_MAP_CANVAS_SKIPPED` | hidden by its flags, or its rectangle lies outside the UI canvas |
 | `KILN_MAP_CANVAS_OFF` | will not draw: `reason` says why (feature off, a fault, a server) |
 
-`why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). A layout
-pass preserves a draw from the same frame only. A frame without the play HUD clears readiness. Canvas 0 is the
-service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive (every owner) and `draws` in total.
+`why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). In C#
+`MapCanvas.Status` (since 1.0) has the same numbers, and from 64 on the cases only the managed side knows (never made,
+disposed, the mod unloaded, a number from a newer kiln-core); native reasons stay below 64. Once a fault turned canvases
+off, `why` is `KILN_MAP_CANVAS_WHY_FAULTED` for all of them, also one that did not draw in that frame (before 1.0 those
+answered `UNAVAILABLE` with the fault's words). A layout pass preserves a draw from the same frame only. A frame without
+the play HUD clears readiness. Canvas 0 is the service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive
+(every owner) and `draws` in total.
 
 Return codes: `INVALID_ARGUMENT` for owner 0, a missing desc or handle, a short desc, an empty name, unknown flags,
 bounds or a rectangle that break the rules above. `UNAVAILABLE` on a server or when `map.canvas` is off for the process
@@ -67,12 +75,53 @@ slot works on any thread.
 
 The game's map renderer draws its terrain and the explored-map fog as the game's map shows them. A canvas does **not**
 show the game's marker icons, the player's arrow, Kiln's map layers or Kiln markers: a mod draws its own over the canvas
-(Kiln.Ui), projected with the same rule (`MapCanvasView.ToUi`). The view is north up, rectangular unless
-`KILN_MAP_CANVAS_ROUND` is set; Kiln does not claim rotation from this call.
+(Kiln.Ui), projected with the same rule (`MapCanvasView.ToUi`). The view is north up unless the desc has a
+`rotation`, and rectangular unless `KILN_MAP_CANVAS_ROUND` is set.
+
+### Turning a canvas
+
+Since 1.0 (kiln#329). `rotation` is the compass bearing shown at the top: a minimap that turns with the player sets it to
+the player's facing each update. The map turns about the centre of the clip rectangle; the rectangle, the scale and the
+world bounds' centre stay as they are. `canvas_info`'s `visible` is the upright box that holds everything the turned
+rectangle shows.
+
+How it is drawn: the game builds each map quad (the terrain, then the explored-map fog) with an angle it can already
+take, and passes 0 for the map. For the length of Kiln's own draw of a turned canvas, a mid-function link
+(`ui/MapQuadTurn`, in `ui/MapTerrainQuad`) sets the angle and moves the quad's rectangle so the turn is about the canvas's
+centre. The game loads map tiles for what its window holds, so Kiln widens that rectangle to the turned view for the same
+draw and puts it back. The art the game paints past the map's edges is cut to upright rectangles, so a turned canvas
+leaves it out (`ui/MapCanvasEdgeGate`). Both links go in with the first canvas a mod turns, and that canvas shows a frame
+later (`why` says so until then); without a turned canvas the game's functions stay untouched. There is no second render target and there are no extra draws; the added work is
+a sine and cosine per map quad. **Not yet timed or seen in a game.**
+
+Only the map turns. What a mod draws over it keeps upright: place it with `MapCanvasView.ToUi`, which turns with the view.
+
+```csharp
+using System;
+using System.Numerics;
+using Kiln;
+
+public static class TurningMinimap
+{
+    // Call it from your mod's update: what the camera looks at is at the top of the minimap.
+    public static void Turn(MapCanvas minimap)
+    {
+        if (!Map.CanvasRotationAvailable) return;  // a turned canvas would not draw here: stay north up
+        if (!Capabilities.Is("camera.rendered_snapshot")) return;
+        if (Camera.GetVisual() is not { Ok: true, Snapshot: { } camera }) return;
+        var forward = Vector3.Transform(Vector3.UnitZ, camera.Pose.Rotation);
+        minimap.Update(minimap.View with { Rotation = Math.Atan2(forward.X, forward.Z) * 180 / Math.PI });
+    }
+}
+```
+
+Where the game build cannot turn a canvas (`map.canvas_rotation` off), a canvas with a rotation other than 0 is not drawn:
+`state` SKIPPED, `why` `KILN_MAP_CANVAS_WHY_NO_ROTATION`; north-up canvases draw as before. `canvas_info(0).flags` has
+`KILN_MAP_CANVAS_CAN_ROTATE` where turning works.
 
 ### Round canvases
 
-Since 0.2.0-dev.33.17 (kiln#329, experimental `KILNX002`). The game's UI clip stack cuts rectangles only, so a round
+Since 0.2.0-dev.33.17 (kiln#329). The game's UI clip stack cuts rectangles only, so a round
 canvas is drawn as a stepped outline of rectangles: the square inscribed in the circle, then on each of its four sides a
 cap cut into strips, each strip as wide as the circle's chord at the strip's middle. A cap takes the fewest strips (1 to
 6) no deeper than `KILN_MAP_CANVAS_ROUND_EDGE` (4) UI units; past 6 (a circle more than about 160 units across) it keeps
@@ -128,18 +177,18 @@ Kiln's clip and four the game's map draw clips its own parts to: a rectangle can
 - **Who gets the room.** Every mod's first canvas is asked before any mod's second, then every second, and so on; within
   a round, the canvas made first goes first. So a mod with many canvases does not push out another mod's only one. A
   canvas that does not fit is passed over, and a smaller one after it may still fit. Those drawn are drawn in the order
-  they were made, as before. The EMF mods' canvases all belong to kiln-emf's one owner, so together they take one mod's
-  turns: kiln.map cannot tell them apart. An EMF mod's second canvas can go before another EMF mod's first, if that one
-  was made later. This matters only once the room is used up: an EMF canvas is a rectangle for this list (5), and EMF
-  allows 32 at most (160).
+  they were made, as before. Since 1.0 each EMF mod counts as a mod of its own: kiln-emf makes its canvas with that
+  mod's owner. All Lua scripts are one EMF mod and still count together.
 - **Stable.** The same canvases and the same use of the list give the same answer every frame. When the game's own use
   rises, it counts at once; when it falls, only after 300 frames below the peak, and then to the highest use of those
   frames, so a canvas at the edge does not come and go with a HUD line. Another HUD screen or world starts again; a canvas
   made, resized or destroyed counts in the next frame.
-- **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` (the ABI
-  has no value of its own for it yet), and `reason` says the frame's draw limit is reached. kiln.log says it once.
-  Should a map draw ever take more than the five counted, a canvas that was to fit can be drawn in part: its `reason`
-  says it stopped part way, and kiln.log says once how many rectangles it took.
+- **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_DRAW_LIMIT` (C#:
+  `MapCanvasStatus.DrawLimit`), and `reason` says the frame's draw limit is reached. A canvas that finds the list
+  full when its turn comes, or part way, answers the same. Before 1.0 `why` was `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` and
+  only `reason` told the two apart. kiln.log says it once.
+  Should a map draw ever take more than the five counted, a canvas that was to fit can be drawn in part: `why` is the
+  draw limit too, `reason` says it stopped part way, and kiln.log says once how many rectangles it took.
 
 On a plain HUD that is room for about 6 round canvases 200 units across, 9 of 100 units, 12 of 60 units, or 160
 rectangles, all mods together.
@@ -210,7 +259,7 @@ unknown canvas or another mod's, and both calls on a dedicated server. A refused
 | EMF | kiln.map v5 |
 |---|---|
 | backend | `header.version >= 4`, `header.size >= KILN_MAP_V5_SIZE` and all four canvas slots present, else nothing of it is called. Without one, or while `canvas_create` / `canvas_update` refuses (`map.canvas` off: `canvas_info(0)` says why), the drawing is still taken (true), everything but the map is drawn, kiln.log has one line, and the map comes by itself when kiln.map can draw it: no new call of the mod is needed |
-| one canvas per canvas id that is not hidden and whose drawing has a usable MAP command | one Kiln canvas, owned by the EMF plugin's own `KilnOwner`, named `"EMF <mod>:<id>"`. The client step makes, changes and ends it, never the mod's call |
+| one canvas per canvas id that is not hidden and whose drawing has a usable MAP command | one Kiln canvas, named `"EMF <mod>:<id>"`, owned by the calling EMF mod's own `KilnOwner` (since 1.0; kiln-emf's for a mod that has none). The client step makes, changes and ends it, never the mod's call |
 | canvas ids | global, as in EMF: an id another mod has is refused. 32 canvases of all mods together |
 | `EmfCanvas` x, y, w, h (units of a 1080-high screen, from `corner`) | UI units: `k = UI canvas height / 1080`, the EMF screen is `UI canvas width / k` wide; `TOP_RIGHT`/`BOTTOM_RIGHT`: `x0 = width - x - w`; `BOTTOM_*`: `y0 = 1080 - y - h`; `clip = (x0, y0, w, h) * k` |
 | the UI canvas's size | `canvas_width` and `canvas_height` of a canvas that is `DRAWN` now, 1920 x 1080 until there is one; laid out again when it changes. A waiting, hidden or skipped canvas can still report the size of an earlier frame, so its numbers are not used. When kiln.map calls a rectangle `OFF_SCREEN` that the believed size has on the screen (a smaller window), the adapter tries smaller sizes until a canvas is drawn |
@@ -223,6 +272,7 @@ unknown canvas or another mod's, and both calls on a dedicated server. A refused
 | a command list | at most 2048 commands, the rest cut; a command with bad numbers is left out; the last usable MAP wins; the texts and image ids are copied |
 | an answer that the handle is unknown | made again; `canvas_destroy` of one is complete |
 | a refusal | asked again when the map changes and every five seconds; one mod's trouble never holds up another's map |
+| `KILN_ERR_REVOKED` (the mod's owner has retired; kiln.map has dropped its canvases) | the canvas is ended for good, with no log line and no retry. A later `canvas_set` or `canvas_draw` under a new owner makes a new one |
 | the client's world stops | every Kiln canvas is destroyed. The mods' canvases and drawings stay, as in EMF (a mod may set them once), and are drawn in the next world |
 | the plugin unloads | its Kiln canvases destroyed, later calls refused; the owner's retirement ends whatever is left |
 
@@ -250,6 +300,11 @@ that axis. Zoom is not limited.
 - `pan_limit_remove(handle)` ends one limit; an owner's retirement ends all of its limits.
 - `pan_info(out)` (`KilnMapPanInfo`, 224 bytes): `state` OFF (with `reason`), IDLE (no limit) or ACTIVE; `limits` alive,
   `bounds` in force, `frames` checked and `moves` made.
+- `pan_limit_info(handle, out)` (since 1.0; `KilnMapPanLimitInfo`, 48 bytes; `out->size` set by the caller and kept): one
+  limit as kiln.map holds it now: its `owner`, its own `bounds` (not the intersection) and `flags`
+  (`KILN_MAP_PAN_LIMIT_NEXT_WORLD`: set with no world loaded, it acts from the next world entered). `NOT_FOUND` once it
+  ended: removed, its owner retired or retiring, or a world the player left for another (the read drops a past world's
+  limits first, as `pan_limit_remove` does). `INVALID_ARGUMENT`: handle 0, `out` NULL or `out->size` below 48.
 - `UNAVAILABLE` on a server or with `map.pan_bounds` off; `REVOKED` for a retiring owner; every slot on any thread.
 
 kiln.map links the point in the game's map view update where its own clamp, any zoom glide and the plain path meet, before
@@ -271,9 +326,11 @@ goes off, kiln.log says why).
 | `MapCanvasView(World, Clip, DisplayName)` + `Visible`, `AllScreens`, `Shape` | value | `UnitsPerMetre`, `VisibleWorld`, `ToUi(x, z)`: the producer's projection |
 | `MapCanvas.Update(view)`, `Dispose()` | any | `Ready`, `Reason`, `View`, `DisplayName`, `UiCanvasSize`, `IsDisposed`. A rejected update throws and leaves `View` unchanged |
 | `Map.CanvasesAvailable`, `CanvasesUnavailableReason` | any | `map.canvas` and kiln.map v5 here |
-| `MapCanvasShape` (`Rectangle`, `Round`), `MapCanvas.RoundPieces` | value | `Shape = MapCanvasShape.Round` sets `KILN_MAP_CANVAS_ROUND` (0.2.0-dev.33.17, `KILNX002`). An older Kiln refuses the flag: the canvas is made and never draws, and its `Reason` says it needs 0.2.0-dev.33.17 |
+| `MapCanvasView.Rotation`, `Map.CanvasRotationAvailable` (since 1.0) | value; any | the bearing at the top, degrees (0 north up); not finite throws. `ToUi` and `VisibleWorld` follow it. Where turning is not available a turned canvas answers `MapCanvasStatus.RotationUnavailable` |
+| `MapCanvasShape` (`Rectangle`, `Round`), `MapCanvas.RoundPieces` | value | `Shape = MapCanvasShape.Round` sets `KILN_MAP_CANVAS_ROUND` (0.2.0-dev.33.17). An older Kiln refuses the flag: the canvas is made and never draws, and its `Reason` says it needs 0.2.0-dev.33.17 |
 | `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit. Kiln logs the reason at registration and exposes current availability through `PanLimitsUnavailableReason` |
 | `Map.PanBounds` | any | the intersection in force, or null |
+| `Map.PanLimitOf(limit) -> MapWorldBounds?` (since 1.0) | any | the bounds of a `LimitPan` answer while kiln.map holds it (`pan_limit_info`, asked every time: kiln.map ends a limit on its own with a world change); whoever holds the answer reads it. Null once it ended (disposed, its mod unloaded, another world), for an inert limit or anything else, with a kiln-core older than 1.0, and for a late call (code of a mod that already unloaded), which never throws |
 | `Map.PanLimitsAvailable`, `PanLimitsUnavailableReason` | any | `map.pan_bounds` and kiln.map v5 here |
 
 A mod's unload disposes its canvases and limits. On a worker thread the owner is found as every any-thread API finds
@@ -288,9 +345,10 @@ opens a HUD scope or changes the map centre.
 | Row | Kind | Off when |
 |---|---|---|
 | `map.canvas` | sigdb feature, class 4 (writes a node rectangle of Kiln's own scope for the length of its draw; draws through the game's UI) | a server; the client build is not qualified; a fault (for the process) |
+| `map.canvas_rotation` (since 1.0) | sigdb feature, class 4 (changes a map quad's rectangle and angle inside Kiln's own canvas draw) | `map.canvas` is off; the client build is not qualified for the turn; a link did not go in |
 | `map.pan_bounds` | sigdb feature, class 4 (steers the map menu's view centre) | a server; the client build is not qualified; a failed write (for the process) |
 
-Both features require world lifecycle tracking. The client world's start and stop events publish its session number
+The features require world lifecycle tracking. The client world's start and stop events publish its session number
 and live state together. A hosted server's events do not change this state. If the event subscription or lifecycle
 tracking is unavailable, both features stay off.
 
@@ -298,7 +356,8 @@ Rows and citations: `sigdb/capabilities/map.json`.
 
 ## Evidence and qualification
 
-Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
+`map.canvas` and `map.pan_bounds` are qualified **static** on clients 27234833 and 27410447, and so is
+`map.canvas_rotation` (`level: static`): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
 file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth, and the push appends to slices with a capacity
 and change function (a full fixed slice ends in the game's fatal error); the map draw's own parts each push and pop one
@@ -306,16 +365,21 @@ clip, and it pushes and pops one sub-layer at a time on the same context; the sc
 entry's count without checking the depth; the map draw reads its
 view block only at the scale and the fit (its sub-layer callee only at the scale); the fit base is 2048; the view update
 keeps its view in one register for its whole body, its frame size gives the return address's place, the merge window has
-no branch target and nothing position-dependent, and the map menu's return follows its call of the update. On other
-client builds both features are off (not qualified). Host tests: `native/core/tests/ui_map_canvas_test.inc` (fake game
+no branch target and nothing position-dependent, and the map menu's return follows its call of the update. For the
+turn it proves that the link sits where both arms have stored angle 0 and a copy of the rectangle, that the quad builder
+reads that angle and turns about the rectangle's centre, that the terrain and the fog quad both go through it, and that
+the edge art's function returns at once on the answer Kiln gives. On other
+client builds the features are off (not qualified). Host tests: `native/core/tests/ui_map_canvas_test.inc` (fake game
 UI: draws, passes, readiness, faults at each call, owners, two canvases, worlds, the clamp; round canvases: the pieces'
 cover and edges, one push/draw/pop per piece, the same projection, a fault mid-outline; the frame's draw limit: the
-last canvas that does not fit, one rectangle past it, the game's share, mixed shapes, two mods, the hold) and the EMF
-fixture above;
+last canvas that does not fit, eight round canvases with room for seven, one rectangle past it, the game's share, mixed
+shapes, two mods, the hold) and the EMF fixture above;
 `managed/tests/Kiln.Map.Tests/MapCanvasTests.cs`, `MapPanTests.cs`.
 
 **Seen on a real client** (Maskinen, one machine, kiln#387): a round canvas draws round with its stepped rim, and the
-costs above. The frame's draw limit as kept here is not yet seen in a game.
+costs above. On 0.2.0-dev.33.26 (kiln#329) a mod's 420 px round minimap was measured in two 25 s passes over the same
+route: 12.79 ms a frame on average with Kiln's canvas, 12.74 ms with the mod's own map drawing, and no frame over 33.3 ms in
+either. The frame's draw limit as kept here is not yet seen in a game.
 
 **Not yet seen on a real client.** Still to observe: a canvas on the HUD (terrain, streamed tiles, fog, order over the HUD
 widgets, the clip), HUD-hidden and photo modes, the other two paths that close the same frame, small scales (fog and
@@ -324,6 +388,6 @@ cursor, the in-game menu's map tab, and cursor hit tests at the edges.
 
 ## Not covered
 
-No minimap widget, rotation, smooth (anti-aliased) round edge, marker icons or player arrow on a canvas, route planner, new map art or map
+No minimap widget, smooth (anti-aliased) round edge, marker icons or player arrow on a canvas, route planner, new map art or map
 texture (a mod draws its own overlay). Kiln's map layers are not drawn on canvases. A canvas draws on the play HUD's UI
 pass only.

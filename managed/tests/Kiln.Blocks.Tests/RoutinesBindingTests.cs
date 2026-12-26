@@ -34,6 +34,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     private static readonly RoutineNative.Table* Served = MakeTable();
     private static readonly List<Call> Calls = [];
     private static int _answer;
+    private static int _travelRestoreAnswer;
     private static ulong _tickets;
     private static string? _snapshot;
     private static nint _eventFn, _eventUser;
@@ -74,6 +75,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     private static int Restore(ulong owner, uint npc, NativeStr plan, ulong revision, uint flags, NativeStr reason,
         delegate* unmanaged[Cdecl]<RoutineNative.Result*, void*, void> done, void* user, ulong* ticket)
     {
+        if (npc == 8 && _travelRestoreAnswer != RoutineNative.Ok) return _travelRestoreAnswer;
         Restores.Add(new Restored(owner, npc, plan.ToString(), revision, flags, reason.ToString()));
         *ticket = ++_tickets;
         return RoutineNative.Ok;
@@ -178,6 +180,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Calls.Clear();
         Revoked.Clear();
         Restores.Clear();
+        _travelRestoreAnswer = RoutineNative.Ok;
         Floors.Clear();
         Claims.Clear();
         _restoresWhenQueued = -1;
@@ -379,6 +382,101 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_late_call_of_an_unloaded_mod_claims_nothing_and_answers_Revoked_at_once()
+    {
+        // the mod unloads; an await of that load resumes later, with CurrentMod still that load
+        _mod.Retire();
+        var claims = Claims.Count;
+        _snapshot = Snapshot;                                                 // its routine still reads on the villager
+        var assign = Routines.Assign(_villager, _day);
+        var remove = Routines.Remove(_villager);
+        var resume = Routines.Resume(_villager);
+        foreach (var task in new[] { assign, remove, resume })
+        {
+            Assert.True(task.IsCompletedSuccessfully);
+            Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), task.Result);
+        }
+        Assert.Equal(claims, Claims.Count);                                   // its gone owner was not named for the mod again
+        Assert.DoesNotContain(Calls, c => c.Function is "assign" or "remove" or "resume");
+    }
+
+    // Every shape of a late call (the load's own await, its thread, a continuation with no mod on the thread whose flow is
+    // the gone load's) answers Revoked with nothing sent or claimed; the last one used to throw "must be called from mod code".
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_in_any_shape_answers_Revoked_and_sends_nothing()
+    {
+        _snapshot = Snapshot;
+        var results = new System.Collections.Concurrent.ConcurrentQueue<RoutineResult>();
+        int State() => Calls.Count(c => c.Function is "assign" or "remove" or "resume") + 100 * Claims.Count;
+        Kiln.TestKit.LateCalls.LateCall(_mod, () =>
+        {
+            foreach (var task in new[] { Routines.Assign(_villager, _day), Routines.Remove(_villager), Routines.Resume(_villager) })
+                results.Enqueue(task.Result);
+        }, State);
+        Assert.Equal(9, results.Count);
+        Assert.All(results, r => Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), r));
+    }
+
+    [Fact]
+    public void A_late_Assign_of_an_unloaded_mod_answers_Revoked_also_once_its_plans_went_with_it()
+    {
+        // the unload resets the mod's blocks (ModBlocks.Reset -> RoutineRegistry.Forget), so the handle a late call holds
+        // is no longer defined: a late call (no mod on the thread, the gone load's flow: its thread, a timer, an await) still
+        // answers Revoked, as routines.md says, and does not throw
+        _mod.Retire();
+        RoutineRegistry.Forget(ModId);
+        var claims = Claims.Count;
+        var results = new System.Collections.Concurrent.ConcurrentQueue<RoutineResult>();
+        Kiln.TestKit.LateCalls.LateCall(_mod, () => results.Enqueue(Routines.Assign(_villager, _day).Result),
+            () => Claims.Count, Kiln.TestKit.LateCallShapes.NullUnderFlow);
+        Assert.Equal([new RoutineResult(false, "Revoked", 7, 0)], results);
+        Assert.Equal(claims, Claims.Count);
+        Assert.DoesNotContain(Calls, c => c.Function == "assign");
+    }
+
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
+    // checked the plan first (another mod's, one not defined now: ArgumentException) and then assigned it (its owner is
+    // revoked after its Retiring handlers); 1.0 makes the same checks, each throwing as there, and then assigns nothing:
+    // Revoked, logged once (DECISIONS "Late calls R6", rule (b)). On a worker too: Assign has no tick check of its own.
+    [Fact]
+    public void The_retired_instances_Assign_gets_33_23s_plan_checks_and_then_answers_Revoked_with_nothing_sent()
+    {
+        const string NotDefined = "the routine {0} is not defined now (was its mod reloaded? Define it again and use the new handle) (Parameter 'plan')";
+        var other = new BlockHandle<RoutineBlock>("other.mod", "day", Guid.NewGuid(), "other_day", _day.Block);
+        var answers = new List<string>();
+        void Answer(Func<Task<RoutineResult>> call)
+        {
+            try { answers.Add(call().Result.ToString()); }
+            catch (Exception e) { answers.Add($"{e.GetType().Name}: {e.Message}"); }
+        }
+        void OnWorker(Action body)
+        {
+            var t = new Thread(() => { HostAccess.Current = _mod; body(); });
+            t.Start();
+            t.Join();
+        }
+        _mod.Retire();                                                       // HostAccess.Current is still _mod: the instance
+        var claims = Claims.Count;
+        Answer(() => Routines.Assign(_villager, other));
+        Answer(() => Routines.Assign(_villager, _day));
+        OnWorker(() => Answer(() => Routines.Assign(_villager, _day)));
+        RoutineRegistry.Forget(ModId);                                       // the unload's ModBlocks.Reset
+        Answer(() => Routines.Assign(_villager, _day));
+        OnWorker(() => Answer(() => Routines.Assign(_villager, _day)));
+        Assert.Equal(
+        [
+            $"ArgumentException: the routine {other} is a plan of mod other.mod: a mod assigns the plans it defined itself (Parameter 'plan')",
+            new RoutineResult(false, "Revoked", 7, 0).ToString(),
+            new RoutineResult(false, "Revoked", 7, 0).ToString(),
+            "ArgumentException: " + string.Format(NotDefined, _day),
+            "ArgumentException: " + string.Format(NotDefined, _day),
+        ], answers);
+        Assert.Equal(claims, Claims.Count);
+        Assert.DoesNotContain(Calls, c => c.Function == "assign");
+        Assert.Single(_backend.Logged, l => l.Contains("Routines.Assign was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_teardown_event_is_posted_with_Teardown_set_and_an_unreadable_event_is_logged_not_thrown()
     {
         _ = Routines.Remove(_villager);                                       // subscribes
@@ -431,7 +529,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     }
 
     [Fact]
-    public void A_world_start_binds_the_saved_rows_again_at_their_revisions_and_says_what_it_removed()
+    public void A_world_start_binds_the_saved_rows_again_at_their_revisions_and_keeps_the_others()
     {
         var book = UseBook();
         var plan = RoutineRegistry.Find(_day)!.Plan;
@@ -443,11 +541,12 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         RoutineSaves.Tick();
         var r = Assert.Single(Restores);
         Assert.Equal(new Restored(ModOwner, 7, RoutineTests.GoldenWire, 5, RoutineNative.RestoreSuspended, ""), r);
-        Assert.Equal([11ul], Floors);                                             // two removals took the next two revisions
-        Assert.Equal([7u], book.Assignments.Select(a => a.NpcId));
-        var removed = _events.OfType<RoutineAssignmentChangedEvent>().ToList();
-        Assert.Equal([(8u, "DefinitionMissing"), (9u, "OwnerMissing")], removed.Select(e => (e.After.NpcId, e.Reason)));
-        Assert.All(removed, e => Assert.Equal(RoutineAssignmentState.Removed, e.After.Assignment));
+        Assert.Equal([9ul], Floors);
+        Assert.Equal([(7u, 5ul), (8u, 6ul), (9u, 7ul)], book.Assignments.Select(a => (a.NpcId, a.Revision)));
+        // the plan that is not defined is refused, with its event; the mod that is not loaded is waited for, without one
+        var refused = Assert.IsType<RoutineAssignmentChangedEvent>(Assert.Single(_events));
+        Assert.Equal((8u, "DefinitionMissing", RoutineAssignmentState.VersionMismatch), (refused.After.NpcId, refused.Reason, refused.After.Assignment));
+        Assert.Contains(_backend.Logged, l => l.Contains("1 saved routine(s) wait for a mod that is not loaded and stay in the save: routine-other (1)", StringComparison.Ordinal));
         // once per world: the next tick binds nothing again
         RoutineSaves.Tick();
         Assert.Single(Restores);
@@ -458,6 +557,131 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         next.LastRevision = 4;
         RoutineSaves.Tick();
         Assert.Equal(new Restored(ModOwner, 7, RoutineTests.GoldenWire, 5, 0, "Migrated"), Assert.Single(Restores));
+    }
+
+    [Fact]
+    public void Destruction_in_mod_Pre_invalidates_the_captured_place_before_other_mod_handlers()
+    {
+        static EntityDestroyedEvent Destroyed(EntityId id) => (EntityDestroyedEvent)Activator.CreateInstance(
+            typeof(EntityDestroyedEvent), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null, [id, null, null, null, "destroy", ModId], null)!;
+        var target = new EntityId(77);
+        var notices = new List<uint>();
+        var observed = new List<uint>();
+        using var earlier = Events.On<EntityDestroyedEvent>(_ => observed.Add(notices.Last()), EventPriority.Highest);
+        var book = UseBook();
+        RoutineTravelDriver.Book = () => book;
+        RoutineTravelDriver.Capture = (_, id) => (new EntityRef(id, 123), 1, 2);
+        RoutineTravelDriver.PositionOf = _ => new WorldPosition(1, 2, 3);
+        RoutineTravelDriver.Place = (_, _, _, _, why) => { notices.Add(why); return RoutineNative.Ok; };
+        RoutineTravelDriver.Follow(_mod, _villager, "market", target);
+        Assert.Same(_mod, HostAccess.Current);
+        Events.Post(Destroyed(new EntityId(78)));
+        Events.Post(Destroyed(target));
+        Assert.Equal([RoutineNative.WhyNone, RoutineNative.WhyTargetGone], notices);
+        Assert.Equal(notices, observed);
+        RoutineTravelDriver.Unfollow(ModId, 7, "market");
+    }
+
+    [Theory]
+    [InlineData(RoutineNative.Unavailable)]
+    [InlineData(RoutineNative.BufferTooSmall)]
+    public void Saved_travel_retries_a_transient_native_refusal_without_rebinding_legacy_rows(int refusal)
+    {
+        var book = UseBook();
+        var legacy = RoutineRegistry.Find(_day)!.Plan;
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
+        {
+            Windows = [new(0, 0, new JobTask { Station = "mill", Radius = 2, Height = 1, Minutes = 0 }, AllDay: true)],
+        });
+        var plan = RoutineRegistry.Find(handle)!.Plan;
+        book.Record(7, ModId, legacy, false, 5);
+        book.Record(8, ModId, plan, true, 6);
+        RoutineTravelDriver.Flags = () => 0;
+        _travelRestoreAnswer = refusal;
+        RoutineSaves.Tick();
+        Assert.Equal(7u, Assert.Single(Restores).NpcId);
+        _travelRestoreAnswer = RoutineNative.Ok;
+        RoutineSaves.Tick();
+        Assert.True(RoutineSaves.WaitingForTravel(8));
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelJob;
+        RoutineSaves.Tick();
+        Assert.False(RoutineSaves.WaitingForTravel(8));
+        RoutineSaves.Tick();
+        Assert.Equal([7u, 8u], Restores.Select(r => r.NpcId));
+        Assert.Equal(new Restored(ModOwner, 8, plan.Wire, 6, RoutineNative.RestoreSuspended, ""), Restores[1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deferred_migration_announces_once_or_stays_removed_by_its_owner(bool remove)
+    {
+        var book = UseBook();
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "journey", new RoutineBlock
+        {
+            Version = 2,
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
+        });
+        var plan = RoutineRegistry.Find(handle)!.Plan;
+        book.Record(8, ModId, plan, false, 5);
+        book.Find(8)!.PlanVersion = 1;
+        RoutineTravelDriver.Flags = () => 0;
+        _travelRestoreAnswer = RoutineNative.Unavailable;
+        RoutineSaves.Tick();
+        Assert.Equal(6ul, book.LastRevision);
+        Assert.Equal(0ul, RoutineSaves.RemoveMismatch(8, "routine-other"));
+        if (remove)
+        {
+            var result = Routines.Remove(new Villager(new EntityId(4243), 8));
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Empty(book.Assignments);
+            Assert.Equal(book.LastRevision, Floors.Last());
+        }
+        _travelRestoreAnswer = RoutineNative.Ok;
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo;
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        if (remove) Assert.Empty(Restores);
+        else Assert.Equal(new Restored(ModOwner, 8, plan.Wire, 6, 0, "Migrated"), Assert.Single(Restores));
+    }
+
+    [Theory]
+    [InlineData("wait")]
+    [InlineData("remove")]
+    [InlineData("replace")]
+    [InlineData("full")]
+    public void First_NPC_block_travel_binding_retries_only_while_still_wanted(string action)
+    {
+        var book = UseBook();
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
+        {
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
+        });
+        RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(handle)!.Key, 7);
+        RoutineTravelDriver.Flags = () => 0;
+        _answer = RoutineNative.Unavailable;
+        RoutineSaves.Tick();
+        Assert.Equal("assign", Assert.Single(Calls).Function);
+        Assert.Empty(book.Assignments);
+        _answer = RoutineNative.Ok;
+        Calls.Clear();
+        if (action == "remove") _ = Routines.Remove(_villager);
+        if (action == "replace") _ = Routines.Assign(_villager, _day);
+        if (action == "full")
+        {
+            _answer = RoutineNative.BufferTooSmall;
+            Assert.True(Routines.Remove(_villager).IsCompletedSuccessfully);
+            _answer = RoutineNative.Ok;
+            Calls.Clear();
+        }
+        RoutineTravelDriver.Flags = () => RoutineNative.TravelGoTo;
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        var call = Assert.Single(Calls);
+        Assert.Equal(action == "remove" ? "remove" : "assign", call.Function);
+        if (action == "replace") Assert.Equal(RoutineTests.GoldenWire, call.Plan);
+        Assert.Equal(action == "remove", book.RemovedByOwner.Contains(7u));
     }
 
     [Fact]
@@ -499,6 +723,47 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Assert.DoesNotContain(Calls, c => c.Function == "remove");                // nothing in kiln.routines to remove
         var e = Assert.IsType<RoutineAssignmentChangedEvent>(_events[^1]);
         Assert.Equal(("Removed", RoutineAssignmentState.Removed, 4ul), (e.Reason, e.After.Assignment, e.After.Revision));
+    }
+
+    // What Kiln still runs of a mod as it takes it down (the retired instance on the tick) drops a saved routine of the mod
+    // that waits to be bound again, as on 33.23. Nothing is claimed or queued for the leaving owner: kiln.routines drops an
+    // unloading owner's queued changes, and takes its routines off the villagers when the owner is revoked. Once a reload of
+    // the mod runs, the row is that instance's and the old one changes nothing.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mods_own_clean_up_still_drops_a_saved_routine_the_restart_refused(bool reloaded)
+    {
+        // a mod id of its own: the other tests' instances of routine-test stay loaded, and would count as a reload
+        var id = reloaded ? "routine-reloaded" : "routine-cleanup";
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1", ""), ModOwner, "");
+        HostAccess.Current = mod;
+        try
+        {
+            var day = Define(new ModBlocks(id, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+            var book = UseBook();
+            RoutineSaves.OwnerLoaded = m => m == id;
+            RoutineSaves.OwnerOf = m => m == id ? ModOwner : 0;
+            var plan = RoutineRegistry.Find(day)!.Plan;
+            book.LastRevision = 3;
+            book.Assignments.Add(new SavedRoutine { NpcId = 7, Owner = id, Key = plan.Key, PlanVersion = plan.Version, ContentHash = "changed", Revision = 3 });
+            RoutineSaves.Tick();
+            mod.Retire();                                                    // HostAccess.Current is still the instance
+            var claims = Claims.Count;
+            if (reloaded) HostAccess.CreateContext(new ModInfo(id, id, "1", ""), ModOwner + 1, "");
+            var removed = Routines.Remove(_villager);
+            Assert.True(removed.IsCompletedSuccessfully);
+            Assert.Equal(reloaded ? new RoutineResult(false, "Revoked", 7, 0) : new RoutineResult(true, null, 7, 4), removed.Result);
+            Assert.Equal(reloaded ? 1 : 0, book.Assignments.Count);
+            Assert.Equal(claims, Claims.Count);
+            Assert.DoesNotContain(Calls, c => c.Function == "remove");
+            // with nothing saved to drop, it answers Revoked as before
+            Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), Routines.Remove(_villager).Result);
+        }
+        finally
+        {
+            RoutineRegistry.Forget(id);
+        }
     }
 
     [Fact]
@@ -551,6 +816,154 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Assert.Single(Restores);
     }
 
+    // ---- a mod or a plan that is missing once -------------------------------------------------------------------------
+
+    private const string Missing = "routine-other";
+
+    /// <summary>The world's book with one row of a mod that is not loaded, on villager 7; kiln.routines' events subscribed.</summary>
+    private RoutineBook WaitingBook()
+    {
+        var book = UseBook();
+        book.LastRevision = 6;
+        book.Assignments.Add(new SavedRoutine
+        {
+            NpcId = 7, Owner = Missing, Key = Missing + ":day", PlanVersion = 2, ContentHash = RoutineRegistry.Find(_day)!.Plan.ContentHash, ManualSuspended = true, Revision = 6,
+        });
+        RoutineSaves.OwnerLoaded = id => id == ModId;
+        RoutineSaves.OwnerOf = id => id == ModId ? ModOwner : 0;
+        return book;
+    }
+
+    [Theory]
+    [InlineData(false)]  // at a later world start
+    [InlineData(true)]   // loaded into the running world
+    public void A_mod_that_was_missing_gets_its_routines_back_as_they_were(bool running)
+    {
+        var book = WaitingBook();
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        Assert.Empty(Restores);
+        Assert.Empty(_events);
+        var row = Assert.Single(book.Assignments);
+        Assert.Equal((7u, Missing, 2u, true, 6ul), (row.NpcId, row.Owner, row.PlanVersion, row.ManualSuspended, row.Revision));
+        Assert.Equal(6ul, book.LastRevision);
+        Define(new ModBlocks(Missing, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        if (!running)
+        {
+            var again = UseBook("world-1 again");  // the same rows, read again
+            again.Assignments.AddRange(book.Assignments);
+            again.LastRevision = book.LastRevision;
+        }
+        RoutineSaves.OwnerLoaded = _ => true;
+        RoutineSaves.OwnerOf = id => id == Missing ? 77ul : ModOwner;
+        RoutineSaves.Tick();
+        Assert.Equal(new Restored(77, 7, RoutineTests.GoldenWire.Replace("routine-test:day", Missing + ":day"), 6, RoutineNative.RestoreSuspended, ""), Assert.Single(Restores));
+        RoutineSaves.Tick();
+        Assert.Single(Restores);
+    }
+
+    [Fact]
+    public void Another_mods_routine_takes_the_place_of_one_that_waits()
+    {
+        var book = WaitingBook();
+        _ = Routines.Assign(_villager, _day);
+        Assert.Equal("assign", Assert.Single(Calls).Function);
+        Send(Event(Snapshot.Replace("\"revision\":1", "\"revision\":7"), "Assigned"));
+        var row = Assert.Single(book.Assignments);
+        Assert.Equal((7u, ModId, "routine-test:day", 7ul), (row.NpcId, row.Owner, row.Key, row.Revision));
+        // the mod is back: nothing of it is left to bind over the new one
+        Define(new ModBlocks(Missing, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        RoutineSaves.OwnerLoaded = _ => true;
+        RoutineSaves.OwnerOf = id => id == Missing ? 77ul : ModOwner;
+        RoutineSaves.Tick();
+        Assert.Empty(Restores);
+    }
+
+    [Theory]
+    [InlineData(true)]   // the saved routine is of a mod that is not loaded
+    [InlineData(false)]  // it is the block's own mod's, whose plan is not defined under that key any more
+    public void A_saved_routine_that_cannot_run_does_not_keep_an_NPC_blocks_routine_away(bool otherMod)
+    {
+        var book = WaitingBook();
+        if (!otherMod) (book.Assignments[0].Owner, book.Assignments[0].Key) = (ModId, ModId + ":gone");
+        RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(_day)!.Key, 7);
+        RoutineSaves.Tick();
+        var call = Assert.Single(Calls);
+        Assert.Equal(("assign", ModOwner, 7u, RoutineTests.GoldenWire), (call.Function, call.Owner, call.NpcId, call.Plan));
+        Assert.Single(book.Assignments);  // until the service says the block's routine is on him
+        var saved = otherMod ? $"{Missing}:day of {Missing}" : $"{ModId}:gone of {ModId}";
+        Assert.Contains(_backend.Logged, l => l.Contains($"its saved routine {saved} cannot run now", StringComparison.Ordinal));
+        _ = Routines.Remove(_villager);   // what is in kiln.routines is taken off there
+        Assert.Equal(["assign", "remove"], Calls.Select(c => c.Function));
+    }
+
+    [Fact]
+    public void A_travel_routine_of_an_NPC_block_is_tried_again_over_a_routine_that_waits()
+    {
+        WaitingBook();
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
+        {
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
+        });
+        RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(handle)!.Key, 7);
+        RoutineTravelDriver.Flags = () => 0;
+        _answer = RoutineNative.Unavailable;
+        RoutineSaves.Tick();
+        (_answer, RoutineTravelDriver.Flags) = (RoutineNative.Ok, () => RoutineNative.TravelGoTo);
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        Assert.Equal(["assign", "assign"], Calls.Select(c => c.Function));
+    }
+
+    [Fact]
+    public void A_plan_that_was_not_defined_once_is_bound_again_when_it_is_back_and_its_owner_can_clear_it()
+    {
+        var plan = RoutineRegistry.Find(_day)!.Plan;
+        SavedRoutine Row() => new() { NpcId = 7, Owner = ModId, Key = plan.Key, PlanVersion = plan.Version, ContentHash = plan.ContentHash, Revision = 3 };
+        RoutineRegistry.Forget(ModId);  // its data file could not be read at this start
+        var book = UseBook();
+        book.LastRevision = 3;
+        book.Assignments.Add(Row());
+        RoutineSaves.Tick();
+        Assert.Equal(3ul, Assert.Single(book.Assignments).Revision);
+        // the next start has it
+        Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        var next = UseBook("world-1 again");
+        next.LastRevision = 3;
+        next.Assignments.Add(book.Assignments[0]);
+        RoutineSaves.Tick();
+        Assert.Equal(new Restored(ModOwner, 7, RoutineTests.GoldenWire, 3, 0, ""), Assert.Single(Restores));
+        // or the owner takes it out of the save
+        RoutineRegistry.Forget(ModId);
+        var last = UseBook("world-1 at last");
+        last.LastRevision = 3;
+        last.Assignments.Add(Row());
+        RoutineSaves.Tick();
+        Assert.Equal(new RoutineResult(true, null, 7, 4), Routines.Remove(_villager).Result);
+        Assert.Empty(last.Assignments);
+    }
+
+    [Fact]
+    public void Removing_a_routine_that_was_refused_and_then_bound_after_a_reload_takes_it_off_the_villager()
+    {
+        var plan = RoutineRegistry.Find(_day)!.Plan;
+        RoutineRegistry.Forget(ModId);  // the plan is not there at the world's start
+        var book = UseBook();
+        book.LastRevision = 3;
+        book.Assignments.Add(new SavedRoutine { NpcId = 7, Owner = ModId, Key = plan.Key, PlanVersion = plan.Version, ContentHash = plan.ContentHash, Revision = 3 });
+        _ = Routines.Resume(_villager);  // the world's restore, and the events subscribed
+        Assert.Empty(Restores);
+        Calls.Clear();
+        // the mod reloads with the plan; another villager of it was at work, so kiln.routines tells of the unload
+        Send(Event(Snapshot.Replace("\"npcId\":7", "\"npcId\":8").Replace("\"Assigned\"", "\"Removed\""), "OwnerUnloaded"));
+        Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        RoutineSaves.Tick();
+        Assert.Equal(7u, Assert.Single(Restores).NpcId);  // it runs now; a plain rebind sends no event
+        _ = Routines.Remove(_villager);
+        Assert.Equal("remove", Assert.Single(Calls).Function);
+        Assert.Single(book.Assignments);  // goes with the event of the removal
+    }
+
     /// <summary>The mod is here and left a block out of this start (LeftOut.cs): a saved routine whose plan is not defined is
     /// kept through it, bound once the plan is there again, and still goes when the mod removes it.</summary>
     [Fact]
@@ -581,6 +994,31 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
             RoutineSaves.Tick();
             var r = Assert.Single(Restores);
             Assert.Equal((8u, 6ul, RoutineNative.RestoreSuspended), (r.NpcId, r.Revision, r.Flags));
+        }
+        finally
+        {
+            ledger.Broken.Clear();
+        }
+    }
+
+    /// <summary>Another routine of the mod, its NPC block's, does not take the place of the one the player's world keeps.</summary>
+    [Fact]
+    public void An_NPC_blocks_routine_does_not_replace_a_saved_one_whose_block_was_left_out()
+    {
+        var ledger = TheBlocks.ModFor(ModId, () => ModOwner);
+        ledger.Broken["night"] = new BrokenBlock("routine night", "windows: a window needs a task", null);
+        try
+        {
+            var book = UseBook();
+            book.LastRevision = 6;
+            book.Assignments.Add(new SavedRoutine { NpcId = 7, Owner = ModId, Key = ModId + ":night", PlanVersion = 1, ContentHash = "x", Revision = 6 });
+            RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(_day)!.Key, 7);
+            RoutineSaves.Tick();
+            RoutineSaves.Tick();
+            Assert.Empty(Calls);
+            Assert.Empty(Restores);
+            var row = Assert.Single(book.Assignments);
+            Assert.Equal((7u, ModId + ":night", 6ul), (row.NpcId, row.Key, row.Revision));
         }
         finally
         {

@@ -12,7 +12,8 @@
       "inputs": {
         "features": [
           "routines.decisions",
-          "routines.keep_home"
+          "routines.keep_home",
+          "routines.rest_worker"
         ],
         "capabilities": [
           "kiln.world",
@@ -280,7 +281,7 @@
         "native/services/routines/routines.cpp#decide",
         "native/services/routines/routines.cpp#check_layout",
         "native/services/routines/routines.cpp#ensure_links",
-        "native/services/routines/hooks.cpp#Engine::enter",
+        "native/services/routines/hooks.cpp#Engine::choose",
         "native/services/routines/hooks.cpp#Engine::keep_awake"
       ],
       "confidence": "checked",
@@ -344,6 +345,117 @@
       ],
       "confidence": "checked",
       "note": "routines/MarkWritten is a capture with no symbol entry (see routines.decisions)."
+    },
+    "routines.rest_worker": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.routines",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "routines.decisions"
+        ],
+        "constants": [
+          "routines/ctx.commands",
+          "routines/commands.first",
+          "routines/commands.blocks",
+          "routines/commands.count",
+          "routines/ctx.common",
+          "routines/common.flags",
+          "routines/ctx.dynamic",
+          "routines/dynamic.state"
+        ],
+        "layouts": [
+          "keen::ecs::NpcCommandEvent.npcId",
+          "keen::ecs::NpcCommandEvent@size"
+        ],
+        "enums": [
+          "keen::ecs::NpcInteractionState.IsTurning",
+          "keen::ecs::NpcInteractionState.IsGreeting",
+          "keen::ecs::NpcInteractionState.IsPlayingSequence"
+        ],
+        "capabilities": [
+          "kiln.types",
+          "kiln.world",
+          "world.programs",
+          "sig/routines/VillagerWorker",
+          "sig/routines/ProcessCommands"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "routines/VillagerWorker",
+          "mode": "steer",
+          "at": "native/services/routines/routines.cpp#ensure_links"
+        }
+      ],
+      "writes": [
+        {
+          "what": "leaves out a held villager's worker update while he stands in Idle and neither a command nor a talk asks for it (writes nothing itself)",
+          "via": [
+            "routines/VillagerWorker",
+            "routines/ProcessCommands"
+          ],
+          "constants": [
+            "routines/ctx.commands",
+            "routines/commands.first",
+            "routines/commands.blocks",
+            "routines/commands.count",
+            "routines/ctx.common",
+            "routines/common.flags",
+            "routines/ctx.dynamic",
+            "routines/dynamic.state"
+          ],
+          "layouts": [
+            "keen::ecs::NpcCommandEvent.npcId",
+            "keen::ecs::NpcCommandEvent@size"
+          ],
+          "enums": [
+            "keen::ecs::NpcInteractionState.IsTurning",
+            "keen::ecs::NpcInteractionState.IsGreeting",
+            "keen::ecs::NpcInteractionState.IsPlayingSequence"
+          ],
+          "literals": [
+            "native/services/routines/engine.h#kBlock the event list's blocks are 0x800 bytes with an 8-byte head, the next number at +2, and NpcCommandEvent is 72 bytes with npcId at 12 (the shape's bytes are fixed in @routines/CommandList; the event's are checked against the game's reflection)",
+            "native/services/routines/engine.h#enum keen::active_npc::State Idle (compiled in; only the count 18 is checked)"
+          ],
+          "at": "native/services/routines/hooks.cpp#Engine::rests"
+        },
+        {
+          "what": "hands a villager's worker a command that was sent to him while the game did not call it (a control lease had his SteeringAgent): for the time of ProcessCommands the worker's context points at a list of Kiln's with that one NpcCommandEvent, then at the game's own again",
+          "via": [
+            "routines/ProcessCommands"
+          ],
+          "constants": [
+            "routines/ctx.commands",
+            "routines/commands.first",
+            "routines/commands.blocks",
+            "routines/commands.count"
+          ],
+          "layouts": [
+            "keen::ecs::NpcCommandEvent.npcId",
+            "keen::ecs::NpcCommandEvent@size"
+          ],
+          "at": "native/services/routines/hooks.cpp#Engine::hand_over"
+        }
+      ],
+      "api": [
+        "KilnRoutinesApi.worker_rests",
+        "KilnRoutinesApi.hold (KILN_ROUTINES_HOLD_REST_WORKER)"
+      ],
+      "evidence": [
+        "native/services/routines/routines.cpp#decide_rest_worker",
+        "native/services/routines/routines.cpp#listen_commands",
+        "native/services/routines/routines.cpp#look_at",
+        "native/services/routines/hooks.cpp#Engine::command_for",
+        "native/services/routines/hooks.cpp#Engine::on_worker_before",
+        "native/services/routines/state.cpp#Book::still_rests"
+      ],
+      "confidence": "checked",
+      "note": "NpcCommandEvent is also read by the host-only program kiln_routines_commands (kiln.world program_events, observe only), in the steps in which a control lease keeps the game from calling a resting villager's worker; his state, talk bits and SteeringAgent are read from his components then"
     }
   }
 }

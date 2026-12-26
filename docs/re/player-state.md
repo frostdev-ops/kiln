@@ -466,6 +466,14 @@ them. Nothing is written to the client or to its saved settings: a player's own 
 (offset of `fromClientSettings`, of `flags`, the five bit numbers) comes from kiln.types by name, `validate_settings_layout`.
 A game update that moves or renumbers them is followed; one that removes them turns the hold off (no `HELD` flag, `Kept` honest).
 
+**Auto-collect loose loot (1.0).** The same word carries `PlayerSettingFlags.AutoCollectLooseLoot` (bit 12 on the
+builds read), which has no `PlayerState` copy: the server reads it from `PlayerInput` in
+`player_control_action_sequence`'s area-loot step, which tags loose pickups near the player for `area_loot` to pull and,
+at 0.5 m, sends a `LootInteractionEvent` with offer 0 and `bypassInteraction` (static reading of client 27093864 and
+server 27094742, from Auto Loot's work; not read again on the newest builds). `set_auto_collect` holds the bit at the
+same point as the Hide bits, resolved by name; `auto_collect` reads it from `PlayerInput`. Whether a joined client's
+prediction world draws pickups by its own setting while the server holds the other value is not shown.
+
 **What is not shown.** (1) Nothing here ran on a real client or hosted world: host tests with fakes only. (2) Which copy of
 `PlayerState` a joined client's render reads for its own character. `render_equipment_models_ag2` (client world) reads `PlayerState`
 with `read_opt`, and a client also runs `player_control_not_predicted` (flags `0x200`, not host-only `0x10`) in its prediction world
@@ -533,6 +541,55 @@ which reads `Grounded` itself and never sees Kiln's bit.
 
 **[static]** for the reading of the code; the same stages in a mod's hands have struck from a saddle in a running game, with
 the count held at 0. Kiln's own have not run in one.
+
+## Wider player action holds and Cut mode (1.0.0) **[dis] [refl]**
+Added for kiln#423 (`PlayerActions.Attack`, `Cast`, `Block`, `UseItem`, and `PlayerActionHoldInProgress.Cut`). Static only:
+the signatures are in `sigdb/symbols/server.d/player-holds.json` (the same file serves the client, which runs both
+worlds' programs), checked on server `27054986`, `27235125`, `27410843` and client `27063612`, `27234833`, `27410447`
+by `native/services/players/tests/action_holds_sigdb_test.py`; the callbacks run against host fakes in
+`input_callbacks_test.cpp`. Usage: `docs/kiln/services/player-state.md` ("Holding player actions").
+
+**`player_control_action_sequence` (server and prediction), per player:**
+- **Frame slots** (captured, not fixed): `ProgramContext*` at `[rbp + pcas.ctx]`; lazy component slots `Actor`
+  (`pcas.actor`), `ServerConsumedPlayerInput` read (`pcas.consumed`) and `ActorInput` write (`pcas.actor_input`);
+  `ItemRegistry*` at `[rbp + pcas.item_reg]`.
+- **`playerHolds/ActionCut`** is before the call that resolves the input to an action, so it sees each player once a step.
+  It reads `Actor.currentAction` (`playbackContext.state` bit `IsActive`, `triggerContext.triggerType` and `usedItem`).
+- **`playerHolds/ConsumableStart` -> `ConsumableSkip`** and **`playerHolds/WeaponStart`** (skip: 16 bytes on, the same
+  landing) are the two calls that start an action from a consumable and from a weapon, tool or empty hand. The game has
+  paths of its own that reach that landing without the call. At the weapon call `rsi` is the `ItemInfo`.
+- **`playerHolds/SpecialAbility` -> `SpecialAbilitySkip`**: the branch that tests the special ability input; the skip is
+  the branch's own "not pressed" exit.
+- **Block** has no start call of its own to skip: Kiln clears `PlayerInputType::Block` (bit 30) in
+  `ServerConsumedPlayerInput.inputConsumer.logicalStates`. The same input aims a ranged weapon with the right mouse button
+  (see "Aiming" in [game-input.md](game-input.md)), so a block hold can stop that aim too.
+
+**`server_player_ranged_weapon`** (`playerHolds/RangedUpdate`, on the call to the state machine's update): `r12` =
+`ProgramContext*`, `rcx` = the state machine (byte 0 `keen::ranged_weapon::State`: Holster 0, Aim 1, AimAndCharge 2,
+Fire 3, FireEaseOut 4), `rdx` = `keen::ranged_weapon::Input` (aim, charge, fire, specialAbility), `r8` =
+`WeaponParameters*` (`weaponType` at +0: Bow 0, Staff 1, Wand 2), `r14b` = force holster. Let-finish clears the input
+in Holster and Aim, keeps a charge or shot going and never starts a new one; cut also forces the holster.
+
+**What Attack and Cast are.** The item's `ItemInfo.equipment.slot` (`keen::EquipmentSlotType`): Invalid, MeleeWeapon,
+Tool and BuildTool are Attack; Spell is Cast; Consumable (36) is UseItem. Bows and staffs share RangeWeapon, wands and
+thrown weapons share MidRangeWeapon, so those two follow the `weaponType` the ranged program last saw for that player
+(not known yet: RangeWeapon is Attack, MidRangeWeapon is Cast). The special ability is Attack before it starts.
+
+**What Cut ends.** A running sequence is classified by `keen::actor::ActionSequenceTrigger`: Block and Parry (Block),
+Evade (Dodge), Glider (Glider), and Primary, Primary_Tap, Primary_Hold, Heavy, Secondary, Tool and SpecialAbility by the
+used item. Every other trigger (HitReaction, so a stun's own stagger; Death, Respawn, Jump, Sit, Climb, Interact,
+ExternalAbortAndOverride) is left alone. To end one, Kiln takes the writable `ActorInput` and calls the game's own
+cancel (`playerHolds/CancelAction`, `ExternalAbortAndOverride`), as the game does itself in this program.
+
+**`1_Player` hit reactions (`HitReactionBehavior`) [data]** (read from the game's content, build 27410843):
+- `LongStun` points to `Enemy_Hit_Reaction_Stun5s_Long`: 5.0 s, with a `SpawnEntityEvent` at 4.37 s. It would outlast a
+  short player stun, so `StatusControl.Stun` does not use it on players.
+- `TrapStun` points to `Player_Hit_Reaction5_TrapStun`: 1.1 s, the same three stun animations, no spawn event. A player
+  stun plays this once as it starts; the hold, not the animation, lasts for the status's time.
+- `Heavy` is `Player_Hit_Reaction3_Heavy` (1.6 s), `Medium` is `Player_Hit_Reaction2_Medium` (0.97 s).
+
+**Not seen in the game:** the six new hooks on a running server or client, the client's prediction of the wider holds and
+of Cut, and how the trap stagger looks on a player.
 
 ## Signatures
 `sigdb/symbols/server.d/players.json`, unique on server 26430253 and 26404334 and client 26430625:

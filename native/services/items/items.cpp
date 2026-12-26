@@ -87,9 +87,13 @@ struct QueueIdleFlags {
 #include "gate_items_live.h"   // the Gate: itemState and inventoryState (lane G8)
 #include "scale.h"
 #include "item_configs.h"
+#include "loot.h"
+#include "salvage.h"
 #include "perks.h"
 #include "gems.h"
 #include "stations.h"
+#include "client_bases.h"
+#include "client_places.h"
 #include "client_items.h"
 #include "basestock.h"
 #include "dyes.h"
@@ -122,6 +126,7 @@ struct QueueIdleFlags {
 #include "inventory_kinds_logic.h"
 #include "xfer.h"
 #include "received.h"
+#include "fishing.h"
 #include "../play_clock.h"
 
 using namespace kitems;
@@ -181,7 +186,8 @@ static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 // 0.2.0-dev.32.12 (take-unchanged): read_marked appended (a table before it ends at 400)
 static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
               offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
-              offsetof(KilnItemsApi, item_configs_write) == 432 && sizeof(KilnItemsApi) == 440);
+              offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
+              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 528);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -212,6 +218,10 @@ static_assert(sizeof(KilnItemsReplaceRequest) == 72 && offsetof(KilnItemsReplace
               offsetof(KilnItemsReplaceRequest, reserved) == 68);
 static_assert(KILN_ITEMS_REPLACE_SOCKET_NONE == 0u && KILN_ITEMS_REPLACE_SOCKET_EMPTY == 1u);
 static_assert(KILN_ITEMS_REPLACE_LINKED == 0x4000u && KILN_ITEMS_HAS_REPLACE_LINKED == 0x10u);
+// 1.0 (GitHub #416): a whole plain stack replaced (KILN_ITEMS_REPLACE_STACK)
+static_assert(sizeof(KilnItemsStackReplaceRequest) == 72 && offsetof(KilnItemsStackReplaceRequest, old_item) == 56 &&
+              offsetof(KilnItemsStackReplaceRequest, old_count) == 60 && offsetof(KilnItemsStackReplaceRequest, reserved) == 64);
+static_assert(KILN_ITEMS_REPLACE_STACK == 0x20000u && KILN_ITEMS_HAS_REPLACE_STACK == 0x100u);
 // 0.2.0-dev.32.11 (checked-take): a take that never destroys a socketed gem
 static_assert(sizeof(KilnItemsCheckedTakeRequest) == 48 && offsetof(KilnItemsCheckedTakeRequest, stamp) == 40 &&
               offsetof(KilnItemsCheckedTakeRequest, reserved) == 44);
@@ -1304,6 +1314,8 @@ void drop_world(const char* why) {
     rename_world_closed();    // v9: waiting renames end as dropped
     perks_world_reset();
     item_configs_world_reset();
+    loot_game::world_reset();  // loot rules and asks named entities of the world that went
+    salvage::world_reset();
     scale_world_reset();      // v8 (P7): power and armour scales named entities of the world that went
     sets_world_closed();      // v6: every set snapshot named this world
     int expected = KILN_ITEMS_PROGRAM_RUNNING;
@@ -1318,11 +1330,13 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER) return;
     if (ev->event == KILN_WORLD_STOPPING) {
         storage_reset();
+        fishing_world_stop();
         drop_world("the game is closing it");
         g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
         if (ev->session > 1 && !g_closed) {
             storage_reset();
+            fishing_world_stop();
             drop_world("a new server world started");
         }
         g_closed = false;
@@ -1364,6 +1378,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     equip_pre(server_world, tick->step);  // v5
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
     basestock_server_pre();    // 0.2.0-dev.32.3: the crafting-stock overlay's entries, its hooks on demand, its cache
+    fishing_pre();             // 1.0 (kiln#331): dispatch held FishCaughtEvent catches and cap row updates
     stations_pre(tick->step);  // kiln.stations: unlock checks, results, the watch
     gear_pre(tick->step);      // v8: the gear program's state, timeouts, results
     costs::pre(tick->step);    // kiln.item_costs (0.2.0-dev.32): what did not run, expiry, the receipts' log lines
@@ -1389,19 +1404,23 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
                                      KILN_ITEMS_NOTIFY | KILN_ITEMS_NO_MERGE | KILN_ITEMS_DRY_RUN | KILN_ITEMS_RECIPE |
                                      KILN_ITEMS_UNLOCK | KILN_ITEMS_GEM_SLOT | KILN_ITEMS_GEM_SLOT_ANY |
                                      KILN_ITEMS_REPLACE | KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY |
-                                     KILN_ITEMS_REPLACE_LINKED);
+                                     KILN_ITEMS_REPLACE_LINKED | KILN_ITEMS_REPLACE_STACK);
     if (r->flags & ~allowed) return KILN_ERR_INVALID_ARGUMENT;
     // gear options at creation (pide.cpp): not with a recipe; `unlock` only with UNLOCK (1..5, 255 = all)
     if (!pide_request_valid(r->flags, r->unlock)) return KILN_ERR_INVALID_ARGUMENT;
     // v7: DYE and DURABILITY read the Ex request; REPLACE names the one item entity it re-creates. 0.2.0-dev.32.11:
     // REPLACE_LINKED is always the KilnItemsReplaceRequest (an Ex request, then the old item and its stamp)
+    // 1.0 (GitHub #416): REPLACE_STACK is always the KilnItemsStackReplaceRequest (an Ex request, then the stack's item and
+    // whole count)
     const bool linked = (r->flags & KILN_ITEMS_REPLACE_LINKED) != 0;
-    const bool ex = linked || (r->flags & (KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY)) != 0;
+    const bool stacked = (r->flags & KILN_ITEMS_REPLACE_STACK) != 0;
+    const bool ex = linked || stacked || (r->flags & (KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY)) != 0;
     const auto* rx = reinterpret_cast<const KilnItemsRequestEx*>(r);
     if (ex && (r->size < sizeof(KilnItemsRequestEx) || rx->reserved[0] || rx->reserved[1])) return KILN_ERR_INVALID_ARGUMENT;
     const auto* rr = reinterpret_cast<const KilnItemsReplaceRequest*>(r);
     if (linked && !replace_linked_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
     if (linked && !instances_on()) return KILN_ERR_UNAVAILABLE;  // the stamps are what the old item is checked against
+    if (stacked && !replace_stack_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_ITEMS_DURABILITY) && !(rx->durability >= 0.0f && rx->durability <= 1.0f)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_ITEMS_REPLACE) &&
         (r->count != 1 || !r->slot || !r->pide || (r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_NO_MERGE))))
@@ -1450,6 +1469,11 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         q.job.old_item = rr->old_item;
         q.job.old_stamp = rr->old_stamp;
         q.job.old_socket = rr->old_socket;
+    }
+    if (stacked) {
+        const auto* rs = reinterpret_cast<const KilnItemsStackReplaceRequest*>(r);
+        q.job.old_item = rs->old_item;
+        q.job.old_count = rs->old_count;
     }
     if (checked) {
         q.job.old_stamp = take_stamp;
@@ -1733,6 +1757,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
     if (history_available()) out->reserved |= KILN_ITEMS_HAS_MOVE_MARKS;  // 0.2.0-dev.32.12: read_marked, KILN_ITEMS_TAKE_UNMOVED
     if (E.equip_in_place_ok) out->reserved |= KILN_ITEMS_HAS_EQUIP_IN_PLACE;  // #186: KILN_ITEMS_EQUIP_IN_PLACE
+    out->reserved |= KILN_ITEMS_HAS_REPLACE_STACK;  // 1.0 (#416): KILN_ITEMS_REPLACE_STACK, a give's own calls only
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {
@@ -1772,8 +1797,11 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
     pide_rarity_rolls(owner, nullptr, 0, 0);  // v8 (P5): the owner's rarity rolls
     // Draining a running transfer callback must not hold the request mutex: that callback may queue a request.
     xfer_end_owner(owner);
+    loot_game::end_owner(owner);
+    salvage::end_owner(owner);
     craft_sources_cancel_owner(owner);
     storage_cancel_owner(owner);
+    fishing_cancel_owner(owner);
 }
 
 KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint32_t capacity,
@@ -1787,14 +1815,24 @@ KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnIte
     if (!world) return KILN_ERR_UNAVAILABLE;
     ReadOut ro{};
     ro.info.size = sizeof ro.info;
-    ro.slots = slots;
-    ro.capacity = capacity;
+    // The walk can discover a missing or foreign page after filling a valid prefix. Keep that prefix
+    // private until the whole tree passes, including for read_marked and short buffers.
+    KilnItemsSlot staged[KILN_ITEMS_MAX_INVENTORIES * kSlotsPerPage];
+    ro.slots = staged;
+    ro.capacity = std::min<uint32_t>(capacity, std::size(staged));
     unsigned long code = 0;
     if (!read_inventory(world, g_registry.load(), entity, &ro, &code)) {
         LOGE("reading entity %u's inventory faulted (0x%08lx)", entity, code);
         return KILN_ERR_INTERNAL;
     }
+    if (ro.incomplete) return KILN_ERR_UNAVAILABLE; // no partial result or move marks, even with a small buffer
     if (!ro.found) return KILN_ERR_NOT_FOUND;
+    // Private pages belong only to their storage holder, even when reached through a Virtual link.
+    for (uint32_t i = 0; i < ro.info.inventory_count; ++i) {
+        const auto page = ro.info.inventories[i];
+        if (storage_contains(page) && storage_root(page) != entity) return KILN_ERR_UNAVAILABLE;
+    }
+    if (ro.written) std::memcpy(slots, staged, ro.written * sizeof *slots);
     if (info) *info = ro.info;
     if (out_count) *out_count = ro.written;
     return ro.written < ro.info.slot_total ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
@@ -2134,6 +2172,9 @@ const KilnItemsApi kTable = {
     &t_read_marked,  // 0.2.0-dev.32.12 (take-unchanged)
     &perk_slots_read, &perk_slots_write,
     &item_configs_read, &item_configs_write,
+    &loot_game::t_status, &loot_game::t_filter_add, &loot_game::t_filter_end, &loot_game::t_player_set, &loot_game::t_left,
+    &loot_game::t_judge_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
+    &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
 };
 
 // ============================================================================================= self-test =======
@@ -2678,7 +2719,10 @@ void resolve() {
     gear_resolve();      // v8: gear writes (after the tracked writes and the item instances)
     perks_resolve(g_api, g_owner);
     item_configs_resolve(g_api, g_owner);
+    loot_game::resolve(g_api, g_owner);
+    salvage::resolve(g_api, g_owner);
     scale_resolve(g_api, g_owner);  // v8 (P7): power and armour scales (hooks only at the first scale)
+    fishing_resolve();              // 1.0 (kiln#331): fishing.catch_count (lazy mid-hook on WaitForLootFish)
 }
 
 void register_main();
@@ -2695,6 +2739,7 @@ void KILN_CALL on_ready(void*) {
                  kw::g_transform_source.positions(kw::kTransformMinSize) ? "still read" : "are not read: station bases and client positions are off");
     }
     storage_ready();
+    fishing_ready();  // 1.0 (kiln#331): the item fields fishing.catch_count needs, from kiln.types (it starts after kiln.items)
     note_setup(kiln_component_changes_find(g_api), g_owner);  // 07 S7: this service's writes are named in component watches
     const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     g_world_service.store(w, std::memory_order_release);
@@ -2785,11 +2830,14 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // Published even when give/take are off on this build: their functions then return KILN_ERR_UNAVAILABLE, and
     // status() says why.
     toolwear::publish(api, owner);  // kiln.toolwear: published also where its hooks are off (status says why)
+    fishing_publish();              // kiln.fishing (1.0, kiln#331): published also where fishing.catch_count is off
     costs::publish(api, owner);     // kiln.item_costs (0.2.0-dev.32): also where costs are off (status says why)
     gems_publish(api, owner);       // kiln.gemcraft: published also where gems.craft is off (status says why)
     stations_publish(api, owner);   // kiln.stations: published also where its features are off (status says why)
     client_stations_publish(api, owner);  // kiln.stations.client: also where it is off (status says why)
     client_items_publish(api, owner);     // kiln.items.client (0.2.0-dev.32.13): also where it is off (status says why)
+    client_bases::publish(api, owner);    // kiln.bases.client (1.0): idle until a mod asks
+    client_places::publish(api, owner);   // kiln.places.client (1.0): graves and altars, read when a mod asks
     basestock_publish(api, owner);        // kiln.internal.basestock (0.2.0-dev.32.3): also where the overlay is off
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off

@@ -19,6 +19,8 @@ KILN_OUT="$KILN_OUT" bash "$here/tree_links_test.sh"
 KILN_OUT="$KILN_OUT" bash "$here/tree_edit_test.sh"
 # which tree Kiln's nodes go into when a mod replaces the tree whole (skills.cpp over the real kiln.assets store)
 KILN_OUT="$KILN_OUT" bash "$here/tree_served_test.sh"
+# a tree over its points gives back a level at a time instead of the game's whole reset (trim_afford.h)
+KILN_OUT="$KILN_OUT" bash "$here/trim_afford_test.sh"
 # kiln#283: the SKILLS page's labels and node colours (look_logic.h, tree.cpp's "color") and their sigdb names
 KILN_OUT="$KILN_OUT" bash "$here/look_test.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
@@ -27,6 +29,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_cost_ledger.cpp" -o "$out/test_cost_ledger"
 "$out/test_cost_ledger"
+# kiln#389: per-file when/unless condition evaluation over cross-loader mods (file_conditions.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/test_file_conditions.cpp" -o "$out/test_file_conditions"
+"$out/test_file_conditions"
 "$out/test_player_scan"
 # where GameTree.GameRequest writes, per build, from the game's reflection (game_request.h, kiln#175: PlayerInput 1472 ->
 # 1480 on server 27054986 / client 27054636 / 27063612): a fake kiln.types of both layouts, then the five builds' own type

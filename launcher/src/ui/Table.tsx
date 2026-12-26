@@ -1,4 +1,4 @@
-// Virtualized table: small-caps heads, rules at 13%, one line per row (46 px), no zebra; hover 6% warm, selected 12%.
+// Virtualized table: small-caps heads, rules at 13%, one line per row (46 px; `grow` lets a row take more), no zebra; hover 6% warm, selected 12%.
 // A sorted head shows a small gold diamond beside the word. Numbers right-aligned (use `align: "right"`).
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -21,12 +21,16 @@ export interface TableProps<R> {
   rowKey: (row: R, index: number) => string;
   /** Default 46. */
   rowHeight?: number;
+  /** A row takes its content's height, at least `rowHeight`. */
+  grow?: boolean;
   /** Fixed body height; default: fits the rows up to maxHeight. */
   height?: number;
   /** Default 520. */
   maxHeight?: number;
   /** Fill the space the parent gives it and scroll inside (lists scroll inside the sheet). */
   fill?: boolean;
+  /** For columns with least widths: where the box is narrower, the head and the rows scroll sideways as one (not with `fill`). */
+  scrollX?: boolean;
   onRowClick?: (row: R) => void;
   selectedKey?: string | null;
   /** Extra class per row ("fresh": a new row arrives flushed with ember). */
@@ -36,7 +40,7 @@ export interface TableProps<R> {
 }
 
 export function Table<R>({
-  columns, rows, rowKey, rowHeight = 46, height, maxHeight = 520, fill, onRowClick, selectedKey, rowClass, empty, ...rest
+  columns, rows, rowKey, rowHeight = 46, grow, height, maxHeight = 520, fill, scrollX, onRowClick, selectedKey, rowClass, empty, ...rest
 }: TableProps<R>) {
   const t = useT();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -46,9 +50,13 @@ export function Table<R>({
     if (!col?.sort) return rows;
     return [...rows].sort((a, b) => col.sort!(a, b) * sort!.dir);
   }, [rows, sort, columns]);
-  const virt = useVirtualizer({ count: sorted.length, getScrollElement: () => scrollRef.current, estimateSize: () => rowHeight, overscan: 8 });
+  const virt = useVirtualizer({ count: sorted.length, getScrollElement: () => scrollRef.current, estimateSize: () => rowHeight, overscan: 8,
+    // (measured heights stay with their row when the list is sorted or filtered)
+    ...(grow ? { getItemKey: (i: number) => rowKey(sorted[i], i) } : {}) });
   const template = columns.map((c) => c.width ?? "minmax(0, 1fr)").join(" ");
   const bodyHeight = fill ? undefined : height ?? Math.min(maxHeight, Math.max(sorted.length, 1) * rowHeight);
+  // the rows' box has a scrollbar: the head leaves the same room, else the rows are too narrow for the head's columns
+  const gutter = scrollX && bodyHeight !== undefined && sorted.length * rowHeight > bodyHeight;
   // Enter and Space open the row only when the row itself has focus: a button or field inside it keeps its own keys
   const keyNav = (e: React.KeyboardEvent, row: R) => {
     if (e.target !== e.currentTarget) return;
@@ -56,7 +64,7 @@ export function Table<R>({
   };
 
   return (
-    <div className={"k-table" + (fill ? " k-table-fill" : "")} role="table" aria-label={rest["aria-label"]} aria-rowcount={sorted.length}>
+    <div className={"k-table" + (fill ? " k-table-fill" : "") + (scrollX ? " k-table-x" : "") + (gutter ? " k-table-gutter" : "")} role="table" aria-label={rest["aria-label"]} aria-rowcount={sorted.length}>
       <div className="k-table-head" role="row" style={{ gridTemplateColumns: template }}>
         {columns.map((c) => (
           <div key={c.key} role="columnheader" className={"k-table-cell" + (c.align === "right" ? " right" : "")}
@@ -81,7 +89,8 @@ export function Table<R>({
               return (
                 <div key={key} role="row" aria-rowindex={v.index + 1} tabIndex={onRowClick ? 0 : undefined} aria-selected={onRowClick ? selectedKey === key : undefined}
                   className={"k-table-row" + (onRowClick ? " clickable" : "") + (selectedKey === key ? " selected" : "") + (rowClass?.(row) ? ` ${rowClass(row)}` : "")}
-                  style={{ gridTemplateColumns: template, height: rowHeight, transform: `translateY(${v.start}px)` }}
+                  data-index={grow ? v.index : undefined} ref={grow ? virt.measureElement : undefined}
+                  style={{ gridTemplateColumns: template, ...(grow ? { minHeight: rowHeight } : { height: rowHeight }), transform: `translateY(${v.start}px)` }}
                   onClick={onRowClick ? () => onRowClick(row) : undefined} onKeyDown={(e) => keyNav(e, row)}>
                   {columns.map((c) => (
                     <div key={c.key} role="cell" className={"k-table-cell" + (c.align === "right" ? " right" : "")}>

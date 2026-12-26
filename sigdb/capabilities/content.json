@@ -1516,6 +1516,57 @@
       "confidence": "checked",
       "note": "where a world's TemplateInfo array is, its count and capacity, and the size of a record: what Kiln needs to read the table (gamedata.creature_budget)"
     },
+    "gamedata.template_flags": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.template_flags"
+        ],
+        "capabilities": [
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mirrors TemplateResource farCulling (+0x0a) and omitTransformReplication (+0x0b) store edits (clones, CreatureBlock tweaks, data packs, runtime gamedata) into live world TemplateInfo records (+0xa5, +0xa7), skipping untouched templates",
+          "constants": [
+            "world.storage",
+            "gamedata/tmpl.array",
+            "gamedata/tarr.count",
+            "gamedata/tarr.cap",
+            "gamedata/tinfo.size",
+            "gamedata/tinfo.always_relevant",
+            "gamedata/tinfo.far_culling",
+            "gamedata/tinfo.omit_transform",
+            "gamedata/tmplres.far_culling",
+            "gamedata/tmplres.omit_transform"
+          ],
+          "layouts": [
+            "keen::ecs::TemplateResource.farCulling",
+            "keen::ecs::TemplateResource.omitTransformReplication"
+          ],
+          "at": "native/services/content/template_flags.h#Manager::sync_world"
+        }
+      ],
+      "api": [
+        "GameData.Templates",
+        "CreatureBlock.Tweak"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry",
+        "sigdb/symbols/client.d/gamedata.json#@gamedata/RegisterTemplateInfo.entry",
+        "native/services/content/template_flags.cpp",
+        "native/services/content/tests/template_flags_test.cpp"
+      ],
+      "confidence": "checked",
+      "note": "RegisterTemplateInfo copies farCulling and omitTransformReplication once at registration; without this mirror, post-registration edits on TemplateResource never reach the server replication checks"
+    },
     "gamedata.template_room": {
       "kind": "service-row",
       "sides": [

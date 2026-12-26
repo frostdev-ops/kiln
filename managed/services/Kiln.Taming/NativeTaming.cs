@@ -267,14 +267,16 @@ public static class NativeTaming
     /// <param name="creature">The animal whose favourite bait is placed.</param>
     /// <param name="at">An exact position within the animal's sensor range. When omitted, Kiln finds the ground ahead: where
     /// the ray finds no voxel data there yet (<c>NotLoaded</c>, or the step's ray budget is spent), it is cast again once a
-    /// step for up to a second, from where the animal is then, before the task answers none.</param>
+    /// step for up to a second, from where the animal is then, before the task answers none (since 1.0).</param>
     /// <param name="distance">Metres ahead, finite and nonnegative. Ignored when a position is supplied.</param>
     /// <returns>The placed entity once the live animal selects it. Selection does not guarantee pursuit or eating.
     /// Returns none if placement fails, the bait goes away, or the animal does not choose it within the observation
     /// window. Kiln logs the reason and removes only its own unclaimed pending spawn. A pickup or another animal
-    /// taking the bait never costs a player an item. A selected bait stays in the game even on mod unload.</returns>
+    /// taking the bait never costs a player an item. A selected bait stays in the game even on mod unload. A late call (code
+    /// of the mod after it unloaded: from a thread, a timer or an await) places nothing and returns none (since 1.0); code Kiln
+    /// runs for the mod as it unloads gets the exceptions below, then places nothing the same way (since 1.0).</returns>
     /// <exception cref="ArgumentException">The creature is no tameable wild animal with a bait.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="at"/> has a non-finite coordinate, or <paramref name="distance"/> is negative or non-finite.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A coordinate or the distance in use is invalid.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off or waiting: no server world
@@ -293,6 +295,11 @@ public static class NativeTaming
     [RequiresCapability("taming.native_bait")]
     public static Task<EntityId> PlaceBait(EntityId creature, WorldPosition? at = null, double distance = 2.5)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) places nothing: none, before the tick
+        // check, so it never throws there. The retired instance's own call (Kiln running its code as it unloads) makes the
+        // checks below (0.2.0-dev.33.23's, as they read in 1.0), each throwing as there, then places nothing, logged once
+        // (R6, For R6 B20, C21, rule (b): 33.23 spawned the bait)
+        if (!ModContext.TryCallerOrRetired("NativeTaming.PlaceBait", out var mod)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("NativeTaming.PlaceBait");
         NativeTamingRuntime.Require("NativeTaming.PlaceBait");
         var owner = NativeBaitRuntime.Owner();
@@ -308,6 +315,7 @@ public static class NativeTaming
                 throw new ArgumentOutOfRangeException(nameof(at));
         }
         else if (distance < 0 || !double.IsFinite(distance)) throw new ArgumentOutOfRangeException(nameof(distance));
+        if (ModContext.LateCall("NativeTaming.PlaceBait", mod)) return Task.FromResult(EntityId.None);  // the retired instance
         return NativeBaitRuntime.Place(owner, state, at, distance);
     }
 
@@ -324,9 +332,7 @@ public static class NativeTaming
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
     /// <remarks>Lab-proven on the server (dev.32 round 2, docs/re/taming.md 9.4: with a bot player, a dog eating the bait
-    /// the bot threw counted the step 3.75 s later, the bait went, and the last step made it a farm animal). Experimental
-    /// (KILNX002) still: what a player's game shows of it (the dog's pet animation) is not seen in a real client.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    /// the bot threw counted the step 3.75 s later, the bait went, and the last step made it a farm animal).</remarks>
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     public static NativeStepResult PetStep(EntityId creature)
@@ -355,9 +361,7 @@ public static class NativeTaming
     /// <exception cref="ArgumentException"><paramref name="by"/> is none.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
-    /// <remarks>A normal API (owner 11-27): the server side is lab-proven (docs/re/taming.md 9.4). What a player's game draws
-    /// of the step (the animal's pet animation) is still unseen in a real client, which is why
-    /// <see cref="PetStep(EntityId)"/>, with nobody named, stays experimental (KILNX002).</remarks>
+    /// <remarks>A normal API (owner 11-27): the server side is lab-proven (docs/re/taming.md 9.4).</remarks>
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     public static NativeStepResult PetStep(EntityId creature, PlayerRef by)
@@ -380,7 +384,10 @@ public static class NativeTaming
     /// tames it, after the event (<see cref="NativeTamingProgressEvent"/>, <see cref="NativeBaitEatenEvent"/>,
     /// <see cref="NativeTamedEvent"/>), and the hook decides what becomes of the tamed animal
     /// (<see cref="NativeTamedOutcome"/>; default: the game's farm animal stays). One hook per id: the most specific one
-    /// applies (an exact id before the longest prefix). The hook goes with the returned handle or the mod's unload. A mod's
+    /// applies (an exact id before the longest prefix). The hook goes with the returned handle or the mod's unload. A late call
+    /// (code of the mod after it unloaded: from a thread, a timer or an await) hooks nothing and returns a handle that does
+    /// nothing (since 1.0); code Kiln runs for the mod as it unloads gets the exceptions below, then hooks nothing the same
+    /// way (since 1.0). A mod's
     /// creature runs the game's taming when its body is a tameable wild animal's (its template's Wildlife, the creatures
     /// registry's <c>tameable</c>); an enemy's body has no such program.</summary>
     /// <exception cref="ArgumentException">Not a creature id (<c>mod:name</c>, lower case), or no hook.</exception>
@@ -390,10 +397,17 @@ public static class NativeTaming
     {
         ArgumentNullException.ThrowIfNull(hook);
         ArgumentException.ThrowIfNullOrWhiteSpace(creature);
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) hooks nothing and keeps nothing of the
+        // mod: a handle that does nothing, before the tick check, so it never throws there. The retired instance's own call
+        // (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the tick, the id, an id hooked already), each
+        // throwing as there, then hooks nothing, logged once (R6, For R6 B20, C21, rule (b): 33.23 hooked it for good)
+        if (!ModContext.TryCallerOrRetired("NativeTaming.Hook", out var mod)) return NativeTamingRuntime.NoHook;
         Services.RequireTickThread("NativeTaming.Hook");
         if (creature != creature.ToLowerInvariant() || !creature.Contains(':') || creature.IndexOf('*') is var star && star >= 0 && star != creature.Length - 1)
             throw new ArgumentException($"\"{creature}\" is not a creature id (my-mod:fox, game:animal_wildlife_dog_*; lower case)", nameof(creature));
-        return NativeTamingRuntime.AddHook(creature, hook, ModContext.CurrentMod);
+        if (mod is { Alive: false }) NativeTamingRuntime.CheckUnhooked(creature);
+        if (ModContext.LateCall("NativeTaming.Hook", mod)) return NativeTamingRuntime.NoHook;
+        return NativeTamingRuntime.AddHook(creature, hook, mod);
     }
 }
 
@@ -416,6 +430,13 @@ internal interface INativeTamingWorld
     WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why);
     bool BaitReady(Guid template, out string? why);
     BaitIdentity Identity(EntityId entity);
+    /// <summary>The watch's serial of the entity: <see cref="Identity"/>, or default where it cannot be read, with no exception
+    /// for that (the watch reads it for every listed animal at every look).</summary>
+    BaitIdentity Serial(EntityId entity)
+    {
+        try { return Identity(entity); }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException or ArgumentException) { return default; }
+    }
     EntityRef SpawnBait(Guid template, WorldPosition at, out string? why);
     void PublishBait(EntityRef bait, Guid template, WorldPosition at);
     bool BaitAlive(EntityRef bait);
@@ -473,14 +494,7 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
         // the session's needs as they are now (NativeBaitRuntime.Needs: kiln.spawn's world, the entity serials, the identity
         // reads), the first one off named, never one sentence for all: the row can still say on in a world's first steps
         if (why is not null) return false;
-        var binding = Capabilities.CurrentBinding.Epoch;
-        if (_reader == 0 || _readerBinding != binding)
-        {
-            // Service ticks and retirement have no active calling mod to own WorldConcurrent.Open.
-            _reader = Backend.Current.OwnerCreate("kiln.taming.bait");
-            if (_reader == 0) return false;
-            _readerBinding = binding;
-        }
+        if (!Reader()) return false;
         why = $"no FoodBait component on favourite template {template}";
         if (!Content.GameDataAvailable || Content.Templates.Get(template) is not { } entry || entry.Guid != template ||
             entry.GetJson("FoodBait") is not System.Text.Json.Nodes.JsonObject marker || marker["absent"] is not null) return false;
@@ -488,19 +502,40 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
         return true;
     }
 
-    // Untracked spawns can share a SpawnTime in one step. Reopen on the server and compare the native
-    // generation and session as well, including across a public callback or a retry after an unload.
-    public BaitIdentity Identity(EntityId entity)
+    // Service ticks and retirement have no active calling mod to own WorldConcurrent.Open: Kiln.Taming's own reader, one per
+    // capability binding (PlaceBait's checks and the watch's serials).
+    private bool Reader()
     {
         var binding = Capabilities.CurrentBinding.Epoch;
-        if (!CanIdentify || ((_reader == 0 || _readerBinding != binding) &&
-            ((_reader = Backend.Current.OwnerCreate("kiln.taming.bait")) == 0 || (_readerBinding = binding) != binding)))
+        if (_reader != 0 && _readerBinding == binding) return true;
+        _reader = Backend.Current.OwnerCreate("kiln.taming.bait");
+        if (_reader == 0) return false;
+        _readerBinding = binding;
+        return true;
+    }
+
+    // Untracked spawns can share a SpawnTime in one step. Reopen on the server and compare the native
+    // generation and session as well, including across a public callback or a retry after an unload.
+    // The watch's serial of an animal is this identity too (NativeTamingRuntime.SerialOf).
+    public BaitIdentity Identity(EntityId entity)
+    {
+        if (!CanIdentify || !Reader())
             throw new InvalidOperationException("server entity lifetime unavailable");
         var read = WorldConcurrent.OpenForService(_reader, entity);
         if (read.Status == ReadStatus.Absent) return default;
         if (!read.IsOk || read.Value.IsNone || read.Value.Id != entity || read.Value.Session == 0)
             throw new InvalidOperationException($"cannot identify {entity} ({read.Status})");
         return new(entity, read.Value.Session, read.Value.Generation);
+    }
+
+    // Identity's read without its throw: where the row is off or the read fails, an exception for every listed animal at every
+    // look would allocate and unwind there
+    public BaitIdentity Serial(EntityId entity)
+    {
+        if (!CanIdentify || !Reader()) return default;
+        var read = WorldConcurrent.OpenForService(_reader, entity);
+        return read.IsOk && !read.Value.IsNone && read.Value.Id == entity && read.Value.Session != 0
+            ? new(entity, read.Value.Session, read.Value.Generation) : default;
     }
 
     public EntityRef SpawnBait(Guid template, WorldPosition at, out string? why)
@@ -514,6 +549,7 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
     public void PublishBait(EntityRef bait, Guid template, WorldPosition at) => Spawn.PublishOwnedSpawn(bait, template, at);
     public bool BaitAlive(EntityRef bait) => bait.HasSerial && bait.IsAlive;
     public bool DestroyBait(EntityRef bait) => Spawn.DestroyIfAlive(bait);
+
     public bool PlaySequence(EntityId e, Guid sequence) => Abilities.PlaySequence(e, sequence, abortCurrent: false);
     public double Now => GameTamingWorld.Clock;
 
@@ -617,10 +653,15 @@ internal static class NativeTamingRuntime
 
     internal static Guid GuidIn(string? text) => Guid.TryParse(text?.Trim(), out var g) ? g : Guid.Empty;
 
-    internal static NativeTamingState? Read(EntityId creature, bool placement = false)
+    internal static NativeTamingState? Read(EntityId creature, bool placement = false) => Read(creature, placement, null);
+
+    // serial: the animal's serial the watch read for this look (SerialOf); null: read it here when the watch has a serial
+    // of the id to check
+    private static NativeTamingState? Read(EntityId creature, bool placement, BaitIdentity? serial)
     {
         if (creature.IsNone) return null;
-        var d = ThisWorld().ReadBytes(creature, "DynamicWildlife");
+        SameWorld();
+        var d = World.ReadBytes(creature, "DynamicWildlife");
         if (d is null || d.Length != DynamicSize) return null;   // another build's layout (shorter or longer): refused, never misread
         if ((placement ? CurrentSetup(creature) : SetupOf(creature)) is not { } setup) return null;
         // the steps as the template has them now (a registry edit of creatures.tamingSteps reaches every animal at once);
@@ -636,7 +677,7 @@ internal static class NativeTamingRuntime
             _ => NativeTamingPhase.Wild,
         };
         var bait = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(Bait));
-        Watched.TryGetValue(creature, out var seen);
+        var seen = Watching(creature, serial);
         return new NativeTamingState(creature, setup.Tameable, d[Progress], steps, phase, new EntityId(bait), setup.Bait, setup.SensorMeters, Seconds.Of(setup.EatSeconds))
         {
             RawState = state,
@@ -662,6 +703,42 @@ internal static class NativeTamingRuntime
         public bool AcceptKnown;   // AcceptTime is a baseline Kiln read (an acceptance before it is no petting of now)
         public PlayerRef? LastBy, TamedBy;
         public readonly List<PlayerRef> StepsBy = new();
+        // which animal under the id this is: its serial (SerialOf) when the watch first read one; default while it has none
+        public BaitIdentity Serial;
+    }
+
+    // ---- which animal an id is: its serial ----
+    // The game reuses an entity id once its entity is gone. The watch keeps what it saw of an id between two looks (5 steps;
+    // the wild animals are listed again every 50) and through a time nobody listens, so a new animal under a gone one's id
+    // must never be read against the gone one (its progress, bait, petter, tame: a false step or tame, a hook's Remove of the
+    // wrong animal, a stale TamedBy). The serial is kiln.world's incarnation of the id with its world session
+    // (world.entity_incarnation, the identity PlaceBait checks: GameNativeTamingWorld.Identity): another serial under the same
+    // id is another animal. A serial Kiln cannot read (the row off, no reader, the ledger busy, an id born before the ledger
+    // or one it forgot: generation 0) checks nothing, and the watch reads as before 1.0; it never drops an event for that.
+
+    /// <summary>The animal's serial now; default when it cannot be read, or when Kiln's read itself faults.</summary>
+    internal static BaitIdentity SerialOf(EntityId e)
+    {
+        try
+        {
+            var id = World.Serial(e);
+            return id.Id == e && Known(id) ? id : default;
+        }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException or ArgumentException) { return default; }
+    }
+
+    private static bool Known(BaitIdentity id) => id.Generation != 0 && id.Session != 0;
+
+    // two serials that name two animals: both read, and not the same
+    private static bool Other(BaitIdentity was, BaitIdentity now) => Known(was) && Known(now) && was != now;
+
+    // what the watch saw of this very animal: null when it saw nothing of the id, or what it saw was another animal's (the
+    // id's serial changed since). now: the serial of this look, null to read it (only when there is a serial to check)
+    private static Seen? Watching(EntityId e, BaitIdentity? now = null)
+    {
+        if (!Watched.TryGetValue(e, out var seen)) return null;
+        if (!Known(seen.Serial)) return seen;
+        return Other(seen.Serial, now ?? SerialOf(e)) ? null : seen;
     }
 
     /// <summary>A step counts for the petter Kiln saw within this many seconds before it (the game counts a petting 3.75 s
@@ -685,9 +762,25 @@ internal static class NativeTamingRuntime
 
     private static readonly Dictionary<EntityId, Seen> Watched = new();
     private static readonly List<HookEntry> Hooks = new();
-    private static readonly Dictionary<EntityId, (PlayerRef By, double At)> Pending = new();
+    private static readonly Dictionary<EntityId, (PlayerRef By, double At, BaitIdentity Serial)> Pending = new();
     private static IReadOnlyList<EntityId> _wild = [];
     private static ulong _listed;
+    private static ulong _world;   // the server world the watch's state is of (NativeBaitRuntime.Epoch, Lifecycle.ServerSession)
+
+    // The watch's state is one server world's. A host that leaves its world and hosts again (another world or the same one)
+    // starts it anew in this process, where entity ids start over: an animal of the new world is never read against the old
+    // one of its id (its progress, its bait, its petter, its tame, the taming setups the world's mods gave).
+    private static void SameWorld()
+    {
+        var world = NativeBaitRuntime.Epoch();
+        if (world == _world) return;
+        _world = world;
+        Watched.Clear();
+        Pending.Clear();
+        Setups.Clear();
+        _wild = [];
+        _listed = 0;
+    }
     internal static Func<bool> Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
     internal static Func<bool> Listening = () =>
         Hooks.Count > 0 || Events.HasSubscribers<NativeTamingProgressEvent>() || Events.HasSubscribers<NativeTamedEvent>() || Events.HasSubscribers<NativeBaitEatenEvent>();
@@ -709,23 +802,44 @@ internal static class NativeTamingRuntime
         }
     }
 
-    internal static IDisposable AddHook(string creature, NativeTamingHook hook, ModContext? mod)
+    /// <summary>A late call's answer (<see cref="NativeTaming.Hook"/>): hooks nothing, and disposing it does nothing.</summary>
+    internal static readonly IDisposable NoHook = new NoHookHandle();
+
+    private sealed class NoHookHandle : IDisposable
     {
-        HookEntry entry;
+        public void Dispose() { }
+    }
+
+    /// <summary><see cref="AddHook"/>'s throw for an id hooked already, hooking nothing: for the retired instance's own
+    /// <see cref="NativeTaming.Hook"/>, which then hooks nothing (R6, rule (b)).</summary>
+    internal static void CheckUnhooked(string creature)
+    {
         lock (Hooks)
-        {
             if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
                 throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
-            entry = new HookEntry(creature, hook, mod);
-            // another mod's hook that matches some of the same creatures: the more specific one gets them, so the other
-            // mod no longer hears of those (one hook per creature); said here, naming both
-            foreach (var other in Hooks.Where(h => h.Mod != mod && Overlap(h.Creature, creature)))
-                Log($"Kiln.Taming: NativeTaming.Hook {creature} ({ModInvoke.Name(mod)}) and {other.Creature} ({ModInvoke.Name(other.Mod)}) " +
-                    "match some of the same creatures: the more specific id gets their taming, the other hook no longer does");
-            Hooks.Add(entry);
-        }
+    }
+
+    internal static IDisposable AddHook(string creature, NativeTamingHook hook, ModContext? mod)
+    {
+        var entry = new HookEntry(creature, hook, mod);
         var handle = new HookHandle(entry);
-        if (mod is not null) mod.Retiring += handle.Dispose;
+        void Add()
+        {
+            lock (Hooks)
+            {
+                if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
+                    throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
+                // another mod's hook that matches some of the same creatures: the more specific one gets them, so the other
+                // mod no longer hears of those (one hook per creature); said here, naming both
+                foreach (var other in Hooks.Where(h => h.Mod != mod && Overlap(h.Creature, creature)))
+                    Log($"Kiln.Taming: NativeTaming.Hook {creature} ({ModInvoke.Name(mod)}) and {other.Creature} ({ModInvoke.Name(other.Mod)}) " +
+                        "match some of the same creatures: the more specific id gets their taming, the other hook no longer does");
+                Hooks.Add(entry);
+            }
+        }
+        if (mod is null) Add();  // Kiln's own: until its handle is disposed
+        // the mod's unload takes it away; refused (nothing hooked, nothing of the mod kept) when the mod went meanwhile
+        else if (!mod.TryRegister(Add, handle.Dispose, handle.Dispose)) return NoHook;
         return handle;
     }
 
@@ -780,8 +894,8 @@ internal static class NativeTamingRuntime
         if (why is not null) Log($"Kiln.Taming: the hook of {creature} asked to remove the tamed {e}; kiln.spawn did not remove it: {why}");
     }
 
-    /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs.</summary>
-    internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now);
+    /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs (this animal's: its serial).</summary>
+    internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now, SerialOf(creature));
 
     /// <summary>The player in game now who is <paramref name="who"/> (the same ref, or the same person by Steam id or
     /// character, with the entity of now); null when they are not in game.</summary>
@@ -831,10 +945,11 @@ internal static class NativeTamingRuntime
     }
 
     // a mod's PetStep for a player names them: no read of the game's state is needed for that (taming.native_observe may
-    // be off on a build whose flow did not resolve, and the step is still theirs)
+    // be off on a build whose flow did not resolve, and the step is still theirs); a PetStep of another animal that had the
+    // id names nobody here
     private static void Named(EntityId e, Seen was)
     {
-        if (Pending.Remove(e, out var p) && World.Now - p.At <= AttributionSeconds)
+        if (Pending.Remove(e, out var p) && World.Now - p.At <= AttributionSeconds && !Other(p.Serial, was.Serial))
         {
             was.Petter = p.By;
             was.PetterAt = p.At;
@@ -877,31 +992,6 @@ internal static class NativeTamingRuntime
             was.Petter = petting;
             was.PetterAt = now;
         }
-    }
-
-    // The watch's state is one server world's (Lifecycle.ServerSession: raised as each world boots, a dedicated server's one
-    // or each world a game hosts). A host that leaves its world and hosts again (another world or the same one) starts it
-    // anew in this process, where entity ids start over: an animal of the new world is never read against the old one of its
-    // id (its progress, its bait, its petter, its tame, the taming setups the world's mods gave).
-    private static ulong _world;
-
-    private static void SameWorld()
-    {
-        var world = NativeBaitRuntime.Epoch();
-        if (world == _world) return;
-        _world = world;
-        Watched.Clear();
-        Pending.Clear();
-        Setups.Clear();
-        _wild = [];
-        _listed = 0;
-    }
-
-    /// <summary>The game's world, once the watch's state is this server world's (SameWorld): Read's way in.</summary>
-    private static INativeTamingWorld ThisWorld()
-    {
-        SameWorld();
-        return World;
     }
 
     // ---- a finished meal: the game's own mark ----
@@ -949,13 +1039,16 @@ internal static class NativeTamingRuntime
         var alive = new HashSet<EntityId>();
         foreach (var e in _wild)
         {
-            if (Read(e) is not { Tameable: true } s) continue;
+            var serial = SerialOf(e);
+            if (Read(e, false, serial) is not { Tameable: true } s) continue;
             alive.Add(e);
             var eating = s.Phase == NativeTamingPhase.EatingBait;
             var tame = s.Phase == NativeTamingPhase.Tamed;
-            if (!Watched.TryGetValue(e, out var was))
+            // first sight, or another animal under the id now (its serial changed): seen afresh from here, no event made of
+            // the old one's state, no TamedBy or LastStepBy of its
+            if (!Watched.TryGetValue(e, out var was) || Other(was.Serial, serial))
             {
-                var first = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId };
+                var first = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId, Serial = serial };
                 if (observe && AcceptTimeOf(e) is { } at)
                 {
                     first.AcceptTime = at;      // a baseline: what was accepted before Kiln watched it is no petting of now
@@ -965,6 +1058,7 @@ internal static class NativeTamingRuntime
                 continue;
             }
             was.CreatureId ??= s.CreatureId;   // kiln.creatures could not name it at first sight: read again until it can
+            if (!Known(was.Serial)) was.Serial = serial;   // no serial read before: this one is the animal's from now on
             Named(e, was);
             if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, eating, ref hosts);
             if (s.Progress != was.Progress)

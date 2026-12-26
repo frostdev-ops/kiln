@@ -1312,9 +1312,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         authors: req.authors.clone(),
         description: req.description.clone().filter(|s| !s.trim().is_empty()),
         game: (!req.game_builds.is_empty()).then(|| PackGame { builds: req.game_builds.clone() }),
-        // The tree's version (0.2.0-dev), not this build's: a pack made here keeps loading on an earlier patch of the
-        // same release line; its `api` floor below is the real requirement.
-        kiln: Some(format!(">={}", env!("CARGO_PKG_VERSION"))),
+        // (its `api` floor below is the real requirement)
+        kiln: Some(format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION")))),
         api: Some(format!(">={}", crate::profile::KILN_API)),
         crucible: None,
         mods,
@@ -1761,6 +1760,98 @@ pub fn mod_archive(dirs: &DataDirs, r: &LibraryRef, out: &Path) -> Result<Stored
     Err(err(ErrorCode::Unsupported, "kiln-manage was built without the zip feature"))
 }
 
+// ================================================================================================= the Kiln a pack needs
+
+/// The Kiln versions a pack asks for, and whether this launcher's is one of them (a pack without a range takes any).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KilnFit {
+    pub needs: Option<String>,
+    pub ok: bool,
+}
+
+pub(crate) fn kiln_fit(ix: &PackIndex) -> KilnFit {
+    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::version())) }
+}
+
+/// Refuses a pack whose `kiln` range this Kiln is not in: an install and every update say it in these words. The error's
+/// detail is `{kiln: KilnFit}`.
+pub(crate) fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
+    let fit = kiln_fit(ix);
+    if fit.ok {
+        return Ok(());
+    }
+    Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", fit.needs.as_deref().unwrap_or_default()))
+        .with_detail(serde_json::json!({ "kiln": fit })))
+}
+
+/// The Kiln a pack made in this tree asks for at least, from the tree's version (0.2.0-dev), not this build's: the pack keeps
+/// loading on an earlier patch of the same release line. From 1.0 on that line is X.Y (a pack of 1.0.1 loads on 1.0.0; what it
+/// needs of the API is in `api`), and it starts at the betas of X.Y.0: 1.0.0-beta.1 sorts below 1.0.0-dev and would refuse the
+/// pack it made itself.
+#[cfg(any(feature = "zip", test))]
+fn kiln_floor(tree: &str) -> String {
+    match tree.strip_suffix("-dev") {
+        Some(release) if !release.starts_with("0.") => {
+            let line = release.rsplit_once('.').map_or(release, |(line, _patch)| line);
+            format!("{line}.0-beta")
+        }
+        _ => tree.to_string(),
+    }
+}
+
+/// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
+pub(crate) fn kiln_takes(range: &str, kiln: &str) -> bool {
+    match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
+        (Ok(range), Ok(v)) => range.satisfies_kiln(&v),
+        _ => true,
+    }
+}
+
+/// The Kiln versions a pack asks for, held against the Kiln on the server it goes on (never this launcher's).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerKilnFit {
+    pub needs: Option<String>,
+    /// The server's Kiln; `"unknown"`: its version cannot be told. None: the server has no Kiln.
+    pub has: Option<String>,
+    /// None: not known, the pack names versions and the server's is not known (or it has no Kiln). Such a pack may go on.
+    pub ok: Option<bool>,
+}
+
+fn server_kiln_fit(server: &Path, ix: &PackIndex) -> ServerKilnFit {
+    let has = server_kiln(server);
+    let known = has.as_deref().filter(|v| crate::semver::SemVersion::try_parse(v).is_some());
+    let ok = match ix.kiln.as_deref() {
+        None => Some(true),
+        Some(range) => known.map(|v| kiln_takes(range, v)),
+    };
+    ServerKilnFit { needs: ix.kiln.clone(), ok, has }
+}
+
+/// The Kiln in a server's folder here ([`crate::server::run::installed_kiln`]; a rented server's is in its copy). A core
+/// put over the one the installer wrote is not the version the receipt names: `"unknown"`.
+fn server_kiln(server: &Path) -> Option<String> {
+    const CORE: &str = "kiln/kiln-core.dll";
+    let version = crate::server::run::installed_kiln(server)?;
+    let core = server.join(CORE);
+    let written = crate::install::read_receipt(server).ok().flatten().and_then(|r| r.files.into_iter().find(|f| f.path == CORE));
+    let replaced = written.is_some_and(|f| core.is_file() && !crate::filecache::sha256(&core).is_ok_and(|sha| sha.eq_ignore_ascii_case(&f.sha256)));
+    Some(if replaced { "unknown".into() } else { version })
+}
+
+/// Refuses a pack whose `kiln` range the server's Kiln is known not to be in. The error's detail is
+/// `{kiln: ServerKilnFit}`.
+fn needs_the_servers_kiln(server: &Path, ix: &PackIndex) -> Result<()> {
+    let fit = server_kiln_fit(server, ix);
+    if fit.ok != Some(false) {
+        return Ok(());
+    }
+    Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}, and this server has Kiln {}. Update Kiln on the server first.",
+        fit.needs.as_deref().unwrap_or_default(), fit.has.as_deref().unwrap_or_default()))
+        .with_detail(serde_json::json!({ "kiln": fit })))
+}
+
 // ================================================================================================= preview
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1791,6 +1882,8 @@ pub struct PackPreview {
     /// The player made this pack here: its Studio source and own profile ([super::studio::own_of]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<super::studio::OwnPack>,
+    /// Whether this Kiln is new enough for the pack: when not, [`install`] and the updates refuse it.
+    pub kiln: KilnFit,
 }
 
 /// What the install preview shows (nothing is imported).
@@ -1817,7 +1910,7 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     let installed = base.map(|(base, _)| base.version);
     // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
     let own = super::studio::own_of(dirs, None, &r.index).ok().flatten();
-    Ok(PackPreview { index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, installed, own })
+    Ok(PackPreview { kiln: kiln_fit(&r.index), index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, installed, own })
 }
 
 // ================================================================================================= instances
@@ -1846,6 +1939,62 @@ pub struct Instance {
     /// The version before the last update (Undo goes back to it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<String>,
+    /// Mods (`<kind>/<id>`) the player updates on their own ([`set_managed`]): a pack update leaves them as the profile
+    /// has them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub managed: BTreeSet<String>,
+}
+
+fn managed_key(kind: ModKind, id: &str) -> String {
+    format!("{}/{id}", kind.as_str())
+}
+
+/// What a modpack brings to one profile, read once for all of its mods. Empty: the profile is no pack's.
+#[cfg(feature = "mod-updates")]
+#[derive(Debug, Clone, Default)]
+pub struct Pins {
+    pack: String,
+    /// `<kind>/<id>` of what the pack brings.
+    brought: BTreeSet<String>,
+    /// What the player takes care of ([`set_managed`]).
+    managed: BTreeSet<String>,
+}
+
+#[cfg(feature = "mod-updates")]
+impl Pins {
+    pub fn of(dirs: &DataDirs, pid: &str) -> Result<Pins> {
+        // (a server stands in an update's plan as `@server.<id>`, no profile's id: it has no pack of its own)
+        if pid.starts_with('@') {
+            return Ok(Pins::default());
+        }
+        let Some(inst) = instance(dirs, pid)? else { return Ok(Pins::default()) };
+        let (base, _) = read_base(dirs, pid)?;
+        let brought = base.mods.iter().filter(|m| !client_skips(m)).map(|m| managed_key(m.kind, &m.id))
+            .chain(base.layer.iter().map(|l| managed_key(ModKind::Kiln, &l.id))).collect();
+        Ok(Pins { pack: inst.name, brought, managed: inst.managed })
+    }
+
+    /// The name of the pack that brings this mod (None: no pack does, or the player manages it).
+    pub fn by(&self, kind: ModKind, id: &str) -> Option<&str> {
+        let key = managed_key(kind, id);
+        (self.brought.contains(&key) && !self.managed.contains(&key)).then_some(self.pack.as_str())
+    }
+
+    /// The name of the pack of a mod the player took over from it.
+    pub fn taken_over(&self, kind: ModKind, id: &str) -> Option<&str> {
+        self.managed.contains(&managed_key(kind, id)).then_some(self.pack.as_str())
+    }
+}
+
+/// "Manage it myself": from now on the player updates this mod, and updates of the pack leave it alone. `false` gives
+/// it back to the pack, whose next update puts the pack's version in again.
+#[cfg(feature = "mod-updates")]
+pub fn set_managed(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str, managed: bool) -> Result<()> {
+    let _lock = crate::quick::hold(dirs)?;
+    let mut inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
+    let key = managed_key(kind, id);
+    if managed { inst.managed.insert(key) } else { inst.managed.remove(&key) };
+    crate::util::write_json_atomic(&pack_dir(dirs, pid).join(INSTANCE_FILE), &inst)
 }
 
 fn pack_dir(dirs: &DataDirs, pid: &str) -> PathBuf {
@@ -1915,10 +2064,11 @@ fn fetch(dirs: &DataDirs, source: &ModpackSource, allow_http: bool, progress: &m
     }
 }
 
-/// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library.
-fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
-    -> Result<(ReadPack, Vec<LibraryRef>)> {
-    import_parts(dirs, zip_file, sha256, use_mod, true, progress)
+/// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library. `fits`
+/// may refuse the pack once it is read, before anything of it goes in.
+fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, fits: &dyn Fn(&PackIndex) -> Result<()>,
+    progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>)> {
+    import_parts(dirs, zip_file, sha256, use_mod, true, fits, progress)
 }
 
 /// [`import_pack`] without the pack layer: only the mods `use_mod` names go into the Library (a pack dropped on a server's
@@ -1926,15 +2076,16 @@ fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: 
 #[cfg(feature = "zip")]
 pub(crate) fn import_pack_mods(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
     -> Result<(ReadPack, Vec<LibraryRef>)> {
-    import_parts(dirs, zip_file, sha256, use_mod, false, progress)
+    import_parts(dirs, zip_file, sha256, use_mod, false, &|_| Ok(()), progress)
 }
 
-fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool, progress: &mut dyn Progress)
-    -> Result<(ReadPack, Vec<LibraryRef>)> {
+fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool,
+    fits: &dyn Fn(&PackIndex) -> Result<()>, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>)> {
     let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
         let r = read_partial(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
+        fits(&r.index)?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
         for m in r.index.mods.iter().filter(|m| use_mod(m)) {
@@ -2187,7 +2338,7 @@ fn read_base(dirs: &DataDirs, pid: &str) -> Result<(PackIndex, BTreeMap<(PartSid
 }
 
 /// Installs a pack as an instance: consent -> the file (download or local) -> every check of [`read`] -> the client
-/// mods and the layer into the Library -> a new profile with exactly them (optional mods as the player chose, no
+/// mods and the layer into the Library (never of a pack that needs a newer Kiln) -> a new profile with exactly them (optional mods as the player chose, no
 /// drop-in folders) -> the pack's overrides into its config folder -> the base copy and instance.json -> with a game
 /// (unless `activate: false`): a save backup and activation. Nothing is fetched without `consent: true`.
 pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest, progress: &mut dyn Progress) -> Result<InstallResult> {
@@ -2196,7 +2347,7 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
     }
     let (zip_file, sha, url) = fetch(dirs, &req.source, req.allow_http, progress)?;
     progress.report(Some(0.52), "checking the pack");
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &|m| m.env().client != Need::Unsupported, progress)?;
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &|m| m.env().client != Need::Unsupported, &needs_this_kiln, progress)?;
     for id in req.optional.keys() {
         if !r.index.mods.iter().any(|m| &m.id == id && m.dep == Dep::Optional) {
             return Err(Error::invalid(format!("{id} is not an optional mod of this pack")));
@@ -2229,6 +2380,7 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
             installed: crate::util::now_rfc3339(),
             updated: None,
             previous: None,
+            managed: BTreeSet::new(),
         };
         crate::util::write_json_atomic(&pack_dir(dirs, &pid).join(INSTANCE_FILE), &inst)?;
         Ok((profile, inst, written))
@@ -2330,7 +2482,7 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
     let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;
     let backup = backup_profile(dirs, pid)?;
     progress.report(Some(0.1), "checking the pack");
-    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
+    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &needs_this_kiln, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
     let have: BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
         .flat_map(|e| e.versions.into_iter().map(move |v| (e.kind, e.id.clone(), v.hash))).collect();
     let mut old: BTreeMap<(ModKind, String), ProfileMod> = BTreeMap::new();
@@ -2470,6 +2622,8 @@ pub struct UpdatePlan {
     /// The player layer (None: the player has no data changes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<LocalPlan>,
+    /// Whether the version runs on this Kiln: when not, the update is refused.
+    pub kiln: KilnFit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2696,6 +2850,13 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
     for kind in ModKind::ALL {
         let mine = profile.mods.list(kind);
         let list = mods.list_mut(kind);
+        // a mod the player manages stays as the profile has it
+        let managed = |id: &str| inst.managed.contains(&managed_key(kind, id));
+        for e in list.iter_mut().filter(|e| managed(&e.id)) {
+            if let Some(m) = mine.iter().find(|m| m.id == e.id) {
+                *e = m.clone();
+            }
+        }
         // the player's switches on mods the pack had before
         for e in list.iter_mut() {
             if let Some(m) = mine.iter().find(|m| m.id == e.id) && in_base(kind, &e.id) && m.enabled != e.enabled && !layer_ids.contains(&e.id) {
@@ -2722,7 +2883,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
                 local_entry = Some(m.clone());
                 continue;
             }
-            if in_base(kind, &m.id) || layer_ids.contains(&m.id) {
+            if (in_base(kind, &m.id) && !managed(&m.id)) || layer_ids.contains(&m.id) {
                 if !layer_ids.contains(&m.id) {
                     changes.removed.push(PlanMod { kind, id: m.id.clone(), version: m.version.clone(), enabled: m.enabled, name: name_of(kind, &m.id) });
                 }
@@ -2821,6 +2982,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         files: merges,
         conflicts,
         local: local_plan,
+        kiln: kiln_fit(theirs),
     };
     Ok(Computed { plan, mods, files, renamed })
 }
@@ -2870,8 +3032,8 @@ fn backup_active(dirs: &DataDirs, pid: &str, note: &str) -> Result<Vec<crate::sa
     Ok(out)
 }
 
-/// Updates an instance: the plan; refused (`conflict`, detail = the plan) while a conflict has no choice; then the new mods
-/// and layer into the Library, a save backup for each game the instance is active on, an undo snapshot (`pack/undo/`:
+/// Updates an instance: the plan; refused when the version needs a newer Kiln, and (`conflict`, detail = the plan) while
+/// a conflict has no choice; then the new mods and layer into the Library, a save backup for each game the instance is active on, an undo snapshot (`pack/undo/`:
 /// meta.json, config/, instance.json, base/, local/), the profile's mods (the pack's, the player's switches and own mods
 /// kept, the player layer last), each config file merged key by key, the player layer's dropped fields, the new base.
 pub fn update(dirs: &DataDirs, req: &UpdateRequest, progress: &mut dyn Progress) -> Result<UpdateResult> {
@@ -2893,6 +3055,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     let staged = stage_read(dirs, &zip_file, sha.as_deref(), may_lack, false)?;
     let r = &staged.read;
     same_pack(&inst, &r.index)?;
+    needs_this_kiln(&r.index)?;
     let c = compute(dirs, &profile, &inst, r, &zip_file, &req.optional)?;
     // every conflict needs a choice before anything changes
     let mut unresolved = Vec::new();
@@ -3077,7 +3240,17 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    crate::util::write_atomic(&pd.join(INSTANCE_FILE), &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
+    let record = pd.join(INSTANCE_FILE);
+    // which mods the player manages is their choice of now, not of the version they go back to
+    let managed = crate::util::read_json::<Instance>(&record).ok().flatten().map(|i| i.managed);
+    crate::util::write_atomic(&record, &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
+    if let Some(managed) = managed
+        && let Some(mut i) = crate::util::read_json::<Instance>(&record)?
+        && i.managed != managed
+    {
+        i.managed = managed;
+        crate::util::write_json_atomic(&record, &i)?;
+    }
     Ok(p)
 }
 
@@ -3185,7 +3358,7 @@ pub struct Waiting {
 /// The safe part of an update while the game runs with the instance: the file read and checked as an update reads it,
 /// the client mods the Library lacks (and the layer) imported into the Library as new, immutable entries. The profile,
 /// its config folder, the base and the game folder do not change: the game holds those. A file of another pack is
-/// refused.
+/// refused, and so is one that needs a newer Kiln.
 pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
     -> Result<(PackIndex, Vec<LibraryRef>)> {
     let inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
@@ -3193,6 +3366,7 @@ pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<
     progress.report(Some(0.5), "checking the pack");
     let staged = stage_read(dirs, zip_file, sha256, may_lack, true)?;
     same_pack(&inst, &staged.read.index)?;
+    needs_this_kiln(&staged.read.index)?;
     progress.stage("import");
     let imported = stage_import(dirs, &staged, progress)?;
     Ok((staged.read.index.clone(), imported))
@@ -3302,7 +3476,8 @@ pub(crate) fn empty_outcome() -> UpdateOutcome {
 /// one of them runs. A conflict new since it was asked (the player changed a setting meanwhile) is refused with the plan,
 /// as any update is, and the update keeps waiting. One that can never apply (its file is gone or no longer the one
 /// pinned, or a mod it leaves out left the Library) stops waiting, so Play does not fail on it each time: the pack's
-/// Update fetches it again.
+/// Update fetches it again. So does one that needs a newer Kiln than this launcher brings (another launcher than the one
+/// that fetched it): the pack stays as it is.
 pub fn apply_queued(dirs: &DataDirs, pid: &str, running: &mut dyn FnMut(&GameInstall) -> Result<bool>, progress: &mut dyn Progress) -> Result<UpdateOutcome> {
     let q = queued_of(dirs, pid).ok_or_else(|| Error::not_found(format!("profile {pid} has no update waiting")))?;
     if running_game(dirs, pid, running)?.is_some() {
@@ -3323,6 +3498,10 @@ pub fn apply_queued(dirs: &DataDirs, pid: &str, running: &mut dyn FnMut(&GameIns
         Err(e) if matches!(e.code, ErrorCode::HashMismatch | ErrorCode::NotFound) => {
             unqueue(dirs, pid);
             return Err(stale(&e));
+        }
+        Err(e) if e.code == ErrorCode::Unsupported => {
+            unqueue(dirs, pid);
+            return Err(e);
         }
         Err(e) => return Err(e),
     };
@@ -3514,7 +3693,8 @@ pub fn repair_from(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&
         return Err(err(ErrorCode::Refused, format!("That file is {} {}, not the {} {} this profile has installed.", ix.name, ix.version, base.name, base.version)));
     }
     // the bytes just checked, and no other: a file the player picked has no sha256 of its own, and may change meanwhile
-    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, progress)?;
+    // no word about Kiln: this is the version that is installed already
+    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, &|_| Ok(()), progress)?;
     let left = lacking_of(dirs, pid)?.missing;
     // a lacking part whose entry was there but changed is back too: the import put its original files back and
     // reported it as already in the Library
@@ -3662,12 +3842,15 @@ pub struct ServerInstallPlan {
     pub plan: crate::server::manage::ExactPlan,
     /// Mods a server does not take (their kind has no server folder), by id.
     pub left_out: Vec<String>,
+    /// Whether the server's Kiln is new enough for the pack: when it is known not to be, [`install_server`] refuses it.
+    pub kiln: ServerKilnFit,
 }
 
 /// Puts the server part of a pack on a local server: its server mods (env.server not unsupported, optional ones as
 /// chosen) and the layer into the Library, then synced into the server's folders (kiln.server's sync: the launcher's
 /// mods there become exactly these; hand-placed folders stay), the overrides of both sides and the server side into
-/// `<server>/kiln/config`, the game settings into enshrouded_server.json (refused while it runs). With `modpack_out`, the
+/// `<server>/kiln/config`, the game settings into enshrouded_server.json (refused while it runs). A pack that needs a
+/// newer Kiln than the server has is refused before anything of it goes into the Library or onto the server. With `modpack_out`, the
 /// server modpack for players is built right after: the format-1 flow players already get through the join.
 pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallResult> {
@@ -3679,7 +3862,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     if req.settings && crate::server::run::status(server)?.pid.is_some() {
         return Err(err(ErrorCode::Conflict, "the server is running and rewrites its settings file: stop it first (or leave the game settings out)"));
     }
-    let (r, imported, refs, mut left_out) = server_part(dirs, req, progress)?;
+    let (r, imported, refs, mut left_out) = server_part(dirs, req, &|ix| needs_the_servers_kiln(&dir, ix), progress)?;
     // (0.2.0-dev.32.25 review) what can fail on the pack's content (an override that does not merge into the server's
     // config file, game settings its settings file does not take) fails here, before a mod comes off
     let overrides = merged_overrides(&dir.join("kiln/config"), &r, &|s| s.for_server())?;
@@ -3733,11 +3916,13 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
 
 /// The server part of a pack: fetched, its server mods (env.server not unsupported, optional ones as chosen) and the
 /// layer into the Library; the pack, what was imported, the entries for the server and the ids a server does not take.
-fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
+/// `fits` may refuse the pack before anything goes in.
+fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, fits: &dyn Fn(&PackIndex) -> Result<()>, progress: &mut dyn Progress)
+    -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
     let choices = req.optional.clone();
     let wanted = |m: &PackMod| placed_on_server(m, &choices);
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, progress)?;
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, fits, progress)?;
     let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
     let mut refs: Vec<LibraryRef> = r.index.mods.iter().filter(|m| wanted(m)).map(PackMod::library_ref).collect();
     if let Some(l) = &r.index.layer {
@@ -3775,17 +3960,37 @@ pub(super) fn plan_new_server(m: &PackMod, root: &Path, scratch: &Path) -> Resul
 
 /// (0.2.0-dev.32.25) What [`install_server`] would change on the server (the preview): the mods that go on or are
 /// updated, the launcher's mods the pack leaves out that come off (into the backups; the ones that change skill costs
-/// marked), and what the server does not take. The pack's mods go into the Library; the server does not change.
+/// marked), what the server does not take, and whether its Kiln is new enough. The pack's mods go into the Library; the server does not change.
 pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallPlan> {
-    let (r, _, refs, left_out) = server_part(dirs, req, progress)?;
+    let (r, _, refs, left_out) = server_part(dirs, req, &|_| Ok(()), progress)?;
+    let kiln = server_kiln_fit(server.local_dir()?, &r.index);
     let plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
-    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out })
+    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out, kiln })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_build_of_a_release_takes_the_packs_made_in_its_tree() {
+        for (tree, floor, builds) in [
+            ("0.2.0-dev", "0.2.0-dev", &["0.2.0-dev.33.28", "0.2.0"][..]),
+            ("1.0.0-dev", "1.0.0-beta", &["1.0.0-beta.1", "1.0.0"]),
+            ("1.0.1-dev", "1.0.0-beta", &["1.0.0", "1.0.1-beta.2", "1.0.1"]), // patch releases share packs
+            ("1.12.3-dev", "1.12.0-beta", &["1.12.0-beta.1", "1.12.0", "1.12.3", "1.13.0"]),
+        ] {
+            assert_eq!(kiln_floor(tree), floor);
+            for build in builds {
+                assert!(kiln_takes(&format!(">={floor}"), build), "{build} made in {tree}");
+            }
+        }
+        assert!(!kiln_takes(">=1.0.0-beta", "0.2.0-dev.33.28"), "a Kiln before the betas");
+        assert!(!kiln_takes(">=1.1.0-beta", "1.0.5"), "a Kiln of the line before");
+        // this very build
+        assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::version()));
+    }
 
     #[test]
     fn a_server_takes_its_kinds_and_respects_sides_and_switches() {

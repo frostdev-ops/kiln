@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the items registry. Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -188,10 +187,34 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
     [RegistryField("items.ammunition", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryAmmunition Ammunition => (RegistryAmmunition)RegistryCells.Enum(_c, ItemFields.Ammunition, _i, RegistryAmmunitionNames.All);
+
+    /// <summary>How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.</summary>
+    public ItemFishingRod FishingRod => new(_c, _i);
+
+    /// <summary>Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).</summary>
+    public ItemFishingBait FishingBait => new(_c, _i);
+}
+
+/// <summary>Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).</summary>
+public sealed partial class ItemFishingBaitBoost
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemFishingBaitBoost(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>The fish item boosted by this bait.</summary>
+    [RegistryField("items.fishingBait.boosts[].item", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public RegistryId Item { get => RegistryCells.Id(_c, ItemFields.FishingBaitBoostsItem, _i); set => RegistryCells.Set(_c, ItemFields.FishingBaitBoostsItem, _i, value); }
+
+    /// <summary>Weight multiplier applied to that fish while using this bait.</summary>
+    [RegistryField("items.fishingBait.boosts[].weightFactor", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public double WeightFactor { get => RegistryCells.Double(_c, ItemFields.FishingBaitBoostsWeightFactor, _i); set => RegistryCells.Set(_c, ItemFields.FishingBaitBoostsWeightFactor, _i, value); }
 }
 
 /// <summary>The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemLevels
 {
     private readonly IRegistryCells _c;
@@ -208,7 +231,6 @@ public sealed partial class ItemLevels
 }
 
 /// <summary>The kinds of damage a hit deals. The hit kinds (cut to poison) are shares that should add up to 1; wood, stone, metal and explosion are whole numbers.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemDamage
 {
     private readonly IRegistryCells _c;
@@ -269,7 +291,6 @@ public sealed partial class ItemDamage
 }
 
 /// <summary>The armour of each kind the tooltip shows at levels.min. Kiln solves the game's share for it with the balance table's constants.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemArmor
 {
     private readonly IRegistryCells _c;
@@ -314,7 +335,6 @@ public sealed partial class ItemArmor
 }
 
 /// <summary>What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel); Kiln accepts edits of it and logs a notice once per field in kiln.log.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemFuel
 {
     private readonly IRegistryCells _c;
@@ -327,7 +347,6 @@ public sealed partial class ItemFuel
 }
 
 /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemLaunch
 {
     private readonly IRegistryCells _c;
@@ -344,7 +363,6 @@ public sealed partial class ItemLaunch
 }
 
 /// <summary>A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemGem
 {
     private readonly IRegistryCells _c;
@@ -365,7 +383,6 @@ public sealed partial class ItemGem
 }
 
 /// <summary>The buff an item gives when it is used, such as the status a food gives when it is eaten.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemBuff
 {
     private readonly IRegistryCells _c;
@@ -378,7 +395,6 @@ public sealed partial class ItemBuff
 }
 
 /// <summary>What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemBonus
 {
     private readonly IRegistryCells _c;
@@ -439,7 +455,6 @@ public sealed partial class ItemBonus
 }
 
 /// <summary>What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemRestore
 {
     private readonly IRegistryCells _c;
@@ -464,7 +479,6 @@ public sealed partial class ItemRestore
 }
 
 /// <summary>How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemGlider
 {
     private readonly IRegistryCells _c;
@@ -500,8 +514,35 @@ public sealed partial class ItemGlider
     public double RollSpeed { get => RegistryCells.Double(_c, ItemFields.GliderRollSpeed, _i); set => RegistryCells.Set(_c, ItemFields.GliderRollSpeed, _i, value); }
 }
 
+/// <summary>How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.</summary>
+public sealed partial class ItemFishingRod
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemFishingRod(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal).</summary>
+    [RegistryField("items.fishingRod.shoeWeightFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double ShoeWeightFactor { get => RegistryCells.Double(_c, ItemFields.FishingRodShoeWeightFactor, _i); set => RegistryCells.Set(_c, ItemFields.FishingRodShoeWeightFactor, _i, value); }
+
+    /// <summary>Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal).</summary>
+    [RegistryField("items.fishingRod.trashWeightFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double TrashWeightFactor { get => RegistryCells.Double(_c, ItemFields.FishingRodTrashWeightFactor, _i); set => RegistryCells.Set(_c, ItemFields.FishingRodTrashWeightFactor, _i, value); }
+}
+
+/// <summary>Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).</summary>
+public sealed partial class ItemFishingBait
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemFishingBait(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).</summary>
+    [RegistryField("items.fishingBait.boosts", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public RegistryEntryList<ItemFishingBaitBoost> Boosts => new(_c, ItemFields.FishingBaitBoosts, static (c, i) => new ItemFishingBaitBoost(c, i), static (c, i) => RegistryCells.Snapshot(c, i, ItemFields.FishingBaitBoostsElement));
+}
+
 /// <summary>The values of items.rarity and loot.fixedRarity.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryRarity
 {
     /// <summary>common</summary>
@@ -522,7 +563,6 @@ internal static class RegistryRarityNames
 }
 
 /// <summary>The item's category: where the inventory sorts it and what kind of item the game treats it as.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryItemCategory
 {
     /// <summary>customization</summary>
@@ -567,7 +607,6 @@ internal static class RegistryItemCategoryNames
 }
 
 /// <summary>The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body part of the character, a building material.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryEquipSlot
 {
     /// <summary>none</summary>
@@ -656,7 +695,6 @@ internal static class RegistryEquipSlotNames
 }
 
 /// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryAmmunition
 {
     /// <summary>none</summary>
@@ -765,4 +803,10 @@ internal static class ItemFields
     internal const int PlacedMaterial = 0x0001004a;
     internal const int PlacedTerrain = 0x0001004b;
     internal const int Ammunition = 0x0001004c;
+    internal const int FishingRodShoeWeightFactor = 0x0001005a;
+    internal const int FishingRodTrashWeightFactor = 0x0001005b;
+    internal const int FishingBaitBoosts = 0x0001005c;
+    internal const int FishingBaitBoostsItem = 0x0001005d;
+    internal const int FishingBaitBoostsWeightFactor = 0x0001005e;
+    internal static readonly (string Field, int Id)[] FishingBaitBoostsElement = { ("item", FishingBaitBoostsItem), ("weightFactor", FishingBaitBoostsWeightFactor) };
 }

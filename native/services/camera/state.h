@@ -12,8 +12,8 @@
 // delivery is taken from its queue under the lock and called outside it, after a last look at whether its owner is
 // still alive. Backend methods run under the lock and must not call the core back from inside them; a backend
 // reports from its own step (committed, rejected, released, ended), before Core::pre of that world.
-// owner_retiring and world_stopping may come on any thread: they change the model first and call backends only
-// through world_stopped (atomics only).
+// owner_retiring and world_stopping may come on any thread. The local backend can withdraw a published aim on
+// owner_gone before the next input. world_stopped uses atomics only. Neither touches game memory.
 //
 // The owner-retiring barrier (DECISIONS.md "Camera owner-retiring barrier", a deviation from chapter 03 4.6's
 // "the observer never waits"): every callback into an owner is reserved under the lock (a per-owner count) before it
@@ -28,6 +28,7 @@
 #define KILN_CAMERA_STATE_H
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -59,6 +60,12 @@ constexpr uint32_t kMaxPendingWithEnds = 2 * KILN_CAMERA_MAX_PENDING;
 struct Stored {
     KilnCameraRequest req{};  // req.keys points into `keys` (or is null)
     std::vector<KilnCameraKey> keys;
+    // The first renderer write or remote handoff competes with cancellation. Leaving
+    // AimToo can also change the displayed view before the new revision is confirmed.
+    std::shared_ptr<std::atomic<bool>> first_write;
+    void track_aim_change(bool replacing_aim) {
+        if (replacing_aim || req.input_policy == KILN_CAMERA_AIM_TOO) first_write = std::make_shared<std::atomic<bool>>(false);
+    }
 };
 
 // The request's shape and numbers (chapter 03, 4.4 and 5.2). False: KILN_ERR_INVALID_ARGUMENT. Reads `r` and its keys
@@ -119,7 +126,7 @@ public:
     virtual void drop(KilnCameraLease lease) = 0;
     // The world of this endpoint is going: everything of `epoch` is void. Any thread: atomics only, no game.
     virtual void world_stopped(uint32_t epoch) = 0;
-    // An owner retired (or faulted) and its leases of this endpoint's world were dropped. Under the lock: note it only.
+    // After cleanup, and for LOCAL_VISUAL also at retirement on any thread. Under the core lock, no game calls.
     virtual void owner_gone(KilnOwner owner) { (void)owner; }
 };
 
@@ -130,6 +137,11 @@ public:
     virtual bool call_done(KilnCameraDone fn, const KilnCameraResult& result, void* user) = 0;
     virtual bool call_changed(KilnCameraChanged fn, const KilnCameraChange& change, void* user) = 0;
     virtual void log(int32_t level, const std::string& text) = 0;
+    // The lease clock of lease_info (since 1.0): monotonic nanoseconds. Any thread, called under the core's lock; it must
+    // not call the core. Tests give their own.
+    virtual uint64_t now_ns() {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
 };
 
 class Core {
@@ -161,6 +173,10 @@ public:
     KilnResult kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick* kick, uint32_t* out_reason, uint32_t threads);
     KilnResult subscribe(KilnOwner owner, KilnCameraChanged fn, void* user, KilnHandle* out);
     KilnResult unsubscribe(KilnHandle handle);
+    // The reads (since 1.0; kiln_camera.h says what they answer). Any thread: the lock only, no backend, no callback. A
+    // lease of a retiring owner is not live from owner_retiring on, before the next Pre ends it.
+    KilnResult lease_info(KilnCameraLease lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const;
+    KilnResult leases_of(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count) const;
 
     // ---- from a backend, on its world's thread, outside its own methods. False: stale (nothing changed) ----
     bool committed(KilnCameraLease lease, uint64_t revision, uint64_t frame);
@@ -190,6 +206,7 @@ private:
         void* user = nullptr;
         KilnCameraLease lease = 0;
         uint64_t revision = 0;  // Apply/Update: the revision that was staged
+        uint32_t timing = 0;    // Update: KILN_CAMERA_PRESERVE_TIMELINE / RESTART_TIMELINE
         std::unique_ptr<Stored> request;
     };
     struct Lease {
@@ -200,8 +217,11 @@ private:
         uint32_t endpoint = 0, player = 0, epoch = 0;
         int32_t priority = 0;
         State state = Staged;
+        bool aim_too = false;        // policy of the committed revision
         uint64_t revision = 0;       // the applied revision; 0 before the first commit
         uint64_t next_revision = 1;  // never handed out twice
+        std::unique_ptr<Stored> active;  // the request of `revision` (lease_info), moved from the op that committed it
+        uint64_t clock_ns = 0;           // Env::now_ns at the commit of the first revision, or of the last RESTART update
         std::unique_ptr<Op> end_op;  // Ending
         std::vector<std::unique_ptr<Op>> end_followers;  // end() again while Ending
     };
@@ -242,6 +262,8 @@ private:
     uint64_t endpoint_caps(uint32_t endpoint) const;
     bool dead(KilnOwner owner) const { return dead_.count(owner) != 0; }
     uint32_t slots_of(uint32_t endpoint) const;
+    // lease_info of one lease that is live and whose owner is not dead (the lock is held)
+    KilnResult info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const;
 
     // everything below: the lock is held
     void queue_done(World world, const Op& op, bool ok, uint32_t reason, uint32_t flags, uint32_t scope, uint32_t endpoint, uint32_t player, uint32_t epoch,
@@ -254,6 +276,7 @@ private:
     void erase_lease(KilnCameraLease id);
     // Ends a holder (Active or Ending): its waiting work is answered, it becomes a tombstone, one ENDED is queued.
     void finish_holder(Lease& lease, uint32_t end_reason, uint32_t reason_code, uint64_t frame, const char* text, uint32_t pending_reason, bool silent_owner);
+    void withdraw_owner(KilnOwner owner);  // synchronous barrier across both worlds on retirement or callback fault
     void cleanup_owner(KilnOwner owner, World world);
     void stop_world(World world);
     void fault(KilnOwner owner, World world, const char* what);

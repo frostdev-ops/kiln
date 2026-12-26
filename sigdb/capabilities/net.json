@@ -493,6 +493,7 @@
         "NetEntityHolds.Hold",
         "NetEntityHolds.Release",
         "NetEntityHolds.IsHeld",
+        "NetEntityHolds.HoldOf",
         "KilnNetHoldsApi.status",
         "KilnNetHoldsApi.hold",
         "KilnNetHoldsApi.release"

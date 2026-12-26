@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -19,6 +20,33 @@ public sealed record TeleportOptions
 
     /// <summary>Players: also set a replication checkpoint, as the game's fast travel does (for long moves).</summary>
     public bool Checkpoint { get; init; }
+
+    /// <summary>Land exactly on the target: no ground search (<see cref="FindGround"/> is ignored), nothing beside the
+    /// target (<see cref="Teleport.ToEntity"/>'s offset), and no landing pad of a spawn point
+    /// (<see cref="Teleport.ToSpawnPoint"/> goes to the point itself). Since 1.0.</summary>
+    public bool Exact { get; init; }
+
+    /// <summary>The entity is moved only once the destination is loaded on the server, so that it is never put into
+    /// unloaded ground. Without <see cref="Teleport.CanWaitForGround"/> the teleport is refused. The wait has a limit
+    /// (<see cref="GroundWait"/>) and an end (<see cref="OnGroundTimeout"/>). Since 1.0.</summary>
+    public bool WaitForGround { get; init; }
+
+    /// <summary>With <see cref="WaitForGround"/>: the longest wait, from 1 ms. Null: 10 s. Above 60 s the log gets a line. Since
+    /// 1.0.</summary>
+    public TimeSpan? GroundWait { get; init; }
+
+    /// <summary>With <see cref="WaitForGround"/>: what happens when the destination has not loaded in time. Since
+    /// 1.0.</summary>
+    public TeleportGroundTimeout OnGroundTimeout { get; init; }
+}
+
+/// <summary>What happens to a waiting traveller whose destination has not loaded in time. Since 1.0.</summary>
+public enum TeleportGroundTimeout
+{
+    /// <summary>They stay where they are, and the travel fails.</summary>
+    Stay = 0,
+    /// <summary>The game moves them as it would have without the wait.</summary>
+    Land = 1,
 }
 
 /// <summary>How a teleport ended.</summary>
@@ -42,6 +70,9 @@ public enum TeleportFlags
     RawTarget = 0x02,
     /// <summary>Failed after 10 s without a move; the stuck Teleport component was removed.</summary>
     TimedOut = 0x04,
+    /// <summary>Failed: the destination did not load within <see cref="TeleportOptions.GroundWait"/>; nothing moved.
+    /// Since 1.0.</summary>
+    NotLoaded = 0x08,
 }
 
 /// <summary>Outcome of one teleport.</summary>
@@ -80,7 +111,7 @@ public sealed record TeleportResult(TeleportStatus Status, EntityId Entity, Worl
 /// <remarks>Refused (a Failed result, no exception): props/chests/altars (no TeleportCount), dead entities, an entity
 /// with a teleport already in flight. Enemies moved far from every player are removed by the game shortly after.</remarks>
 [ServerOnly]
-public static unsafe class Teleport
+public static unsafe partial class Teleport
 {
     private sealed class Pending
     {
@@ -98,34 +129,78 @@ public static unsafe class Teleport
     /// <summary>True when teleport works on this build and the server world is running.</summary>
     public static bool Available => WorldNative.T != null && World.Status.Teleport;
 
+    /// <summary>True when <see cref="TeleportOptions.WaitForGround"/>, <see cref="TeleportCastOptions.WaitForGround"/>
+    /// and <c>PlayerRules.TravelWaitForGround</c> work on this game build. Since 1.0.</summary>
+    public static bool CanWaitForGround => (TravelNative.Parts & TravelNative.WaitPart) != 0;
+
+    internal const string NoGroundWait = "waiting for the ground doesn't work on this game build or in this Kiln (world.teleport_wait)";
+
+    private static int _longWaitSaid;
+
+    // The wait's limit in milliseconds: 0 for the default.
+    internal static uint GroundWaitMs(TimeSpan? wait, string parameter)
+    {
+        if (wait is not { } w) return 0;
+        if (w < TimeSpan.FromMilliseconds(1)) throw new ArgumentOutOfRangeException(parameter, w, "a wait for the ground is 1 ms or longer");
+        if (w > TimeSpan.FromSeconds(60) && Interlocked.Exchange(ref _longWaitSaid, 1) == 0)
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.world: a teleport waits up to {w.TotalSeconds:0} s for its destination " +
+                "(GroundWait): a place that never loads keeps it open that long (said once)");
+        return (uint)Math.Min(w.TotalMilliseconds, uint.MaxValue);
+    }
+
     /// <summary>Teleports <paramref name="entity"/> to <paramref name="target"/> (metres).</summary>
     [TickThreadOnly]
-    public static Task<TeleportResult> To(EntityId entity, WorldPosition target, TeleportOptions? options = null) =>
-        Start(entity, target, EntityId.None, options ?? TeleportOptions.Default);
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // 1.0 reads the calling assembly of a late call
+    public static Task<TeleportResult> To(EntityId entity, WorldPosition target, TeleportOptions? options = null)
+    {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.To", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return Unloaded(entity, target);
+        return Start(entity, target, EntityId.None, options ?? TeleportOptions.Default, late is not null);
+    }
 
     /// <summary>Teleports <paramref name="entity"/> onto a landing pad of a spawn point (an entity with
-    /// PlayerSpawnPoint: flame altar, spire), as when respawning there.</summary>
+    /// PlayerSpawnPoint: flame altar, spire), as when respawning there. With <see cref="TeleportOptions.Exact"/> to the
+    /// spawn point's own position instead.</summary>
     [TickThreadOnly]
-    public static Task<TeleportResult> ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null) =>
-        Start(entity, default, spawnPoint, options ?? TeleportOptions.Default);
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static Task<TeleportResult> ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null)
+    {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.ToSpawnPoint", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return Unloaded(entity, default);
+        var o = options ?? TeleportOptions.Default;
+        if (!o.Exact) return Start(entity, default, spawnPoint, o, late is not null);
+        Services.RequireTickThread("Teleport.ToSpawnPoint");
+        if (!World.TryGetPosition(spawnPoint, out var p))
+            return Task.FromResult(Fail(entity, default, $"spawn point {spawnPoint} has no position"));
+        return Start(entity, p, EntityId.None, o, late is not null);
+    }
 
     /// <summary>Teleports <paramref name="entity"/> next to <paramref name="target"/> (e.g. a player to another player):
-    /// <paramref name="offset"/> metres beside it along +X, with the ground search on unless options say otherwise.</summary>
+    /// <paramref name="offset"/> metres beside it along +X, with the ground search on unless options say otherwise. With
+    /// <see cref="TeleportOptions.Exact"/> onto the entity's own position: the offset is not used.</summary>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<TeleportResult> ToEntity(EntityId entity, EntityId target, double offset = 1.5,
         TeleportOptions? options = null)
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.ToEntity", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return Unloaded(entity, default);
         Services.RequireTickThread("Teleport.ToEntity");
         if (!World.TryGetPosition(target, out var p))
             return Task.FromResult(Fail(entity, default, $"target entity {target} has no position"));
-        return Start(entity, p with { X = p.X + offset }, EntityId.None, options ?? new TeleportOptions { FindGround = true });
+        return Start(entity, options is { Exact: true } ? p : p with { X = p.X + offset }, EntityId.None,
+            options ?? new TeleportOptions { FindGround = true }, late is not null);
     }
 
-    private static Task<TeleportResult> Start(EntityId entity, WorldPosition target, EntityId spawnPoint, TeleportOptions o)
+    // retired: the retired instance's own call, which makes every check and then moves nobody
+    private static Task<TeleportResult> Start(EntityId entity, WorldPosition target, EntityId spawnPoint, TeleportOptions o, bool retired)
     {
         var t = WorldNative.Require("Teleport");
         Services.RequireTickThread("Teleport");
         if (entity.IsNone) return Task.FromResult(Fail(entity, target, "no entity"));
+        var waitMs = o.WaitForGround ? GroundWaitMs(o.GroundWait, "options") : 0;
+        if (retired) return Unloaded(entity, target);
+        if (o.WaitForGround && !CanWaitForGround) return Task.FromResult(Fail(entity, target, NoGroundWait));
         var mod = ModContext.CurrentMod;
         var cookie = Interlocked.Increment(ref _nextCookie);
         var pending = new Pending
@@ -140,8 +215,9 @@ public static unsafe class Teleport
         req.Target = new WorldNative.Vec3 { X = target.X, Y = target.Y, Z = target.Z };
         req.YawDeg = (float)(o.YawDegrees ?? 0);
         req.SpawnPoint = spawnPoint.Value;
-        req.Flags = (o.FindGround ? 1u : 0) | (o.YawDegrees.HasValue ? 2u : 0) | (o.Checkpoint ? 4u : 0);
-        req.Reserved = 0;
+        req.Flags = (o.FindGround && !o.Exact ? 1u : 0) | (o.YawDegrees.HasValue ? 2u : 0) | (o.Checkpoint ? 4u : 0) |
+                    (o.WaitForGround ? 8u : 0) | (o.WaitForGround && o.OnGroundTimeout == TeleportGroundTimeout.Land ? 16u : 0);
+        req.WaitMs = waitMs;
         req.Callback = &OnResult;
         req.User = (void*)cookie;
         lock (Gate)
@@ -149,12 +225,9 @@ public static unsafe class Teleport
             PendingById[cookie] = pending;  // before the call: the callback never runs synchronously, but be safe
             if (mod is not null)
             {
-                if (!ByMod.TryGetValue(mod, out var set))
-                {
-                    ByMod[mod] = set = new HashSet<long>();
-                    mod.Retiring += () => Retire(mod);
-                }
-                set.Add(cookie);
+                // a gone mod is on the thread only for a Kiln service's teleport in its cleanup: that one is not tracked
+                if (!ByMod.TryGetValue(mod, out var set) && mod.TryOnRetiring(() => Retire(mod))) ByMod[mod] = set = new HashSet<long>();
+                set?.Add(cookie);
             }
         }
         ulong id = 0;
@@ -167,6 +240,9 @@ public static unsafe class Teleport
         pending.NativeId = id;
         return pending.Source.Task;
     }
+
+    private static Task<TeleportResult> Unloaded(EntityId e, WorldPosition target) =>
+        Task.FromResult(Fail(e, target, "the calling mod has unloaded"));
 
     private static TeleportResult Fail(EntityId e, WorldPosition target, string reason) =>
         new(TeleportStatus.Failed, e, default, target, 0, TeleportFlags.None, 0, reason);

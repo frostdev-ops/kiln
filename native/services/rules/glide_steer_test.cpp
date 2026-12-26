@@ -521,6 +521,72 @@ int main() {
         check(finite && steer_top <= 1750.01f && plane_top <= 1750.01f, "x50: never faster than 1750 m/s, always finite");
         check(steer_end < 60 && plane_end < 60, "x50: letting go coasts back to a plain glide within 10 s");
     }
+    {
+        // the pull-up factor (GlideSteerRule.PullUpFactor): only the step that raises the nose, never past the limit
+        const float rate = 70 * kD, dt = 1.0f / 60.0f, max = rate * dt;
+        const float g = game_step(5 * kD, -1, 0, rate, dt);
+        check(near(steer_step(g, 5 * kD, max, -1, 0, 85, 2), -2 * max), "pull-up x2: S raises the nose twice as fast");
+        check(near(steer_step(g, 5 * kD, max, -0.5f, 0, 85, 2), -max), "pull-up x2: half a stick is half of it");
+        check(near(-84.5f * kD + steer_step(game_step(-84.5f * kD, -1, 0, rate, dt), -84.5f * kD, max, -1, 0, 85, 10), -85 * kD),
+              "pull-up x10: never past the limit");
+        bool same = true;
+        for (const float z : {0.0f, 1.0f, 0.5f, -0.05f})
+            for (const float pitch : {-40 * kD, 5 * kD, 30 * kD}) {
+                const float base = game_step(pitch, z, 0, rate, dt);
+                if (steer_step(base, pitch, max, z, 0, 85, 5) != steer_step(base, pitch, max, z, 0, 85)) same = false;
+            }
+        check(same, "pull-up: a centred stick and a dive are as before");
+        for (const float bad : {NAN, INFINITY, -INFINITY})
+            if (steer_step(g, 5 * kD, max, -1, 0, 85, bad) != steer_step(g, 5 * kD, max, -1, 0, 85)) same = false;
+        check(same, "pull-up: what is no number is the game's rate");
+        bool held = true;
+        for (const float pitch : {-40 * kD, 5 * kD, 30 * kD})
+            for (const float z : {-1.0f, -0.5f})
+                if (steer_step(game_step(pitch, z, 0, rate, dt), pitch, max, z, 0, 85, 0) != 0.0f) held = false;
+        check(held, "pull-up 0: S neither raises the nose nor lets it sink");
+        check(near(steer_step(game_step(-50 * kD, -1, 0, rate, dt), -50 * kD, max, -1, 0, 30, 0), max),
+              "pull-up 0: a nose above a lowered limit still comes back to it");
+        check(near(steer_step(g, 5 * kD, max, -1, 0, 85, -1), max) && near(steer_step(g, 5 * kD, max, -0.5f, 0, 85, -2), max),
+              "pull-up below 0: S lowers the nose, by the stick's share");
+        check(near(79.5f * kD + steer_step(game_step(79.5f * kD, -1, 0, rate, dt), 79.5f * kD, max, -1, 0, 85, -1e30f), 80 * kD) &&
+                  steer_step(game_step(82 * kD, -1, 0, rate, dt), 82 * kD, max, -1, 0, 85, -1) == 0.0f,
+              "pull-up below 0: never past the game's own lowest pitch");
+        check(steer_step(g, 5 * kD, max, -1, 1, 85, 3) == g, "pull-up: another input mode keeps the game's step");
+    }
+    {
+        // GlideTurn uses Air Time's TurnMultiplier range, not the boost's dead zone.
+        check(!glide_back_held(0.0f, 0) && !glide_back_held(1.0f, 0) && !glide_back_held(-0.24f, 0),
+              "glide_back_held: centred, forward, and -0.24 (at threshold) are off");
+        check(glide_back_held(std::nextafter(-0.24f, -1.0f), 0) && glide_back_held(-1.01f, 0) &&
+                  !glide_back_held(std::nextafter(-1.01f, -2.0f), 0),
+              "glide_back_held: the Back range starts at -1.01 and ends just before -0.24");
+        check(!glide_back_held(-1.0f, 1) && !glide_back_held(-1.0f, 2),
+              "glide_back_held: target pitch and unknown input modes are off");
+        check(!glide_back_held(kNaN, 0) && !glide_back_held(-kInf, 0) && !glide_back_held(kInf, 0),
+              "glide_back_held: non-finite stick is off");
+        float out = 0.0f;
+        check(!glide_turn_factor(false, 2.0f, false, 3.0f, -1.0f, 0, &out), "turn factor: neither set -> unchanged");
+        check(glide_turn_factor(true, 2.0f, false, 0.0f, 0.0f, 0, &out) && out == 2.0f,
+              "turn factor: plain Factor alone");
+        check(glide_turn_factor(true, 2.0f, false, 0.0f, -1.0f, 0, &out) && out == 2.0f,
+              "turn factor: Back held with FactorWhileBack unset -> Factor counts");
+        check(!glide_turn_factor(false, 0.0f, true, 3.0f, -0.24f, 0, &out),
+              "turn factor: FactorWhileBack alone at -0.24 -> unchanged");
+        check(glide_turn_factor(false, 0.0f, true, 3.0f, -0.25f, 0, &out) && out == 3.0f,
+              "turn factor: FactorWhileBack alone at -0.25 -> back factor");
+        check(glide_turn_factor(true, 2.0f, true, 4.0f, 0.0f, 0, &out) && out == 2.0f,
+              "turn factor: both set, Back released -> Factor");
+        check(glide_turn_factor(true, 2.0f, true, 4.0f, -1.0f, 0, &out) && out == 4.0f,
+              "turn factor: both set, Back held -> FactorWhileBack replaces Factor");
+        check(!glide_turn_factor(true, 2.0f, true, 1.0f, -1.0f, 0, &out),
+              "turn factor: FactorWhileBack 1 overrides Factor 2 to game rate");
+        check(glide_turn_factor(true, 2.0f, true, 0.0f, -1.0f, 0, &out) && out == 0.0f,
+              "turn factor: FactorWhileBack 0 stops turning while Back is held");
+        check(glide_turn_factor(true, 2.0f, true, 4.0f, -1.0f, 1, &out) && out == 2.0f,
+              "turn factor: mode 1 ignores FactorWhileBack and keeps plain Factor");
+        check(!glide_turn_factor(false, 0.0f, true, 4.0f, -1.0f, 1, &out),
+              "turn factor: mode 1 with FactorWhileBack alone -> unchanged");
+    }
     std::printf("glide steer math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;
 }

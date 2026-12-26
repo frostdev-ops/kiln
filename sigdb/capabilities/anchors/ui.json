@@ -6,6 +6,9 @@
     "docs/re/client-render.md#held-weapon-mesh-glow-client-27410447": [
       "## Held-weapon mesh glow"
     ],
+    "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandOverlays": [
+      "internal static unsafe void DemandOverlays"
+    ],
     "managed/services/Kiln.Ui/PadTouch.cs#PadTouchPump.Pump": [
       "internal static int Pump"
     ],
@@ -28,6 +31,9 @@
     "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportRenderTextures": [
       "private static void ReportRenderTextures",
       "Capabilities.Report(Kiln.Render.TextureCapability"
+    ],
+    "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads": [
+      "private static void ReportTextureUploads"
     ],
     "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportToolInput": [
       "private static void ReportToolInput"
@@ -153,8 +159,8 @@
     "native/core/src/api.cpp#api_service_managed_host": [
       "sv(name) == kOwnBonesService"
     ],
-    "native/core/src/api.cpp#kPlayerHoldsLinkService": [
-      "// kiln-players links"
+    "native/core/src/api.cpp#kOverlayHostService": [
+      "// kiln-ui takes Kiln"
     ],
     "native/core/src/services/ui_gamehud_parts_core.h#Engine::after_open": [
       "void after_open(uintptr_t"
@@ -315,6 +321,15 @@
     ],
     "native/services/tools/ammo_runtime.inl#reveal_setup": [
       "bool reveal_setup(uintptr_t"
+    ],
+    "native/services/ui/activity.cpp#arm": [
+      "if (g_armed.load(std::memory_order_acquire",
+      "else"
+    ],
+    "native/services/ui/activity.cpp#on_step": [
+      "peek(owner, vtable) &&",
+      "if (P.text_input && peek",
+      "peek(host + static_cast"
     ],
     "native/services/ui/backpack_scroll.cpp#backpack_scroll_install": [
       "BackpackSubs staged{};",
@@ -485,6 +500,15 @@
       "cr::read_table(kMem, tags",
       "cr::read_table(kMem, images"
     ],
+    "native/services/ui/dinput_pad.cpp#dinput_pad_read": [
+      "pad->seat.read(slots"
+    ],
+    "native/services/ui/dinput_pad.cpp#install": [
+      "const KilnResult r ="
+    ],
+    "native/services/ui/dinput_pad.cpp#on_read": [
+      "void KILN_CALL on_read"
+    ],
     "native/services/ui/dualsense.cpp#WinTransport::enumerate": [
       "if (hid_.GetParent(&parent,"
     ],
@@ -552,6 +576,7 @@
       "\"Kiln.Ui reports factory",
       "L.language = feat(\"ui",
       "kui::native_images::",
+      "kui::overlay_store::",
       "main_before = gf::ui",
       "craft_after = gf::ui",
       "else scroll_install("
@@ -584,8 +609,8 @@
     "native/services/ui/mesh_glow.cpp#ensure_upload_tap": [
       "auto sub = rgf::instanceUpload"
     ],
-    "native/services/ui/mesh_glow.cpp#seh_inject_glow": [
-      "__declspec(noinline) bool seh_inject_glow"
+    "native/services/ui/mesh_glow.cpp#seh_inject": [
+      "__declspec(noinline) bool seh_inject"
     ],
     "native/services/ui/model_colors.cpp#ensure_stages": [
       "w->game_program_wrap(g_owner, KILN_WORLD_CLIENT, p, s.when,"
@@ -608,12 +633,36 @@
     "native/services/ui/native_images.cpp#ready": [
       "destroy_sub = kiln::"
     ],
+    "native/services/ui/native_pass.cpp#native_pass_table": [
+      "const KilnUiNativeApi*"
+    ],
+    "native/services/ui/native_pass.cpp#t_draw_key_hint": [
+      "KilnResult KILN_CALL t_draw_key_hint"
+    ],
+    "native/services/ui/native_pass.cpp#t_draw_toggle": [
+      "KilnResult KILN_CALL t_draw_toggle"
+    ],
+    "native/services/ui/native_pass.cpp#t_subscribe": [
+      "KilnResult KILN_CALL t_subscribe"
+    ],
     "native/services/ui/outline.cpp#fail": [
       "caps->report(g_owner, ks(\"ui.world_outline\"),"
     ],
     "native/services/ui/outline.cpp#outline_init": [
-      "bool ok = feat(\"ui.world_outline",
+      "const bool ok = feat",
       "g_shape_sigdb = feat"
+    ],
+    "native/services/ui/overlay_patch.h#kTintOffset": [
+      "constexpr uint32_t kTintOffset"
+    ],
+    "native/services/ui/overlay_store.cpp#GameEngine::allocate": [
+      "knimg::Call allocate"
+    ],
+    "native/services/ui/overlay_store.cpp#GameEngine::range": [
+      "knimg::Call range(uintptr_t"
+    ],
+    "native/services/ui/overlay_store.cpp#ready": [
+      "void ready(const KilnApi"
     ],
     "native/services/ui/owner_retire.cpp#owner_retire_attach": [
       "const auto* hooks = static_cast"
@@ -668,11 +717,15 @@
     "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case": [
       "def test_sites_are_safe_mid_hook_sites"
     ],
+    "native/services/ui/ui.cpp#OverlayDemandApi": [
+      "// kiln.internal.ui."
+    ],
     "native/services/ui/ui.cpp#kiln_plugin_main": [
-      "api->register_service(owner, KilnStr{\"kiln.internal.ui.memory",
       "if (side != KILN_SIDE_CLIENT",
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.overlay",
       "if (result == KILN_OK",
-      "api->register_service(owner, KilnStr{\""
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.hudpanels",
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.memory"
     ],
     "native/services/ui/ui.cpp#memory_video": [
       "uint32_t KILN_CALL memory_video"

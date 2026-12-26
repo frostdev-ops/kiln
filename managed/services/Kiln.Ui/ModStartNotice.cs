@@ -47,18 +47,20 @@ internal static class ModStartNotice
         {
             var name = string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name.Trim();
             // Package integrity refusals must say why in the toast too, not only in kiln.log and Mods.
-            return m.Engine == "kiln" && m.Folder?.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) == true && m.Reason is { } reason
-                ? name + " — " + reason : name;
+            return m.Parts().FirstOrDefault(Package)?.Reason is { } reason ? name + " — " + reason : name;
         }).ToList();
+
+    // a refused .kiln package; of a pair, the part that is one
+    private static bool Package(CatalogMod part) =>
+        part.NeedsAttention && part.Engine == "kiln" && part.Folder?.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Package integrity reasons each get a toast; the ordinary three-name summary must not hide them.</summary>
     internal static List<string> Texts(IEnumerable<CatalogMod> mods)
     {
         var rows = mods.ToArray();
-        bool Package(CatalogMod m) => m.Engine == "kiln" && m.Folder?.EndsWith(".kiln", StringComparison.OrdinalIgnoreCase) == true;
         var texts = new List<string>();
-        if (Text(Names(rows.Where(m => !Package(m)))) is { } summary) texts.Add(summary);
-        foreach (var name in Names(rows.Where(Package))) texts.Add(Text([name])!);
+        if (Text(Names(rows.Where(m => !m.Parts().Any(Package)))) is { } summary) texts.Add(summary);
+        foreach (var name in Names(rows.Where(m => m.Parts().Any(Package)))) texts.Add(Text([name])!);
         return texts;
     }
 

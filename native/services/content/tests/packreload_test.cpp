@@ -168,6 +168,7 @@ bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t to) {
     return true;
 }
 void* near_alloc(uintptr_t, size_t) { return nullptr; }
+void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t) { return nullptr; }
 uint32_t fnv1a(const void* p, size_t n) {
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
@@ -380,6 +381,15 @@ KilnResult clones_define(KilnOwner, uint32_t, const std::string&, bool, const st
 QuietPoint::QuietPoint(uintptr_t) : prev_(0) {}
 QuietPoint::~QuietPoint() {}
 }  // namespace gd
+// resource_rules.cpp (field edits composed with the data rules) has its own test, resource_rules_test.sh: here no resource is
+// edited, so content.cpp's world hooks into it do nothing and no table is published.
+namespace rr {
+const KilnResourceRulesApi* table() { return nullptr; }
+void world_begin() {}
+void world_end(bool) {}
+void world_over() {}
+void exit_begins() {}
+}  // namespace rr
 #endif
 bool nc_is_new(uint32_t, uint32_t) { return false; }
 void nc_drops_table(const Entry&) {}
@@ -408,6 +418,8 @@ KilnResult KILN_CALL nc_offer_texts_api(KilnStr) { return KILN_ERR_UNAVAILABLE; 
 KilnResult KILN_CALL nc_game_item_text_api(uint32_t, uint32_t, KilnStr, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_export_game_texts_api(char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t, KilnStr) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL nc_item_definition_version_api(uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }  // since 1.0
+KilnResult KILN_CALL nc_item_definitions_api(uint32_t, uint64_t, char*, size_t, size_t*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 bool is_kitbash_key(const Schema&, const std::string&) { return false; }
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&, KitbashOut*, uintptr_t) {}
 std::string ref_text(const uint8_t*) { return "none"; }

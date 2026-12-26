@@ -503,6 +503,39 @@ fn registry_clients_knows_player_rules_tool_fields() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// kiln:playerRules 0.1.6 (since 1.0): the flight's look and vertical speeds run in the player's game too (joinedClient now).
+#[test]
+fn registry_clients_knows_player_rules_flight_fields() {
+    use serde_json::json;
+    let root = std::env::temp_dir().join(format!("kiln-lint-player-flight-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    let edit = |field: &str, op: serde_json::Value| json!({
+        "registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": field, "op": op
+    });
+    let check = |edits: serde_json::Value, want: &str| {
+        let doc = json!({"format": 1, "registry": {"alter": edits}});
+        std::fs::write(root.join("content/a.json"), doc.to_string()).unwrap();
+        let r = lint_paths(std::slice::from_ref(&root), &LintOptions { no_catalog: true, ..Default::default() });
+        let advice: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL213").collect();
+        assert_eq!(advice.len(), 1, "{doc}: {:?}", r.diagnostics);
+        assert!(advice[0].message.contains(&format!("\"clients\": \"{want}\"")), "{doc}: {advice:?}");
+    };
+    check(json!([edit("flightPose", json!("levitate"))]), "kiln");
+    check(json!([edit("flightVerticalSpeed", json!({"mul": 0.5}))]), "kiln");
+    check(json!([edit("flightVerticalSprintFactor", json!(1))]), "kiln");
+    check(json!([edit("digRadius", json!(2)), edit("flightVerticalSpeed", json!(3))]), "kiln");
+    // 0.1.6 too: the flight's mode and take-off, and free crafting (the player's game enables Craft from the rule it gets over
+    // kiln:rules), alone and next to a serverOnly field; kept consumables alone stay the server's
+    check(json!([edit("characterFlight", json!("unlimited"))]), "kiln");
+    check(json!([edit("characterFlightTakeoff", json!("flightKey"))]), "kiln");
+    check(json!([edit("freeCrafting", json!(true))]), "kiln");
+    check(json!([edit("keepConsumables", json!(true)), edit("freeCrafting", json!(false))]), "kiln");
+    check(json!([edit("keepConsumables", json!(true))]), "none");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Every registry schema Kiln ships is in KL213's field table (a registry left out gives its packs no guidance at all).
 #[test]
 fn registry_clients_knows_every_shipped_registry() {
@@ -682,4 +715,162 @@ fn mod_icons_are_checked_against_the_spec() {
     let f = icon_findings("path", Some("../icon.png"), &[]);
     assert!(f.iter().any(|x| x.0 == "KL103"), "{f:?}");
     assert!(f.iter().all(|x| x.2 != Severity::Error), "a path Kiln does not read is never an error: {f:?}");
+}
+
+#[test]
+fn locale_keys_allows_config_keys_without_english_entries() {
+    let run = |name: &str, files: &[(&str, &str)]| {
+        let dir = std::env::temp_dir().join(format!("kiln-lint-loc-cfg-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("locales")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"loc-cfg","name":"Loc Cfg","version":"1.0.0","apiVersion":"0.2","license":"MIT"}"#).unwrap();
+        for (f, text) in files {
+            std::fs::write(dir.join("locales").join(f), text).unwrap();
+        }
+        let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+        let out: Vec<(Severity, String)> = r.diagnostics.into_iter().filter(|d| d.code == codes::LOCALE_KEY).map(|d| (d.severity, d.message)).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        out
+    };
+
+    // Extra config.* keys in a translation (absent from en.json): no stray-key hint.
+    let extra = run("extra", &[
+        ("en.json", r#"{"hi": "Hi"}"#),
+        ("de.json", r#"{"hi": "Hallo", "config": {"enabled": {"name": "Aktiv"}, "server/radius": {"name": "Reichweite"}}}"#),
+    ]);
+    assert!(extra.is_empty(), "config.* keys absent from en.json should not hint: {extra:?}");
+
+    // A mod whose locales/ only translates config.* keys needs no en.json.
+    let only_config = run("only-config", &[
+        ("de.json", r#"{"config": {"enabled": {"name": "Aktiv"}}}"#),
+    ]);
+    assert!(only_config.is_empty(), "config-only locales/ should not warn about missing en.json: {only_config:?}");
+
+    // When en.json DOES list a config.* key, a translation missing it still gets a warning.
+    let missing = run("missing", &[
+        ("en.json", r#"{"config": {"enabled": {"name": "Auto pick up"}}}"#),
+        ("de.json", r#"{}"#),
+    ]);
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].0, Severity::Warning);
+    assert!(missing[0].1.contains("config.enabled.name"), "{missing:?}");
+
+    // Non-config extra keys still get the typo hint.
+    let typo = run("typo", &[
+        ("en.json", r#"{"hi": "Hi"}"#),
+        ("de.json", r#"{"hi": "Hallo", "hii": "Typo"}"#),
+    ]);
+    assert_eq!(typo.len(), 1, "{typo:?}");
+    assert_eq!(typo[0].0, Severity::Hint);
+    assert!(typo[0].1.contains("\"hii\""), "{typo:?}");
+}
+
+#[test]
+fn blocks_recipe_station_allows_npc_block_with_own_workshop() {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-npc-ws-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(
+        dir.join("kiln.mod.json"),
+        r#"{"id":"bakery","name":"Bakery","version":"1.0.0","apiVersion":"1.0","clients":"mod","license":"MIT"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("blocks/bakery.json"),
+        r#"{
+            "format": 1,
+            "npcs": {
+                "baker": {
+                    "name": "Bram",
+                    "body": "fisher",
+                    "roster": {
+                        "ownWorkshop": true,
+                        "profession": { "en": "Baker", "de": "Bäcker" },
+                        "menu": { "workshop": "0x07ce61f0" },
+                        "previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"
+                    }
+                }
+            },
+            "items": {
+                "loaf": {
+                    "name": "Loaf",
+                    "recipe": {
+                        "station": "baker",
+                        "needs": { "Material_T1_Wood_Logs": 1 }
+                    }
+                }
+            }
+        }"#,
+    )
+    .unwrap();
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+    let _ = std::fs::remove_dir_all(&dir);
+    let errs: Vec<_> = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| format!("{}: {} ({})", d.code, d.message, d.file))
+        .collect();
+    assert!(errs.is_empty(), "expected no lint errors for NPC ownWorkshop recipe station, got: {errs:?}");
+}
+
+/// A mod folder with this "clients" and these files, linted whole: (file, code, severity, message) of each finding at warning or above.
+fn guide_findings(name: &str, clients: &str, files: &[(&str, &str)]) -> Vec<(String, String, Severity, String)> {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-guides-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (f, text) in files {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), text).unwrap();
+    }
+    std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{"id":"guide-test","name":"Guide test","version":"1.0.0","apiVersion":"1.0","side":"both","clients":"{clients}","license":"MIT"}}"#)).unwrap();
+    let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/fixtures/lint/catalog/client.json");
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { catalog: Some(catalog), ..Default::default() });
+    let out = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity >= Severity::Warning)
+        .map(|d| (Path::new(&d.file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), d.code.clone(), d.severity, d.message.clone()))
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+const GUIDE: &str = r#"{"format":1,"guides":{"start":{"title":"Start here","pages":[{"id":"a","title":"A","text":"First."}]}}}"#;
+
+/// Journal guides are client data like a quest in the journal: a player without the mod's files sees none of it.
+#[test]
+fn a_guide_needs_clients_mod() {
+    for file in ["blocks/guides.json", "quests/guides.json"] {
+        let f = guide_findings("clients", "kiln", &[(file, GUIDE)]);
+        assert_eq!(f.iter().filter(|(_, c, s, m)| c == "KL210" && *s == Severity::Error && m.contains("a guide in the game's journal")).count(), 1, "{file}: {f:?}");
+        let f = guide_findings("clients-mod", "mod", &[(file, GUIDE)]);
+        assert!(f.is_empty(), "{file}: {f:?}");
+    }
+}
+
+#[test]
+fn a_guide_or_page_defined_twice_is_said_once() {
+    let f = guide_findings("twice", "mod", &[("blocks/a.json", GUIDE), ("blocks/b.json", GUIDE)]);
+    let twice: Vec<_> = f.iter().filter(|(_, c, s, _)| c == "KL305" && *s == Severity::Error).collect();
+    assert!(twice.len() == 1 && twice[0].3.contains("guide \"start\" is defined twice in this mod (the game's journal"), "{f:?}");
+    let f = guide_findings("mixed", "mod", &[("blocks/a.json", GUIDE), ("quests/b.json", GUIDE)]);
+    assert_eq!(f.iter().filter(|(_, c, _, m)| c == "KL305" && m.contains("guide \"start\"")).count(), 1, "{f:?}");
+    let f = guide_findings("page", "mod", &[("quests/a.json", r#"{"format":1,"guides":{"start":{"title":"S","pages":[{"id":"a","title":"A","text":"1"},{"id":"a","title":"B","text":"2"}]}}}"#)]);
+    assert_eq!(f.iter().filter(|(_, c, _, m)| c == "KL305" && m.contains("guide start: page \"a\" twice")).count(), 1, "{f:?}");
+}
+
+/// A page's "itemIcon" is an item block, an id or a GUID: the journal is built before the game's item names are there.
+#[test]
+fn a_guide_pages_item_icon_is_checked() {
+    let page = |icon: &str| {
+        format!(r#"{{"format":1,"weapons":{{"gem":{{"name":"Gem"}}}},"containers":{{"chest":{{"name":"Chest"}}}},"statuses":{{"chill":{{"name":"Chill"}}}},"guides":{{"start":{{"title":"S","pages":[{{"id":"a","title":"A","text":"1","itemIcon":"{icon}"}}]}}}}}}"#)
+    };
+    let of = |icon: &str| guide_findings("icon", "mod", &[("blocks/a.json", &page(icon))]).into_iter().filter(|(.., m)| m.contains(&format!("\"{icon}\""))).collect::<Vec<_>>();
+    for wrong in ["gemm", "Weapon_Fixture_Sword", "chill"] {
+        let f = of(wrong);
+        assert!(f.len() == 1 && f[0].1 == "KL314" && f[0].3.contains("itemIcon"), "{wrong}: {f:?}");
+    }
+    for right in ["gem", "chest", "other:gem", "0x11223344", "11111111-2222-4333-8444-555555555555"] {
+        assert!(!of(right).iter().any(|(_, c, ..)| c == "KL314"), "{right}: {:?}", of(right));
+    }
 }

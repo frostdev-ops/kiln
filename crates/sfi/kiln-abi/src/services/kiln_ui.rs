@@ -242,6 +242,8 @@ pub const KILN_UI_SELECTABLE_DISABLED: i32 = 8;
 pub const KILN_UI_SELECTABLE_HIGHLIGHT: i32 = 32;
 pub const KILN_UI_SELECTABLE_SPAN_ALL_COLUMNS: i32 = 2;
 pub const KILN_UI_SERVICE: &[u8] = b"kiln.ui\0";
+pub const KILN_UI_SORT_ASCENDING: i32 = 1;
+pub const KILN_UI_SORT_DESCENDING: i32 = 2;
 pub const KILN_UI_STATE_CREDITS: i32 = 6;
 pub const KILN_UI_STATE_LOAD: i32 = 3;
 pub const KILN_UI_STATE_LORE_INTRO: i32 = 4;
@@ -320,6 +322,7 @@ pub const KILN_UI_VK_WHEEL_LEFT: i32 = 258;
 pub const KILN_UI_VK_WHEEL_RIGHT: i32 = 259;
 pub const KILN_UI_VK_WHEEL_UP: i32 = 256;
 pub const KILN_UI_WHEEL_MAX_ITEMS: i32 = 64;
+pub const KILN_UI_WHEEL_MAX_RINGS: i32 = 3;
 pub const KILN_UI_WHEEL_PAGE_ITEMS: i32 = 8;
 pub const KILN_UI_WINDOW_ALWAYS_AUTO_RESIZE: i32 = 64;
 pub const KILN_UI_WINDOW_ALWAYS_VERTICAL_SCROLLBAR: i32 = 16384;
@@ -504,6 +507,27 @@ pub struct KilnUiWheel {
     pub items: *const KilnStr,
     pub count: u32,
     pub hold_key: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiWheelItem {
+    pub label: KilnStr,
+    pub parent: i32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiWheelTree {
+    pub size: u32,
+    pub flags: u32,
+    pub title: KilnStr,
+    pub items: *const KilnUiWheelItem,
+    pub count: u32,
+    pub item_size: u32,
+    pub hold_key: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -832,6 +856,15 @@ pub struct KilnUiChatLogRecord {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiTableSort {
+    pub size: u32,
+    pub column: u32,
+    pub direction: u32,
+    pub changed: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnUiStatus) -> KilnResult>,
@@ -976,6 +1009,11 @@ pub struct KilnUiApi {
     pub draw_scope_end: Option<unsafe extern "C" fn(u64)>,
     pub is_window_hovered: Option<unsafe extern "C" fn() -> bool>,
     pub mod_keys_blocked: Option<unsafe extern "C" fn() -> bool>,
+    pub table_sort_specs: Option<unsafe extern "C" fn(*mut KilnUiTableSort) -> bool>,
+    pub wheel_open_tree: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiWheelTree, KilnUiWheelFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub wheel_rings_shown: Option<unsafe extern "C" fn() -> bool>,
+    pub text_strike: Option<unsafe extern "C" fn(bool)>,
+    pub outer_window_rect: Option<unsafe extern "C" fn(*mut f32, *mut f32, *mut f32, *mut f32)>,
 }
 
 #[repr(C)]

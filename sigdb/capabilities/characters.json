@@ -2,6 +2,66 @@
   "format": 1,
   "area": "characters",
   "capabilities": {
+    "characters.local": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.client",
+          "kiln.characters"
+        ],
+        "literals": [
+          "native/services/characters/local_character_core.h#kSlots 16 character slots, storages 0 local and 1 Steam Cloud",
+          "native/services/characters/local_character_core.h#read_selection a slot id is storage << 8 | index + 1",
+          "native/services/characters/local_character_core.h#read_selection the record name is a pointer followed by a u64 length at +8"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "emf/PregameState",
+          "mode": "observe",
+          "at": "native/services/characters/local_character.cpp#watch"
+        }
+      ],
+      "api": [
+        "kiln.characters.local"
+      ],
+      "evidence": [
+        "docs/re/characters.md#9-the-character-on-a-client-dis"
+      ],
+      "confidence": "checked",
+      "note": "static only: not tried in a running game yet."
+    },
+    "characters.client_players": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.characters"
+        ],
+        "literals": [
+          "native/services/characters/client_players_core.h#kSlots BasicPlayerInfos has 16 records, each starting with the player's entity id",
+          "native/services/characters/client_players_core.h#collect the list record's name is a pointer followed by a u64 length at +8",
+          "native/services/characters/client_players_core.h#collect its position is three floats in metres"
+        ]
+      },
+      "api": [
+        "kiln.characters.client_players"
+      ],
+      "evidence": [
+        "docs/re/characters.md#10-the-players-a-client-knows-of-dis"
+      ],
+      "confidence": "checked",
+      "note": "static only: not tried in a running game yet; whether a server sends far players' characters is not measured."
+    },
     "characters.id": {
       "kind": "sigdb-feature",
       "sides": [
@@ -211,6 +271,27 @@
       ],
       "confidence": "checked",
       "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."
+    },
+    "kiln.internal.client_reads.characters": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.characters"
+        ]
+      },
+      "evidence": [
+        "native/services/characters/characters.cpp#demand_reads",
+        "native/services/characters/characters.cpp#kiln_plugin_main",
+        "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.Host tells kiln.characters before the main menu that an installed mod reads the player's own character or the other players, so the reads' hook and step go in. Without such a mod nothing of them runs."
     }
   }
 }

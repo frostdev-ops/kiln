@@ -50,6 +50,8 @@ struct Record {
     uint32_t nout;
     KilnGameplayItem out[KILN_GAMEPLAY_MAX_OUTPUTS];
     bool replaced;  // SPAWN: a spawn_replace rule swapped the template
+    uint32_t box_kind;  // BUILD: KILN_GAMEPLAY_BOX_*
+    KilnVec3 lo, hi;    // BUILD: the corners of the box that holds the changed voxels (box_kind CONTAINS)
 };
 
 std::mutex g_mu;
@@ -99,6 +101,17 @@ struct CallStack {
 };
 
 // ---- building ----
+// Extra room round a box worked out from a centre and a reach (metres): the cell the edge falls in and the next one.
+constexpr double kBoxMargin = 1.0;
+// A half-metre cell: the lookup's grid endpoints may be the last cell's index, not its far face.
+constexpr double kCell = 0.5;
+
+void box_around(Record& r, const KilnVec3& at, double reach) {
+    r.box_kind = KILN_GAMEPLAY_BOX_CONTAINS;
+    r.lo = KilnVec3{at.x - reach, at.y - reach, at.z - reach};
+    r.hi = KilnVec3{at.x + reach, at.y + reach, at.z + reach};
+}
+
 struct BuildPending {
     uint32_t op_kind;
     KilnEntity player;
@@ -107,6 +120,8 @@ struct BuildPending {
     KilnVec3 pos;
     void* op_ptr;
     void* arg_ptr;
+    uint32_t box_kind = 0;
+    KilnVec3 lo{}, hi{};
 };
 thread_local CallStack<BuildPending> t_build;
 
@@ -182,6 +197,12 @@ void build_before(BeforeEv& ev, uint32_t op_kind, uint32_t action, void* arg, do
     }
     if (BuildPending* p = t_build.push()) {
         *p = BuildPending{op_kind, player, ev.item, target, KilnVec3{x, y, z}, ev.op, arg};
+        // the keyed dismantle's block, as the game looks it up: all its cells lie between the two grid endpoints
+        if (bounds) {
+            p->box_kind = KILN_GAMEPLAY_BOX_CONTAINS;
+            p->lo = bounds->lo;
+            p->hi = KilnVec3{bounds->hi.x + kCell, bounds->hi.y + kCell, bounds->hi.z + kCell};
+        }
     }
 }
 
@@ -196,6 +217,9 @@ void build_after(uint32_t op_kind, void* op_ptr, void* arg_ptr, uint32_t item, b
         r.target = cur.target;
         r.result = ok ? 1 : 0;
         r.pos = cur.pos;
+        r.box_kind = cur.box_kind;
+        r.lo = cur.lo;
+        r.hi = cur.hi;
         push(r);
     }
 }
@@ -397,6 +421,7 @@ struct TerraPending {
     uint32_t type;
     KilnVec3 pos;
     bool report;  // a player's own tool: its result is reported as a BuildEvent (as before 0.2.0-dev.32.37)
+    float range;  // the sphere it works on (0: the program bound none)
 };
 thread_local CallStack<TerraPending> t_terra;
 
@@ -444,7 +469,7 @@ void on_terraform_before(gf::gameplay::terraformImpact::BeforeEvent& ev) {
     }
     if (TerraPending* p = t_terra.push()) {
         *p = TerraPending{ev.resultOut, ev.args, ev.ctx, who.entity, t.call.type, KilnVec3{x, y, z},
-                          who.kind == terra::Owner::Tool};
+                          who.kind == terra::Owner::Tool, t.call.range};
     }
 }
 
@@ -459,6 +484,8 @@ void on_terraform_after(gf::gameplay::terraformImpact::AfterEvent& ev) {
         r.id2 = cur.type;
         r.result = res && res[0] == 0 ? 1 : 0;
         r.pos = cur.pos;
+        // the game works on the sphere round the call's position (its range), so the box round it holds every voxel
+        if (cur.range > 0) box_around(r, cur.pos, cur.range + kBoxMargin);
         push(r);
     }
 }
@@ -861,6 +888,9 @@ void hooks_post() {
         std::memcpy(ev.guid, r.guid, 16);
         ev.output_count = r.nout;
         std::memcpy(ev.outputs, r.out, sizeof ev.outputs);
+        ev.box_kind = r.box_kind;
+        ev.box_min = r.lo;
+        ev.box_max = r.hi;
         if (r.zone || r.object) ev.flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
         if (r.kind == KILN_GAMEPLAY_CRAFTED) entity_position(r.target, &ev.position);
         if (r.kind == KILN_GAMEPLAY_SPAWN && !r.zone) ev.flags |= KILN_GAMEPLAY_F_CANCELABLE;

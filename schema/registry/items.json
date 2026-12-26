@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "items",
   "typeName": "Item",
-  "version": "0.1.11",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.",
   "ids": {
     "game": "game:<stable name>",
@@ -927,6 +926,68 @@
       "typeName": "RegistryAmmunition",
       "doc": "The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {\"ammunition\": \"spell\"}.",
       "joinedClient": "serverOnly"
+    },
+    "fishingRod": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemFishingRod",
+      "doc": "How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.",
+      "fields": {
+        "shoeWeightFactor": {
+          "type": "float",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal)."
+        },
+        "trashWeightFactor": {
+          "type": "float",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal)."
+        }
+      }
+    },
+    "fishingBait": {
+      "type": "struct",
+      "applies": "restart",
+      "typeName": "ItemFishingBait",
+      "doc": "Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).",
+      "fields": {
+        "boosts": {
+          "type": "list",
+          "maxItems": 512,
+          "applies": "restart",
+          "ops": "list",
+          "joinedClient": "serverOnly",
+          "doc": "Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).",
+          "of": {
+            "type": "struct",
+            "typeName": "ItemFishingBaitBoost",
+            "doc": "One fish weight boost on a fishing bait.",
+            "fields": {
+              "item": {
+                "type": "ref",
+                "registry": "items",
+                "ops": "set",
+                "joinedClient": "serverOnly",
+                "doc": "The fish item boosted by this bait."
+              },
+              "weightFactor": {
+                "type": "float",
+                "min": 0,
+                "max": 1000,
+                "ops": "number",
+                "joinedClient": "serverOnly",
+                "doc": "Weight multiplier applied to that fish while using this bait."
+              }
+            }
+          }
+        }
+      }
     }
   },
   "entry": {

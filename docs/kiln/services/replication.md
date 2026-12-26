@@ -211,16 +211,18 @@ the whole list when it is over that property's 4,096 bytes, is announced with ki
 entities with that component that a peer with the extension was sent; a value that changed travels on Kiln's channel
 `kiln:repl` v1 (DEFS 0, UPDATE 1, CLEAR 2, RESYNC 3, ANNOUNCE 4), keyed by (entity, the tick of the create that peer got),
 so a value can never land on a reused id. A client reads it with `TryGet` (any thread) and `Changed` (main thread); a
-hosted world's own client reads the server's values directly. A vanilla client, and a Kiln client without the extension,
-never get a frame. Since 0.2.0-dev.32.28, when Kiln's buffer for a machine was full and dropped records (a `Gap`: it
-drops whole records, so it cannot say which ids went and came back inside them), the server stops trusting that peer's
-generations: it sends every value of that peer again with `createTick` 0 (a CLEAR for one the client may still hold
-that is gone now), which the client applies to the generation it has, and `Changed` reports `CreateTick` 0 for them
-until the entity's next create names a generation again. That costs one UPDATE item per tracked value of the peer (and
-extension it has), once per gap, within the peer's budget. A hosted world's own client drops nothing as stale, so its
-gap resends nothing. Known limit: while some of a peer's ticks are 0 after a gap, the shared-data skip for players who
-track the same entities (`KILN_REPL_SETTLED`) does not cover that peer: it compares its own values each step until
-those entities are created again for it or it reconnects. `T`: an
+hosted world's own client reads the server's values directly. A mod's providers and `Changed` handlers go when that mod
+unloads, on any mod's (or Kiln's) extension, and a late call (code of a mod that already unloaded) adds none (since
+1.0). The unloading instance's own `Extension` call keeps the name checks and throws it had before 1.0, then registers
+nothing. A vanilla client, and a Kiln client without the extension, never get a frame. Since 0.2.0-dev.32.28, when Kiln's
+buffer for a machine was full and dropped records (a `Gap`: it drops whole records, so it cannot say which ids went and
+came back inside them), the server stops trusting that peer's generations: it sends every value of that peer again with
+`createTick` 0 (a CLEAR for one the client may still hold that is gone now), which the client applies to the generation
+it has, and `Changed` reports `CreateTick` 0 for them until the entity's next create names a generation again. That
+costs one UPDATE item per tracked value of the peer (and extension it has), once per gap, within the peer's budget. A
+hosted world's own client drops nothing as stale, so its gap resends nothing. Known limit: while some of a peer's ticks
+are 0 after a gap, the shared-data skip for players who track the same entities (`KILN_REPL_SETTLED`) does not cover
+that peer: it compares its own values each step until those entities are created again for it or it reconnects. `T`: an
 unmanaged struct, `Pack = 1`, numeric fields, enums of them and nested structs only (analyzer rule KILN199), at most
 1,024 bytes. Sample: `mods/samples/BigCan` (a 2,000-charge can; the game's own 16-bit water stops at
 1,023 charges, the sidecar carries the true value to Kiln clients).
@@ -292,7 +294,12 @@ Players without Kiln (and Kiln players without a mod's content) must never be se
   decides every step. A Kiln client with the content then leaves the set and gets the real ids (the entities it holds are
   sent again). A hosted world's own client is never remapped for being new.
 - `Replication.RemapItems(PeerSelector)` hides Kiln-only items from more peers; `Replication.RemapStats()` and the
-  sample `mods/samples/ItemFallback` (`/fallback`) show what it did.
+  sample `mods/samples/ItemFallback` (`/fallback`) show what it did. `Replication.Remaps()` (since 1.0, server, tick
+  thread) reads back the calling mod's selectors still in force, in call order (the instances given;
+  `PeerSelector.Description` names each). Empty when it has none. Another mod's and Kiln's own rule are not in it; a
+  disposed handle and the mod's unload take its selector out. A late call of a mod that already unloaded (an await that
+  resumes after the unload) remaps nothing. The unloading instance's own call of `RemapItems`, `Filter`, `OnMessage`,
+  `Watch`, `WatchReceived`, `Stats` or `ReceivedStats` keeps the checks and throws it had before 1.0, then does nothing.
 - **Not covered yet:** item ids in the game's other messages (a character's save slice, factories, traders, knowledge),
   and items other loaders add (they count as the game's). A vanilla player who picks up a remapped item gets the real item
   on the server: their own inventory shows its look-alike or an empty slot.

@@ -60,6 +60,7 @@ struct FieldSpec {
     size_t max_items = 0;                // a list: at most this many (0 = no limit)
     size_t min_items = 0;                // a list: at least this many (0: it may be empty; the schema's minItems, gen::kListMins)
     std::vector<std::string> enum_values;
+    bool open_enum = false;  // unreflected raw enum (TreeSource): validated against reflection at write time
     bool read_only = false;
     Applies applies = Applies::Restart;
     std::string ref;  // an id (or a list of ids): the registry its ids name (the schema's "ref"); a reference the stage checks
@@ -147,6 +148,7 @@ struct RegistrySpec {
     // ("playerLevelMax" -> "xpCurve.levelMax", "shroudTime.base" -> "fogResistance.base"). parse_batch reads an edit naming
     // one as the field, always (no step needed); nothing after it sees the other name.
     std::map<std::string, std::string> aliases;
+    bool experimental = false;  // its stability: the C# types ask for an opt-in (KILNX031)
     bool add = true, remove = true;
     // why entries are not added / not removed (the schema's entry.addDoc / removeDoc, dev.32 R3c): the refusal names it
     std::string add_doc, remove_doc;
@@ -275,6 +277,15 @@ struct ElementRef {
     uint32_t index = 0;
     std::string leaf;  // "count"; empty: the whole element
 };
+
+// One indexed element of a list, for reads ("costs[0].mana", "entries[22]", "perks[1]"): strict non-negative whole-number
+// index (1..9 digits), one level of list, no wildcard "*" or empty "[]". false + *err: malformed, wildcard, or nested.
+bool indexed_read_of(const std::string& path, ElementRef* r, std::string* err);
+// "costs has 1 element, no element 5"
+std::string no_element(const std::string& list, size_t count, size_t index);
+// Extracts the element named by `elem` from a list Value. false + *why: out of range (names the element count) or not a list.
+// An omitted optional leaf of a Struct element yields Value{} (JSON null) and returns true.
+bool extract_element(const Value& list_val, const ElementRef& elem, Value* out, std::string* why);
 
 struct Edit {
     uint32_t n = 0;  // ordinal in its batch

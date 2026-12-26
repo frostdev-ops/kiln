@@ -57,6 +57,9 @@ typedef struct KilnProfileMod {
     uint32_t reserved;
 } KilnProfileMod;
 
+/* v1 table size before appended 1.0 members (known_mods). */
+#define KILN_PROFILE_API_V1_SIZE 88u
+
 typedef struct KilnProfileApi {
     KilnServiceHeader header;              /* { sizeof(KilnProfileApi), KILN_PROFILE_VERSION } */
     uint32_t(KILN_CALL* mode)(void);       /* KILN_PROFILE_* */
@@ -73,6 +76,11 @@ typedef struct KilnProfileApi {
     KilnStr(KILN_CALL* config_dir)(void);  /* mod configs: profile "configDir", else <game>/kiln/config */
     KilnStr(KILN_CALL* data_dir)(void);    /* per-mod data root: profile "dataDir", else <game>/kiln/data */
     KilnStr(KILN_CALL* json)(void);        /* the profile file's text as read (INVALID: the error), empty when none */
+    /* Appended (1.0, kiln#389): check header.size >= sizeof(KilnProfileApi) before calling.
+     * Every mod Kiln knows across all loaders for this process, as a JSON array:
+     * [{"id","loader","name","version","installed":true,"enabled":bool,"aliases":[...]}].
+     * Built on first read (after early plugins run); valid for the life of the process. Any thread. */
+    KilnStr(KILN_CALL* known_mods)(void);
 } KilnProfileApi;
 
 #ifdef __cplusplus

@@ -209,6 +209,10 @@ struct WindowWidget {
     uint32_t icon = 0;  // v26: a picture handle from image_load
     uint32_t fps = 0;
     float height = 0;  // EMF_UI_IMAGE: text lines (0 = 6)
+    // kiln.emf.window (copy_window_look): what the game look shows besides
+    std::string subtitle, trailing, badge, hint;
+    bool input = false;  // a text box (type EMF_UI_TEXT with a key)
+    uint32_t max = 0;    // its longest text in characters
 };
 
 struct WindowRequest {
@@ -220,7 +224,47 @@ struct WindowRequest {
     uint8_t world_kind = EMF_WORLD_SERVER;
     EmfUiCallback cb = nullptr;
     void* user = nullptr;
+    // kiln.emf.window (copy_window_look)
+    uint32_t look = 0;                 // 0 plain, 1 the game look
+    std::string counter;
+    std::vector<WindowWidget> detail;  // the right pane
+    std::vector<WindowWidget> actions; // buttons pinned to its bottom
+    void (*input_cb)(EmfWorld*, const char* window, const char* key, const char* text, void* user) = nullptr;
 };
+
+// What kiln.emf.window's definition adds to a window (window_service.h; the Lua host's window_api.h has the same
+// layouts, checked in api_windows.cpp). Strings NULL = none.
+struct WindowLookRowIn {
+    const char* subtitle;
+    const char* trailing;
+    const char* badge;
+    const char* hint;
+    uint32_t input, max;
+};
+struct WindowLookIn {
+    uint32_t size, look;
+    const char* counter;
+    const WindowLookRowIn* rows;
+    const EmfUiWidget* detail;
+    const WindowLookRowIn* detail_rows;
+    uint32_t detail_count, actions_count;
+    const EmfUiWidget* actions;
+    void (*input)(EmfWorld*, const char*, const char*, const char*, void*);
+};
+constexpr size_t kMaxWidgetBadgeLen = 48;
+constexpr size_t kMaxWidgetHintLen = 64;
+constexpr size_t kMaxWindowCounterLen = 64;
+constexpr uint32_t kDefaultInputChars = 64, kMaxInputChars = 256;
+constexpr uint32_t kMaxWindowActions = 16;
+// Adds `more` to `io`, which copy_window_def filled from the same call's definition (`count` = its widget count).
+// False and *why when refused. for_update: the input callback is not taken.
+bool copy_window_look(const WindowLookIn* more, uint32_t count, bool for_update, WindowRequest* io, std::string* why);
+// The widget of `w` that an event from the drawn window names: the first with `key` in the rows, then the detail, that
+// then the actions, that takes it (input: a text box; else a widget that takes clicks and is not disabled). NULL when
+// none. The three lists' keys are one list: the event names a key, not a pane.
+const WindowWidget* window_event_widget(const WindowRequest& w, std::string_view key, bool input);
+// `text` cut to `max` characters (UTF-8 sequences kept whole) and without control characters.
+std::string input_text(std::string_view text, uint32_t max);
 
 constexpr size_t kMaxWindowWidgets = 256;
 constexpr size_t kMaxWindowIdLen = 48;
@@ -258,6 +302,7 @@ constexpr size_t kMaxWheelTitleLen = 64;
 struct WheelRequest {
     std::string title;
     std::vector<std::string> items;
+    std::vector<int32_t> parents;  // empty: one ring; else per item its parent's index, -1 in the first ring (kiln#407)
     uint32_t hold_vk = 0;
     uint8_t world_kind = EMF_WORLD_SERVER;
     EmfWheelCallback cb = nullptr;
@@ -268,6 +313,11 @@ struct WheelRequest {
 bool valid_hold_key(uint32_t vk);
 // Copies a mod's EmfWheel as EMF does (every string owned). False and *why (EMF's words) when refused.
 bool copy_wheel_def(const EmfWheel* def, WheelRequest* out, std::string* why);
+// The same with sub-entries (the Lua host's private wheel table, lua_host/wheel_api.h): 1..kMaxWheelTreeItems entries,
+// parents[i] -1 or the index of an earlier entry, at most kMaxWheelRings rings. EMF itself has no such wheel.
+constexpr size_t kMaxWheelTreeItems = 256;
+constexpr int kMaxWheelRings = 3;
+bool copy_wheel_tree(const EmfWheel* def, const int32_t* parents, WheelRequest* out, std::string* why);
 
 // image_load: a portrait-cache key (1-64 of A-Z a-z 0-9 _ . -, no "..", no device names).
 bool portrait_key_ok(const std::string& key);

@@ -22,9 +22,9 @@ namespace Kiln;
 /// </remarks>
 public static class CreatureRanks
 {
-    private sealed class Entry(string pattern, ModContext? mod)
+    private sealed class Entry(Regex name, ModContext? mod)
     {
-        public readonly Regex Name = Glob(pattern);
+        public readonly Regex Name = name;
         public readonly ModContext? Mod = mod;
         public Action? OnRetire;
     }
@@ -59,16 +59,19 @@ public static class CreatureRanks
         catch (RegexMatchTimeoutException) { return false; }
     }
 
-    /// <summary>Counts the templates named like <paramref name="pattern"/> as elites, until the returned handle is disposed or the mod unloads.</summary>
-    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored.</param>
-    /// <exception cref="ArgumentException">The pattern is empty or longer than 200 characters.</exception>
+    /// <summary>Counts the templates named like <paramref name="pattern"/> as elites, until the returned handle is disposed or the mod unloads. A
+    /// late call (code of the mod after it unloaded: from a thread, a timer or an await) counts nothing and returns a handle that does nothing
+    /// (since 1.0).</summary>
+    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored (tested up to 200 characters).</param>
+    /// <exception cref="ArgumentException">The pattern is empty or whitespace.</exception>
     [AnyThread]
     public static IDisposable AddElite(string pattern) => Add(true, pattern);
 
     /// <summary>Counts the templates named like <paramref name="pattern"/> as no elites, whatever the rule says, until the returned handle is disposed or
-    /// the mod unloads.</summary>
-    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored.</param>
-    /// <exception cref="ArgumentException">The pattern is empty or longer than 200 characters.</exception>
+    /// the mod unloads. A late call (code of the mod after it unloaded: from a thread, a timer or an await) counts nothing and returns a handle that
+    /// does nothing (since 1.0).</summary>
+    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored (tested up to 200 characters).</param>
+    /// <exception cref="ArgumentException">The pattern is empty or whitespace.</exception>
     [AnyThread]
     public static IDisposable AddNotElite(string pattern) => Add(false, pattern);
 
@@ -179,26 +182,38 @@ public static class CreatureRanks
 
     private static Regex Glob(string pattern)
     {
-        if (string.IsNullOrWhiteSpace(pattern) || pattern.Length > 200)
-            throw new ArgumentException("an elite pattern is a template name of 1 to 200 characters, with * for any run of characters", nameof(pattern));
+        if (string.IsNullOrWhiteSpace(pattern))
+            throw new ArgumentException("an elite pattern must be a non-empty template name, with * for any run of characters", nameof(pattern));
         return new Regex("^" + Regex.Escape(pattern.Trim()).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             TimeSpan.FromSeconds(1));
     }
 
     private static IDisposable Add(bool elite, string pattern)
     {
-        var mod = ModContext.CurrentMod;
-        var e = new Entry(pattern, mod);
-        lock (Gate)
+        var api = elite ? "CreatureRanks.AddElite" : "CreatureRanks.AddNotElite";
+        var name = Glob(pattern);  // a pattern that is no pattern throws, late or not
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) adds nothing: an inert handle
+        if (!ModContext.TryCaller(api, out var mod)) return new Handle(null);
+        if (pattern.Length > 200)
+            SoftLimits.WarnOnce("CreatureRanks.PatternLength",
+                () => $"{api}: pattern length {pattern.Length} exceeds the tested 200-character bound; very long wildcard patterns cost more to match against creature template names",
+                mod);
+        var e = new Entry(name, mod);
+        void Put()
         {
-            if (elite) _elite = [.. _elite, e];
-            else _not = [.. _not, e];
-            _version++;
+            lock (Gate)
+            {
+                if (elite) _elite = [.. _elite, e];
+                else _not = [.. _not, e];
+                _version++;
+            }
         }
-        if (mod is not null)
+        if (mod is null) Put();  // Kiln's own: for as long as Kiln runs
+        else
         {
             e.OnRetire = () => Remove(elite, e);
-            mod.Retiring += e.OnRetire;
+            // refused when the mod went meanwhile: then nothing of it stays (and nothing is subscribed on it)
+            if (!mod.TryRegister(Put, () => Remove(elite, e), e.OnRetire)) return new Handle(null);
         }
         return new Handle(() => Remove(elite, e));
     }
@@ -225,7 +240,8 @@ public static class CreatureRanks
         }
     }
 
-    private sealed class Handle(Action remove) : IDisposable
+    // null: an inert handle (a late call's): disposing it does nothing
+    private sealed class Handle(Action? remove) : IDisposable
     {
         private Action? _remove = remove;
         public void Dispose() => Interlocked.Exchange(ref _remove, null)?.Invoke();

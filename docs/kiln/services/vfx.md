@@ -40,14 +40,21 @@ Vfx.Preload(Boom);                                                              
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
-  the request waits 10 s, then fails.
+  the request waits 10 s, then fails. kiln.vfx is tested up to 16,384 live effects at a time, pending or playing (before 1.0, 1,024): past that it warns once per owner and keeps admitting handles ([limits](../modding/limits.md#known-to-work-and-above-it)). The game has its own pool for effects and sounds, which can fill first: that
+  play ends `Failed`, with reason `StartFailed`.
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): `PlayAt`, `PlayOn`, `PlayFor`, `Stop` and `Set` relay to Kiln clients
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The
-  handle is remote: it can be stopped and set, and `Vfx.TryGet` reads what the server sent it (since 0.2.0-dev.33.28); it can't be observed otherwise.
-  When the mod unloads, the server tells the clients to stop its effects that run until stopped. Before 0.2.0-dev.33.28 a dedicated server missed
-  this and the clients played them on.
-  Vanilla clients see nothing, and a joiner doesn't see what started before. For what every player must see, start the effect from data: an entity, a
-  sequence or a buff.
+  handle is remote: it can be stopped, set and moved, and read back as the server sent it: `Vfx.TryGet` its parameters (since 0.2.0-dev.33.28),
+  since 1.0 `Vfx.Info` and `Vfx.State` the play, the last move and how it ended ([Reading a play back](#reading-a-play-back-since-10)).
+  No game instance of it exists on the server.
+  When the mod unloads, the server tells the clients to stop its effects that run until stopped, and those with
+  [ground decals](#how-long-an-effect-runs) that still run. Before 0.2.0-dev.33.28 a dedicated server missed
+  this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
+  holds 8,192 frames for all clients together. When the server stops (or a hosted world closes) no tick follows, so they go out at
+  once, with any an earlier unload left waiting. A host's own copies
+  stop at once. A late call (code of a mod that has unloaded) relays nothing (since 1.0).
+  Vanilla clients see nothing, and a joiner doesn't see what started before, except an effect with [ground decals](#how-long-an-effect-runs). For
+  what every player must see, start the effect from data: an entity, a sequence or a buff.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
 - **A body in fast flight** (since 0.2.0-dev.33.31). A client shows a moving body some way from the place the message
@@ -77,14 +84,15 @@ that spawns at once has them. The play line then ends in `N parameter(s) in its 
 game's setter once there is an instance, and the game ignores it. `Vfx.Set` on a running VFX also uses the setter: only what spawns or is read
 after it changes.
 
-A Kiln VFX (a `VfxBlock`) describes `color`, `size`, `speed`, `brightness` and `count`, all factors on what its block says
-([vfx-cook.md](vfx-cook.md#per-play-parameters)). Colour, size and brightness are read at every draw, so `Vfx.Set` changes them on what is alive;
+A Kiln VFX (a `VfxBlock`) describes `color`, `size`, `speed`, `brightness` and `count`, factors on what its block says, and `age`
+(since 1.0), the seconds into its life it starts ([vfx-cook.md](vfx-cook.md#per-play-parameters)). Colour, size and brightness are read at every draw, so `Vfx.Set` changes them on what is alive;
 count and speed apply to what spawns afterwards.
 
-When the FxController makes a new instance of an effect, the new instance starts from the play's block. In the code this happens to a
-looping effect that goes past its culling distance and comes back; no client has shown it yet. Since 0.2.0-dev.33.24 kiln.vfx sends the values
-`Vfx.Set` gave after the start to the new instance again, as the old one had them. Before that they were lost. The status line counts
-these re-sends (`resent`).
+When the FxController makes a new instance of an effect that already had one, the new instance starts from the play's block. In the
+code this follows a start the FxController retries ([docs/re/vfx.md](../../re/vfx.md) 4.1: an instance with an end time is destroyed
+past its culling distance, one without is only parked there); no client has shown it yet. Since 0.2.0-dev.33.24 kiln.vfx sends the values
+`Vfx.Set` gave after the start to the new instance again, as the old one had them. Before that they were lost. The status line counts these
+re-sends (`resent`); an effect's first instance, even one that comes late (an attachment resolved later), is not one.
 
 ### Reading a parameter back
 Since 0.2.0-dev.33.28. `Vfx.TryGet(h, "radius", out float r)` reads a parameter of a playing effect, in any of the eight types `VfxParams` takes. A whole
@@ -92,16 +100,45 @@ number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.
 `Vfx.Layout(vfx)` says where each parameter lies in it. Both work on any thread.
 - **Client.** kiln.vfx keeps a copy of the block each effect it played starts with: the play's values over the VFX's defaults, which
   it reads from the game at the start. Only Kiln writes that block after the start, so each `Vfx.Set` the VFX takes updates the copy,
-  and a read is exact. A name or type the VFX doesn't have reads false, as `Set` ignores it.
+  and a read is exact. A name or type the VFX doesn't have reads false, as `Set` ignores it. (Through the C ABI, since 1.0 a
+  `set_param` whose size is not the parameter's is refused with `KILN_ERR_INVALID_ARGUMENT` once the effect has started and its
+  parameters are known, and one queued before the start is dropped there with a warning in `kiln.log`: the game's setter copies
+  the size it is given and would write past the parameter. Where kiln.vfx can't read the VFX's parameters on the build, it goes
+  to the game as before. The managed `Set` always sends each type's own size.)
 - **Pending.** Before the game's next update starts the effect, `TryGet` reads a value set under that name and type, and false for
   anything else. `ParametersOf` is null: the defaults and the names are known only once the effect starts.
 - **Ended.** Once the effect ends or is stopped, `TryGet` reads false and `ParametersOf` null, as `Vfx.State` says.
 - **Server.** On a relayed handle `TryGet` reads the last value the server sent under that name, at the play or with `Set`. It keeps
-  it until `Stop` or the mod unloads for an effect that runs until stopped, for the lifetime the play gave, and for 60 s otherwise.
-  The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 1,024 newest effects that run until
-  stopped, and 32 names for each effect. `ParametersOf` is null: the server has no instance.
+  it until `Stop`, the mod unloads or its hosted world closes for an effect that runs until stopped, for the lifetime the play gave,
+  and for 60 s otherwise.
+  The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 16,384 newest effects it relayed
+  (32,768 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
 - Without kiln.vfx, with one older than 0.2.0-dev.33.28, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
   false and `ParametersOf` null. A late call from a mod that has unloaded reads false too.
+
+### Reading a play back (since 1.0)
+`Vfx.Info(h)` gives what the play and the last `Vfx.Move` gave, exactly as given: `Rotation` (`PlayAt`'s, then the last move's
+that gave one; null when none was given), `Scale` (`PlayAt`'s; 1 for `PlayFor`), and for `PlayOn` its `Slot` and `Offset`. A play
+at a position has no slot or offset, and one on an entity no rotation or scale (null). The game plays them sanitized (a rotation
+normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers what the mod gave.
+- **Client.** kiln.vfx keeps the play's own values beside the ones it plays with (`KilnVfxInfo`'s tail, appended in 1.0 at 88:
+  a caller of the 88-byte struct of before gets those 88 bytes). A kiln.vfx older than 1.0 answers the 88 bytes, and the four read null.
+- **Server.** A relayed handle reads what the server sent: the play, the last move it sent (a relayed `PlayOn` keeps the entity's
+  position at the play, as the effect follows the entity), the entity, slot, offset and lifetime. `Vfx.State` is `Playing` until
+  `Stop`, its mod unloading (reason `Stopped`), its hosted world closing (reason `WorldEnded`: a mod for both sides stays loaded,
+  its effects go with the world) or its lifetime (reason `Finished`; 60 s for a one-shot without one, as the server has no VFX to
+  ask its length; a Kiln block with ground decals has its own length, at the `speed` it was played with), then `Stopped` for 60 s, then `None`, as kiln.vfx keeps an ended handle. A `Stop` after the end keeps its reason. The game's side (`FxHandle`, `Instance`, `Thread`, `Attached`, `Unmatched`, `StartDelay`) is
+  each client's own: 0, false or null. A one-shot's `Lifetime` is null. The record is the one `TryGet` reads, with the same bound:
+  past 32,768 records the ended ones go first, so one may read `None` before its 60 s are up. A late call from a mod that has
+  unloaded reads `None` and null; another mod sees its effects stopped. `Info` and `State` work on any thread.
+
+`Vfx.IsPreloaded(vfx)` says kiln.vfx took a `Vfx.Preload` of it in this process. kiln.vfx takes each VFX's preload once and never
+releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. It doesn't say that
+the VFX is loaded: one there is no room for (above) loads when it first plays, and reads true too. A request kiln.vfx
+didn't take reads false: it couldn't reach the game, or 4,096 VFX already waited for the game's VFX system to be ready (since 1.0
+kiln.vfx says so with `KILN_ERR_BUFFER_TOO_SMALL`; before, it answered `KILN_OK` and dropped the request). A VFX the game doesn't
+have is ignored at the next update, as a play of it is (`Vfx.IsKnown` says whether the game has it). False on a server, for a
+game name not resolved yet (the preload waits for it), and for a late call from a mod that has unloaded. Any thread.
 
 ## Parameters on templates and entities
 Since 0.2.0-dev.32.37 (K12). A VFX that an entity carries (a projectile, a prop, an effect's carrier, a clone of your own) starts with the
@@ -113,7 +150,7 @@ resources, so it can't read a VFX's layout: Kiln ships one.
 size, a never-null `DisplayName`), `Defaults` (16 words), `TintParameter`, `SizeParameter`, `Find(name)`, `Block(values)` and `Apply(start, values)`,
 and a never-null `DisplayName` for the VFX (a template that carries it: `"Fireplace Small"`; else `"Game VFX 1a2b3c4d"`). `Vfx.GameLayouts` lists the
 game's 1,371 VFX with parameters (8,128 in all); `Vfx.GameLayoutsSource` says which game data. A mod's VFX (`VfxId.Named`, a `VfxBlock`) have Kiln's
-five. The table is `managed/services/Kiln.Vfx/Data/game-vfx-params.tsv`, made from the client's `keen::VfxResource`s by
+six. The table is `managed/services/Kiln.Vfx/Data/game-vfx-params.tsv`, made from the client's `keen::VfxResource`s by
 `tools/kfc/kfc.py vfx-params --build <steam build>` (`tools/kfc/kfc/vfxparams.py`, offsets from the game's reflection). Names are recovered by
 hashing (about 75 of the 415 distinct ones; the rest are `"#1a2b3c4d"`, which every setter takes too). Types: `float`, `float2`, `float3`, `float4`,
 `color` (RGBA8, red low), `int`, `uint`, `bool` (4 bytes), `quaternion`, and the references `model`, `mesh`, `joint-collection`, which Kiln keeps
@@ -215,6 +252,24 @@ parameters, 10 s if it says nothing, 1 to 60 s. Pass `lifetime` to say otherwise
 After a stop an instance stays for its kill time at most (10 s for almost every game VFX). Measured, it goes well before that, and a stop doesn't remove what's
 alive at once: use `immediate` for that. `PlayOn` runs until `Stop` or until the entity is gone. An effect that gets no instance within 5 s (a slot this body
 doesn't have, a full pool) ends with `VfxEndReason.NoInstance`.
+
+**Effects with ground decals** (since 1.0). Past its cull distance the game destroys an instance that was started with an end time and only parks one that
+wasn't, so kiln.vfx starts an effect of a VFX block with `decals` without one and stops it itself: after the block's length less the `age` it was given,
+or after the `lifetime` the play gave. A start whose `age` is past the length ends as finished without reaching the game. While such an effect plays,
+kiln.vfx sends its `age` to the instance about four times a second, so an instance that comes back from parking (which runs its modules from the first
+tick again) goes on at the point it has reached instead of starting over. `Vfx.TryGet(handle, "age", …)` reads that age; a `Set` of it on a running effect
+is refused.
+
+A server's `PlayAt` and `PlayOn` of such an effect also reach the players who come later. While it lasts, the server looks about once a second (every 30
+ticks) for Kiln clients within the play's `radius` that don't have it, and sends it to them: where it is now (the last `Move`, or its entity), with the
+last values given by `Set`, the `age` it has, and what is left of its `lifetime`. A client gets at most 32 a look, the nearest first, and the rest at the
+next one. Not sent later: a `PlayFor` (that one player's), and an effect that was stopped or whose mod unloaded. The server takes the length from the
+block, and counts 10 s for a looping block played without a `lifetime`.
+
+A `PlayOn` of such an effect is drawn only while its entity is in that player's game. The server can't know when a player's game loads or drops an
+entity, so it sends the effect again one second after the first time and then about every 5 s, within the same limit of 32 a look. A client that plays
+it on the entity already keeps it as it is; one whose effect had to start at a position, or ended with the entity, puts it on the entity. The server
+forgets an effect whose entity has been gone for 60 s.
 
 ## The guard
 `VfxResolve` aborts the process on a GUID the VFX system didn't register. Kiln checks three times:
@@ -385,6 +440,27 @@ if (Vfx.Usage is { } now)
 Where the numbers are was read from the game's code, on every client build Kiln knows. Up to 0.2.0-dev.33.36 `Usage` could stay
 null in a running world: Kiln also read the game's own peak of `Effects`, which the game never gives a start value. Kiln counts
 that peak itself now. Nobody has reported these numbers from a running game yet.
+
+## Draw distance on this client (since 1.0)
+
+A draw range applies to every instance of one effect, including a copy with its own id.
+This example shortens the range of the cloud around a Shroud Root. The effect keeps running.
+
+```csharp
+var cloud = VfxId.Of("569d4687-8ca9-4d06-ace8-5b1ee4a52134");
+if (Vfx.DrawDistance(cloud) is { } range && range.Game.Max > 1)
+{
+    bool queued = Vfx.SetDrawDistance(cloud, 0.01f, 0.02f);
+    // When the view ends, use Vfx.ClearDrawDistance(cloud).
+}
+```
+
+Distances are metres. The first is where fading starts and the second is where drawing ends.
+A successful set queues the change, even while the resource loads. A read returns null until
+the game has loaded it. `Game` is the unmodified pair, `Shown` the current pair, `Wanted`
+the most recent request and `OwnHold` your mod's request. The renderer applies the latest
+request. Clearing it or unloading that mod reveals the preceding one. Leaving the world
+ends all holds. These calls have no effect on the server or other players.
 
 ## In the asset registry (0.2.0-dev.32 round 3)
 

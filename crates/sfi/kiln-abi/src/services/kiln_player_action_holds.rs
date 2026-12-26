@@ -4,10 +4,17 @@
 use crate::*;
 pub const KILN_PLAYER_ACTION_HOLDS_SERVICE: &[u8] = b"kiln.player_action_holds\0";
 pub const KILN_PLAYER_ACTION_HOLDS_VERSION: u32 = 1;
+pub const KILN_PLAYER_HOLD_ALL: i32 = 255;
+pub const KILN_PLAYER_HOLD_ATTACK: i32 = 16;
+pub const KILN_PLAYER_HOLD_BLOCK: i32 = 64;
 pub const KILN_PLAYER_HOLD_BUILDING: i32 = 8;
+pub const KILN_PLAYER_HOLD_CAST: i32 = 32;
 pub const KILN_PLAYER_HOLD_DODGE: i32 = 4;
+pub const KILN_PLAYER_HOLD_FLAG_CUT_RUNNING: i32 = 1;
+pub const KILN_PLAYER_HOLD_FLAG_NONE: i32 = 0;
 pub const KILN_PLAYER_HOLD_GLIDER: i32 = 2;
 pub const KILN_PLAYER_HOLD_MOVEMENT: i32 = 1;
+pub const KILN_PLAYER_HOLD_USE_ITEM: i32 = 128;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -27,4 +34,5 @@ pub struct KilnPlayerActionHoldsApi {
     pub acquire: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u64, u32, *mut KilnHandle) -> KilnResult>,
     pub release: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
     pub is_installed: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut u32) -> KilnResult>,
+    pub acquire_ex: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u64, u32, u32, *mut KilnHandle) -> KilnResult>,
 }

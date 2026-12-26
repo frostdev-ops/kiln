@@ -26,18 +26,17 @@ constexpr char kNotExact[] = "not_exact: ";
 // The whole numbers an int64 holds, as doubles: [-2^63, 2^63).
 constexpr double kInt64Lo = -9223372036854775808.0, kInt64Hi = 9223372036854775808.0;
 
+std::string clip_text(const std::string& s, size_t cap = 64) {
+    if (s.size() <= cap) return s;
+    size_t cut = cap;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    return s.substr(0, cut) + "...";
+}
+
 // An untrusted value for a message: a scalar as written (a text cut to 64 bytes on a character boundary), never the whole of
 // a list or an object.
 std::string brief(const json& j) {
-    if (j.is_string()) {
-        std::string s = j.get<std::string>();
-        if (s.size() > 64) {
-            size_t cut = 64;
-            while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
-            s = s.substr(0, cut) + "...";
-        }
-        return json(s).dump(-1, ' ', false, json::error_handler_t::replace);
-    }
+    if (j.is_string()) return json(clip_text(j.get<std::string>())).dump(-1, ' ', false, json::error_handler_t::replace);
     if (j.is_number() || j.is_boolean() || j.is_null()) return j.dump();
     return j.is_array() ? "a list" : j.is_object() ? "an object" : "a value";
 }
@@ -381,6 +380,75 @@ bool stage_of(const std::string& s, Stage* out) {
     return false;
 }
 
+bool indexed_read_of(const std::string& path, ElementRef* r, std::string* err) {
+    *r = ElementRef{};
+    const size_t open = path.find('['), close = open == std::string::npos ? std::string::npos : path.find(']', open);
+    if (open == 0 || open == std::string::npos || close == std::string::npos || close < open)
+        return *err = "\"" + path + "\": an element is <list>[n]", false;
+    r->list = path.substr(0, open);
+    if (r->list.find(']') != std::string::npos) return *err = "\"" + path + "\": an element is <list>[n]", false;
+    const std::string idx = path.substr(open + 1, close - open - 1);
+    if (idx.empty() || idx == "*")
+        return *err = "\"" + path + "\": read takes one index (<list>[n]), not " + (idx.empty() ? "[]" : "[*]"), false;
+    if (idx.size() > 9 || !std::all_of(idx.begin(), idx.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        return *err = "\"" + path + "\": an index is a non-negative whole number", false;
+    r->index = static_cast<uint32_t>(std::stoul(idx));
+    const std::string rest = path.substr(close + 1);
+    if (!rest.empty()) {
+        if (rest[0] == '[') return *err = "\"" + path + "\": one level of list (no list in an element)", false;
+        if (rest[0] != '.' || rest.size() == 1) return *err = "\"" + path + "\": after an element comes .<field>", false;
+        r->leaf = rest.substr(1);
+        if (r->leaf.find_first_of("[]") != std::string::npos)
+            return *err = "\"" + path + "\": one level of list (no list in an element)", false;
+    }
+    r->on = true;
+    return true;
+}
+
+std::string no_element(const std::string& list, size_t count, size_t index) {
+    return list + " has " + std::to_string(count) + (count == 1 ? " element, no element " : " elements, no element ") + std::to_string(index);
+}
+
+bool extract_element(const Value& list_val, const ElementRef& elem, Value* out, std::string* why) {
+    if (list_val.kind != Value::List && list_val.kind != Value::None) {
+        if (why) *why = elem.list + " is not a list";
+        return false;
+    }
+    if (list_val.kind == Value::None || elem.index >= list_val.list.size()) {  // none: the entry has no such list
+        if (why) *why = no_element(elem.list, list_val.kind == Value::None ? 0 : list_val.list.size(), elem.index);
+        return false;
+    }
+    const Value& item = list_val.list[elem.index];
+    if (elem.leaf.empty()) {
+        *out = item;
+        return true;
+    }
+    if (item.kind != Value::Struct) {
+        if (why) *why = elem.list + "'s elements have no fields";
+        return false;
+    }
+    if (const Value* flat = item.leaf(elem.leaf)) {
+        *out = *flat;
+        return true;
+    }
+    const Value* cur = &item;
+    size_t at = 0;
+    while (at < elem.leaf.size()) {
+        const size_t dot = elem.leaf.find('.', at);
+        const std::string seg = elem.leaf.substr(at, dot == std::string::npos ? std::string::npos : dot - at);
+        const Value* next = cur->kind == Value::Struct ? cur->leaf(seg) : nullptr;
+        if (!next) {
+            *out = Value{};  // omitted optional leaf on this element
+            return true;
+        }
+        cur = next;
+        if (dot == std::string::npos) break;
+        at = dot + 1;
+    }
+    *out = *cur;
+    return true;
+}
+
 json Op::to_json() const {
     if (set) return value.to_json();
     json o = json::object();
@@ -460,6 +528,11 @@ bool scalar_of(const json& j, FieldType type, const FieldSpec& f, Value* out, st
         case FieldType::Enum: {
             if (!j.is_string()) return *err = f.name + ": one of the names is expected, not " + brief(j), false;
             const std::string s = j.get<std::string>();
+            if (f.enum_values.empty() && f.open_enum) {
+                if (s.empty()) return *err = f.name + ": one of the names is expected", false;
+                *out = Value::text(s);
+                return true;
+            }
             const auto it = std::find_if(f.enum_values.begin(), f.enum_values.end(), [&](const std::string& e) { return glob_ci(e, s) && e.size() == s.size(); });
             if (it == f.enum_values.end()) {
                 std::string names;
@@ -645,8 +718,26 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     if (e.contains("raw")) {  // the Advanced tier (D5): raw game member paths
         for (const char* k : {"field", "op", "list", "entry", "id", "like", "fields", "name", "description"})
             if (e.contains(k)) return *err = std::string("\"raw\" (game member paths) and \"") + k + "\" in one edit: an edit has one or the other", false;
-        if (!reg->raw)
-            return *err = out->registry + ": raw game paths (the Advanced tier) are not allowed in this registry: its schema does not allow them; use its Kiln fields", false;
+        if (!reg->raw) {
+            std::string where = out->registry;
+            if (e.contains("select")) {
+                const json& s = e["select"];
+                if (s.is_string() && !s.get<std::string>().empty()) where += "[" + clip_text(s.get<std::string>()) + "]";
+                else if (s.is_object() && s.contains("id") && s["id"].is_string() && !s["id"].get<std::string>().empty())
+                    where += "[" + clip_text(s["id"].get<std::string>()) + "]";
+            }
+            std::string paths;
+            size_t count = 0;
+            if (e["raw"].is_object() && !e["raw"].empty()) {
+                for (const auto& [p, _] : e["raw"].items()) {
+                    if (count < 4) paths += (count ? ", " : "") + brief(json(p));
+                    ++count;
+                }
+                if (count > 4) paths += " and " + std::to_string(count - 4) + " more";
+            }
+            const std::string what = count ? (count == 1 ? ": raw path " : ": raw paths ") + paths : "";
+            return *err = where + what + ": raw game paths (the Advanced tier) are not allowed in this registry: its schema does not allow them; use its Kiln fields", false;
+        }
         if (b.stage == Stage::Add) return *err = "stage add adds entries; field edits, raw ones too, belong in alter or final", false;
         if (!e.contains("select")) return *err = "\"select\" names the entries a raw edit applies to", false;
         if (!selector_of(e["select"], &out->select, err)) return false;
@@ -908,7 +999,7 @@ bool op_of(const json& j, const FieldSpec& f, Op* op, std::string* err) {
 }
 
 bool raw_key(const std::string& path, std::string* key, std::string* err) {
-    auto bad = [&](const std::string& why) { return *err = "raw path \"" + path + "\": " + why, false; };
+    auto bad = [&](const std::string& why) { return *err = "raw path " + brief(json(path)) + ": " + why, false; };
     if (path.empty()) return bad("empty");
     if (path.size() > 256) return bad("longer than 256 characters");
     if (path.find('*') != std::string::npos) return bad("'*' is not allowed: a raw edit names exact places");
@@ -1303,11 +1394,12 @@ bool parse_batch(const json& doc, const Schema& schema, Batch* out, std::vector<
         if (e.is_object()) {  // where, when the document says it
             if (e.contains("registry") && e["registry"].is_string()) r.registry = e["registry"].get<std::string>();
             if (e.contains("field") && e["field"].is_string()) r.field = e["field"].get<std::string>();
-            else if (e.contains("raw") && e["raw"].is_object() && !e["raw"].empty()) r.field = e["raw"].begin().key(), r.raw = true;
+            else if (e.contains("raw") && e["raw"].is_object() && !e["raw"].empty()) r.field = clip_text(e["raw"].begin().key(), 256), r.raw = true;
             if (e.contains("id") && e["id"].is_string()) r.id = e["id"].get<std::string>();
             else if (e.contains("select") && e["select"].is_string()) r.id = e["select"].get<std::string>();
             else if (e.contains("select") && e["select"].is_object() && e["select"].contains("id") && e["select"]["id"].is_string()) r.id = e["select"]["id"].get<std::string>();
             if (r.id.find_first_of("*?") != std::string::npos) r.id.clear();  // a glob names no one entry
+            if (r.id.size() > 256) r.id = clip_text(r.id, 256);
             if (e.value("entry", json()) == "add" && !r.registry.empty() && !r.id.empty()) r.entry = r.registry + "|" + r.id;  // a reference to it names this as its cause
         }
         named_place(&r, x.field.empty() ? r.field : x.field);

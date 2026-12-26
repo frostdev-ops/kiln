@@ -11,10 +11,17 @@ public enum Persist
     /// item in a player's inventory in this world's record of the character.</summary>
     World = 0,
 
-    /// <summary>With the character, to other worlds (<see cref="CharacterData.Carried"/>). Always unavailable (reason <c>policy</c>):
-    /// declaring such a key throws <see cref="KilnUnavailableException"/> (<c>saves.instance_data.carried</c>). Use
-    /// <see cref="World"/>: it keeps the value on this world's save, the item in a player's inventory included. Item data
-    /// that travels with a character between worlds has no API.</summary>
+    /// <summary>With the character, to other worlds, on the item it was set on (since 1.0.0). A mod made for an earlier mod API
+    /// (0.x, or one whose manifest says nothing) still gets <see cref="KilnUnavailableException"/> when it declares such a key
+    /// (<c>saves.instance_data.carried</c>), as before, and keeps using <see cref="World"/>. Using a key needs the capability
+    /// <c>saves.instance_data.carried</c> (kiln.items' carried pairs of the game's character captures);
+    /// <see cref="InstanceData.CarriedStatus"/> tells, per player, whether the values can travel now. A value travels with
+    /// the world's confirmed save of the character, to the player's own Kiln, and comes back with the character to a world
+    /// that takes it; a player without Kiln, a world that refuses imports or a conflict keeps it where it is.
+    /// Privacy: a carried value has to leave the server. It goes to the carrier's own machine, readable and editable there,
+    /// whatever <see cref="InstanceKeyOptions.Sync"/> says (Sync only decides who sees the live value during a visit), and a
+    /// world that takes it back takes it from that machine. Never use it for secrets, or for values a player must not
+    /// change (ownership, currency, anti-cheat): those stay <see cref="World"/>.</summary>
     Carried = 1,
 
     /// <summary>For this server session only: never written.</summary>
@@ -24,7 +31,8 @@ public enum Persist
 /// <summary>Which players get the values of an <see cref="InstanceKey{T}"/> on their own game, where a mod's client side
 /// reads them (<see cref="InstanceData.Synced()"/>). Kiln sends them over a channel of its own (<c>kiln:instance</c>) to
 /// players who run Kiln with a mod that reads synced values; a player without Kiln, or with an older Kiln, gets nothing
-/// and notices nothing. Since 0.2.0-dev.27.</summary>
+/// and notices nothing. Since 0.2.0-dev.27. It is about the live view only: a <see cref="Persist.Carried"/> value is
+/// stored on the carrier's machine whatever this says.</summary>
 public enum InstanceSync
 {
     /// <summary>Nobody: the values stay on the server (the default).</summary>
@@ -51,7 +59,8 @@ public sealed record InstanceKeyOptions
     public IReadOnlyList<ItemId>? Items { get; init; }
 
     /// <summary>Which players get the values on their own game (default <see cref="InstanceSync.None"/>: nobody). A value
-    /// is never sent to a player this does not name. Since 0.2.0-dev.27.</summary>
+    /// is never sent to a player this does not name. Since 0.2.0-dev.27. A <see cref="Kiln.Persist.Carried"/> value is the
+    /// exception by its nature: it is stored on the carrier's machine even with <see cref="InstanceSync.None"/>.</summary>
     public InstanceSync Sync { get; init; } = InstanceSync.None;
 
     /// <summary>For <see cref="InstanceSync.Nearby"/>: how far from the item's holder a player still gets the values, in
@@ -117,35 +126,116 @@ public static partial class InstanceData
     internal const string Capability = InstanceStore.Capability;
     internal const string CarriedCapability = "saves.instance_data.carried";
 
-    internal const string CarriedReason = "Persist.World keeps the value on this world's save, the item in a player's inventory included; " +
-                                          "data that travels with a character between worlds is not available yet";
+    internal const string CarriedReason = "Persist.Carried needs a mod made for mod API 1.0.0 or later; for this mod, Persist.World keeps the " +
+                                          "value on this world's save, the item in a player's inventory included";
+
+    /// <summary>The mod API from which a mod may declare a <see cref="Persist.Carried"/> key (earlier mods keep the refusal
+    /// they were made with).</summary>
+    internal static readonly Version CarriedSince = new(1, 0, 0);
+
+    /// <summary>Kiln.Saves.Tests: true opens a <see cref="Persist.Carried"/> key's use, false closes it; null (always outside
+    /// tests): saves.instance_data.carried decides.</summary>
+    internal static bool? CarriedOpen;
+
+    /// <summary>Why a <see cref="Persist.Carried"/> key cannot be used now (null: it can).</summary>
+    internal static string? CarriedRefusal() => CarriedOpen switch
+    {
+        true => null,
+        false => "saves.instance_data.carried is off",
+        null => InstanceCapabilities.CarriedNow() is { } row ? row.State == CapabilityState.Unavailable ? row.Text : null : null,
+    };
+
+    /// <summary>A mod made for mod API <see cref="CarriedSince"/> or later may declare a Persist.Carried key.</summary>
+    internal static bool CarriedDeclarable(ModContext? mod) => mod?.BuiltForApi is { } v && v >= CarriedSince;
+
+    /// <summary>Whether <paramref name="player"/>'s carried values (<see cref="Persist.Carried"/>) can travel with their
+    /// character now, and if not, why. Never throws for a player who left or an entity that is no player: it answers
+    /// <see cref="CarriedItemStatus.CanTravel"/> false with the reason. Since 1.0.0.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static CarriedItemStatus CarriedStatus(EntityId player)
+    {
+        Services.RequireTickThread("InstanceData.CarriedStatus");
+        var visit = CarriedSync.VisitOf(player);
+        if (visit is not null && !CarriedSync.Current(visit)) visit = null;
+        var character = CharacterStore.KeyOf(player);
+        if (character.IsNone && visit is not null) character = visit.Key;
+        var known = !player.IsNone && Players.Available && Players.Find(player) is { } p && !string.IsNullOrWhiteSpace(p.Name) ? p.Name
+            : visit is { Name: { Length: > 0 } visitName } && visit.Key == character ? visitName : null;
+        var name = known ?? (character.IsNone ? $"entity {player}" : $"character {character.Text}");
+        var display = $"Carried item data of {name}";
+        var source = known is null ? DisplayNameSource.Derived : DisplayNameSource.Game;
+        ulong revision = 0;
+        var parked = 0;
+        if (!ServerCharacters.Enabled && !character.IsNone && character.Id != Guid.Empty && SavesRuntime.Ensure() && SavesRuntime.WorldDataReady)
+        {
+            var record = SavesRuntime.Store.Carried.RecordOf(character);
+            revision = record.Ledger.LastRevision;
+            parked = record.Parked.Count(p => SavesRuntime.Store.Carried.Unresolved(character, p));
+        }
+        var row = InstanceCapabilities.CarriedNow();
+        string reason = character.IsNone ? "not a player with a known character"
+            : character.Id == Guid.Empty ? "this game build gives no character id: nothing travels"
+            : ServerCharacters.Enabled ? "server-held characters keep carried values on this server: nothing travels"
+            : row is { State: CapabilityState.Unavailable } off ? $"{CarriedCapability} is off: {off.Text}"
+            : row is { State: CapabilityState.Pending } wait ? wait.Text
+            : visit is null || visit.Key != character ? "the player's visit has not begun here yet"
+            : !visit.Decided ? "this visit's carried values are being decided (the player's copy is on its way)"
+            : visit.Participates && !visit.Connected ? "the connection that offered the copy is no longer available"
+            : visit.Participates ? visit.Blocked ?? ""
+            : visit.Reason;
+        var canTravel = reason.Length == 0;
+        var pending = !canTravel && (row is { State: CapabilityState.Pending } || visit is { Decided: false } ||
+                                     (visit is null && row is { State: CapabilityState.Available } && !ServerCharacters.Enabled && !character.IsNone && character.Id != Guid.Empty));
+        return new CarriedItemStatus(display, character, canTravel, pending, reason, revision, parked) { DisplayNameSource = source };
+    }
 
     /// <summary>Declares a key of the calling mod. Call it once, from a static field of your mod's class or from
     /// <c>OnLoad</c>; the same name again returns the same key. On a game client too (since 0.2.0-dev.27): the client
     /// side of a mod declares the key the same way, with the same <see cref="InstanceKeyOptions.Sync"/>, and reads the
     /// server's values with it (<see cref="Synced{T}(EntityId, InstanceKey{T})"/>).</summary>
+    /// <remarks>A late call of the mod's unloaded instance (a delegate of it that still runs on the tick after its unload;
+    /// logged once) declares nothing: the key it gets is declared nowhere, and its uses are refused as an unloaded mod's key
+    /// are (since 1.0; before, the key was declared for the unloaded instance and kept for the process). It still gets the
+    /// throws above first, a name declared before with another type or other options included. A boot author's code after
+    /// its OnBoot returned declares nothing either (since 1.0).</remarks>
     /// <param name="name">Unique within the mod, at most 200 characters.</param>
     /// <param name="options">Where values are kept, which item types may carry them, and which players get them.</param>
     /// <exception cref="ArgumentException">An empty or too long name, an unknown <see cref="Kiln.Persist"/> or
     /// <see cref="InstanceSync"/>, a <see cref="InstanceKeyOptions.NearbyRadius"/> outside 1 to 256, an empty
     /// <see cref="InstanceKeyOptions.Items"/>, or a name the mod declared before with another type or other options.</exception>
-    /// <exception cref="KilnUnavailableException"><see cref="Kiln.Persist.Carried"/>: always unavailable
-    /// (<c>saves.instance_data.carried</c>, reason <c>policy</c>).</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="Kiln.Persist.Carried"/> from a mod made for a mod API before
+    /// 1.0.0 (<c>saves.instance_data.carried</c>, reason <c>policy</c>), as it was for those mods.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code.</exception>
     [TickThreadOnly]
     public static InstanceKey<T> Key<T>(string name, InstanceKeyOptions? options = null) where T : class, new()
     {
         Services.RequireTickThread("InstanceData.Key");
         WorldStore.CheckKey(name);
+        if (name.StartsWith(InstanceStore.CarriedMark, StringComparison.Ordinal))
+            throw new ArgumentException($"a key's name cannot start with '{InstanceStore.CarriedMark}': Kiln uses that itself", nameof(name));
         options ??= new InstanceKeyOptions();
         if (!Enum.IsDefined(options.Persist)) throw new ArgumentException($"unknown Persist {(int)options.Persist}", nameof(options));
         if (!Enum.IsDefined(options.Sync)) throw new ArgumentException($"unknown InstanceSync {(int)options.Sync}", nameof(options));
         if (!(options.NearbyRadius >= InstanceKeyOptions.MinNearbyRadius && options.NearbyRadius <= InstanceKeyOptions.MaxNearbyRadius))
             throw new ArgumentException($"NearbyRadius {options.NearbyRadius} is outside {InstanceKeyOptions.MinNearbyRadius} to {InstanceKeyOptions.MaxNearbyRadius} metres", nameof(options));
         if (options.Items is { Count: 0 }) throw new ArgumentException("Items lists no item type; give at least one, or null for any item", nameof(options));
-        if (options.Persist == Persist.Carried)
+        var caller = ModContext.CurrentMod;
+        if (options.Persist == Persist.Carried && !CarriedDeclarable(caller))
             throw new KilnUnavailableException(CarriedCapability, CarriedReason);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException(
+        // A late call of the mod's unloaded instance (a delegate of it run on the tick after its unload; logged once) declares
+        // nothing: its key is declared nowhere, so its uses are refused as an unloaded mod's key, as they were before 1.0, when
+        // it was declared for that instance and kept, with T (the gone mod's type), for the process. It makes 33.23's checks
+        // first: a name its map still holds with another type or other options throws as there (R6, For R6 C5, rule (b)).
+        // A boot author's code after its OnBoot returned (alive, boot over) is late too: it declares nothing, so no key keeps
+        // its T, and so its load context, for the process (R6, the R3a review 2 note on InstanceData.cs:226).
+        if (caller is { Gone: true })
+        {
+            if (!caller.Alive) SavesRuntime.Store.Instances.CheckRedeclare<T>(caller, name, options);
+            if (ModContext.LateCall("InstanceData.Key", caller)) return InstanceStore.Undeclared<T>(caller, name, options);
+        }
+        var mod = caller ?? throw new InvalidOperationException(
             "InstanceData.Key must be called from a mod's code (OnLoad, its handlers, or a static field of the mod's class read there)");
         var key = SavesRuntime.Store.Instances.Declare<T>(mod, name, options);
         InstanceCommand.Ensure();
@@ -164,7 +254,13 @@ public static partial class InstanceData
     public static IReadOnlyList<(ItemInstanceRef Item, T Value)> All<T>(InstanceKey<T> key) where T : class, new()
     {
         var store = Use("InstanceData.All", key);
-        return store.AllOf(key.Info).Select(x => (x.Item.Ref, store.Materialize<T>(x.Slot, key.Info, x.Item.RecordId, create: true))).ToList();
+        return store.AllOf(key.Info).Select(x =>
+        {
+            CarriedDecided(store, key.Info, x.Item.Ref);
+            if (x.Slot.Carried && key.Info.Items is { } allowed && !allowed.Contains(x.Item.Ref.Item))
+                throw new ArgumentException($"stored carried key {key} does not allow this item type", nameof(key));
+            return (x.Item.Ref, store.Materialize<T>(x.Slot, key.Info, x.Item.RecordId, create: true));
+        }).ToList();
     }
 
     /// <summary>The saved values of <paramref name="key"/> that are not on an item now: records waiting for their holder or
@@ -183,7 +279,8 @@ public static partial class InstanceData
         var list = new List<ParkedInstance<T>>();
         foreach (var (h, r, pending, slot) in store.ParkedOf(key.Info))
         {
-            var value = store.Copy<T>(slot, key.Info);
+            var value = slot.ScopeOf(key.Info) && (key.Info.Items is null || key.Info.Items.Contains(r?.Fields.Item ?? pending!.Fields.Item))
+                ? store.Copy<T>(slot, key.Info) : null;
             if (h is not null && r is not null)
                 list.Add(new ParkedInstance<T>(h.Describe, h.Key.Kind == HolderKind.Player ? h.Key.Character : default, r.Slot, r.Fields.Item,
                     r.Aside ? ParkedState.SetAside : ParkedState.Waiting, r.Reason.Length > 0 ? r.Reason : "not matched yet",
@@ -204,7 +301,10 @@ public static partial class InstanceData
     /// still applies). Posts <see cref="InstanceDataRestoredEvent"/> (<see cref="InstanceMatch.Claimed"/>) for each key.
     /// It may be called from a handler of the store's own events: those are delivered when the matching or the save that
     /// raised them is finished, so a claim made from a handler of a save's event is in the next save, not in that one
-    /// (until then the record is still parked on disk). Since 0.2.0-dev.27.</summary>
+    /// (until then the record is still parked on disk). A record can hold <see cref="Persist.Carried"/> values that a player
+    /// brought from another world and this world did not take: once every record of that offer is claimed or discarded, this
+    /// world's values go on from it, and the world it came from takes them at the character's next visit, unless it was
+    /// played on since. Since 0.2.0-dev.27.</summary>
     /// <returns><see cref="InstanceClaimResult.Ok"/> false, nothing moved, when the item already has a value of one of those
     /// keys (remove it first).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parked"/> is null.</exception>
@@ -224,8 +324,9 @@ public static partial class InstanceData
     }
 
     /// <summary>Drops a parked record of the key's mod: every value the mod has in that record goes (other mods' values stay
-    /// parked). Posts <see cref="InstanceDataLostEvent"/> (<see cref="InstanceLossReason.Discarded"/>). Since
-    /// 0.2.0-dev.27.</summary>
+    /// parked). Posts <see cref="InstanceDataLostEvent"/> (<see cref="InstanceLossReason.Discarded"/>). Of
+    /// <see cref="Persist.Carried"/> values that a player brought from another world, this is the decision for this world's
+    /// own, there too (see <see cref="Claim{T}"/>). Since 0.2.0-dev.27.</summary>
     /// <returns>False when the record is no longer parked (claimed, discarded, matched or dropped since
     /// <see cref="Parked{T}"/>).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parked"/> is null.</exception>
@@ -238,11 +339,8 @@ public static partial class InstanceData
     public static bool Discard<T>(ParkedInstance<T> parked) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(parked);
-        if (parked.Key is null) throw new ArgumentException("not a record of InstanceData.Parked", nameof(parked));
-        var store = Use("InstanceData.Discard", parked.Key);
-        if (parked.Record is null || parked.Entry is null)
-            throw new ArgumentException("this item is still being decided (destroyed, or its player is leaving): it is no saved record yet", nameof(parked));
-        return store.DiscardRecord(parked.Entry, parked.Record, parked.Key.ModId, parked.Key.ModId).Count > 0;
+        var (store, h, r, info) = Resolve(parked, "InstanceData.Discard");
+        return store.DiscardRecord(h, r, info.ModId, info.ModId).Count > 0;
     }
 
     private static (InstanceStore, HolderEntry, SavedRecord, InstanceKeyInfo) Resolve<T>(ParkedInstance<T> parked, string api) where T : class
@@ -251,14 +349,15 @@ public static partial class InstanceData
         var store = Use(api, parked.Key);
         if (parked.Record is null || parked.Entry is null)
             throw new ArgumentException("this item is still being decided (destroyed, or its player is leaving): it is no saved record yet", nameof(parked));
-        if (!store.IsParked(parked.Entry, parked.Record, parked.Key.ModId))
-            throw new ArgumentException($"record {parked.RecordId} is no longer parked: it was claimed, discarded, matched or dropped", nameof(parked));
+        if (InstanceStore.IsKeptOffer(parked.Record) && ModContext.CurrentMod != parked.Key.Mod)
+            throw new ArgumentException($"a mod can resolve only its own part of a carried offer ({parked.Key.ModId})", nameof(parked));
         return (store, parked.Entry, parked.Record, parked.Key);
     }
 
     internal static InstanceStore Use(string api, InstanceKeyInfo info)
     {
         Services.RequireTickThread(api);
+        if (info.Persist == Persist.Carried && CarriedRefusal() is { } off) throw new KilnUnavailableException(CarriedCapability, off);
         if (!SavesRuntime.Ensure()) throw new KilnUnavailableException(Capability, "kiln.saves is not loaded");
         var store = SavesRuntime.Store.Instances;
         store.RequireWorld();
@@ -270,20 +369,71 @@ public static partial class InstanceData
         return store;
     }
 
+    /// <summary>A <see cref="Persist.Carried"/> value of an item held by a player whose visit is still being decided is
+    /// neither read nor made yet: the visit's copy may replace it (a value made now would be a fabricated one). Throws
+    /// <see cref="KilnUnavailableException"/> that says to try again; nothing for other keys, holders or a stale ref.</summary>
+    internal static void CarriedDecided(InstanceStore store, InstanceKeyInfo info, ItemInstanceRef item)
+    {
+        if (info.Persist != Persist.Carried || store.World is not { } world || item.Entity.IsNone) return;
+        if (world.Read(item) is not { } now) return;
+        if (CarriedSync.PendingReason(now.Place.Holder, store) is { } pending) throw new KilnUnavailableException(CarriedCapability, pending);
+    }
+
     internal static InstanceStore Use<T>(string api, InstanceKey<T> key) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(key);
-        Services.RequireTickThread(api);
-        if (!SavesRuntime.Ensure()) throw new KilnUnavailableException(Capability, "kiln.saves is not loaded");
-        var store = SavesRuntime.Store.Instances;
-        store.RequireWorld();
-        if (!SavesRuntime.WorldDataReady)
-            throw new KilnUnavailableException(Capability, InstanceCapabilities.WaitingText);
-        if (!store.IsDeclared(key.Info))
-            throw new InvalidOperationException($"instance key {key} belongs to a mod instance that has unloaded; declare it again");
-        SavesRuntime.Store.EnsureOpen();
-        return store;
+        return Use(api, key.Info);
     }
+}
+
+/// <summary>The answer to <see cref="InstanceData.CarriedStatus"/>: whether a player's <see cref="Persist.Carried"/> values
+/// can travel with their character now. A status of now, not a promise: a later save, a refusal by the next world or a
+/// player who leaves before the save can still keep a value where it is. Since 1.0.0.</summary>
+[ServerOnly]
+public sealed record CarriedItemStatus
+{
+    internal CarriedItemStatus(string displayName, CharacterKey character, bool canTravel, bool pending, string reason, ulong revision, int parked)
+    {
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Carried item data" : displayName;
+        Character = character;
+        CanTravel = canTravel;
+        Pending = pending;
+        Reason = reason ?? "";
+        Revision = revision;
+        ParkedCount = parked;
+    }
+
+    /// <summary>A name to show: "Carried item data of" the player's or character's name. Never null or empty.</summary>
+    public string DisplayName { get; }
+
+    /// <summary><see cref="DisplayNameSource.Game"/> when the name is the player's, <see cref="DisplayNameSource.Derived"/>
+    /// when Kiln made it from the character's or entity's id.</summary>
+    public DisplayNameSource DisplayNameSource { get; internal init; }
+
+    /// <summary>The player's character (none when the entity is no player with a known character).</summary>
+    public CharacterKey Character { get; }
+
+    /// <summary>True when the character's carried values go with it at the next confirmed save.</summary>
+    public bool CanTravel { get; }
+
+    /// <summary>True while this visit's carried values are still being decided (a snapshot on its way): carried values of
+    /// the character's items are refused until then, with a reason that says to try again.</summary>
+    public bool Pending { get; }
+
+    /// <summary>Why not, or what is pending; "" when <see cref="CanTravel"/> and nothing is pending. Never null.</summary>
+    public string Reason { get; }
+
+    /// <summary>The revision of the last snapshot of the character's carried values this world took or made (0: none).</summary>
+    public ulong Revision { get; }
+
+    /// <summary>Unresolved offers of the character kept here, not attached (stale, refused, conflicting, or values that did not
+    /// fit their items). Their values are set-aside records (<see cref="InstanceData.Parked{T}"/>, <c>/instances</c>):
+    /// claimed or discarded there.</summary>
+    public int ParkedCount { get; }
+
+    /// <summary>The status in one line, for a log.</summary>
+    public override string ToString() =>
+        $"{DisplayName}: {(CanTravel ? "can travel" : "stays")}{(Pending ? " (pending)" : "")}{(Reason.Length > 0 ? $": {Reason}" : "")}";
 }
 
 /// <summary>The answer to <see cref="InstanceData.Claim{T}"/>: whether the mod's values of a parked record are on the item
@@ -376,7 +526,7 @@ public sealed class ParkedInstance<T> where T : class
     /// <summary>Why it is not on an item, in words.</summary>
     public string Reason { get; }
 
-    /// <summary>Sessions in which its holder or its item was not found.</summary>
+    /// <summary>Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.</summary>
     public int SessionsMissed { get; }
 
     /// <summary>A copy of the value; null when it does not read as <typeparamref name="T"/>.</summary>
@@ -409,6 +559,7 @@ public static partial class ItemInstanceDataExtensions
     public static T Get<T>(this ItemInstanceRef item, InstanceKey<T> key) where T : class, new()
     {
         var store = InstanceData.Use("ItemInstanceRef.Get", key);
+        InstanceData.CarriedDecided(store, key.Info, item);
         var live = store.Lookup(item, key.Info, create: true) ?? throw Stale(item);
         var existed = InstanceStore.SlotOf(live, key.Info, create: false) is not null;
         var slot = InstanceStore.SlotOf(live, key.Info, create: true)!;
@@ -430,6 +581,7 @@ public static partial class ItemInstanceDataExtensions
     {
         value = null;
         var store = InstanceData.Use("ItemInstanceRef.TryGet", key);
+        InstanceData.CarriedDecided(store, key.Info, item);
         if (store.Lookup(item, key.Info, create: false) is not { } live || InstanceStore.SlotOf(live, key.Info, create: false) is not { } slot) return false;
         if (slot.Value is null && slot.Json is null or "null") return false;
         value = store.Materialize<T>(slot, key.Info, live.RecordId, create: false);
@@ -447,6 +599,7 @@ public static partial class ItemInstanceDataExtensions
     public static bool Has<T>(this ItemInstanceRef item, InstanceKey<T> key) where T : class, new()
     {
         var store = InstanceData.Use("ItemInstanceRef.Has", key);
+        InstanceData.CarriedDecided(store, key.Info, item);
         return store.Lookup(item, key.Info, create: false) is { } live && InstanceStore.SlotOf(live, key.Info, create: false) is not null;
     }
 
@@ -454,6 +607,8 @@ public static partial class ItemInstanceDataExtensions
     /// <exception cref="ArgumentException">A none, stamp-less or stale ref, an item type the key does not allow, or a value
     /// over 64 KB as JSON.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="value"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The item's value was stored under the other <see cref="Kiln.Persist"/>
+    /// (World against Carried, since 1.0.0): it is kept, remove it first.</exception>
     /// <exception cref="KilnUnavailableException"><c>saves.instance_data</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or the key's mod has unloaded.</exception>
     [ServerOnly]
@@ -472,6 +627,7 @@ public static partial class ItemInstanceDataExtensions
     {
         value = null;
         var store = InstanceData.Use("ItemInstanceRef.TryGet", key);
+        InstanceData.CarriedDecided(store, key.Info, item);
         if (store.Lookup(item, key.Info, create: false) is not { } live || InstanceStore.SlotOf(live, key.Info, create: false) is not { } slot) return false;
         if (slot.Value is null && slot.Json is null or "null") return false;
         value = store.Materialize<T>(slot, key.Info, live.RecordId, create: false, markDirty: false);
@@ -482,9 +638,11 @@ public static partial class ItemInstanceDataExtensions
     {
         ArgumentNullException.ThrowIfNull(value);
         var store = InstanceData.Use("ItemInstanceRef.Set", key);
+        InstanceData.CarriedDecided(store, key.Info, item);
         var json = store.JsonForSet(key.Info, value);
         var live = store.Lookup(item, key.Info, create: true) ?? throw Stale(item);
         var slot = InstanceStore.SlotOf(live, key.Info, create: true)!;
+        InstanceStore.CheckScope(slot, key.Info);
         slot.Value = value;
         slot.Type = typeof(T);
         slot.Json = json;
@@ -508,6 +666,7 @@ public static partial class ItemInstanceDataExtensions
     public static bool Remove<T>(this ItemInstanceRef item, InstanceKey<T> key) where T : class, new()
     {
         var store = InstanceData.Use("ItemInstanceRef.Remove", key);
+        InstanceData.CarriedDecided(store, key.Info, item);
         if (store.Lookup(item, key.Info, create: false) is not { } live || !store.Remove(live, key.Info)) return false;
         if (InstanceStore.Told(key.Mod) && Events.HasSubscribers<InstanceDataChangedEvent>())
             Events.Post(new InstanceDataChangedEvent(live.Ref, key.Mod, key.Name, removed: true));

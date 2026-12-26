@@ -90,7 +90,9 @@ public readonly record struct VfxHandle(uint Value)
     /// <summary>True for <see cref="None"/>.</summary>
     public bool IsNone => Value == 0;
 
-    /// <summary>A server-side handle (the VFX was relayed to Kiln clients): it can be stopped and set, not observed.</summary>
+    /// <summary>A server-side handle (the VFX was relayed to Kiln clients): it can be stopped, set and moved, and since 1.0 read back
+    /// as the server sent it (<see cref="Vfx.Info"/>, <see cref="Vfx.State"/>, <see cref="Vfx.TryGet(VfxHandle,string,out float)"/>);
+    /// no game instance of it exists here.</summary>
     public bool IsRemote => (Value & VfxCore.RemoteBit) != 0;
 
     /// <summary><c>#n</c>, or <c>remote#n</c> for a server-side handle.</summary>
@@ -426,7 +428,7 @@ public enum VfxEndReason
     StartFailed = 5,
     /// <summary>Waited 10 s for an FxController update: there is no client world, or the VFX system isn't ready.</summary>
     TimedOut = 6,
-    /// <summary>The client world ended.</summary>
+    /// <summary>The client world ended. A relayed handle (since 1.0): the hosted server world it played in closed.</summary>
     WorldEnded = 7,
     /// <summary>A game call faulted: kiln.vfx plays nothing more this session.</summary>
     Fault = 8,
@@ -458,7 +460,10 @@ public enum VfxMoveResult
     Unavailable = 5,
 }
 
-/// <summary>Details of a VFX (client side).</summary>
+/// <summary>Details of a VFX. Client: kiln.vfx's handle. Server (since 1.0, a relayed handle, <see cref="VfxHandle.IsRemote"/>):
+/// what the server sent: the play, the last move, how it ended; the game's side of it (<paramref name="FxHandle"/>,
+/// <paramref name="Instance"/>, <paramref name="Thread"/>, <paramref name="Attached"/>, <paramref name="Unmatched"/>,
+/// <paramref name="StartDelay"/>) is each client's own and reads 0, false or null there.</summary>
 /// <param name="Handle">The handle asked about.</param>
 /// <param name="State">Where it stands.</param>
 /// <param name="Reason">Why it ended or never started; <see cref="VfxEndReason.None"/> while it has not ended.</param>
@@ -469,11 +474,35 @@ public enum VfxMoveResult
 /// <param name="Attached">A <see cref="Vfx.PlayOn"/> took effect: the effect is attached to the entity.</param>
 /// <param name="Unmatched">The entity could not be verified near the position (a relayed <see cref="Vfx.PlayOn"/>): the effect played at <paramref name="Position"/> without attaching.</param>
 /// <param name="StartDelay">Time from the request to the game's start of it; null until it started.</param>
-/// <param name="Lifetime">The length the play settled on; <see cref="Vfx.UntilStopped"/> for a loop; null when it is not known (before it started).</param>
-/// <param name="Position">The position it plays at.</param>
+/// <param name="Lifetime">The length the play settled on; <see cref="Vfx.UntilStopped"/> for a loop; null when it is not known (before it started;
+/// on the server, a one-shot without a lifetime, whose length only the client's VFX knows).</param>
+/// <param name="Position">The position it plays at: a play's, then the last <see cref="Vfx.Move"/>'s. On the server, a relayed
+/// <see cref="Vfx.PlayOn"/>'s is the entity's at the play (the effect follows the entity).</param>
 public sealed record VfxInfo(
     VfxHandle Handle, VfxState State, VfxEndReason Reason, uint FxHandle, uint Instance, int Thread, EntityId Entity, bool Attached, bool Unmatched,
-    TimeSpan? StartDelay, TimeSpan? Lifetime, WorldPosition Position);
+    TimeSpan? StartDelay, TimeSpan? Lifetime, WorldPosition Position)
+{
+    /// <summary>The rotation given to <see cref="Vfx.PlayAt"/>, then to the last <see cref="Vfx.Move"/> that gave one, exactly as
+    /// given (the game plays it normalized); null when none was given, and for a <see cref="Vfx.PlayOn"/>. Since 1.0.</summary>
+    /// <seealso cref="Vfx.PlayAt"/>
+    /// <seealso cref="Vfx.Move"/>
+    public Quaternion? Rotation { get; init; }
+
+    /// <summary>The scale given to <see cref="Vfx.PlayAt"/>, exactly as given (the game plays 0 or less as 1); 1 for
+    /// <see cref="Vfx.PlayFor"/>; null for a <see cref="Vfx.PlayOn"/>, which takes none. <see cref="Vfx.Move"/> keeps it.
+    /// Since 1.0.</summary>
+    /// <seealso cref="Vfx.PlayAt"/>
+    public float? Scale { get; init; }
+
+    /// <summary>The slot given to <see cref="Vfx.PlayOn"/>; null for a play at a position. Since 1.0.</summary>
+    /// <seealso cref="Vfx.PlayOn"/>
+    public Slot? Slot { get; init; }
+
+    /// <summary>The offset given to <see cref="Vfx.PlayOn"/>, exactly as given (its rotation null when none was given); null for a
+    /// play at a position. Since 1.0.</summary>
+    /// <seealso cref="Vfx.PlayOn"/>
+    public Offset? Offset { get; init; }
+}
 
 /// <summary>kiln.vfx's state. On a dedicated server <see cref="Native"/> is false and only the relay's numbers count.</summary>
 /// <param name="Available">The same as <see cref="Vfx.Available"/>.</param>
@@ -508,7 +537,8 @@ public sealed record VfxStatus(
 /// <see cref="PlayOn"/>, <see cref="PlayFor"/>, <see cref="Stop"/> and <see cref="Set(VfxHandle,string,float)"/> are relayed to Kiln clients
 /// on the channel <c>kiln:vfx</c> (vanilla clients see nothing new); a host's own client plays them directly. The handle is
 /// <see cref="VfxHandle.IsRemote"/>. Prefer data for what every player must see: an effect started by a replicated entity, sequence or
-/// buff also reaches joiners and vanilla clients.</para>
+/// buff also reaches joiners and vanilla clients. One relayed play reaches later players too (since 1.0): an effect of a VFX block with decals,
+/// which the server sends to a Kiln client that joins or comes in range while it lasts.</para>
 /// <para><b>How long.</b> The game has no "finished" signal. A one-shot (<c>lifetime</c> null on PlayAt) is stopped after the length of the
 /// effect: for a VFX block, its delay, duration and longest particle life; otherwise what its resource gives (the larger of its kill time and
 /// its duration + lifetime parameters, 10 s if it says nothing, 1 to 60 s). After a stop the
@@ -527,7 +557,11 @@ public static unsafe partial class Vfx
 
     /// <summary>Plays <paramref name="vfx"/> at <paramref name="at"/>. Server: relayed to Kiln clients within
     /// <paramref name="radius"/> metres (0 = 120, negative = every Kiln client).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload; logged
+    /// once) plays nothing, here or on a client, and answers <see cref="VfxHandle.None"/>: no unload would stop it any more.</remarks>
     /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
+    /// <seealso cref="VfxInfo.Rotation"/>
+    /// <seealso cref="VfxInfo.Scale"/>
     public static VfxHandle PlayAt(VfxId vfx, WorldPosition at, Quaternion? rotation = null, float scale = 1f, VfxParams? parameters = null,
         TimeSpan? lifetime = null, float radius = 0)
     {
@@ -536,7 +570,7 @@ public static unsafe partial class Vfx
             return VfxCore.Resolve(vfx, out var g)
                 ? VfxRelay.Play(VfxRelay.KindAt, g, at, rotation, scale, EntityId.None, Slot.Root, default, ns, parameters, radius, EntityId.None)
                 : VfxHandle.None;
-        return VfxCore.PlayLocal(vfx, VfxNative.At, at, rotation, scale, EntityId.None, Slot.Root, default, ns, parameters);
+        return VfxCore.PlayLocal(vfx, VfxNative.At, at, rotation, scale, EntityId.None, Slot.Root, default, ns, parameters, "Vfx.PlayAt");
     }
 
     /// <summary>Attaches <paramref name="vfx"/> to <paramref name="entity"/> at <paramref name="slot"/>. It moves with the entity and ends
@@ -545,7 +579,11 @@ public static unsafe partial class Vfx
     /// 10 m of the position, else plays at the position (ids aren't proven to match on a joined client). Since 0.2.0-dev.33.31, on a body
     /// moving at 20 m/s or more: the 10 m grow by half a second of its travel; with no <paramref name="radius"/> the effect also goes to
     /// the clients it reaches within four seconds; and one that lasts is attached or not played, never left where the body was.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload; logged
+    /// once) plays nothing, here or on a client, and answers <see cref="VfxHandle.None"/>: no unload would stop it any more.</remarks>
     /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
+    /// <seealso cref="VfxInfo.Slot"/>
+    /// <seealso cref="VfxInfo.Offset"/>
     public static VfxHandle PlayOn(VfxId vfx, EntityId entity, Slot slot = Slot.Root, Offset offset = default, VfxParams? parameters = null,
         TimeSpan? lifetime = null, float radius = 0)
     {
@@ -558,11 +596,13 @@ public static unsafe partial class Vfx
             var at = World.Transform(entity)?.Position ?? throw new ArgumentException($"entity {entity} has no position", nameof(entity));
             return VfxRelay.Play(VfxRelay.KindOn, g, at, null, 1f, entity, slot, offset, ns, parameters, radius, EntityId.None);
         }
-        return VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1f, entity, slot, offset, ns, parameters);
+        return VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1f, entity, slot, offset, ns, parameters, "Vfx.PlayOn");
     }
 
     /// <summary>Server: plays <paramref name="vfx"/> at <paramref name="at"/> for one player (their Kiln client). Client: plays only when
     /// <paramref name="player"/> is the local player.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload; logged
+    /// once) plays nothing, here or on a client, and answers <see cref="VfxHandle.None"/>: no unload would stop it any more.</remarks>
     /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static VfxHandle PlayFor(EntityId player, VfxId vfx, WorldPosition at, VfxParams? parameters = null, TimeSpan? lifetime = null)
     {
@@ -571,7 +611,9 @@ public static unsafe partial class Vfx
             return VfxCore.Resolve(vfx, out var g)
                 ? VfxRelay.Play(VfxRelay.KindFor, g, at, null, 1f, EntityId.None, Slot.Root, default, ns, parameters, 0, player)
                 : VfxHandle.None;
-        return player == Client.LocalPlayer ? VfxCore.PlayLocal(vfx, VfxNative.At, at, null, 1f, EntityId.None, Slot.Root, default, ns, parameters) : VfxHandle.None;
+        return player == Client.LocalPlayer
+            ? VfxCore.PlayLocal(vfx, VfxNative.At, at, null, 1f, EntityId.None, Slot.Root, default, ns, parameters, "Vfx.PlayFor")
+            : VfxHandle.None;
     }
 
     /// <summary>Stops a VFX (any thread on a client; tick thread for server handles). The game's stop: it goes at once when its kill time is
@@ -589,6 +631,8 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Sets a named parameter of a running VFX. A name or type the VFX does not have is ignored.</summary>
+    /// <remarks><c>age</c>, the parameter of a Kiln VFX that says how far into its life an effect starts, is given with the play: set on a
+    /// running effect it changes nothing and is logged once per mod (since 1.0).</remarks>
     /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static void Set(VfxHandle h, string parameter, float value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
 
@@ -609,16 +653,20 @@ public static unsafe partial class Vfx
     /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 0.2.0-dev.33.28.
     /// <para><b>Client.</b> kiln.vfx keeps its own copy of the 64-byte block each effect it played plays with, and only Kiln
     /// writes that block after the start, so the value is exact: the block the effect started with (the play's values over the
-    /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect (when it was
-    /// culled and comes back, or a start it retried) gets those values again. While the effect is pending
-    /// (<see cref="VfxState.Pending"/>, before the game's next update of its effects): the last value set under that name and
-    /// type; false for anything not set yet, as the VFX's defaults and the names it has are known only once it started.</para>
+    /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect after an
+    /// earlier one (from the code: a start it retries; not seen in a client yet) gets those values again. While the effect is
+    /// pending (<see cref="VfxState.Pending"/>, before the game's next update of its effects): the last value set under that
+    /// name and type; false for anything not set yet, as the VFX's defaults and the names it has are known only once it
+    /// started. <c>age</c> of a Kiln VFX is not the value given: it reads how far into its life the effect is now, the age it started
+    /// with plus the time since.</para>
     /// <para><b>Server</b> (a relayed handle, <see cref="VfxHandle.IsRemote"/>): the last value the server gave under that name, at
     /// the play or with <see cref="Set(VfxHandle,string,float)"/>, while it can know the effect plays: until <see cref="Stop"/> or its
     /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
-    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s). The server keeps at least the 1024
-    /// newest effects that run until stopped. It has no VFX: it does not know the defaults, and does not check the name against
-    /// the VFX.</para>
+    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s; an effect of a VFX block with decals is
+    /// the exception, whose length it knows). <c>age</c> of a Kiln VFX reads the age it has now here too: what the play gave plus the
+    /// time since. The server keeps at least the 16,384
+    /// newest effects it relayed (32,768 at most). It has no VFX: it does not know the defaults, and does not check the name
+    /// against the VFX.</para>
     /// <para>False for a name or type the VFX does not have (where <see cref="Set(VfxHandle,string,float)"/> is ignored),
     /// <see cref="VfxHandle.None"/>, an unknown or expired handle, an effect that has ended or been stopped (from the stop on, as
     /// <see cref="State"/> reads it), where kiln.vfx is not here or older or cannot read the VFX's parameters on this game build,
@@ -719,7 +767,7 @@ public static unsafe partial class Vfx
     [ClientOnly]
     public static uint[]? ParametersOf(VfxHandle h)
     {
-        if (h.IsNone || h.IsRemote || !VfxCore.ReadsFor()) return null;
+        if (h.IsNone || h.IsRemote || !VfxCore.ReadsFor("Vfx.ParametersOf")) return null;
         var get = VfxNative.GetBlockFn;
         if (get == null) return null;
         var words = new uint[VfxLayout.Words];
@@ -741,6 +789,8 @@ public static unsafe partial class Vfx
     /// that does not play the effect ignores it), answering <see cref="VfxMoveResult.Sent"/>. Check
     /// <see cref="MoveAvailable"/>. Since 0.2.0-dev.32.12.</summary>
     /// <returns>What happened; never throws for a refused move.</returns>
+    /// <seealso cref="Info"/>
+    /// <seealso cref="VfxInfo.Rotation"/>
     public static VfxMoveResult Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null)
     {
         if (!VfxCore.UsableMovePosition(to)) return VfxMoveResult.Invalid;
@@ -750,7 +800,10 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
-    /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server.</summary>
+    /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server. A request kiln.vfx
+    /// doesn't take (it can't reach the game, or 4,096 other VFX already wait for the game's VFX system) is dropped:
+    /// <see cref="IsPreloaded"/> reads false for it.</summary>
+    /// <seealso cref="IsPreloaded"/>
     public static void Preload(VfxId vfx)
     {
         var t = VfxNative.T;
@@ -767,36 +820,69 @@ public static unsafe partial class Vfx
             if (g == Guid.Empty) return;
             Span<byte> b = stackalloc byte[16];
             g.TryWriteBytes(b);
-            fixed (byte* p = b) t->Preload(p);
+            int rc;
+            fixed (byte* p = b) rc = t->Preload(p);
+            if (rc == VfxNative.Ok) VfxCore.Preloaded.TryAdd(g, 0);
         }
     }
 
-    /// <summary>The handle's state (client).</summary>
+    /// <summary>Client: <see cref="Preload"/> asked kiln.vfx to keep <paramref name="vfx"/> loaded in this session, and it took the request.
+    /// Process-wide: kiln.vfx takes each VFX's preload once and never releases it (it has no owner), so this stays true after the
+    /// mod that asked unloads, and answers for every mod. It says the request was taken, not that the VFX is loaded: one there is no
+    /// room for loads when it first plays, and one the game doesn't have is ignored at the game's next update of its effects, as a
+    /// play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
+    /// take (it could not reach the game, or 4,096 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
+    /// game name not resolved yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has
+    /// unloaded. Any thread. Since 1.0.</summary>
+    /// <seealso cref="Preload"/>
+    [AnyThread]
+    public static bool IsPreloaded(VfxId vfx)
+    {
+        if (vfx.IsNone || VfxNative.T == null || !VfxCore.ReadsFor("Vfx.IsPreloaded")) return false;
+        var g = vfx.Guid;
+        return g != Guid.Empty && VfxCore.Preloaded.ContainsKey(g);
+    }
+
+    /// <summary>The handle's state. Client: kiln.vfx's. Server (since 1.0, a relayed handle): as the server knows it,
+    /// <see cref="VfxState.Playing"/> until <see cref="Stop"/>, its mod unloading, its hosted world closing
+    /// (<see cref="VfxEndReason.WorldEnded"/>) or its lifetime (60 s for a one-shot without one: the server has no VFX to ask its
+    /// length), then <see cref="VfxState.Stopped"/> for 60 s (less when the server relayed so many effects that it holds more
+    /// than 32,768: the ended ones go first), then <see cref="VfxState.None"/>; <see cref="VfxState.None"/> as well for a late call of a mod
+    /// that has unloaded. Any thread.</summary>
+    /// <seealso cref="Stop"/>
     [AnyThread]
     public static VfxState State(VfxHandle h)
     {
+        if (h.IsRemote) return VfxCore.ReadsFor("Vfx.State") ? VfxRelay.StateOf(h.Value) : VfxState.None;
         var t = VfxNative.T;
-        if (t == null || h.IsNone || h.IsRemote) return VfxState.None;
+        if (t == null || h.IsNone) return VfxState.None;
         return (VfxState)t->State(h.Value);
     }
 
-    /// <summary>True while the VFX is queued or held by the FxController (false once it ended, after <see cref="Stop"/>, for unknown handles
-    /// and for server handles).</summary>
+    /// <summary>True while the VFX is queued or held by the FxController (false once it ended, after <see cref="Stop"/>, and for unknown
+    /// handles). A server handle: while <see cref="State"/> says it plays (since 1.0; before, always false).</summary>
     [AnyThread]
     public static bool IsPlaying(VfxHandle h) => State(h) is VfxState.Pending or VfxState.Playing;
 
-    /// <summary>Details of a handle (client), null when unknown.</summary>
+    /// <summary>Details of a handle, null when unknown. Client: kiln.vfx's, with what the play gave and the last move (since 1.0).
+    /// Server (since 1.0, a relayed handle): what the server sent, as <see cref="State"/> knows it; null as well for a late call
+    /// of a mod that has unloaded.</summary>
+    /// <seealso cref="PlayAt"/>
+    /// <seealso cref="PlayOn"/>
+    /// <seealso cref="Move"/>
     [AnyThread]
     public static VfxInfo? Info(VfxHandle h)
     {
+        if (h.IsRemote) return VfxCore.ReadsFor("Vfx.Info") ? VfxRelay.InfoOf(h) : null;
         var t = VfxNative.T;
-        if (t == null || h.IsNone || h.IsRemote) return null;
+        if (t == null || h.IsNone) return null;
         var i = new VfxNative.Info { Size = (uint)sizeof(VfxNative.Info) };
         if (t->GetInfo(h.Value, &i) != VfxNative.Ok) return null;
-        return new VfxInfo(h, (VfxState)i.State, (VfxEndReason)i.Reason, i.FxHandle, i.Instance, (int)i.Thread, new EntityId(i.Entity), (i.Flags & 1) != 0, (i.Flags & 2) != 0,
+        var info = new VfxInfo(h, (VfxState)i.State, (VfxEndReason)i.Reason, i.FxHandle, i.Instance, (int)i.Thread, new EntityId(i.Entity), (i.Flags & 1) != 0, (i.Flags & 2) != 0,
             i.StartedMs != 0 ? TimeSpan.FromMilliseconds(i.StartedMs - i.QueuedMs) : null,
             i.LifetimeNs > 0 ? TimeSpan.FromTicks(i.LifetimeNs / 100) : i.LifetimeNs < 0 ? UntilStopped : null,
             i.Position.ToPosition());
+        return i.Size >= sizeof(VfxNative.Info) ? VfxCore.WithGiven(info, &i) : info;
     }
 
     /// <summary>Stops every VFX the calling mod started (client).</summary>
@@ -981,14 +1067,16 @@ internal static unsafe class VfxCore
 
     /// <summary>Plays on this client. A name only another thread can resolve doesn't hold the caller up: the handle comes at once and the
     /// entry waits for its GUID, as every request waits for the game's next update.</summary>
+    /// <param name="api">The mod's member (<c>Vfx.PlayAt</c>, ...): a late call of it plays nothing (see the Guid overload). Null: Kiln's
+    /// own play (the relay's copy on a hosting client, checked by the relay; the test seams).</param>
     public static VfxHandle PlayLocal(VfxId vfx, uint flags, WorldPosition at, Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset,
-        long lifetimeNs, VfxParams? parameters)
+        long lifetimeNs, VfxParams? parameters, string? api = null)
     {
         var g = vfx.Guid;
         if (g != Guid.Empty || vfx.GameName is not { } name)
-            return g == Guid.Empty ? VfxHandle.None : PlayLocal(g, flags, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters);
+            return g == Guid.Empty ? VfxHandle.None : PlayLocal(g, flags, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters, api: api);
         if (!VfxNames.OnlyElsewhere(name)) return VfxHandle.None;  // this thread may ask, and the answer was no
-        var h = PlayLocal(Guid.Empty, flags | VfxNative.WaitGuid, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters);
+        var h = PlayLocal(Guid.Empty, flags | VfxNative.WaitGuid, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters, api: api);
         if (!h.IsNone)
             VfxNames.WhenResolved(name, resolved =>
             {
@@ -1001,19 +1089,17 @@ internal static unsafe class VfxCore
         return h;
     }
 
-    public static ulong Owner() => Caller()?.Owner ?? 0;
-
     /// <summary>The calling mod (null outside one), watched so that its effects stop when it unloads: kiln.vfx's, and the ones
     /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 0.2.0-dev.33.28, as a dedicated
-    /// server never plays one itself).</summary>
+    /// server never plays one itself). The watch subscribes with <c>ModContext.TryOnRetiring</c>: a mod that is already
+    /// gone (a late call) is not watched, so no cleanup is left stored on it and the static set never holds it (since 1.0).</summary>
     public static ModContext? Caller()
     {
         var mod = ModContext.CurrentMod;
         if (mod is null) return null;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     var t = VfxNative.T;
                     if (t != null)
@@ -1023,14 +1109,21 @@ internal static unsafe class VfxCore
                     }
                     VfxRelay.Retire(mod);
                     lock (Lock) Watched.Remove(mod);
-                };
+                }))
+                Watched.Add(mod);
         }
         return mod;
     }
 
+    /// <summary>Plays on this client, as the calling mod's (its owner; watched, so that its effects stop when it unloads).</summary>
+    /// <param name="api">The mod's member: a late call of it (code of a mod that already unloaded: its thread, a timer, an await; logged
+    /// once) plays nothing and answers none, as kiln.vfx would take the gone mod's owner, which no unload stops any more (a loop would
+    /// stay for good). Null: Kiln's own play.</param>
     public static VfxHandle PlayLocal(Guid g, uint flags, WorldPosition at, Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset,
-        long lifetimeNs, VfxParams? parameters, float verifyRadius = 0)
+        long lifetimeNs, VfxParams? parameters, float verifyRadius = 0, string? api = null)
     {
+        var caller = Caller();
+        if (api is not null && ModContext.LateCall(api, caller)) return VfxHandle.None;
         var t = VfxNative.T;
         var available = LocalFlags();
         if (t == null || !CanPlay(flags, available))
@@ -1083,7 +1176,7 @@ internal static unsafe class VfxCore
             p.OffsetRotation[2] = o.Z;
             p.OffsetRotation[3] = o.W;
         }
-        var h = new VfxHandle(t->Play(Owner(), &p));
+        var h = new VfxHandle(t->Play(caller?.Owner ?? 0, &p));
         if (!h.IsNone && parameters is not null)
         {
             foreach (var param in parameters.Items) SetLocal(h, param);
@@ -1103,12 +1196,53 @@ internal static unsafe class VfxCore
     {
         var t = VfxNative.T;
         if (t == null) return;
-        fixed (byte* d = param.Data) t->SetParam(h.Value, param.Hash, param.Type, d, (nuint)param.Data.Length);
+        int rc;
+        fixed (byte* d = param.Data) rc = t->SetParam(h.Value, param.Hash, param.Type, d, (nuint)param.Data.Length);
+        if (rc == VfxNative.InvalidArgument && IsAge(param)) RefuseAge();
     }
 
-    /// <summary>A read of a live effect may go on for its caller: false for a late call of a mod that has
-    /// unloaded.</summary>
-    public static bool ReadsFor() => ModContext.CurrentMod is not { Alive: false };
+    /// <summary>Kiln's play parameter <c>age</c>, by name and type.</summary>
+    public static bool IsAge(VfxParam param) => param.Hash == AgeHash && param.Type == VfxLayouts.TypeFloat;
+
+    /// <summary>Kiln's play parameter <c>speed</c>, by name and type.</summary>
+    public static bool IsSpeed(VfxParam param) => param.Hash == SpeedHash && param.Type == VfxLayouts.TypeFloat;
+
+    private static readonly uint AgeHash = VfxParam.Fnv1a("age"), SpeedHash = VfxParam.Fnv1a("speed");
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> AgeRefused = new();
+
+    /// <summary>A Set of <c>age</c> on a running Kiln effect changes nothing: the modules read it when the effect starts. Once per mod.</summary>
+    public static void RefuseAge()
+    {
+        var mod = Caller()?.Info.Id ?? "kiln";
+        if (AgeRefused.TryAdd(mod, 0))
+            VfxLog.Warn($"{mod}: Vfx.Set of \"age\" changes nothing on a running effect: give it at the start (VfxParams on the play). TryGet reads the age it has now.");
+    }
+
+    /// <summary>A read of a live effect may go on for its caller: false (one log line per mod) for a late call of a mod that has
+    /// unloaded (since 1.0).</summary>
+    public static bool ReadsFor(string api) => ModContext.TryCaller(api, out _);
+
+    /// <summary>The VFX kiln.vfx took a <see cref="Vfx.Preload"/> of in this process (<see cref="Vfx.IsPreloaded"/>, since 1.0): a
+    /// preload is for the session, whoever asked.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> Preloaded = new();
+
+    /// <summary>kiln.vfx's info tail (since 1.0): the play's own values as given, a move's rotation over its own. A play at a position
+    /// gives a rotation (all zero: none) and a scale; one on an entity a slot and an offset.</summary>
+    public static VfxInfo WithGiven(VfxInfo info, VfxNative.Info* i)
+    {
+        if ((i->PlayFlags & VfxNative.On) != 0)
+            return info with
+            {
+                Slot = VfxSlots.TryKiln(i->Slot, out var slot) ? slot : null,
+                Offset = new Offset(new Vector3(i->Local[0], i->Local[1], i->Local[2]), new Vector3(i->World[0], i->World[1], i->World[2]),
+                    QuaternionOf(i->OffsetRotation)),
+            };
+        if ((i->PlayFlags & VfxNative.At) != 0) return info with { Rotation = QuaternionOf(i->Rotation), Scale = i->Scale };
+        return info;
+    }
+
+    private static Quaternion? QuaternionOf(float* q) =>
+        q[0] == 0 && q[1] == 0 && q[2] == 0 && q[3] == 0 ? null : new Quaternion(q[0], q[1], q[2], q[3]);
 
     /// <summary><see cref="Vfx.TryGet(VfxHandle,string,out float)"/>: the bytes of a parameter of that type now, as many as
     /// <paramref name="into"/> holds (the type's size): kiln.vfx's copy of a client effect's block, or the relay's last value
@@ -1116,7 +1250,7 @@ internal static unsafe class VfxCore
     public static bool TryRead(VfxHandle h, string parameter, uint type, Span<byte> into)
     {
         ArgumentNullException.ThrowIfNull(parameter);
-        if (h.IsNone || !ReadsFor()) return false;
+        if (h.IsNone || !ReadsFor("Vfx.TryGet")) return false;
         var hash = VfxParam.Fnv1a(parameter);
         if (h.IsRemote) return VfxRelay.TryRead(h.Value, hash, type, into);
         var get = VfxNative.GetParamFn;

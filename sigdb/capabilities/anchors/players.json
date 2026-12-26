@@ -135,8 +135,15 @@
     "native/services/items/names.cpp#lookup_impl": [
       "// 0 found, 1 no such"
     ],
-    "native/services/players/action_holds.cpp#acquire": [
-      "KilnResult KILN_CALL acquire"
+    "native/services/players/action_holds.cpp": [
+      "\nvoid on_weapon_start(KilnRegisters& r) {"
+    ],
+    "native/services/players/action_holds.cpp#acquire_ex": [
+      "KilnResult KILN_CALL acquire_ex("
+    ],
+    "native/services/players/action_holds.cpp#on_action_cut": [
+      "g_actor_slot_get(reinterpret_cast<void*>(r.rbp + g_layout.pcas_actor",
+      "}\n}\nrunning = classify_running_action(trigger, item_slot, has_item, last_ranged, g_layout.trigger_ids,"
     ],
     "native/services/players/action_holds.cpp#on_building": [
       "if (mask(p) & Build)"
@@ -150,6 +157,9 @@
     ],
     "native/services/players/action_holds.cpp#on_movement": [
       "void on_movement(KilnRegisters"
+    ],
+    "native/services/players/action_holds.cpp#on_ranged": [
+      "actions = mask(p);\ncut = cut_mask(p);\n}"
     ],
     "native/services/players/action_holds.cpp#suppressed_inputs": [
       "uint64_t suppressed_inputs"
@@ -304,7 +314,7 @@
       "api->register_service"
     ],
     "native/services/players/tests/action_holds_sigdb_test.py": [
-      "def test(side, exe):"
+      "if rva is not None:"
     ],
     "native/services/players/tests/action_holds_sigdb_test.py#test": [
       "def test(side, exe):",

@@ -12,9 +12,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:bodyPlaces",
   "declaredBy": "kiln",
   "typeName": "KilnBodyPlace",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Where a character can wear a part: the game's 15 body slots (game:<slot>) and every place a loaded mod makes (<mod>:<place>, a bodyPlaces block). Read-only: a place is its mod's definition. BodyPlaces.All lists the mods' places with their names.",
   "ids": {
@@ -70,9 +69,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:clearance",
   "declaredBy": "kiln",
   "typeName": "KilnClearance",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Measured path clearance of pets: the space a pet's route asks for, one profile per calibrated creature and scale (the creature's id, \".s<scale x 100>\" when the scale is not 1) or per body. Profiles come first from the server's file, then from the defining mod's, then from Kiln's shipped calibration. Read-only: a profile is a lab calibration's result, never an estimate.",
   "ids": {
@@ -146,9 +144,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:gemSockets",
   "declaredBy": "kiln",
   "typeName": "KilnGemSockets",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "kiln",
   "doc": "Gem sockets on gear besides weapons (the gem system, docs/kiln/services/gems-sockets.md): which kinds may hold a gem and how likely a new item of each kind rolls an empty socket. One entry, kiln:sockets. Kiln's own mechanism, not game data: kiln.items' item creation reads it, together with every older mod's Gems.AllowSockets call (allowed: any of them; roll chance: the highest). The defaults keep the game's behaviour: no socket on other gear, no rolls. The Gem Forge lists of a game client stay with Gems.AllowSockets on that client.",
   "ids": {
@@ -266,9 +263,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:itemCosts",
   "declaredBy": "kiln",
   "typeName": "KilnItemCost",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "What Kiln's features charge in items, by the definition that names the cost: a pet definition's revive (<mod>:<pet>.revive). Read-only in this release: the features pay through kiln.item_costs with the definition's own cost.",
   "ids": {
@@ -306,9 +302,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:lootTables",
   "declaredBy": "kiln",
   "typeName": "KilnLootTable",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Kiln's loot tables: the tables mods define as loot table blocks, rolled by Kiln when a creature of a block dies, by code, or by whatever names them. One entry per table (<mod>:<table>). A data pack or code edits how often a table rolls and each stack's counts, chance and weight; its stacks and their items stay the block's.",
   "ids": {
@@ -403,9 +398,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:modValues",
   "declaredBy": "kiln",
   "typeName": "KilnModValue",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The mod values mods define (Kiln.ModValues: counters, currencies, experience), one entry per definition (<owner>:<id>). Read-only: a definition is its mod's contract with the saved values (a change needs the mod's new version); the values themselves stay in the mod-values ledger.",
   "ids": {
@@ -497,9 +491,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:movementProfiles",
   "declaredBy": "kiln",
   "typeName": "KilnMovementProfiles",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "kiln",
   "doc": "Limits for creatures driven with Kiln's default scripted flight profile. A new lease transition samples the resolved profile. Explicit profiles take precedence.",
   "ids": {
@@ -517,30 +510,30 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "fields": {
     "accelerationMultiplier": {
       "type": "float",
-      "min": 0.1,
-      "max": 4,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "default": 1,
       "unit": "multiplier",
-      "doc": "Multiplies the body's flight acceleration. The controller uses the result between 0.5 and 60 metres per second squared.",
+      "doc": "Multiplies the body's flight acceleration (tested 0.1 to 4; values outside warn once). The default controller caps the resulting acceleration to 0.5..60 metres per second squared.",
       "joinedClient": "serverOnly"
     },
     "deceleration": {
       "type": "float",
-      "min": 0.1,
-      "max": 60,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "unit": "m/s²",
-      "doc": "The momentum controller's braking and coasting deceleration. Applies to kiln:momentum.",
+      "doc": "The momentum controller's braking and coasting deceleration (tested 0.1 to 60 m/s²; values outside warn once). Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     },
     "turnRate": {
       "type": "float",
-      "min": 5,
-      "max": 720,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "unit": "degrees/s",
-      "doc": "The momentum controller's maximum horizontal turn rate. Applies to kiln:momentum.",
+      "doc": "The momentum controller's maximum horizontal turn rate (tested 5 to 720 degrees/s; values outside warn once). Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     }
   }
@@ -551,9 +544,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.5",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): the server's files (server:<name>), those mods define (<mod>:<preset>) and Kiln's built-in ones. Kiln writes its Creative preset as rules/creative.json at start, so on a server it is server:creative, and a data pack edits it there (kiln:creative names no preset). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
   "ids": {
@@ -687,6 +679,12 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x what dismantling gives back.",
       "joinedClient": "serverOnly"
     },
+    "freeCrafting": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Crafting takes no materials: the recipe's payment answers paid inside the game's own transaction (water is still taken; a production station's own cycle still takes its inputs). The player's game enables Craft without the materials too. Off where rules.json sets allowFreeCrafting false; denied where this server's build has no recipe-payment hook (freeCraftingUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
     "keepConsumables": {
       "type": "bool",
       "ops": "set",
@@ -765,6 +763,36 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x how fast the glider sinks.",
       "joinedClient": "now"
     },
+    "glideTurn": {
+      "type": "struct",
+      "typeName": "KilnGlideTurnRule",
+      "doc": "Turning the glider faster (with or without GlideSteer) and diving on a Forward held through the take-off. Since 1.0.",
+      "fields": {
+        "factor": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "x the game's turn rate of this player's glider (unset or 1: the game's). Any finite number counts, 0 and below too. The largest across rule sets. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "factorWhileBack": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "Multiplies the turn rate while Back is held (S, or -1.01 <= y < -0.24 in stick mode 0). Replaces factor while held. Leave unset to keep factor. Any finite number counts, including zero and negative values. The largest value wins independently of factor. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "diveOnHeldForwar)KILN"
+R"KILN(d": {
+          "type": "bool",
+          "ops": "set",
+          "doc": "Whether Forward that is already held when the glider opens makes it dive at once, without letting go first. Since 1.0.",
+          "joinedClient": "now"
+        }
+      }
+    },
     "noClip": {
       "type": "bool",
       "ops": "set",
@@ -777,12 +805,97 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "The player cannot open the glider; one already open ends as in the game. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "noLandingRoll": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "instantPickup": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Loose items are picked up at once within the pickup distance instead of flying to the player. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,
       "max": 10,
       "ops": "number",
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
+      "joinedClient": "now"
+    },
+    "airJumps": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many times the character can jump while in the air, with no double jump skill needed (0 = none; 250 or more never runs out; no value = the game's own double jump). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "airJumpSpeed": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "The least upward speed, m/s, of a jump in the air made while falling (0 or no value = the game's own). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "updraftsPerFlight": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many updrafts the glider gives in one flight (1 = the game's; 0 = none; no value = the game's one). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "characterFlight": {
+      "type": "enum",
+      "values": [
+        "off",
+        "unlimited",
+        "buildingArea"
+      ],
+      "ops": "set",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "characterFlightTakeoff": {
+      "type": "enum",
+      "values": [
+        "jump",
+        "flightKey"
+      ],
+      "ops": "set",
+      "doc": "How characterFlight takes off: jump (any airborne step) or flightKey (the player turns flight on and off with Kiln's flight key). Unset: the player's own choice in their game. flightKey from any rule set wins, then jump. A player whose game has no Kiln with the flight key takes off by jumping (characterFlightTakeoffUnavailable while flight is on). It grants no flight. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "flightPose": {
+      "type": "enum",
+      "values": [
+        "superman",
+        "hover",
+        "none",
+        "levitate"
+      ],
+      "ops": "set",
+      "doc": "How the character looks in Kiln's flight (character flight or NoClip): superman (the default: the game's sky-dive body), hover (upright, treading the air), none (the game's own animation, for a mod that animates the flight) or levitate (upright and relaxed; where the server or the player's game cannot show it, superman). It grants no flight. The rule set set last that names one wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "flightVerticalSpeed": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "How fast Kiln's flight (character flight or NoClip) goes up and down, in m/s (unset: 8; 0 = no vertical movement). A player whose game cannot read it flies at 8. It grants no flight. The rule set set last that names one wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "flightVerticalSprintFactor": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "x flightVerticalSpeed while sprint is held (unset: 2.5; 1 = sprint changes nothing up or down). A player whose game cannot read it gets 2.5. The rule set set last that names one wins. Since 1.0.",
       "joinedClient": "now"
     },
     "digRadius": {
@@ -809,8 +922,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x the radius in which the player's tools add or remove overgrowth (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
       "joinedClient": "serverOnly"
     },
-    "decayRadius":)KILN"
-R"KILN( {
+    "decayRadius": {
       "type": "float",
       "min": 0.25,
       "max": 4,
@@ -847,6 +959,37 @@ R"KILN( {
       "ops": "number",
       "doc": "The viewer's three-axis near-player UI flag threshold (not inventory transfers), in metres; unset keeps vanilla (50 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
       "joinedClient": "now"
+    },
+    "travelFromShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start in the Shroud. For a player on foot: seated on a creature, the game's answer stays. Denied where the server's rules.json sets allowTravelFromShroud to false (travelFromShroud) or its build has no travel hook (travelUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileFalling": {
+      "type": "bool)KILN"
+R"KILN(",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the glider is open; otherwise as travelFromShroud (allowTravelWhileGliding; travelWhileGlidingUnavailable where the build has no hook for a travel that starts while another action runs). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelUnderWater": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start under water; otherwise as travelFromShroud (allowTravelUnderWater). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWaitForGround": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's own fast travels move the player only once the destination is loaded on the server; after 10 s without that the player stays. The server's alone, so a player without Kiln gets it too. Since 1.0.",
+      "joinedClient": "now"
     }
   }
 }
@@ -856,9 +999,8 @@ R"KILN( {
   "registry": "kiln:rarityRolls",
   "declaredBy": "kiln",
   "typeName": "KilnRarityRoll",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Rarity at creation: which rarity an item comes out at when the game crafts it, loot makes it or a give asks for none. One entry per rule a mod defines (a rarityRolls block, <mod>:<rule>); the items a rule names stay the rule's. A data pack or code edits a rule's sources and weights.",
   "ids": {
@@ -952,9 +1094,8 @@ R"KILN( {
   "registry": "kiln:stationMenus",
   "declaredBy": "kiln",
   "typeName": "KilnStationMenu",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id (<mod>:<key>). A data pack or code moves a recipe to another tab or set (placement[i].tab, placement[i].set) and picks the icon a tab shows (tabs[i].icon); the tabs, sets and their names stay the layout's. Server: joined players get the moved layout with the server's menus.",
   "ids": {
@@ -1059,9 +1200,8 @@ R"KILN( {
   "registry": "kiln:toolFamilies",
   "declaredBy": "kiln",
   "typeName": "KilnToolFamily",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The tool families mods define through kiln.tools (a terrain tool, its material pool and what its two actions do), one entry per family by its tool's 32-bit item id (kiln:tool_<id in hex>). Read-only in this release: a family is its mod's definition.",
   "ids": {

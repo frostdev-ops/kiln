@@ -13,6 +13,7 @@ game's program registration; every other service registers programs through it.
 | Managed | `managed/services/Kiln.World/` → `kiln/host/Kiln.World.dll` (`Kiln.World`, `Kiln.Teleport`, `Kiln.EntitySet`) |
 | Capability | `world.tracked_writes` (managed, follows the session; [caps.md](caps.md)) |
 | Far area | `native/core/abi/services/kiln_world_area.h` (`kiln.world.area` v1, since 0.2.0-dev.32.14), `sigdb/symbols/server.d/world-area.json`, row `world.keep_area` ([Keeping a far area](#keeping-a-far-area-since-020-dev3214)) |
+| Visibility range | `native/core/abi/services/kiln_world_relevance.h` (`kiln.world.relevance` v1, since 1.0), `sigdb/symbols/server.d/world-relevance.json`, row `world.relevance_range` ([Per-template visibility range](#per-template-visibility-range-since-10)) |
 | Test mods | `mods/tests/world-test/`, `mods/tests/world-writes-test/` (tracked writes, three boots) |
 | Evidence | `docs/re/world.md` |
 
@@ -58,6 +59,9 @@ await Teleport.ToEntity(player, otherPlayer);       // 1.5 m beside it, ground s
 await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a PlayerSpawnPoint entity
 ```
 
+`World.Has` looks only at the thing itself, not at its template: a component the template holds for every entity of its
+kind answers false (a rock's `MiningNode`, for example; `Harvesting.TargetOf` is the way to ask that one).
+
 - The task completes on the tick thread 2-3 steps after the call (about 80-120 ms on a dedicated server; FindGround
   waits for the destination to stream: up to ~1.3 s for 1 km per EMF). `Status`, `Position`, `Distance`, `Flags`
   (`OffTarget`, `RawTarget`, `TimedOut`), `Steps`, `Reason`.
@@ -73,11 +77,75 @@ await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a Player
 - FindGround corrects only about ±10 m vertically; otherwise the entity lands on the raw target (`RawTarget`). Enemies
   moved far from every player are despawned by the game within a second (EMF); villagers are fine.
 - No travel show. `Teleport.To` is the move the game's own travel ends with (kiln.world's program adds the game's
-  `Teleport` component: the same move, replication and `TeleportCount`), not the travel before it. There is no spell
-  effect and no cast animation: the game plays those when a player's own `TeleportAction` input (`TeleporterType`
-  `Normal`) starts a trip, and Kiln never writes that input. For a show, play it first (`Vfx.PlayOn`,
-  `Abilities.PlaySequence`) and teleport after. An option that starts the game's own travel is not in Kiln yet: it needs
-  hooks in the player program and in the teleport's apply, and a game client to check the visuals.
+  `Teleport` component: the same move, replication and `TeleportCount`), not the travel before it. For the travel action
+  itself use `Teleport.Cast` (since 1.0, below).
+- **Exactly there** (since 1.0). `TeleportOptions.Exact` lands on the target itself: no ground search (`FindGround` is
+  ignored), `ToEntity` uses the other entity's own place instead of 1.5 m beside it, and `ToSpawnPoint` the spawn
+  point's own place instead of a landing pad.
+- **Waiting for the ground** (since 1.0). With `TeleportOptions.WaitForGround` the entity is moved only once the
+  destination is loaded on the server, so it is never put into ground that is not there yet. For a player the game
+  starts loading the place while it waits. Nothing loads it for other entities: they go only where the ground is loaded
+  already. A player on a creature is moved as before. Nobody is held still while they wait: a player walks, glides, jumps
+  and fights on, and gets on a creature too, until the game moves them. If they die meanwhile, they stay where they fell
+  (`Failed`, and `Reason` says so).
+
+```csharp
+var r = await Teleport.To(player, far, new TeleportOptions { WaitForGround = true, GroundWait = TimeSpan.FromSeconds(20) });
+if ((r.Flags & TeleportFlags.NotLoaded) != 0) Log.Info("the place did not load in time: not moved");
+```
+
+- The wait is 10 s unless `GroundWait` says otherwise (above 60 s the log gets a line). `OnGroundTimeout` says what
+  happens then: `Stay` (the default: not moved, `Failed` with `TeleportFlags.NotLoaded`) or `Land` (moved as without the
+  option). Nobody is ever left in the air waiting. Where a build cannot do it, `Teleport.CanWaitForGround` is false and
+  such a teleport is refused. A player's own rules can ask for it on the game's travels:
+  [`PlayerRules.TravelWaitForGround`](rules.md#fast-travel). `ProtectedTeleport` uses it where it is there. Not yet seen in a running game.
+
+### Travel actions: the game's own cast (since 1.0)
+`Teleport.Cast(player, target, options)` (server, tick thread) makes a player do what they do after picking a place on
+the map: the character casts for a few seconds, can be interrupted as then, and arrives at `target`. A player without
+Kiln sees the same. It returns a `TeleportCast` at once; `await cast.Completion` waits for the end.
+
+```csharp
+var cast = Teleport.Cast(player, home, new TeleportCastOptions { FindGround = true });
+await cast.Completion;                              // Arrived or Canceled
+if (cast.State == TeleportCastState.Canceled) Log.Info($"not home: {cast.End} {cast.Reason}");
+
+Events.On<TeleportCastEvent>(e =>                   // every travel, the game's own from the map and altars too
+{
+    if (e.State != TeleportCastState.Landing) return;
+    if (e.Cast.Target is { } to && Forbidden(to)) e.Cast.Cancel();   // or e.Cast.SetTarget(elsewhere)
+});
+```
+
+- **States:** `Waiting` (asked for), `Casting`, `Landing` (the game moves the player in its next step), then `Arrived`
+  or `Canceled`. `End` says why: `Refused`, `ByMod`, `Hit` (broken off and the player lost health), `Moved`,
+  `Interrupted`, `Died`, `Left`, `Mounted`, `Stopped`, `Busy`, `NotLoaded`.
+- **One at a time,** as in the game. A second `Cast` for the same player is refused (`Busy`) unless
+  `TeleportCastOptions.Replace` is set: then the running action goes to the new target, the game's own too.
+- **Travel rules.** A mod's cast starts in the Shroud, while falling and under water too. With
+  `RespectTravelRules = true` the game may refuse it as it refuses a map travel (`End = Refused`, `Refused` says which
+  rule), with the player's four travel switches (`PlayerRules.TravelFromShroud` and the others) counted. While gliding or
+  in a long fall the game refuses any cast unless the player has the matching switch (`TravelWhileGliding`,
+  `TravelWhileFalling`); `Refused` then says `Gliding` or `Falling`.
+- **Cancel** takes effect at the landing: the character plays the action to its end and stays where it is.
+- **Breaking off.** When the game breaks an action off (a hit, a jump, a dodge) Kiln sees it because no move comes; the
+  event follows within 7 s of the start.
+- **Riders:** a player seated on a creature gets no cast (`End = Mounted`). Getting on one ends a cast, also while its
+  landing waits for the ground.
+- **Waiting for the ground.** `TeleportCastOptions.WaitForGround`, with `GroundWait` and `OnGroundTimeout` as for
+  `Teleport.To`: after the action the player is moved only once the destination is loaded. With `Stay` the cast then
+  ends `Canceled` with `End = NotLoaded`. During that wait the player can do everything, as after any other action: they
+  walk, go on falling or gliding, and use their jumps and updrafts (`PlayerRules.AirJumps`, `UpdraftsPerFlight`). Being hit
+  no longer ends the travel; dying does.
+- **The game's own travels** are followed only while a `TeleportCastEvent` handler is subscribed;
+  `Teleport.CurrentCast(player)` reads the one that runs. At the landing Kiln.Gameplay's `TeleportEvent` still comes,
+  with the target a cast set.
+- **A build without it:** `Teleport.CanCast` is false, `Cast` gives a canceled cast with a reason, and subscribing to
+  `TeleportCastEvent` throws `KilnUnavailableException("world.travel_casts")`. Nothing is hooked until somebody casts or
+  subscribes.
+- Native mods: `kiln.world.travel` (`kiln_world_travel.h`), `cast`, `cast_read`, `cast_of`, `cast_set_target`,
+  `cast_cancel`, `cast_watch`. How it works in the game: [docs/re/world.md](../../re/world.md#the-travel-action-since-10).
+  Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way. Not yet seen in a running game.
 
 ### Tracked writes
 Since 0.2.0-dev.27. `World.TryRead` hands out a copy and `World.WriteRaw` (before: `TryWrite`) stores bytes straight
@@ -234,7 +302,7 @@ Events.On<EntityScaleChangedEvent>(e => Log.Info(e.ToString()));
   `ReplicationTracked` are the game's own per-type bits from the same answer, and `Persisted` says whether replay was recorded (or the original scale restored): recorded, not replayed. `World.GetWaitingTransformScales()` (tick thread) lists your kept scales that are not on an entity now, each with mod, template, position, scale and the reason.
 - **Across a save and restart.** The tested placed chest reloaded at 1, 1, 1 without Kiln replay despite being marked for saving ([lab evidence](../../re/world.md#transform-scale-and-the-save)); this does not establish how players, NPCs, mounts or other entity families save scale. Kiln records scale beside the save in kiln.saves' `entity/kiln:world` attachments and reapplies it through a tracked write when exactly one loaded entity of the template is at the saved position (lab, 0.2.0-dev.29: a placed chest's scale came back after a restart and was forgotten after its restore). Replay is asynchronous, with no promise that it finishes before players arrive. It runs in the last setting mod's name while that mod is loaded and declares `CurrentTransform` under `"writes"`. Restoring the original scale removes the record; removing a mod skips future replay but keeps the record for reinstall. A later save refreshes the recorded scale from the live component while the entity is still the one the record is on.
 - **Limits: size and entity type.** Every finite positive factor is accepted, from subnormal values through `float.MaxValue`, on any entity with writable `CurrentTransform`, including players, occupied mounts and physics bodies. There is no safe size range or entity-family allowlist. Extreme scales can overflow or degenerate downstream calculations; safety for those entities has not been established. Colliders, interaction components, attachments, `ScaleComponent` and building voxels are not resized. Dirty tracking does not prove that a vanilla viewer receives or renders the scale.
-- **Limits: replay identity and removal.** A kept scale is reapplied by template and position, not a durable entity identity. Since 0.2.0-dev.29 it is reapplied only when Kiln can tell the entity: after a restart exactly one entity of the template may be within 0.5 m (static) or 16 m (mobile) of the saved position. With two or more (two identical chests side by side, two NPCs of one kind in a camp) nothing is scaled: the record waits with the reason, kiln.log names it once, and it keeps waiting, also after a neighbour leaves, until your mod calls `SetTransformScale` on the entity it means (find it with the record's template and position). It is not dropped for waiting (since 0.2.0-dev.33.26; before, it went after three sessions). While the game runs, an entity made again under the same id is told apart by its `SpawnTime` (an entity loaded from a save has none, one spawned in the session has one); where both have none, the entity must still be the only candidate at the recorded place when the scale is set. A destroyed entity's record is dropped; a world object whose area unloads keeps its record, which waits and is set again when it loads ([saves.md](saves.md)). This is still positional identity: one entity alone at the place of another of the same template is taken for it. Removing a mod from a running world does not restore its live scales; restore them explicitly before unloading if needed. Removing the mod before the next load prevents replay, but does not prove every entity family returns to its original size in a vanilla game.
+- **Limits: replay identity and removal.** A kept scale is reapplied by template and position, not a durable entity identity. Since 0.2.0-dev.29 it is reapplied only when Kiln can tell the entity: after a restart exactly one entity of the template may be within 0.5 m (static) or 16 m (mobile) of the saved position. With two or more (two identical chests side by side, two NPCs of one kind in a camp) nothing is scaled: the record waits with the reason, kiln.log names it once, and it keeps waiting, also after a neighbour leaves, until your mod calls `SetTransformScale` on the entity it means (find it with the record's template and position). It is not dropped for waiting (since 0.2.0-dev.33.26; before, it went after three sessions). While the game runs, an entity made again under the same id is told apart by its `SpawnTime` (an entity loaded from a save has none, one spawned in the session has one); where both have none, the entity must still be the only candidate at the recorded place when the scale is set. A destroyed entity's record is dropped; a world object whose area unloads keeps its record, which waits and is set again when it loads ([saves.md](saves.md), "Destroyed or only unloaded"). This is still positional identity: one entity alone at the place of another of the same template is taken for it. Removing a mod from a running world does not restore its live scales; restore them explicitly before unloading if needed. Removing the mod before the next load prevents replay, but does not prove every entity family returns to its original size in a vanilla game.
 - **Capabilities:** `world.transform_scale` (Kiln.World's row: the layout) and `world.tracked_writes`; either off throws
   `KilnUnavailableException` naming it.
 
@@ -343,6 +411,68 @@ joined player's game simply receives what the server sends.
 kiln-world.dll: `keep(owner, &req, &reply)`, `renew`, `release` (tick thread), `info`, `parts`, `status` (any thread).
 The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT): `sigdb/symbols/server.d/world-area.json`,
 [docs/re/world.md](../../re/world.md#keeping-a-far-area-since-020-dev3214).
+
+### Per-template visibility range (since 1.0)
+Sets the horizontal replication distance in metres for all creatures of a template on the server world, overriding the
+game's fixed 100 m normal and 200 m `farCulling` distances. Server-only (dedicated server and the server world of a
+hosted game); works with older and unmodified clients because the wire format is unchanged.
+
+Mods configure it through the [`creatures` registry](../modding/registries/creatures.md) (`visibilityRange`, data pack
+or C# `OnRegistry` / `Registries.Change`) or on a [`CreatureBlock`](../modding/npc-blocks.md#visibility-range-visibilityrange-since-10)
+(`VisibilityRange`, JSON `"visibilityRange"`). When both are set for a template, the `creatures.visibilityRange`
+registry value wins. `0` or unset restores the game's own rule (100 m, 200 m with `farCulling`, or infinite with
+`alwaysRelevant`).
+
+```csharp
+if (World.RelevanceRangeAvailable)
+{
+    float configured = World.GetTemplateVisibilityRange(templateGuid);    // any thread: 0 = game's own rule
+    CreatureVisibilityRange? live = World.GetEntityVisibilityRange(entity); // server tick thread
+    if (live is not null) Log.Info($"{live.DisplayName}, source {live.Source}");
+}
+```
+
+- **Read it back.** `World.GetTemplateVisibilityRange(Guid)` (any thread) reads the active custom range in metres for a
+  template (0 when following the game's rule). `World.GetEntityVisibilityRange(EntityId)` (server tick thread; throws
+  `KilnUnavailableException("world.relevance_range")` when off) and `CreatureRef.VisibilityRange` /
+  `CreatureRef.VisibilityRangeInfo` read a live creature's `CreatureVisibilityRange` (`EffectiveMeters`, `CustomMeters`,
+  `Source`: `Normal`, `FarCulling`, `AlwaysRelevant`, `Custom`; `Template`, `HasTemplate`, `Hooked`, `DisplayName`).
+  `World.RelevanceRangeStatus` (any thread) reports hook state, active template/entity counts, scalar vs AVX2 hits,
+  observer scans and faults.
+- **Lazy hooks and isolation.** Nothing is hooked until a mod sets a non-zero `visibilityRange` (mods that do not use it
+  pay zero hook cost). On the first non-zero value, `kiln-world.dll` installs hooks on `world/ObserverList`,
+  `world/RelevanceScalar` and `world/RelevanceAvx2` atomically, and unsubscribes them again once the last custom range
+  is removed (hot reload, mod unload, or setting back to `0`). If any hook fails to install or faults at run time, only
+  `world.relevance_range` turns off with a reason (never affecting other `kiln.world` features or other services). Only
+  the server world is observed and adjusted; a hosted client world is never touched.
+- **Game rules preserved.** Runs on both the scalar and AVX2 relevance loops; scales each player's custom distance by
+  that player's live adaptive send factor (`normalRadius / 100`); checks both each player's main position and second
+  streaming point (hot point); applies the game's ±2 m enter/leave hysteresis per player slot against the prior frame's
+  mask; handles multiple players at different distances independently; never restricts `alwaysRelevant` entities; leaves
+  the 20 m client prediction mask untouched; tracks entity id reuse via a per-observer-pass snapshot; and cleans up
+  automatically on hot reload, mod unload and world stop.
+- **No upper limit, entity lifetime, and cost.** Kiln enforces no upper cap: values above 400 m log one warning per
+  owner, and 50+ live custom creatures or 400+ creature × player pairs log one warning per world, while still running as
+  asked. Setting `visibilityRange` does **not** keep a creature alive past the game's own lifetime limits: scene-placed
+  creatures still unload with their 256 m scene cell once all four corners are over 258 m from every player (roughly
+  258–620 m horizontally depending on position in the cell), and `ConditionalDespawn` creatures still despawn past
+  180 m unless kept loaded (`World.KeepAreaLoaded` without a player keeps scene cells and prevents despawn, but does not
+  pin 128 m voxel tiles or keep `actor_is_ready_for_gameplay` / `CreatureControl` flight running; with a `playerSlot`,
+  `KeepAreaParts.Relevance` occupies that player's single hot point). Dynamically spawned creatures survive cell
+  unloads, but once their cell unloads (roughly 258–620 m horizontally from every player depending on position in the
+  256 m cell) the server's area sleeps so AI and flight pause. Volumetric fog
+  fades contrast around 350 m. Replication and client animation cost scale with creature count × players: roughly
+  1.5–4.8 KB/s per moving creature per player (around 75–240 KB/s per player, 1.2–3.8 MB/s server upload, and
+  1.5–4 ms/frame client animation CPU with 50 far creatures and 16 players;
+  [limits](../modding/limits.md#known-to-work-and-above-it)).
+- **Capabilities.** `world.relevance_range` (`World.RelevanceRangeCapability`, guard `World.RelevanceRangeAvailable`),
+  plus registry field row `registry.creatures.visibilityRange`.
+- **Native.** `kiln.world.relevance` v1 (`native/core/abi/services/kiln_world_relevance.h`) in `kiln-world.dll`:
+  `available`, `set_template`, `clear_owner`, `set_registry`, `get_template`, `get_entity`, `status`. Evidence and build
+  addresses: [docs/re/world.md](../../re/world.md#per-template-visibility-range-since-10).
+- **Not yet seen in a real game:** client-side rendering and animation of creatures replicated past 200 m, and live
+  dedicated-server or hosted-game runs (host unit tests cover scalar, AVX2, hysteresis, multi-player, send-factor,
+  hot-point, id-reuse, reload and fault paths).
 
 ### The admin contract (Kiln.Admin)
 | Admin op | kiln.world |
@@ -583,29 +713,58 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   name-order slots against the world's type indices when the world registers it and refuses the program if any differ,
   because you may already hold a slot number from `program_slot`. kiln.log names the group, each component with its
   engine index and the ones that move (`program X refused: ... other_write: Durability #5, Fuel #10, Health #40*,
-  WeaponGemSlot #30*`); list names whose indices follow name order, or split the program. `program_info.iter_size` is
-  the iterator size. kiln.world also compares the engine's group counts with its own on every update. (Kiln's own
-  tracked-write program is not held to name order: see "Tracked writes for native services". Nor are kiln-emf's
-  programs, so EMF mods' programs follow each world's type order: [EMF parity](../emf-parity.md). Nor is a mod's own
-  `kiln.programs.json` declaration that runs in one world of the process (`"world"` `server`, `client` or `prediction`,
-  and `both` where only one of its worlds is reserved, as on a dedicated server) and that a C# mod binds: Kiln.Api's
-  binding asks its slots in the first call of each world (keyed by the call's `game_world_session`) and reads nothing in
-  a call that has no layout (the mod log says so once per binding); mod code is unchanged, and a declaration whose names
+  WeaponGemSlot #30*`); list names whose indices follow name order, split the program, or take the world's own order
+  (next point; a C# mod's `kiln.programs.json` declaration for one world takes it since 0.2.0-dev.33.25).
+  `program_info.iter_size` is the iterator size. kiln.world also compares the engine's group counts with
+  its own on every update.
+- **Slots in the world's own order** (since 1.0): with `KILN_PROGRAM_WORLD_SLOTS` in `flags` the type order never refuses
+  your program. Each world that registers it (a server world; a client world for a program of `register_program_world`) lays
+  it out by its own type indices, and `program_slot` answers that world's slots, from its registration to its
+  `KILN_WORLD_STOPPING`. Before, after and in a world that refused the program every name answers -1. So ask inside your
+  update, never at registration; once per world is enough. Take it when you do not choose the names yourself (a loader
+  that runs other people's mods), when they cannot follow the type order, or when a game update that reorders them must
+  not stop you. Kiln's own tracked-write program and kiln-emf's programs use it, and since 0.2.0-dev.33.25 so does every mod
+  declaration in `kiln.programs.json` that runs in one world of the process (`"world"` `server`, `client` or
+  `prediction`, and `both` where only one of its worlds is reserved, as on a dedicated server) and that a C# mod binds
+  (managed `EcsPrograms`): its slots are those of the world that runs it. The managed context asks in the first call of
+  each world (it keys them by the call's `game_world_session`, read when the call starts) and reads nothing in a call
+  that has no layout (the mod log says so once per binding); mod code is unchanged, and a declaration whose names
   already follow the type order gets the same slots as before. A native plugin that binds a declaration
-  (`bind_program`, `bind_program_world`) gets what it got before, whether it asks `program_slot` or not: the name-order
-  slots at any time and this check, with the same refusals and reasons (a server bind after a world refused it gets
-  `KILN_ERR_UNAVAILABLE`; a client world that runs when the bind comes refuses it for that world). kiln.world tells the
-  bindings apart by their owner: Kiln.Api binds with the owner Kiln.Host made for the C# mod. A `both` declaration reserved for both worlds
-  (a game client, a mod for both sides) is one program for two worlds with one layout: it keeps name order, and when a
-  world refuses it for that, the reason says to declare it once with `"world": "server"` and once with `"client"` (a
-  native plugin's binding of it gets the reason as before).)
+  (`bind_program`, `bind_program_world`) gets what it got before, whether it asks `program_slot` or not: the
+  name-order slots at any time and the raw-layout guard. A world whose type order differs refuses the declaration (a
+  server bind after such a world refused it gets `KILN_ERR_UNAVAILABLE`; a client world that runs when the bind comes
+  refuses it for that world), and the reason names `KILN_PROGRAM_WORLD_SLOTS`: a native program that should follow
+  each world's order registers itself with it. kiln.world tells the bindings apart by their owner: Kiln.Api binds with
+  the owner Kiln.Host made for the C# mod. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
+  for two worlds with one layout: it keeps name order, and when a world refuses it for that, the reason says to declare
+  it once with `"world": "server"` and once with `"client"` (a native plugin's binding of it gets the reason above).
+
+  ```c
+  d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS;   /* SYSTEM: one update per step */
+  d.events_in = (KilnNames){kEvents, 2, 0};
+
+  static int32_t g_hit = -1;                                /* -1 again in your KILN_WORLD_STOPPING handler */
+  static void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity e, void* user) {
+      if (g_hit < 0) g_hit = W->program_slot(g_prog, KILN_SLOT_EVENT_IN, (KilnStr){"HitEvent", 8});
+      if (g_hit < 0) return;
+      /* it[g_hit] is this step's queue of HitEvents */
+  }
+  ```
+
+  An unknown name still refuses the whole program. When a world's order is not name order, kiln.log says it once per
+  program (again only when a later world moves other types), with the game build (the start of the exe's SHA-256) and
+  the types: `program X: on this game build
+  (0123456789ab) the server world orders types differently from their names, and its slots follow the world (...):
+  events_in: DiedEvent #30*, HitEvent #10*`. The flag is kiln.world's own and never reaches the engine; it is for a
+  program of one world, as every native registration is. An older kiln.world refuses it as an unsupported flag, so check
+  `capabilities() & KILN_WORLD_CAP_WORLD_SLOTS`.
 - **Inside the update** (game worker thread, in parallel with every program you do not conflict with): only touch what
   you declared. `mark_written(ctx, &it[slot])` before writing through a WRITE slot; `read_other(ctx, it[slot], entity,
   &size)` for OTHER_READ; `queue_add` / `queue_remove` (kind 3 / 4 records, applied at the end of the step; an existing
   component keeps its data) or raw `queue_push`. `component`, `transform`, `exists` also work there for data you
   declared. Never create/destroy entities or call `find` from inside an update.
 - Limits: tpl 8, read+write 42, singletons 64 per list, other_tpl 9, other 92, events 24, iterator 4096 bytes; a name
-  may appear once per access group. events_in slots resolve only when the list has a single event.
+  may appear once per access group.
 
 ### World reads from task threads
 
@@ -862,7 +1021,9 @@ busy until the next delivery.
 
 **Threads.** From a task's worker, between frames. On the server tick (tick handlers, a task's tick hops) a
 compare-exchange always answers busy (`IN_FRAME`) before touching an engine word: the frame holds the gate there. Use
-`World.Write` on the tick. Kiln's tracked writes (`World.Write`) handle tracked components and this member refuses them,
+`World.Write` on the tick. A server that runs behind its 30 steps a second may leave no time between frames, and the
+answer can stay busy for many seconds (seen for 600 steps at about 20 a second): after some tries, write on the tick.
+Kiln's tracked writes (`World.Write`) handle tracked components and this member refuses them,
 so the two paths never write the same component type. Stable reads from other tasks may meet a write between their two
 copies and answer unreadable (retry); frame-quiet reads see the gate taken and answer busy.
 
@@ -1158,10 +1319,10 @@ The program
 (`kiln_world_writes`, SYSTEM | HOST_ONLY, the listed types as `other_write`, `impact::AttributeRegistry` as an optional
 read singleton) exists only when something is listed: a server whose mods list nothing gets no extra program.
 kiln.items keeps its own program for water and moves; nothing was moved onto this one.
-**Its slots (since 0.2.0-dev.32.11).** The program never hands a slot number out before the world, so it is not held
-to name order as other programs are: each server world's registration lays it out by that world's type indices (the
-engine's own order) and kiln.log lists them (`program kiln_world_writes: laid out by this world's type indices:
-other_read SpawnTime #N @2, other_write ... #N @slot, ...`). At the program's first update in that world, before any
+**Its slots (since 0.2.0-dev.32.11).** The program is registered with `KILN_PROGRAM_WORLD_SLOTS` (public since 1.0, see
+"Slots in the world's own order" above), so it is not held to name order: each server world's registration lays it out by
+that world's type indices (the engine's own order) and kiln.log lists them (`program kiln_world_writes: laid out by this
+world's type indices: other_read SpawnTime #N @2, other_write ... #N @slot, ...`). At the program's first update in that world, before any
 write, every other-entity accessor the engine put in the iterator must hold the engine type index of the component that
 layout gives its slot, every listed type must have exactly one slot, and every index must still be the world's
 component map's. Anything else (a missing, ambiguous or mismatched slot) turns tracked writes off until the server

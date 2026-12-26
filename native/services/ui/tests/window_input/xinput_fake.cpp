@@ -7,7 +7,7 @@
 //    one export through the other would) and drops the Guide button. Kiln hooks both: one poll must count once.
 //  - XInputSetState (kiln#251 rumble): controller 0 connected; each call's motor speeds are kept for the test
 //    (KilnFakeRumble); KilnFakeXInputConnected unplugs controller 0 and plugs it in again.
-//  - controller 1 is there once KilnFakeXInputSecond plugged it in (polls of two controllers at once).
+//  - controller 1 is there once KilnFakeXInputSecond plugged it in (issue 401: polls of two controllers at once).
 // Never packaged.
 #include <windows.h>
 

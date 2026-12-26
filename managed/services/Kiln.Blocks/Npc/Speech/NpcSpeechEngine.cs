@@ -45,7 +45,8 @@ internal static partial class NpcSpeechEngine
     private static readonly object Order = new();
     private static readonly Dictionary<uint, SpeechEffect> Applied = new();   // what this process's bubbles were told (greetings)
     private static readonly Dictionary<uint, SpeechEffect> Sent = new();      // what the clients were sent (host)
-    private static readonly HashSet<string> Watched = new(StringComparer.Ordinal);
+    // The mod instances whose unload drops what they set (reference keys: a reload's new instance is its own entry).
+    private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static NetChannel? _channel;
     private static bool _started;
     private static int _warned;
@@ -67,12 +68,14 @@ internal static partial class NpcSpeechEngine
         }
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
         try
         {
             Events.On<ServerStoppingEvent>(_ => WorldEnded(), EventPriority.Lowest);
             if (!Network.Available) return;
             // before the channels: a handshake that announces them carries it (the host also checks kiln:npcdialog is there)
             Network.SetHandshakeProperty(SnapshotAckProperty, static () => "1");
+            Network.SetHandshakeProperty(CreatureTalkProperty, static () => "1");
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 96 * 1024)
                 .Register<SpeechMsg>(MsgSpeech, EncodeSpeech, DecodeSpeech, static (m, _) => Received(m), NetDirection.ToClient)
                 .Register<SayMsg>(MsgSay, static (m, w) => w.UInt32(m.Npc).String(m.Text).UInt32(m.Ms),
@@ -95,21 +98,67 @@ internal static partial class NpcSpeechEngine
         }
     }
 
-    /// <summary>The calling mod's id ("kiln" outside a mod); its state goes when it unloads.</summary>
-    internal static string Owner()
+    /// <summary>The calling mod's id ("kiln" outside a mod) and instance (<paramref name="mod"/>); what it sets goes when
+    /// that instance unloads. <paramref name="late"/>: a late call (<see cref="ModContext.LateCall"/>, logged once), whose
+    /// handle changes nothing.</summary>
+    internal static string Owner(string api, out ModContext? mod, out bool late)
     {
         Start();
-        var mod = ModContext.CurrentMod;
+        late = !ModContext.TryCaller(api, out mod);
         if (mod is null) return "kiln";
-        var id = mod.Info.Id;
+        if (!late && !Watch(mod))
+        {
+            ModContext.LateCall(api, mod);  // it unloaded since the check: log it as one
+            late = true;
+        }
+        return mod.Info.Id;
+    }
+
+    private static bool Watch(ModContext mod)
+    {
         lock (Gate)
-            if (Watched.Add(id))
-                mod.Retiring += () =>
-                {
-                    lock (Gate) Watched.Remove(id);
-                    foreach (var npc in Book.DropOwner(id)) ChangedAll(npc);
-                };
-        return id;
+        {
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => Drop(mod))) return false;  // it unloaded: nothing of it may stay
+            Watched.Add(mod);
+            return true;
+        }
+    }
+
+    // An instance's lines, Says and topics go with it; a newer instance of the mod (the same id) keeps what it set.
+    private static void Drop(ModContext mod)
+    {
+        lock (Gate)
+        {
+            Watched.Remove(mod);
+            if (NewerOf(mod)) return;
+        }
+        foreach (var npc in Book.DropOwner(mod.Info.Id)) ChangedAll(npc);
+    }
+
+    private static bool NewerOf(ModContext mod)
+    {
+        foreach (var other in Watched)
+            if (other != mod && other.Info.Id == mod.Info.Id) return true;
+        return false;
+    }
+
+    /// <summary>What a handle of a mod that has unloaded returns: it changed nothing.</summary>
+    internal static readonly SpeechResult Unloaded = SpeechResult.No("the mod has unloaded");
+
+    /// <summary>A handle's change for its mod (<paramref name="mod"/>; null: Kiln's): nothing when the call is late or the
+    /// mod has unloaded since (logged once); a change that raced the unload is undone (<paramref name="undo"/>), as the
+    /// unload would have dropped it.</summary>
+    internal static SpeechResult ForMod(string api, ModContext? mod, bool late, Func<SpeechResult> change, Action undo)
+    {
+        if (late || mod is not null && ModContext.LateCall(api, mod)) return Unloaded;
+        var r = change();
+        Interlocked.MemoryBarrier();  // the change is in before Gone is read again (ModContext.TryRegister's fence)
+        if (mod is not { Gone: true }) return r;
+        lock (Gate)
+            if (Watched.Contains(mod) || NewerOf(mod)) return r;  // its unload's Drop is still to come, or the id is a newer load's
+        undo();
+        return Unloaded;
     }
 
     internal static SpeechResult Set(EntityId npc, string owner, SpeechMode mode, UiText[] lines, int priority) =>
@@ -118,12 +167,14 @@ internal static partial class NpcSpeechEngine
     internal static SpeechResult Set(EntityId npc, string owner, NpcLineKind kind, SpeechMode mode, UiText[] lines, int priority, SpeechPick pick)
     {
         Start();
+        ClassifyEntityIfOnTickThread(npc);
         Book.Set(SpeechLayer.Local, npc.Value, owner, kind, mode, lines, priority, pick);
         return kind == NpcLineKind.Greeting ? Changed(npc.Value) : ChangedLines(npc.Value, kind);
     }
 
     internal static SpeechResult Say(EntityId npc, string owner, UiText text, TimeSpan duration, SayOptions options)
     {
+        ClassifyEntityIfOnTickThread(npc);
         lock (Order)
         {
             var now = Clock();
@@ -258,10 +309,11 @@ internal static partial class NpcSpeechEngine
             else Sent[npc] = eff;
         }
         was ??= SpeechEffect.None;
-        if (eff.Mode != was.Mode || !eff.Lines.Select(SpeechText.Json).SequenceEqual(was.Lines.Select(SpeechText.Json)))
+        if ((eff.Mode != was.Mode || !eff.Lines.Select(SpeechText.Json).SequenceEqual(was.Lines.Select(SpeechText.Json))) &&
+            !IsKnownCreature(npc) && !IsPendingClassification(npc))
             Send(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
         if (eff.SayUntilMs != was.SayUntilMs || SpeechText.Json(eff.Say) != SpeechText.Json(was.Say))
-            Send(eff.Say is { } s && eff.SayUntilMs > now
+            BroadcastSayMessage(npc, eff.Say is { } s && eff.SayUntilMs > now
                 ? new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds))
                 : new SayMsg(npc, "", 0));
     }
@@ -318,12 +370,13 @@ internal static partial class NpcSpeechEngine
     internal static void Snapshot(NetPeer peer)
     {
         if (!IsHost || _channel is not { } channel || !peer.HasChannel(ChannelName)) return;
-        SnapshotCore(m => SendTo(channel, peer, m));
+        var sp = PeerOf(peer);
+        SnapshotCore(m => SendTo(channel, peer, m), creatureTalk: sp.CreatureTalk);
     }
 
     /// <summary>The snapshot's messages through <paramref name="send"/> (true: it went out). <paramref name="tally"/>: a
     /// round's count of them, and whether all went out.</summary>
-    private static void SnapshotCore(Func<object, bool> send, Tally? tally = null)
+    private static void SnapshotCore(Func<object, bool> send, Tally? tally = null, bool creatureTalk = true)
     {
         if (!IsHost) return;
         lock (Order)
@@ -340,8 +393,10 @@ internal static partial class NpcSpeechEngine
             foreach (var npc in Book.Npcs())
             {
                 var eff = Book.Effective(npc, now);
-                if (eff.Mode != SpeechMode.Game) Put(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
-                if (eff.Say is { } s && eff.SayUntilMs > now)
+                var creatureOrPending = IsKnownCreature(npc) || IsPendingClassification(npc);
+                if (eff.Mode != SpeechMode.Game && !creatureOrPending)
+                    Put(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
+                if (eff.Say is { } s && eff.SayUntilMs > now && (creatureTalk || !creatureOrPending))
                     Put(new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds)));
             }
         }

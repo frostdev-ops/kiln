@@ -3,6 +3,7 @@
 // templates, arsenals, sequences, buffs, perks and skill nodes as registries (Content.Templates, ...), item config
 // values (item.Config("ManaCost")), and pack sections of other services (Content.RegisterSection).
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -139,6 +140,14 @@ internal static unsafe class GameDataSectionStarter
     }
 
     private static bool _blocksStarted;
+    private static bool _initialBlocksChecked;
+
+    private static void FinishContentStep()
+    {
+        // progress.json: nothing will apply the blocks/ folders, so the step "content" Kiln.Host began is over
+        if (StartProgress.Step("content") == StartProgress.Ok)
+            StartProgress.Step("game", StartProgress.GameLabel(Kiln.Client.IsClient));
+    }
 
     // A data-only mod's blocks/*.json: nothing else would load Kiln.Blocks for it.
     internal static void StartBlocks()
@@ -149,22 +158,38 @@ internal static unsafe class GameDataSectionStarter
         {
             var t = Type.GetType("Kiln.BlocksStartup, Kiln.Blocks");
             if (t != null) RuntimeHelpers.RunClassConstructor(t.TypeHandle);
-            // progress.json: nothing will apply the blocks/ folders, so the step "content" Kiln.Host began is over
-            else if (StartProgress.Step("content") == StartProgress.Ok) StartProgress.Step("game", StartProgress.GameLabel(Kiln.Client.IsClient));
+            else FinishContentStep();
             Backend.Current.Log(0, t != null ? LogLevel.Info : LogLevel.Warn, t != null
                 ? "Kiln.Content: started Kiln.Blocks for a mod's blocks/ folder"
                 : "Kiln.Content: a mod has a blocks/ folder and Kiln.Blocks is not installed");
         }
         catch (Exception e)
         {
+            FinishContentStep();
             try { Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Content: starting Kiln.Blocks: {e.Message}"); } catch { }
         }
     }
 
+    internal static void ResetForTests()
+    {
+        _blocksStarted = false;
+        _initialBlocksChecked = false;
+        Tried.Clear();
+    }
+
     internal static void Tick(ulong step)
     {
-        // the 250-step poll, and as soon as the mods' OnLoad pass is done (station menus hold joins until the blocks pass ran)
-        if (!_blocksStarted && (step % 250 == 17 || (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded))) StartBlocks();
+        // Check once immediately after Mods.LoadAll finishes — even on client main-menu ticks whose step starts at
+        // MenuStepBase (1UL << 40), which previously missed `step < 2000` and waited up to 250 steps (~12 s) before
+        // starting Kiln.Blocks and advancing progress.json to "ready". Keep the early world-step check (`step < 2000 &&
+        // step % 10 == 7`) for server-only blocks mods loaded when a client starts a hosted world after the main-menu
+        // check found none, and keep the 250-step poll for mods hot-loaded later.
+        if (!_blocksStarted && ((!_initialBlocksChecked && Lifecycle.ModsLoaded) ||
+            (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded) || step % 250 == 17))
+        {
+            if (Lifecycle.ModsLoaded) _initialBlocksChecked = true;
+            StartBlocks();
+        }
         if (step % 50 != 13 || Tried.Count == Known.Length || !Content.GameDataAvailable) return;
         var table = GameDataNative.Waiting(Content.GD);
         if (table == null) return;
@@ -388,7 +413,17 @@ public static unsafe partial class Content
 
     // ------------------------------------------------------------------------------------------- pack sections ---
 
-    private static readonly ConcurrentDictionary<string, (Func<ContentSectionCall, ContentSectionResult> Apply, Action<string, string?> Revert)> Sections = new();
+    // One handler per section name, with the mod it goes with at its unload (null: Kiln's own).
+    internal sealed class PackSection(Func<ContentSectionCall, ContentSectionResult> apply, Action<string, string?> revert, ModContext? owner)
+    {
+        internal readonly Func<ContentSectionCall, ContentSectionResult> Apply = apply;
+        internal readonly Action<string, string?> Revert = revert;
+        internal readonly ModContext? Owner = owner;
+        internal volatile bool AppliedOwn;  // it applied content of its own mod's code (owner "mod:<id>")
+    }
+
+    internal static readonly ConcurrentDictionary<string, PackSection> Sections = new();
+    private static readonly HashSet<ModContext> SectionMods = new();  // the mods whose unload is watched; also the lock
 
     /// <summary>
     /// Adds a data-pack section for another service (Forge: a custom data-pack reload listener). Every pack document
@@ -397,30 +432,102 @@ public static unsafe partial class Content
     /// is no longer applied at a re-application (owner, source), an owner that went away (owner, null), and the world
     /// reset ("", null). Both run on the tick thread (the active world's thread) inside kiln.content's pack
     /// application, in pack order. Registered after the packs applied, the waiting sections are applied at once.
-    /// Exceptions become pack errors. Do not call <see cref="Apply"/> from a handler.
+    /// Exceptions become pack errors. Do not call <see cref="Apply"/> from a handler. Both run under kiln.content's store lock,
+    /// which a field edit on another thread (<c>ReflectedResource.Set</c>, <c>Restore</c>, <c>RestoreAll</c>) takes since 1.0:
+    /// a handler must not wait for a thread that is changing fields (docs/kiln/services/gamedata.md, "Field edits and data rules
+    /// on one resource"). Since 1.0 the section goes when the mod that registered it unloads (its packs wait for the next
+    /// registration), and a call of a mod that has unloaded registers nothing.
     /// </summary>
-    [RequiresCapability("kiln.gamedata")]
+    [RequiresCapability("kiln.gamedata"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void RegisterSection(string name, Func<ContentSectionCall, ContentSectionResult> apply, Action<string, string?> revert)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(apply);
         ArgumentNullException.ThrowIfNull(revert);
+        if (!TrySectionCaller("Content.RegisterSection", Assembly.GetCallingAssembly(), apply, out var mod)) return;
         var t = GD;
         if (t == null) throw ContentCaps.Off(ContentCaps.GameData, "kiln.gamedata is not available on this build");
-        Sections[name] = (apply, revert);
+        lock (SectionMods)
+        {
+            if (mod is not null && !WatchSections(mod))
+            {
+                ModContext.LateCall("Content.RegisterSection", mod);
+                return;
+            }
+            Sections[name] = new PackSection(apply, revert, mod);
+        }
         using var n = new ContentNative.Utf8(name);
-        var rc = t->RegisterSection(0, n.Str, &OnSectionApply, &OnSectionRevert, null);
+        var rc = t->RegisterSection(0, n.Str, &OnSectionApply, &OnSectionRevert, null);  // may run the handler: not under the lock
+        if (mod is { Gone: true })
+        {
+            // another thread unloaded the mod between the two: its cleanup found nothing of this in kiln.content yet
+            lock (SectionMods)
+                if (!Sections.ContainsKey(name)) t->UnregisterSection(n.Str);
+        }
         if (rc != ContentNative.Ok) throw Failure($"Content.RegisterSection({name})", rc);
     }
 
-    /// <summary>Removes a section registered with <see cref="RegisterSection"/>.</summary>
+    /// <summary>Removes a section registered with <see cref="RegisterSection"/>. Since 1.0 a call of a mod that has unloaded
+    /// removes nothing and answers false.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool UnregisterSection(string name)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!TrySectionCaller("Content.UnregisterSection", Assembly.GetCallingAssembly(), null, out var mod) ||
+            ModContext.LateCall("Content.UnregisterSection", mod)) return false;  // (also the retired instance's own)
         Sections.TryRemove(name, out _);
         var t = GD;
         if (t == null) return false;
         using var n = new ContentNative.Utf8(name);
         return t->UnregisterSection(n.Str) == ContentNative.Ok;
+    }
+
+    // Whose a section call is: the mod on the thread, else (a live mod's own thread) the mod whose code it hands over or
+    // runs. Not the stack: Kiln's own services register with no mod on the thread, and a mod's frame may be below them.
+    // False: late. The retired instance passes, for the member's own checks.
+    private static bool TrySectionCaller(string api, Assembly calling, Delegate? code, out ModContext? mod)
+    {
+        if (!ModContext.TryCallerOrRetired(api, out mod)) return false;
+        if (mod is not null) return true;
+        mod = (code is null ? null : ModContext.OwnerOf(code)) ?? ModContext.OwnerOfAssembly(calling);
+        return !ModContext.LateCall(api, mod);
+    }
+
+    // Under lock (SectionMods). False: the mod is gone, so it registers nothing (nothing would remove it).
+    private static bool WatchSections(ModContext mod)
+    {
+        if (!SectionMods.Contains(mod))
+        {
+            if (!mod.TryOnRetiring(() => ForgetSections(mod))) return false;
+            SectionMods.Add(mod);
+        }
+        return !mod.Gone;
+    }
+
+    // A mod's unload: its sections and its delegates go, and kiln.content keeps their packs waiting for a new handler.
+    private static void ForgetSections(ModContext mod)
+    {
+        var own = new List<PackSection>();
+        lock (SectionMods)
+        {
+            SectionMods.Remove(mod);
+            foreach (var (name, section) in Sections)
+            {
+                if (!ReferenceEquals(section.Owner, mod) || !Sections.TryRemove(name, out _)) continue;
+                own.Add(section);
+                var t = GD;
+                if (t == null) continue;
+                using var n = new ContentNative.Utf8(name);
+                t->UnregisterSection(n.Str);  // runs no handler: safe under the lock, so a newer registration stays
+            }
+        }
+        // kiln.content tells a handler that an owner went away; the owner's revoke comes after this and finds none
+        foreach (var section in own)
+        {
+            if (!section.AppliedOwn) continue;
+            try { section.Revert("mod:" + mod.Info.Id, null); }
+            catch (Exception e) { mod.Log.Error($"a pack section's revert threw at the unload: {e}"); }
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -435,7 +542,9 @@ public static unsafe partial class Content
         {
             if (Sections.TryGetValue(name, out var h))
             {
-                var r = h.Apply(new ContentSectionCall(name, json.ToString(), owner.ToString(), source.ToString(), generation, reload != 0));
+                var by = owner.ToString();
+                if (h.Owner is { } m && by == "mod:" + m.Info.Id) h.AppliedOwn = true;
+                var r = h.Apply(new ContentSectionCall(name, json.ToString(), by, source.ToString(), generation, reload != 0));
                 applied = r.Applied;
                 errors.AddRange(r.Errors);
                 warnings.AddRange(r.Warnings);
@@ -555,11 +664,31 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// process); the fields are a layer of Kiln's "gamedata definitions" owner, so the calling mod's own changes and
     /// packs sit on top. Defining the same GUID again updates its fields and texts. Tick thread.
     /// </summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) defines nothing, not even as Kiln: the answer's <see cref="GameDataDefinition.State"/> is
+    /// <c>error</c> and its <see cref="GameDataDefinition.Error"/> says why.</remarks>
     /// <exception cref="ArgumentException">The definition is refused (the message says why).</exception>
     /// <exception cref="NotSupportedException">Clones of this section are not available on this build.</exception>
     [TickThreadOnly]
     [RequiresCapability("gamedata.template_clones")]
-    public GameDataDefinition Define(JsonObject definition) => Define(definition, Content.Owner());
+    public GameDataDefinition Define(JsonObject definition) =>
+        Content.TryOwner("GameDataRegistry.Define", out var owner, out _, retired: () =>
+        {
+            // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.gamedata (Define(definition, owner))
+            ArgumentNullException.ThrowIfNull(definition);
+            Content.RequireGD("GameDataRegistry.Define");
+        }) ? Define(definition, owner) : NotDefined(definition);
+
+    /// <summary>The <see cref="GameDataDefinition.Error"/> of a late define.</summary>
+    internal const string LateError = "the calling mod has unloaded (a late call): nothing was defined";
+
+    // A late define's answer: nothing defined, not even as Kiln.
+    private GameDataDefinition NotDefined(JsonObject? definition)
+    {
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        return new GameDataDefinition(Section, Guid.TryParse(Text(definition?["guid"]), out var g) ? g : Guid.Empty, 0,
+            Text(definition?["name"]) ?? "", Text(definition?["base"]) ?? "", "error", "", null, false, LateError, [], "{}");
+    }
 
     /// <summary>Defines a clone as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal GameDataDefinition Define(JsonObject definition, ulong owner)
@@ -573,6 +702,9 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         if (rc != ContentNative.Ok) throw new ArgumentException($"{Section} clone {(string?)definition["name"]}: {(string?)r?["error"] ?? ContentNative.Message(rc)}");
         if (Section is GameDataSection.Perks or GameDataSection.Buffs or GameDataSection.Templates && !string.Equals((string?)r?["state"], "unchanged", StringComparison.Ordinal))
             GameDataMissing.MarkDirty();
+        if (Section == GameDataSection.Templates && (string?)r?["state"] == "placeholder" && definition["placeholder"] is null &&
+            Guid.TryParse((string?)definition["guid"], out var stoodIn))
+            GameDataMissing.DefinedLate(stoodIn);
         // the report carries the definition as Definitions() lists it: listing them all for each one makes defining many slow
         if (r?["entry"] is JsonObject entry && GameDataDefinition.From(entry) is { } listed) return listed;
         var guid = Guid.TryParse((string?)definition["guid"], out var g) ? g : Guid.Empty;
@@ -661,6 +793,9 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// A change is posted afterwards as <see cref="DefinitionRegistrationChangedEvent"/> (and
     /// <see cref="CapacityChangedEvent"/> when the budget changed), at the next step. Tick thread.
     /// </summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) defines nothing, not even as Kiln: <see cref="DefinitionRefusalCode.OwnerInactive"/>,
+    /// <see cref="DefinitionRegistrationState.Refused"/>, no room taken.</remarks>
     /// <exception cref="ArgumentException">Another registry than <see cref="Content.Buffs"/>, or a malformed definition
     /// (the message says why); nothing was changed.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="clone"/> or <paramref name="options"/> is null.</exception>
@@ -686,11 +821,14 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         RequireBuffs(nameof(Define));
         ArgumentNullException.ThrowIfNull(definition);
         var timing = DefinitionRegistration.Timing(options, nameof(options));
+        // a late call: before any native call, on any thread. The unloading instance's own call (Kiln running its code as it
+        // unloads) meets 0.2.0-dev.33.23's checks (the tick thread, kiln.gamedata's buff table), then defines nothing
+        if (!ModContext.TryCallerOrRetired("GameDataRegistry.Define", out _)) return LateRefusal(definition);
         Services.RequireTickThread("GameDataRegistry.Define");
         var t = GameDataNative.Buffs(Content.GD);
         if (t == null) throw ContentCaps.Off(ContentCaps.BuffRegistration, "this kiln.gamedata has no result-bearing buff definitions (update Kiln)");
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("buff clones must be defined from mod code");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GameDataRegistry.Define", out var owner, out var mod, "buff clones must be defined from mod code", retired: static () => { }))
+            return LateRefusal(definition);  // the unloading instance, or it went meanwhile
         using var j = new ContentNative.Utf8(definition.ToJsonString());
         var reply = KilnDefinitionReply.New();
         var buf = stackalloc byte[GameDataNative.AnswerReport + 1];
@@ -734,6 +872,12 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.GetRegistration: {ContentNative.Message(rc)}");
         return DefinitionRegistration.ToResult(reply, report);
     }
+
+    // A late buff define's answer: refused as its owner is not active; no receipt, no room, nothing stored.
+    private static DefinitionRegistrationResult LateRefusal(JsonObject definition) =>
+        new(false, LateError, DefinitionRefusalCode.OwnerInactive, Guid.Empty,
+            definition["guid"] is JsonValue v && v.TryGetValue<string>(out var s) && Guid.TryParse(s, out var g) ? g : Guid.Empty,
+            DefinitionRegistrationKind.Buff, DefinitionRegistrationState.Refused, 0, 0, []);
 
     private void RequireBuffs(string member)
     {
@@ -911,7 +1055,7 @@ public sealed unsafe partial class GameDataEntry
     public int SetJson(string path, string json)
     {
         var t = Content.RequireGD("GameDataEntry.Set");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GameDataEntry.Set", out var owner)) return 0;  // a late call of an unloaded mod: nothing
         using var p = new ContentNative.Utf8(path);
         using var v = new ContentNative.Utf8(json);
         var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->SetJson(owner, (uint)Section, Id, p.Str, v.Str, (byte*)b, c, (nuint*)l), 8192);
@@ -929,7 +1073,7 @@ public sealed unsafe partial class GameDataEntry
     public bool Reset(string path)
     {
         var t = Content.RequireGD("GameDataEntry.Reset");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GameDataEntry.Reset", out var owner)) return false;  // a late call of an unloaded mod: nothing
         using var p = new ContentNative.Utf8(path);
         return t->Reset(owner, (uint)Section, Id, p.Str) == ContentNative.Ok;
     }
@@ -1170,6 +1314,11 @@ public sealed class GameDataClone
     /// <summary>Perks, buffs: texts per language key ("en", "de", "pt-BR"; "*" = every language).</summary>
     public Dictionary<string, GameDataTexts> Texts { get; init; } = new();
 
+    /// <summary>Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time
+    /// (the data pack's <c>"addEvents"</c>). What is added when the clone is first built stays for this run of the game;
+    /// each entry's <see cref="GameDataEventCopy.Fields"/> can be redefined. Since 1.0.0.</summary>
+    public List<GameDataEventCopy> AddEvents { get; init; } = new();
+
     /// <summary>The clone as the data pack's <c>"add"</c> object.</summary>
     public JsonObject ToJson()
     {
@@ -1199,6 +1348,8 @@ public sealed class GameDataClone
             o["growArrays"] = ga;
         }
         if (StartsOnGround) o["startsOnGround"] = true;
+        if (AddEvents is { Count: > 0 })
+            o["addEvents"] = new JsonArray(AddEvents.Select(e => (JsonNode?)e.ToJson()).ToArray());
         if (!string.IsNullOrEmpty(DisplayName)) o["displayName"] = DisplayName;
         if (!string.IsNullOrEmpty(Description)) o["description"] = Description;
         if (Texts is { Count: > 0 })
@@ -1212,6 +1363,53 @@ public sealed class GameDataClone
                 t[lang] = e;
             }
             o["texts"] = t;
+        }
+        return o;
+    }
+}
+
+/// <summary>
+/// One event a sequence clone gets (<see cref="GameDataClone.AddEvents"/>): a copy of an event of the game, or of another
+/// sequence clone, with everything hanging on it (its lists, strings and references). An event is not made from nothing:
+/// name one that exists, then change what should differ with <see cref="Fields"/>. Since 1.0.0.
+/// </summary>
+public sealed class GameDataEventCopy
+{
+    /// <summary>The event to copy: its type, and which of that type counted from 0 (<c>"SpawnImpact#1"</c>;
+    /// <c>"SpawnImpact"</c> is the first).</summary>
+    public required string Event { get; init; }
+
+    /// <summary>The sub-sequence to copy it from: a name, a sequence's GUID, <c>"&lt;guid&gt;#k"</c>,
+    /// <c>"item:&lt;name&gt;"</c> (the sequence that item casts), another clone's name. Null: the clone's base, the same
+    /// sub-sequence as <see cref="SubSequence"/>.</summary>
+    public string? From { get; init; }
+
+    /// <summary>When it happens, counted from the sub-sequence's start. Null: when the copied event happens.</summary>
+    public TimeSpan? Time { get; init; }
+
+    /// <summary>The clone's sub-sequence it goes into, counted from 0.</summary>
+    public int SubSequence { get; init; }
+
+    /// <summary>Makes the sub-sequence longer when the event would end after it. Without this, a time past the end is
+    /// refused.</summary>
+    public bool Extend { get; init; }
+
+    /// <summary>Values inside the copied event, by path (<c>"duration"</c>, <c>"scaleMod.z"</c>), as a data pack writes
+    /// them. The paths are the names <c>Content.Sequences.Get(name)!.GetJson("events")</c> shows.</summary>
+    public Dictionary<string, JsonNode?> Fields { get; init; } = new();
+
+    internal JsonObject ToJson()
+    {
+        var o = new JsonObject { ["event"] = Event };
+        if (From is not null) o["from"] = From;
+        if (Time is { } t) o["time"] = t.TotalSeconds;
+        if (SubSequence != 0) o["subSequence"] = SubSequence;
+        if (Extend) o["extend"] = true;
+        if (Fields is { Count: > 0 })
+        {
+            var f = new JsonObject();
+            foreach (var (k, v) in Fields) f[k] = v?.DeepClone();
+            o["fields"] = f;
         }
         return o;
     }
@@ -1268,7 +1466,10 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
 /// </summary>
 internal static unsafe partial class GameDataMissing
 {
-    private const string Key = "missing-gamedata";
+    internal const string Key = "missing-gamedata";
+    /// <summary>Kiln.Saves' bundle of the record.</summary>
+    internal const string Scope = "world/" + Id;
+    private const string Id = "kiln.gamedata";
 
     public sealed class Record
     {
@@ -1358,6 +1559,7 @@ internal static unsafe partial class GameDataMissing
         _lastProbe = null;
         _registryCache = null;
         ResetPlacedForTests();
+        MissingStandIns.ResetForTests();
     }
 
     private static bool TryReadStatus(out ContentNative.Status status)
@@ -1459,7 +1661,7 @@ internal static unsafe partial class GameDataMissing
     {
         if (_ctx != null) return true;
         if (!Saves.Available) return false;
-        _ctx = HostAccess.CreateContext(new ModInfo("kiln.gamedata", "Kiln game data", "1", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
+        _ctx = HostAccess.CreateContext(new ModInfo(Id, "Kiln game data", "1", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
         try
         {
             _owner = Backend.Current.OwnerCreate("gamedata-missing");
@@ -1473,6 +1675,7 @@ internal static unsafe partial class GameDataMissing
         {
             Log(LogLevel.Warn, $"no owner for placeholders: {e.Message}");
         }
+        MissingStandIns.Listen();
         return true;
     }
 
@@ -1504,6 +1707,39 @@ internal static unsafe partial class GameDataMissing
         }
     }
 
+    /// <summary>The save the game is about to read (MissingStandIns): a placeholder for every recorded clone that nothing defines
+    /// and has none yet.</summary>
+    /// <param name="waitForMods">Leave out what a loaded mod had in the world and has not defined yet.</param>
+    /// <returns>Something was left out so: <see cref="StandInForLoadedMods"/> is due before the game reads the save.</returns>
+    internal static bool BeforeLoad(Record rec, bool waitForMods)
+    {
+        if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return false;
+        var waits = StandInPlaced(rec, defs, waitForMods ? ForWhom.ModsNotLoaded : ForWhom.All);
+        var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
+        var todo = new List<(Guid Guid, SeenClone Seen)>();
+        foreach (var (g, seen) in rec.Clones)
+            if (Guid.TryParse(g, out var guid) && !have.Contains(guid)) todo.Add((guid, seen));
+        var before = _placed.Count;
+        PlaceAll(todo);
+        if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+        return waits;
+    }
+
+    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and an offline
+    // player's character cannot be checked, so a placeholder is never dropped while the world has it. A perk placeholder takes
+    // no mod's room where the game's perk list grows (gamedata.perk_room; on a build where it cannot, it holds a slot of the
+    // game's own room); a buff placeholder holds a record of Kiln's buff room until its mod takes it back.
+    private static string KeptText(IReadOnlyList<string> placed)
+    {
+        var perks = placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
+        return $"{placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+               $"({perks} perk(s), {placed.Count - perks} buff(s)): items, characters and the world may still " +
+               "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
+               "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
+               "a buff placeholder keeps " +
+               $"its record of the buff room: {string.Join(", ", placed)}";
+    }
+
     /// <summary>World load: placeholders for recorded clones nobody defines, then the record is brought up to date.</summary>
     internal static void OnReady(bool reload)
     {
@@ -1531,29 +1767,20 @@ internal static unsafe partial class GameDataMissing
                 var byGuid = new Dictionary<Guid, GameDataDefinition>();
                 foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
                 var todo = new List<(Guid Guid, SeenClone Seen)>();
+                var standing = 0;  // placeholders there already: a hosted world's, placed before its load
                 foreach (var (g, seen) in rec.Clones)
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
-                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
+                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned")  // defined (or already a placeholder)
+                    {
+                        if (cur.IsPlaceholder) standing++;
+                        continue;
+                    }
                     todo.Add((guid, seen));
                 }
                 PlaceAll(todo);
-                if (_placed.Count > 0)
-                {
-                    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
-                    // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
-                    // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
-                    // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
-                    // its mod takes it back.
-                    var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                    Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
-                                       $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
-                                       "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
-                                       "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
-                                       "a buff placeholder keeps " +
-                                       $"its record of the buff room: {string.Join(", ", _placed)}");
-                }
-                else if (rec.Clones.Count > 0)
+                if (_placed.Count > 0) Log(LogLevel.Warn, KeptText(_placed));
+                else if (rec.Clones.Count > 0 && standing == 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
                 if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
                 probe = CaptureProbe();
@@ -1576,6 +1803,16 @@ internal static unsafe partial class GameDataMissing
     internal static void Tick(ulong step)
     {
         if (_handle == 0 && step % 25 == 5) Subscribe();
+        // before the game reads a save (a hosted world's too); never on a client that only joins, which needs no Kiln.Saves
+        if (step % 25 == 5 && HasServerWorld) MissingStandIns.Listen();
+        try
+        {
+            if (_handle != 0 && !Kiln.Client.IsClient) MissingStandIns.Tick();
+        }
+        catch (Exception e)
+        {
+            Log(LogLevel.Error, $"stand-ins for the world's placed things failed: {e}");
+        }
         try
         {
             PlacedTick(step);
@@ -1751,6 +1988,26 @@ internal static unsafe partial class GameDataMissing
             if (!lists.TryGetValue(key, out var list)) lists[key] = list = new JsonArray();
             list.Add(ph);
         }
+        var (rc, errors) = ApplyAdds(t, lists);
+        if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument)
+        {
+            Log(LogLevel.Warn, $"placeholders as one document: {ContentNative.Message(rc)}; one by one");
+            foreach (var (g, seen) in todo) Place(g, seen);
+            return;
+        }
+        foreach (var (g, seen) in todo)
+        {
+            var (section, _, label) = Placeholder(g, seen);
+            var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
+            var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
+            if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
+            else _placed.Add($"{seen.Section} {label} ({seen.Id})");
+        }
+    }
+
+    // One data-pack document with the sections' "add" lists; what it says is wrong with each entry ("<section>.add <name>: why").
+    private static (int Rc, List<string> Errors) ApplyAdds(ContentNative.Table* t, Dictionary<string, JsonArray> lists)
+    {
         var doc = new JsonObject { ["format"] = 1 };
         foreach (var (key, list) in lists) doc[key] = new JsonObject { ["add"] = list };
         const int cap = 1 << 20;
@@ -1769,12 +2026,6 @@ internal static unsafe partial class GameDataMissing
         {
             NativeMemory.Free(buf);
         }
-        if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument)
-        {
-            Log(LogLevel.Warn, $"placeholders as one document: {ContentNative.Message(rc)}; one by one");
-            foreach (var (g, seen) in todo) Place(g, seen);
-            return;
-        }
         var errors = new List<string>();
         try
         {
@@ -1783,14 +2034,7 @@ internal static unsafe partial class GameDataMissing
         catch (JsonException)
         {
         }
-        foreach (var (g, seen) in todo)
-        {
-            var (section, _, label) = Placeholder(g, seen);
-            var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
-            var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
-            if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
-            else _placed.Add($"{seen.Section} {label} ({seen.Id})");
-        }
+        return (rc, errors);
     }
 
     private static (GameDataSection Section, JsonObject Json, string Label) Placeholder(Guid guid, SeenClone seen)

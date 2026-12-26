@@ -34,12 +34,13 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 
 | Field | What it does | Game field |
 |---|---|---|
-| `Sight`, `SightAngle`, `Aggro`, `Leash` | See [npc-blocks.md](npc-blocks.md#ai) | `combatCommitmentSetup.view.*`, `homeZoneSetup.radius` |
+| `Sight`, `SightAngle`, `Aggro` | See [npc-blocks.md](npc-blocks.md#ai) | `combatCommitmentSetup.view.*`, `gain.inRange.range` |
+| `Leash` | How far from its home it chases a target, in metres; 0 is no limit. See [The leash](#the-leash) | `EnemySettings.maxTargetDistanceToHomeZone` |
 | `NightSight` | Share of `Sight` at night (the Vukah's 0.6) | `combatCommitmentSetup.view.nightRangeFactor` |
 | `Hears`, `Hearing` | Reacts to noise at all; share of the game's noise ranges | `noiseListenerSetup.isEnabled`, `listenRangeFactor` |
 | `Threat` | How much it draws enemies' attention, 1 as the game has it | `threatFactor` |
 | `Roam { Min, Max, FromHome }` | Wanders while idle; turns the game's Roaming on | `roamingSetup.*` |
-| `Flee { Below, Min, Max, Seconds, Cooldown }` | Runs from a fight below a share of its health (a rule Kiln adds to its arsenal), as far and as long as said. See [Running away](#running-away) | `fleeSetup.*`, the game's Flee state |
+| `Flee { Below, Min, Max, Seconds, Cooldown }` | Runs from a fight below a share of its health, as far and as long as said. See [Running away](#running-away) | `fleeSetup.*`, the game's Flee state |
 | `ReturnsHome = false` | Never walks home after a fight | features ReturnHome, FleeHome off |
 | `CallsForHelp`, `HelpRadius` | Calls the friends around it into its fights | feature CallForHelp, `callForHelpSetup.radius` |
 | `Enable`, `Disable` | Any of the game's feature switches (`EnemyFeatures.Prowl \| EnemyFeatures.Circling`) | `enabledFeatures` |
@@ -48,6 +49,21 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | `SenseFilter`, `SenseEvery` | Its view of single creatures and players (below) | kiln.npcai |
 | `PickTarget`, `PickEvery` | Your code picks its target | kiln.creatures |
 | `Tune` | Any other field by path; wins over the fields above | `Enemy01BehaviorState.*` |
+
+### The leash
+`Leash` is how far from its home a creature chases a target. Home is where it spawned, or where `CreatureRef.Home` says. While its target is
+farther out than that, the creature leaves it alone: it doesn't follow it and doesn't attack it, also not from range. It moves about near its
+home, between half the leash and the whole leash away from it, goes after the target again when that comes back within the leash, and walks home
+once it has lost the target. Creatures with the game's FleeHome feature run home instead.
+
+A player with a bow who stands outside the leash can therefore hit it without an answer. Where that matters, give it a longer leash, or `0`.
+
+- `0` is no limit. Without a `Leash` the creature keeps what its spawner gave it, which is no limit for most of the game's creatures.
+- `AIs.Heavy` has a leash of 40 m.
+- Where its walk home ends is another setting: `Tune = { ["homeZoneSetup.radius"] = "10" }` (10 m for nearly all of the game's creatures).
+  Before 1.0, `Leash` set that one, and the chase had no limit.
+- The creature needs a place for the value. Kiln gives it one when it spawns the creature, and so do the game's spawners. When one has none,
+  kiln.log says `leash: ...` with the reason, and the creature is otherwise as the block says.
 
 **What is known to work.** Kiln took only these ranges until now, and no problem inside them is known. A larger number is used as you write it, with a warning at
 load that names the block and the field. Nobody has tried it, so look at the creature in the game.
@@ -63,24 +79,71 @@ load that names the block and the field. Nobody has tried it, so look at the cre
 | `SenseEvery` | 0.05 to 60 seconds. Above 86,400 (a day) is an error: Kiln keeps an answer a day at most |
 
 ### Running away
-`Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. When it has run far
-enough or long enough, the game puts it in the state `WaitAfterFlee`: it stays where it stopped until something hits it. Kiln adds no rule there.
-To make it go on, fighting again if it still has a target and otherwise walking home, give the block's `Behaviour.Rules` the rule the game gives
-its own birds:
+`Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. What it does when it
+has stopped running depends on the mod API its mod is made for: the manifest's `kilnBuild.api`, or else its `apiVersion`
+([manifest.md](manifest.md)).
 
-```csharp
-new RuleBlock
-{
-    On = RuleMode.OnEnterState,
-    When = [Is.InState(EnemyState.WaitAfterFlee)],
-    Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
-}
-```
+- **A mod made for mod API 1.0 or later.** The creature goes on as it would have: it fights again if it still has a target, and otherwise walks
+  home. In the game a creature that stops running cowers where it is until something hits it (the state `WaitAfterFlee`), and only a rule ends
+  that, so Kiln adds the rule the game gives its own birds. It is called `<block>.afterFlee`; if a rule of yours already has that name, yours keeps
+  it and Kiln's takes a number (`<block>.afterFlee#2`).
+- **A mod made before 1.0** (a `kilnBuild.api` before 1.0, or no `kilnBuild.api` and an `apiVersion` of 0.x, or a manifest with neither).
+  Kiln adds no rule, and the block loads as it did before 1.0: the same arsenal, with the same room in its 32 rules. After running away the
+  creature waits as the game has it. kiln.log says so once for the block, as info; the mod's report does not. To end the wait, write the rule
+  below yourself, or build the mod for mod API 1.0.
+- **A rule of your own on the wait.** Any rule of the block's with `Is.InState(EnemyState.WaitAfterFlee)` in its `When` (not negated, alone or
+  among other states) leaves the wait to you: Kiln adds none, whatever your rule does there. So does the game's own `StateConstrain` on that
+  state written out (`Is.Game`, or `"type"` in a data file), in any form the game reads: names in any case, a list, a mask. This is the rule Kiln
+  adds, and a mod made before 1.0 can write it the same way:
 
-In JSON, in `"behaviour": { "rules": [ ... ] }`:
-`{ "on": "onEnterState", "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "type": "TriggerStateConditionAction", "condition": "IsFinished" } ] }`.
-It is one of the creature's 32 rules, the game's limit for an arsenal. From Kiln 1.0, a block of a mod built for mod API 1.0 gets this rule
-from Kiln, and a rule of the block's own on `WaitAfterFlee`, like this one, keeps the wait to the mod: Kiln then adds none.
+  ```csharp
+  new RuleBlock
+  {
+      On = RuleMode.OnEnterState,
+      When = [Is.InState(EnemyState.WaitAfterFlee)],
+      Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
+  }
+  ```
+
+  In JSON: `{ "on": "onEnterState", "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "type": "TriggerStateConditionAction", "condition": "IsFinished" } ] }`.
+  A rule of yours that does something else there (heals, waits a little) keeps the creature in the wait until it is hit or your rule ends it.
+- **The 32 rules.** The game keeps 32 rules for a creature, and Kiln's count, with the rules of the game's arsenal a `behaviour.template` starts
+  from. `Flee.Below` takes one, `PickTarget` one, and the rule that ends the wait one more where there is room for it. Where the 32 are full
+  without it, Kiln leaves it out: the creature waits as the game has it, and kiln.log and the mod's report say so. A block with more than 32 is
+  refused at the field that is too much, with the numbers. A villager (`NpcBlock`) counts Kiln's rule too, whatever its mod is made for, and is
+  refused where it does not fit ([AI and behaviour for a villager](npc-blocks.md#ai-and-behaviour-for-a-villager)).
+- **When it is counted.** That arsenal is counted where the block's arsenal is written: on a dedicated server when the block is defined, and for
+  a block a game client defines in its menu when the world it hosts starts. Until then the block's `Blocks.Lowered` shows Kiln's rule with
+  `"ifRoom": true`, and from then on as it was written: the rule without the mark, or no rule. Where that arsenal cannot be counted, Kiln leaves
+  its rule out and says so. So it does where another mod has added rules to that arsenal (`Arsenals.Extend`) and they would fill the 32: the
+  running game counts them with the game's, and Kiln cannot tell them apart.
+- **Another owner's rules.** Another owner can add to the block's own arsenal too: another mod with `Arsenals.Extend` of its
+  `CreatureHandle.Arsenal`, or a data pack that `extends` it. Those rules count in its 32, and Kiln cannot count them, so for a block of a mod made
+  for 1.0 its rule steps back wherever there are any, whether they come before the block's or after: the block's arsenal is then written without
+  it, and kiln.log and the mod's report say so. It does not come back when they go; the block's next load decides again. Every owner but the one
+  that wrote the block's arsenal is another; a data pack's `extends` always is, also one of the block's own mod. The mod's code writes it for a
+  block it defines in code, and for a block of its data files that its code looks up (`Blocks.Find`) before the data files are read: the code's
+  own `Arsenals.Extend` of it is then no other owner's, and replaces the block's arsenal as an `Extend` by the same owner does, with nothing
+  logged. A block of a data file compiled with the data files is written by an owner Kiln keeps for the mod (`blocks:<mod>`), so there the mod's
+  code is another owner too. Blocks of mods made before 1.0 have no rule of Kiln's, so nothing steps back: other owners' rules go in as before 1.0.
+- **What Kiln did, read back.** A block that runs away has `arsenal.afterFlee` in its `Blocks.Lowered`, and a block that doesn't has none:
+
+  | `arsenal.afterFlee` | Kiln's rule |
+  |---|---|
+  | `"in"` | is in the arsenal written |
+  | `"ifRoom"` | is not counted yet (a block a game client defines in its menu, until the world it hosts starts) |
+  | `"ownRule"` | is not added: a rule of the block's own names `WaitAfterFlee` |
+  | `"notBuiltFor1.0"` | is not added: the mod is made for a mod API before 1.0 |
+  | `"full"` | is left out: the 32 are full without it |
+  | `"uncounted"` | is left out: the arsenal the behaviour starts from could not be counted |
+  | `"extended"` | is left out: another mod adds rules to the arsenal the behaviour starts from |
+  | `"others"` | is left out: another owner adds to the block's own arsenal |
+
+- **Known limit: an arsenal that starts from the block's.** Another owner can build an arsenal from the block's own: `ArsenalSpec.From` set to
+  its `CreatureHandle.Arsenal`, or a data pack's `"from"`. For a block of a mod made for 1.0 that arsenal starts with Kiln's rule among the
+  block's, so it has one rule fewer for its own additions: one that came to exactly 32 without Kiln's rule is refused. One rule fewer makes it fit: in the
+  block (Kiln's rule still has room) or in the other arsenal's additions. A block of a mod made before 1.0 has no rule of Kiln's, so such an
+  arsenal has the room it had before 1.0.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the
@@ -90,6 +153,11 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
 1. **`AIBlock.SenseFilter`**: one creature about one other creature or player. `(npc, other) => bool` runs on the tick thread every `SenseEvery`
    seconds (0.5) for up to 256 candidates within 1.25 × max(sight, 8 metres); false makes it ignore that one (neutral) until asked again. The game's targeting reads the
    answer. Calls are posted through the owning mod's scheduler; no managed delegate runs in a native faction hook. An exception disables that creature's filter and clears its answers. In JSON a name: `"senseFilter": "tokens"` with `Blocks.SenseFilter("tokens", (npc, other) => ...)` in `OnLoad`.
+   Read it back (since 1.0): `Blocks.FindSenseFilter("tokens")` finds the filter as the calling mod's data files find that name (its own
+   `"<mod>:tokens"` first, else the name as kept; another mod's by `"<its mod>:tokens"`, and by `"tokens"` too when that mod registered it
+   from its own thread, a timer or an await, as before 1.0) and says whose it is, never the code (a
+   `NamedCodeInfo`: `Name` as kept, `Mod`, `Mine`, `DisplayName`); `Blocks.SenseFilters` lists every one by that name. Null (and not
+   listed) for none, once its mod unloaded, and for a late call. Any thread.
    **`Factions.RelatePair(who, other, relation, seconds)`** (since 0.2.0-dev.33.2) sets the same kind of answer from code, for any creature with a
    faction, not only a block's: one way (`other`'s view stays its own), for `seconds` (0 to 86400; 0: until given back), from the next step.
    Timed or not, a pair also goes when either entity dies, despawns or unloads, when the world stops, and when the mod unloads. `Relation.Game`
@@ -137,8 +205,8 @@ World lifecycle support must be available, and all five checks must resolve and 
 installation is not retried each tick. Revoked links stay allocated until process exit (kiln.hooks never frees one), so concurrent calls can finish safely.
 Per-creature overrides also require an entity-destruction observer. When it is unavailable those overrides are refused. The observer invalidates
 lifetime tokens before storage is reused (a refused destroy conservatively drops overrides too). World stops clear entity state and the world table; register persistent host-world relations from `ServerStartedEvent`. Native workers
-read retained immutable snapshots and atomic table cells. A creature's row and pair changes reach the hooks at the next Pre. A friendly fighter is a creature block with `Faction = Faction.PlayerAlly` (an `NpcBlock` villager has no
-combat AI to change).
+read retained immutable snapshots and atomic table cells. A creature's row and pair changes reach the hooks at the next Pre. A friendly fighter is a creature block with `Faction = Faction.PlayerAlly`. An `NpcBlock` villager takes `ai` and
+`behaviour` too, with or without a combat body ([npc-blocks.md](npc-blocks.md#ai-and-behaviour-for-a-villager)).
 
 ### How far foes see someone
 Since 0.2.0-dev.33.28. `FoeSight.Set(seen, factor, seconds)` changes from how much of their sight foes notice one player or creature, as

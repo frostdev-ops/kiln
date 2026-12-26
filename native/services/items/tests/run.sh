@@ -9,7 +9,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export KILN_OUT=${KILN_OUT:-$here/../../../build}
-"$here/../../../build.sh" items-move-test items-pide-test items-results-test items-instances-test items-equip-test items-setsnap-test items-setplan-test items-setexec-test items-layout-test items-setorder-test items-wear-test items-toolwear-test items-toolwear-table-test items-gems-test items-stations-test items-gear-test items-rename-test items-craft-sources-test items-craft-payment-test items-lock-sources-test items-respec-sources-test items-gem-sources-test items-altar-sources-test items-build-sources-test items-item-fill-test items-craft-preview-test items-stock-ui-test items-dye-sources-test items-dyes-native-test items-storage-native-test items-client-stations-native-test >/dev/null
+"$here/../../../build.sh" items-move-test items-pide-test items-loot-test items-salvage-test items-results-test items-instances-test items-equip-test items-setsnap-test items-setplan-test items-setexec-test items-layout-test items-setorder-test items-wear-test items-toolwear-test items-toolwear-table-test items-gems-test items-stations-test items-gear-test items-rename-test items-craft-sources-test items-craft-payment-test items-lock-sources-test items-respec-sources-test items-gem-sources-test items-altar-sources-test items-build-sources-test items-item-fill-test items-craft-preview-test items-stock-ui-test items-dye-sources-test items-dyes-native-test items-storage-native-test items-client-stations-native-test >/dev/null
 bin=$KILN_OUT/cmake/bin/items-tests
 export WINEPREFIX=$KILN_OUT/items-tests-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
 # no window may reach the desktop: an unset WAYLAND_DISPLAY means the desktop's wayland-0
@@ -17,7 +17,7 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 fail=0
-for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-gem-sources-test.exe" "items-altar-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe checked-take" "items-move-test.exe take-unchanged" "items-move-test.exe give-equip" "items-move-test.exe received" "items-move-test.exe station-fuel"; do
+for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-gem-sources-test.exe" "items-altar-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-loot-test.exe" "items-salvage-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe replace-stack" "items-move-test.exe checked-take" "items-move-test.exe take-unchanged" "items-move-test.exe give-equip" "items-move-test.exe received" "items-move-test.exe station-fuel"; do
   echo "== $run"
   # shellcheck disable=SC2086
   wine "$bin/"$run || fail=1
@@ -28,10 +28,23 @@ python3 -I "$here/perk_slots_sigdb_test.py" || fail=1
 echo "== per-instance item configs"
 bash "$here/item_configs_test.sh" || fail=1
 python3 -I "$here/item_configs_sigdb_test.py" || fail=1
+# loot (1.0): the sites of the reach, the instant pickup, the filter and the knowledge read, on read-only exe copies
+# (never run); the built-in records alone when none is given
+echo "== loot_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/loot_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+else
+  echo "SKIP loot signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
 echo "== equip_in_place_test (host)"
 bash "$here/equip_in_place_test.sh" || fail=1
 echo "== storage_ammo_test (host)"
 bash "$here/storage_ammo_test.sh" || fail=1
+# carried pairs' pure part (carried_map.h): where a converter wrote or read a record, and the capture's and the join's
+# reconciliation with the character's records, on the host (no Wine, no game); the hooks themselves run in
+# items-storage-native-test.exe above ("carried_tests")
+echo "== carried_map_test (host)"
+bash "$here/carried_map_test.sh" || fail=1
 # the move / ledger / transfer rules, handlers, reports and hooks against a fake inventory world (move_test.cpp)
 echo "== xfer_logic_test (host)"
 bash "$here/xfer_logic_test.sh" || fail=1
@@ -67,6 +80,10 @@ bash "$here/scale_runtime_test.sh" || fail=1
 echo "== play_clock_test (host)"
 g++ -std=c++20 -Wall -Wextra "$here/play_clock_test.cpp" -o "$KILN_OUT/play_clock_test" &&
   "$KILN_OUT/play_clock_test" || fail=1
+# what the loot filters say about one thing and each pass's own reach numbers (loot_core.h) on the host (no Wine, no game)
+echo "== loot_core_test (host)"
+g++ -std=c++20 -Wall -Wextra -pthread -I"$here/../../../core/abi" "$here/loot_core_test.cpp" -o "$KILN_OUT/loot_core_test" &&
+  "$KILN_OUT/loot_core_test" || fail=1
 # kiln.item_costs' pure part (costs_logic.h, 0.2.0-dev.32) on the host (no Wine, no game)
 echo "== costs_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/costs_test.cpp" -o "$KILN_OUT/costs_test" &&
@@ -86,6 +103,26 @@ python3 -I "$here/wear_catalog_test.py" || fail=1
 # a side without a copy of the qualified build is skipped with a message
 echo "== storage_sigdb_test.py"
 python3 -I "$here/storage_sigdb_test.py" || fail=1
+# the game code the carried pairs rest on (carried_map.h), on every archived build: Capture's worn helper and page walker,
+# JoinApply's page builds of the read character's own list (capstone, pefile; a build without its exe is skipped)
+echo "== carried_sigdb_test.py"
+python3 -I "$here/carried_sigdb_test.py" || fail=1
+# kiln.bases.client (client_bases.cpp) on the host over a fake client: nothing until a mod asks, unknown where it cannot
+# tell. A copy under its own folder, so the stand-ins of client_bases_host/ serve its includes.
+echo "== client_bases_test (host)"
+mkdir -p "$KILN_OUT/client_bases_host/items" &&
+  cp "$here/../../start_once.h" "$KILN_OUT/client_bases_host/" &&
+  cp "$here/../client_bases.cpp" "$here/../client_bases.h" "$here/../client_bases_core.h" "$KILN_OUT/client_bases_host/items/" &&
+  g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/client_bases_host" \
+    -I"$here/../../../core/abi" -I"$KILN_OUT/client_bases_host/items" "$here/client_bases_test.cpp" -o "$KILN_OUT/client_bases_test" &&
+  "$KILN_OUT/client_bases_test" || fail=1
+# kiln.places.client (client_places.cpp) on the host over a fake client: graves and altars, unknown where it cannot tell.
+echo "== client_places_test (host)"
+mkdir -p "$KILN_OUT/client_places_host/items" &&
+  cp "$here/../client_places.cpp" "$here/../client_places.h" "$here/../client_places_core.h" "$KILN_OUT/client_places_host/items/" &&
+  g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/client_places_host" \
+    -I"$here/../../../core/abi" -I"$KILN_OUT/client_places_host/items" "$here/client_places_test.cpp" -o "$KILN_OUT/client_places_test" &&
+  "$KILN_OUT/client_places_test" || fail=1
 # kiln.stations.client's pure part (client_stations_logic.h, 0.2.0-dev.31.13) on the host (no Wine, no game)
 echo "== client_stations_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/client_stations_test.cpp" -o "$KILN_OUT/client_stations_test" &&
@@ -228,5 +265,17 @@ if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT
     ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} || fail=1
 else
   echo "SKIP altar sources signatures: supply KILN_SERVER_EXE, KILN_SERVER_NEW_EXE and/or KILN_CLIENT_NEW_EXE static copies"
+fi
+echo "== fishing_core_test (host ASan/UBSan + TSan)"
+bash "$here/fishing_core_test.sh" || fail=1
+echo "== fishing_runtime_test (host ASan/UBSan: the real fishing.cpp over a fake game)"
+bash "$here/fishing_runtime_test.sh" || fail=1
+echo "== fishing_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
+  python3 -I "$here/fishing_sigdb_test.py" ${KILN_SERVER_EXE:+--server "$KILN_SERVER_EXE"} \
+    ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} ${KILN_CLIENT_EXE:+--client "$KILN_CLIENT_EXE"} \
+    ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} || fail=1
+else
+  echo "SKIP fishing.catch_count signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE static copies"
 fi
 exit $fail

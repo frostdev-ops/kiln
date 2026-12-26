@@ -5,7 +5,7 @@
 
 use super::text;
 use anyhow::{Context, Result, bail};
-use kiln_manage::semver::SemVersion;
+use kiln_manage::semver::{self, SemVersion};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
@@ -78,8 +78,40 @@ pub struct Meta {
     pub format: u64,
     pub kiln: String,
     pub mod_api: String,
+    /// Cutoff for this bundle's informational answers only. A server can reload data from a newer release.
+    pub versions_cutoff: Option<SemVersion>,
     pub commit: String,
     pub built: String,
+}
+
+fn post_zero(meta: &Value) -> bool {
+    ["kiln", "modApi"].iter().all(|k| meta[*k].as_str().and_then(SemVersion::try_parse).is_some_and(|v| v.major >= 1))
+}
+
+/// The release CLI exports its own recorded value. Older format-1 readers ignore the optional key.
+fn project_cutoff(meta: &mut Value, recorded: Option<&str>) {
+    if let Some(value) = recorded && post_zero(meta) {
+        meta["finalZeroApi"] = json!(value);
+    }
+}
+
+/// Only a process with a provisional 0.x stamp can learn a later cutoff from the data. Ignore malformed
+/// metadata and conflicts with the bundle's version table. A frozen binary always knows its own cutoff.
+fn versions_cutoff(meta: &Value, rows: &[VersionRow], recorded: Option<&str>, stamp: &str) -> Option<SemVersion> {
+    let local = semver::zero_api_cutoff(recorded, stamp)?;
+    // The 0.x train may record its current stamp and then ship another 0.x patch.
+    // zero_api_cutoff already rejects nonzero records and unrecorded post-0.x stamps.
+    if recorded.is_none_or(|value| value == stamp) && post_zero(meta)
+        && let Some(text) = meta["finalZeroApi"].as_str()
+        && let Some(v) = semver::zero_api_cutoff(Some(text), stamp)
+        && v.to_string() == text && v.compare(&local).is_gt()
+        && rows.iter().filter_map(|row| SemVersion::try_parse(&row.mod_api))
+            .filter(|api| api.major == 0 && !api.is_prerelease()).max_by(SemVersion::compare)
+            .is_none_or(|last| last.compare(&v).is_eq())
+    {
+        return Some(v);
+    }
+    Some(local)
 }
 
 /// One assembly of the API index (INDEX.md's table).
@@ -186,6 +218,8 @@ pub struct Bundle {
     pub types: Vec<ApiType>,
     /// api-history.tsv: the entry as written there -> (release, mod API).
     pub history: Vec<(String, String, String)>,
+    /// Distinct release and API pairs for builds outside the versions.md table.
+    pub release_apis: Vec<(SemVersion, SemVersion)>,
     /// `Type` / `Type.Member`, and `Assembly/Type` / `Assembly/Type.Member` -> (release, mod API) that added it (the
     /// earliest overload).
     pub since: HashMap<String, (String, String)>,
@@ -231,10 +265,12 @@ impl Bundle {
 
     pub fn from_files(files: &Files) -> Result<Bundle> {
         let meta_v: Value = serde_json::from_slice(files.get("bundle.json").context("no bundle.json")?).context("bundle.json")?;
+        let versions = files.get("skill/references/versions.md").map(|t| parse_versions(&utf8(t))).unwrap_or_default();
         let meta = Meta {
             format: meta_v["format"].as_u64().unwrap_or(0),
             kiln: meta_v["kiln"].as_str().unwrap_or("?").to_string(),
             mod_api: meta_v["modApi"].as_str().unwrap_or("?").to_string(),
+            versions_cutoff: versions_cutoff(&meta_v, &versions, semver::FINAL_ZERO_API, kiln_manage::profile::KILN_API),
             commit: meta_v["commit"].as_str().unwrap_or("").to_string(),
             built: meta_v["built"].as_str().unwrap_or("").to_string(),
         };
@@ -246,6 +282,7 @@ impl Bundle {
             assemblies: vec![],
             types: vec![],
             history: vec![],
+            release_apis: vec![],
             since: HashMap::new(),
             attrs: HashMap::new(),
             caps: vec![],
@@ -258,7 +295,7 @@ impl Bundle {
             notes: BTreeMap::new(),
             schemas: BTreeMap::new(),
             schema_index: vec![],
-            versions: vec![],
+            versions,
             released: vec![],
             upcoming: vec![],
             known_issues: vec![],
@@ -288,6 +325,15 @@ impl Bundle {
                 }
             }
         }
+        // Many members share one release. Parse each distinct pair once per bundle.
+        b.release_apis = b.history.iter().map(|(_, release, api)| (release, api))
+            .collect::<std::collections::BTreeSet<_>>().into_iter()
+            .filter_map(|(release, api)| {
+                let release = SemVersion::try_parse(release.trim_start_matches("<="))?;
+                let api = SemVersion::try_parse(api.trim_start_matches("<="))?;
+                Some((release, api))
+            })
+            .collect();
         if let Some(t) = files.get("member-attrs.tsv") {
             for line in utf8(t).lines() {
                 if let Some((m, a)) = line.split_once('\t') {
@@ -345,9 +391,6 @@ impl Bundle {
                     b.schemas.insert(name.to_string(), v);
                 }
             }
-        }
-        if let Some(t) = files.get("skill/references/versions.md") {
-            b.versions = parse_versions(&utf8(t));
         }
         if let Some(v) = files.get("roadmap.json").and_then(|t| serde_json::from_slice::<Value>(t).ok()) {
             let rel = |x: &Value| Release {
@@ -826,7 +869,9 @@ fn merge_status(text: &str, rows: &mut Vec<CapRow>) {
 fn parse_versions(text: &str) -> Vec<VersionRow> {
     let mut out = vec![];
     for line in text.lines() {
-        if !line.starts_with("| dev.") && !line.starts_with("| 0.") {
+        // The first build can be a dev shorthand or a full release, alone or starting a list or range.
+        let Some(build) = line.strip_prefix("| ").and_then(|s| s.split([' ', ',']).next()) else { continue };
+        if !build.starts_with("dev.") && SemVersion::try_parse(build).is_none() {
             continue;
         }
         let c = cells(line);
@@ -898,8 +943,9 @@ pub fn collect(inp: &BuildInput) -> Result<Files> {
         .or_else(|| std::process::Command::new("git").arg("-C").arg(repo).args(["rev-parse", "HEAD"]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()))
         .unwrap_or_default();
     let built = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<i64>().ok()).map(kiln_manage::util::rfc3339).unwrap_or_else(kiln_manage::util::now_rfc3339);
-    let meta = json!({"format": FORMAT, "kiln": inp.version, "modApi": mod_api, "commit": commit, "built": built, "files": files.len() + 1,
+    let mut meta = json!({"format": FORMAT, "kiln": inp.version, "modApi": mod_api, "commit": commit, "built": built, "files": files.len() + 1,
         "site": inp.site.is_some() && files.keys().any(|k| k.starts_with("wiki/"))});
+    project_cutoff(&mut meta, semver::FINAL_ZERO_API);
     files.insert("bundle.json".into(), serde_json::to_vec_pretty(&meta)?);
     Ok(files)
 }
@@ -1331,6 +1377,51 @@ fn is_modifier(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_cutoff_is_provisional_while_the_record_is_the_zero_stamp() {
+        let rows = parse_versions("| dev.33.99 | 0.2.71 | dev.33.99 | last API |\n| 1.0.0 | 1.0.0 | 1.0.0 | freeze |");
+        let meta = json!({"kiln":"1.0.0","modApi":"1.0.0","finalZeroApi":"0.2.71"});
+        let cutoff = |stamp| versions_cutoff(&meta, &rows, Some("0.2.69"), stamp);
+        let local = SemVersion::try_parse("0.2.69");
+        // A matching record can be present on a train that continues. A contradictory
+        // record or a post-cutover binary must never take a replacement from a bundle.
+        assert_eq!(cutoff("0.2.70"), local);
+        assert_eq!(cutoff("1.0.0"), local);
+        assert_eq!(cutoff("0.2.69"), SemVersion::try_parse("0.2.71"));
+    }
+
+    #[test]
+    fn versions_cutoff_respects_the_frozen_binary_and_validates_bundle_metadata() {
+        let rows = parse_versions("| dev.33.99 | 0.2.71 | dev.33.99 | last API |\n| 1.0.0 | 1.0.0 | 1.0.0 | freeze |");
+        let provisional = SemVersion::try_parse("0.2.69");
+        let frozen = SemVersion::try_parse("0.2.71");
+        let resolve = |m: &Value| versions_cutoff(m, &rows, None, "0.2.69");
+        let mut old = json!({"kiln":"0.2.0-dev.33.19","modApi":"0.2.69"});
+        let mut new = json!({"kiln":"1.0.0","modApi":"1.0.0"});
+        project_cutoff(&mut old, Some("0.2.71"));
+        project_cutoff(&mut new, None);
+        assert!(old.get("finalZeroApi").is_none() && new.get("finalZeroApi").is_none());
+        assert_eq!(resolve(&new), provisional);
+        project_cutoff(&mut new, Some("0.2.71"));
+        assert_eq!(resolve(&new), frozen);
+        assert_eq!(versions_cutoff(&new, &rows, Some("0.2.69"), "1.0.0"), provisional);
+        assert_eq!(versions_cutoff(&new, &rows, Some("0.2.72"), "1.1.0"), SemVersion::try_parse("0.2.72"));
+        assert_eq!(versions_cutoff(&new, &rows, None, "1.0.0"), None);
+        old["finalZeroApi"] = json!("0.2.71");
+        assert_eq!(resolve(&old), provisional);
+        old["kiln"] = json!("1.0.0");
+        assert_eq!(resolve(&old), provisional);
+        for bad in [json!(null), json!(7), json!("bad"), json!("1.0.0"), json!("v0.2.71"), json!("0.3"),
+                    json!("0.2.71-rc.1"), json!("0.2.71+b"), json!("0.2.68")] {
+            new["finalZeroApi"] = bad;
+            assert_eq!(versions_cutoff(&new, &[], None, "0.2.69"), provisional, "{new}");
+        }
+        for conflict in ["0.2.70", "0.2.72"] {
+            new["finalZeroApi"] = json!(conflict);
+            assert_eq!(resolve(&new), provisional, "{new}");
+        }
+    }
 
     #[test]
     fn member_names() {

@@ -22,7 +22,7 @@ thread, cancel meaning and writable fields: read it before relying on one. Bus e
 synchronous hooks (`SpellEvents.*`, `Combat.OnRelease`/`OnCost`/`OnRegen`/`OnDamageCalculated`, `Abilities.OnDamage`,
 `[ImpactNative]`, `Content.OnRoll`) run on game job threads: per-thread table in docs/kiln/events.md ("Which thread runs a handler"). Some player-facing events are built but not yet
 confirmed with a real player. dev.29+ events a mod can refuse (`EntityDyingEvent`, `ItemPickingUpEvent`,
-`PlayerEquippingEvent`) and component watches: [gameplay.md](gameplay.md). Since 0.2.0-dev.32.30, subscribing only to
+`PlayerEquippingEvent`, and upcoming `PiecePlacingEvent`) and component watches: [gameplay.md](gameplay.md). Since 0.2.0-dev.32.30, subscribing only to
 `EntityDamagedEvent` captures `ImpactId`, `ProgramId`, `DamageByType`, and `OwnerPlayer` without enabling `kiln.combat`'s
 1-step hit hold (since 0.2.0-dev.32.37 also `AttackCategory`/`Attacks`: `AttackCategories` Melee, Ranged, Magic, Tool,
 Other, Area, SkillShot, as on `EntityHurtEvent`; and `RootTarget`: a weak spot with health reports twice, the weak spot and
@@ -100,7 +100,9 @@ first service tick (`Kiln.Creatures`, `CommandPermission.Admin`).
 `Chat.Say(player, text, to)`, `Chat.Players`, `Chat.FindPlayer(name)`. Tick thread for sends.
 dev.29.17+: a `/` line that names no Kiln command passes through untouched to the game and other mods (other loaders'
 slash commands work). `"unknownCommands": "reply"` in `kiln/config/chat.json` brings back Kiln's "Unknown command";
-`Commands.UnknownCommands` reads or sets it. Page `docs/kiln/services/chat.md`.
+`Commands.UnknownCommands` reads or sets it. Rich lines (dev.32.11+): `Chat.Styles.Prefix(chatText)` puts the calling
+mod's prefix in front of its rich lines (null removes it; the server's `chat.json` `"prefixes"` wins when sent); 1.0+
+`Chat.Styles.PrefixOf()` reads the mod's own back (null: none). Page `docs/kiln/services/chat.md`.
 
 ## Players and progression
 `Players.Available`, `Players.All`, `Players.Find(name | EntityId)`, `FindBySteamId`, `PositionOf`,
@@ -174,3 +176,10 @@ cubed) and `MineAnyMaterial` (tools break any material, unbreakable included; `a
 `Rules.ToolRadiusAvailable` / `Rules.MineAnyMaterialAvailable` (capabilities `rules.tool_radius`, `rules.mine_any`);
 without them the rules are denied (`toolRadiusUnavailable`, `mineAnyMaterialUnavailable`). Per-group values are the
 mod's: apply a rule set to each player of the group. Not yet seen in a running game.
+1.0+ movement: `PlayerRules.AirJumps` (jumps in the air per fall), `AirJumpSpeed` (m/s, least upward speed of one),
+`UpdraftsPerFlight` (1 = the game's) and `NoLandingRoll`; guards `RulesStatus.AirJumps` / `Updrafts` / `NoLandingRoll`.
+Glider rules include `GlideBoostRule.MinSpeed`, `DiveThrust`, `DiveMaxSpeed` and `GlideSteerRule.PullUpFactor`. `PlayerRules.GlideTurn` works with or without `GlideSteer`. `GlideTurnRule.Factor` sets the turn rate, `FactorWhileBack` overrides it while Back is held if set, and `DiveOnHeldForward` lets a player dive on take-off. Players without Kiln keep the game's controls.
+
+The server decides fast travel in 1.0 and later.
+`TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`, `TravelUnderWater`, `TravelWaitForGround`. Not yet seen in
+a running game.

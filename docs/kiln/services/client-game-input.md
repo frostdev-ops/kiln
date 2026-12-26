@@ -25,7 +25,7 @@ TSan) and C# tests over a stand-in table cover it.
 
 | Layer | Where |
 |---|---|
-| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v4, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18; v4's `play_held` since 0.2.0-dev.33.23) |
+| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v5, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18; v4's `play_held` since 0.2.0-dev.33.23; v5's `held_in_game` since 1.0) |
 | Native | `native/core/src/services/client_game_input.cpp` (rules), `client_game_input_service.cpp` (hooks, gates, table), `client_input.cpp` / `client.cpp` (the shared observation link) |
 | Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler`; since 0.2.0-dev.33.18 `GameInputOptions`, `GameInputGate`, `GameInputPlayer`, `GameInputResult`, `GameInputRefusal` |
 | sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16), `client-movement.json` (`client.movement_input`, since 0.2.0-dev.33.18) |
@@ -55,6 +55,7 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 |---|---|
 | `GameInput.Available` | a game client with a local player, the game's input sites resolved here (row `client.game_input`) |
 | `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it, before any handler or play writes its input (a play's holds are not in it: `GameInputPlayer.IsHeld`); false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
+| `GameInput.IsHeldInGame(action)` | down in what the game itself gets at the newest step: the player's keys and controller plus every mod's presses and holds, less what a mod releases ([which read](#is-this-action-held-which-read)). Any thread, never throws. Since 1.0 |
 | `GameInput.WasPressed(action)` | held at the last sample and not at the one before it in the same world. Any thread, never throws |
 | `GameInput.HeldItem` | `ItemId?`: the item held at the last sample (any item, from the game's own held item); null when nothing is held, without a fresh sample (250 ms) or where `Available` is false. Any thread, never throws. Since 0.2.0-dev.32.17 |
 | `GameInput.HotbarSlot` | `int?`: the local player's selected action bar slot, the game's own `SlotSelection.actionbarSlotSelection.index` (0..15: slot `index % 8` of bar `index / 8`, the number a server reads as `HotbarIndex`), what `SelectSlot` and `StepSlot` change. kiln-tools' held-item observer reads it at each client world step ([kiln.tools](tools.md#hotbar-slot-since-020-dev3323)), fresh within one step. Null on a dedicated server, before a local player is in a world, in a new world's first step and on a client build kiln-tools' presentation is not qualified for (the current client 27410447 is). Any thread, never throws. Since 0.2.0-dev.33.23 |
@@ -93,6 +94,30 @@ clear the family.
 | `Sneak` (since 0.2.0-dev.32.37, `KILN_GAME_ACTION_SNEAK` 6) | `Sneak` | - | sneak (the key as held, before the game's own toggle setting; character flight sinks while it is held) |
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
+| `Glide` (since 1.0, `KILN_GAME_ACTION_GLIDE` 9) | `Glider` | - | open or close the glider (the jump key, in the air) |
+| `SecondaryButton` (since 1.0, `KILN_GAME_ACTION_SECONDARY_BUTTON` 10), keyboard and mouse | `Block` | - | right mouse, whatever is in the hand |
+| `SecondaryButton`, controller | `RangedCombatArm` | - | the aim trigger, whatever is in the hand |
+
+`Jump` and `Glide` are two inputs of the game that one key drives: with the game's own bindings the jump key gives both at
+once, so [tap or hold](#tap-or-hold-since-10) can tell them apart. `Glide`'s bit is named, not numbered; on a build
+without it `Glide` is never held, and a request that names it is refused (`KILN_ERR_UNAVAILABLE`).
+
+**One button to aim with (since 1.0).** `SecondaryAttack` and `Block` are the game's aim and block; a mod that aims
+something of its own wants one button on every device. `SecondaryButton` is the right mouse button with keyboard and
+mouse (the input of the `Block` binding: a player who moved Block moved this too) and the aim trigger on a controller,
+decided at each sample by the device, the same with a sword, a bow, a wand, a tool or an empty hand. Read it like any
+action (`IsHeld`, `IsHeldInGame`, `WasPressed`, the sample's edges). Reading takes nothing from the game: the item still
+blocks or aims. To keep it from the game, release it or hold it released (`ToolInput`'s `HoldActions`), which takes that
+input only. A play or a press of it presses that input, and the item does with it what it does with the real button. A
+player who set block or aim to toggle still reads as the button is pressed here: the toggle is applied after the sample.
+A server reads a player's as `PlayerInputButtons.SecondaryButton` ([player
+state](player-state.md#server-input-samples)).
+
+One limit: it reads the game's input, not the finger. A press the game has used up counts as up until the next press, and
+cancelling a running action uses up both `Block` and the aim. By default the right mouse button is also the game's cancel,
+so a right click that cancels something ends `SecondaryButton` while the button is still down, on the client and on the
+server. The input itself does not depend on the item, riding or gliding. Read from the game's code, not yet seen in a
+running game.
 
 **The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
 `RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit
@@ -186,6 +211,13 @@ table member is `hold` (below). What a hold can keep:
   and from the update's read; 0x5a4 on client 26430625, 0x5ac on 27054636 and later) and is checked against the build's
   reflection at the first use. Without it, or when the check fails, only this hold is refused (row
   `client.actionbar_hold`); game input itself stays on.
+- **The action bar's page** (since 1.0.0, same flag). The game's swap to the other bar (Alt by default) does not go
+  through that field. From the first action-bar hold on, Kiln answers the action-bar update's question about the swap with
+  "no" while a hold asks, whatever the binding. A swap key that was down during the hold stays without effect until it is
+  let go, so letting go after the hold's end does not swap; the next press is the player's. Sigdb
+  `client.actionbar_page`, row `client.actionbar_page_hold`. Where that row is off the hold still keeps the selected
+  slot and only the page can change. `GameAction` has no entry for the swap: the game keeps it outside the input bits a
+  mod reads ([docs/re](../../re/game-input.md#the-action-bars-page-since-100)).
 
 Holds count toward the 64 subscriptions. On a closed gate (a game menu, Kiln's UI, no focus) nothing is held. **Not checked
 in a real game yet** (read-only sigdb tests on the four clients and host tests cover it).
@@ -220,7 +252,7 @@ if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Rea
 | `Press(action, direction, samples = 1)` | the same with the movement stick held toward `direction` while it is down (below) |
 | `Hold(action)` / `Hold(action, direction)` | down from the next sample until this player's `Release(action)`; answered when the hold ends (`Ok` when a `Release` ended it) |
 | `Release(action)` | ends this player's hold of `action`: up at the next sample; answered at that sample (`NotDown` without such a hold, or behind a `Press` of the same action) |
-| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only; `GameInput.IsHeld`, the game's sample of the keys taken before any play's input is written, counts no play's steps, so `p.IsHeld(action) \|\| GameInput.IsHeld(action)` covers both. False while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
+| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only; `GameInput.IsHeld`, the game's sample of the keys taken before any play's input is written, counts no play's steps, so `p.IsHeld(action) \|\| GameInput.IsHeld(action)` is the keys or this player, not other mods: `GameInput.IsHeldInGame(action)` is all of them (since 1.0). False while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
 | `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it. `GameInput.HotbarSlot` reads the slot back (since 0.2.0-dev.33.23) |
 | `SelectAmmo(index)` | the spell of the staff in hand, for one sample: its place in the list the game shows (0 the first), as the game's number keys while aiming. The arrow with a bow, the bait with a fishing rod, the material with a building item. Since 0.2.0-dev.33.22 |
@@ -323,6 +355,70 @@ A hold longer than the Gate keeps a result (10 minutes) reads `UNCERTAIN` there;
 which still ends it. The action stays unproven until a game client has played one: every request is refused `gate:unproven`
 and nothing is played. Use `GameInput.Play` until then.
 
+## Movement (since 1.0)
+
+`GameInput.Movement` reads the movement the character walks and a glider steers by, x right and y forward from where the
+camera looks, each -1 to 1:
+
+```csharp
+if (GameInput.Movement is { } m) Log.Info($"the player pushes {m.Player}, the game goes on with {m.Game}");
+```
+
+`Player` is the player's own input, `Game` what the game goes on with, `Shared` whether a mod's share replaces it. The
+stick is read from the first call on (and while a movement share lives), so the very first read is zero; ask each step. To
+replace it, take a share of `GameInputChannels.Movement` ([ui.md](../ui.md#sharing-the-games-input-gameinputshare-since-10)):
+the value is the mod's, a zero stands still, and it wins over a play's stick. Zero and not shared when there is no step of
+the last 250 ms. Null on a client without the movement input's site (client 26430625), on a server and on a Kiln before 1.0.
+
+## Tap or hold (since 1.0)
+
+`GameInput.TapOrHold` splits one input of the player's into two. The usual case: in the air the jump key both jumps and
+opens the glider, so a mod gives a short press to one and a long press to the other.
+
+```csharp
+var split = GameInput.TapOrHold(new()
+{
+    Source = [GameAction.Jump, GameAction.Glide],   // what the jump key carries in the air
+    Tap = [GameAction.Jump],                        // let go quickly: a jump
+    Hold = [GameAction.Glide],                      // keep it down: the glider
+    TapGap = TimeSpan.FromMilliseconds(200),        // the game takes a new jump only 200 ms after the last
+    When = () => InTheAir(),
+    Decided = d => Log.Info($"{d}"),
+});
+// split.Dispose() when the mod switches it off
+```
+
+- **What happens.** When every `Source` action goes down at the same sample and `When` says so, Kiln keeps the source
+  from the game until it is decided. Let go before `HoldTime` (default 250 ms): a tap, the `Tap` actions pressed for one
+  sample. Still down at `HoldTime`: a hold, the `Hold` actions pressed for one sample, and the source stays kept from the
+  game until the player lets the key go. `Decided` hears which, on the game's main thread.
+- **A tap can wait.** With `TapGap`, a tap is pressed only once the `Tap` actions have not been down for that long.
+- **`When` is asked at every sample,** except while the player still keeps a decided hold down: that key stays kept from
+  the game until it is let go, whatever `When` says by then (the glider that just opened may be what changed it). When it
+  says false, the player's input is left as it is and a press that was not decided is forgotten; a closed gate (a menu, no
+  focus) does the same. It reads the player's own input, before the subscribers, so a hold's release still wins over the
+  tap.
+- **Say when it applies.** With no `When` the split is on everywhere: on the ground a jump would wait until the key is let
+  go, and a long press would not jump at all.
+- **Two splits of one input.** The newest whose `When` says so decides; the older one waits. One that decided a hold keeps
+  the input until it is let go, also from a newer one.
+- **Ends.** `Dispose`, the mod's unload, and five throws in a row of `When`, or of `Decided`. Nothing of it stays behind.
+- **Not checked in a real game yet.** Host tests cover the decisions, the times and the ends.
+
+The gesture is Air Time's (Greeneye0, MIT, [CREDITS.md](../../../CREDITS.md)), made general: any actions, any hold time.
+
+## Is this action held? Which read
+
+| You want to know | Read |
+|---|---|
+| Does the player hold it themself (keys, controller) | `GameInput.IsHeld(action)`, or `sample.IsHeld(action)` inside `OnSample` |
+| Does my own player keep it down | `player.IsHeld(action)` |
+| Is the game getting it, whoever presses (another mod's charge included) | `GameInput.IsHeldInGame(action)` (since 1.0) |
+
+`IsHeld` and `WasPressed` are the game's sample of the keys, taken before any mod writes into that step; their meaning has
+not changed. `IsHeldInGame` is the input the game goes on with: the keys, every handler's and repeat's presses, every
+`GameInputPlayer`'s steps, less what a release takes away. Do not drive a press from it that it then reads back itself.
+
 ## C (native plugins)
 
 `kiln.client.game_input` v2 (`kiln_client_game_input.h`): `last(sample, reason)`, `subscribe(owner, fn, user, out)`,
@@ -352,8 +448,17 @@ Since 0.2.0-dev.33.23 (v4, an 80-byte table: check `header.size >= 80` before it
 `*out_down` to the actions the play keeps down as of its last sample (bit `1u << KILN_GAME_ACTION_*`): a press from its
 first sample to its up sample, a hold until its release, a closed gate or the play's end. Only the play's own steps, not
 the keys or another play. `*out_down` is 0 on every error: `INVALID_ARGUMENT` (no `out_down`), `NOT_FOUND` (not a play,
-or ended), `UNAVAILABLE` (the row is off). Any thread. The hotbar's selected slot is kiln-tools' `kiln.tools`
+or ended), `UNAVAILABLE` (the row is off). Any thread.
+Since 1.0 (v5, an 88-byte table: check `header.size >= 88` before it): `held_in_game(out_held)` sets `*out_held` to the
+actions down in the input the game goes on with at the newest step, every holder in it; 0 without a sample of the live
+client world within 250 ms. The hotbar's selected slot is kiln-tools' `kiln.tools`
 `hotbar_slot` ([tools](tools.md#hotbar-slot-since-020-dev3323)), not this table.
+
+Since 1.0 (v6, a 104-byte table: check `header.size >= 104` before these): `movement(out)` (a `KilnGameInputMovement`
+{size, flags, player_x, player_y, game_x, game_y}; `KILN_GAME_MOVEMENT_SHARED` when a `kiln.ui.input` movement share
+replaces it) and `tap_or_hold(owner, cfg, cond, decided, user, out)` (a `KilnGameInputTapHold` {size, source, tap, hold,
+hold_ms, tap_gap_ms}; 0 `hold_ms` is 250, both at most 10000; `decided` gets `KILN_GAME_TAP` or `KILN_GAME_HOLD`;
+`unsubscribe` ends it). The header has the full rules.
 
 ## Capability rows
 
@@ -364,5 +469,7 @@ or ended), `UNAVAILABLE` (the row is off). Any thread. The hotbar's selected slo
 | `client.game_input` | a game client with kiln.client.game_input and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side`, `policy` (safe idle), `service-missing`, `symbol-missing` (the reason names what is missing), `faulted` (the first use's install failed) |
 | `client.actionbar_input` | sigdb feature (since 0.2.0-dev.32.16): the action bar's selection input in `ClientPlayerInput`, captured from the input sample's fill and the action-bar update's read (both must agree) |
 | `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then. Since 0.2.0-dev.33.18 a play's `SelectSlot` / `StepSlot` needs it too (`Unsupported` where it is off) |
+| `client.actionbar_page` | sigdb feature (since 1.0.0): the action-bar update's question about the page swap, and where the input mapper keeps whether the swap's binding is down |
+| `client.actionbar_page_hold` | `client.actionbar_hold` and `client.actionbar_page` (since 1.0.0): "proven on this build; it is hooked at the first action-bar hold", then "is hooked". Off: an action-bar hold still keeps the selected slot and the text says that the page can still change |
 | `client.movement_input` | sigdb feature (since 0.2.0-dev.33.18): the movement stick in `ClientPlayerInputData`, captured from the input sample's two stores (clients 27054636 and later; not 26430625) |
 | `client.game_input_stick` | `client.game_input` and `client.movement_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.33.18): "proven ... checked against the reflection at the first use", then "checked and written by plays". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only a play's direction is refused then (`Unsupported`) |

@@ -55,11 +55,14 @@
     "managed/services/Kiln.Visuals/Visuals.cs#Visuals.SetHeldGlow": [
       "public static void SetHeldGlow"
     ],
+    "managed/services/Kiln.Visuals/Visuals.cs#Visuals.SetOverlay": [
+      "public static void SetOverlay"
+    ],
     "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.HeldGlow": [
       "public const string HeldGlow"
     ],
-    "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.ModelColors": [
-      "public const string ModelColors"
+    "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.Overlay": [
+      "public const string Overlay"
     ],
     "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.Sync": [
       "public const string Sync"
@@ -69,6 +72,12 @@
     ],
     "managed/services/Kiln.Visuals/VisualsNative.cs#VisualsNative": [
       "{\npublic const string Service = \"kiln.visuals\";"
+    ],
+    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.PushEntityLocked": [
+      "var rc = _host.Set(_clientOwner"
+    ],
+    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.Set": [
+      "internal static void Set("
     ],
     "managed/services/Kiln.Visuals/VisualsRuntime.cs#VisualsRuntime.ApplySyncedBatch": [
       "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default"
@@ -118,17 +127,15 @@
     "native/services/visuals/body_attach_core.h#fix_slot_world": [
       "std::memcpy(wt + orient"
     ],
-    "native/services/visuals/body_masks.cpp": [
-      "} // namespace\n"
-    ],
     "native/services/visuals/body_masks.cpp#body_masks_ready": [
-      "void body_masks_ready"
+      "g_caps = caps;"
     ],
-    "native/services/visuals/body_masks.cpp#guarded_copy_in": [
-      "return kvis::seh::copy_in"
+    "native/services/visuals/body_masks.cpp#body_masks_sync": [
+      "const KilnResult rc1",
+      "const KilnResult rc2"
     ],
     "native/services/visuals/body_masks.cpp#guarded_select_post": [
-      "std::memcpy(bytes, model"
+      "__try {\nauto* bytes = static_cast<uint8_t*>(out);"
     ],
     "native/services/visuals/body_masks_core.h#select_jaw_variant": [
       "// original choice untouched"
@@ -342,8 +349,7 @@
       "extern \"C\" KILN_EXPORT KilnResult",
       "const KilnResult rc = api",
       "if (kmr::model_ref_register",
-      "if (kbp::physics_register",
-      "if (kcm::creatures_register"
+      "if (kbp::physics_register"
     ],
     "native/services/visuals/visuals.cpp#on_appearance_prefix_after": [
       "void on_appearance_prefix_after"

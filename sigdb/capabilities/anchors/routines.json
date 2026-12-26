@@ -7,12 +7,23 @@
       "enum : uint8_t { Start",
       "enum : uint8_t { WantsRoam"
     ],
+    "native/services/routines/engine.h#kBlock": [
+      "constexpr uint32_t kBlock"
+    ],
     "native/services/routines/hooks.cpp#Auth::home": [
       "uint8_t home[12] = {};"
     ],
+    "native/services/routines/hooks.cpp#Engine::choose": [
+      "void Engine::choose("
+    ],
+    "native/services/routines/hooks.cpp#Engine::command_for": [
+      "const uint8_t* Engine"
+    ],
     "native/services/routines/hooks.cpp#Engine::enter": [
-      "void Engine::enter(void",
-      "game.set_decision(ctx, native::WantsIdle"
+      "game.set_decision(ctx, native::WantsIdle);\ngame.set_state(ctx, native::Idle);\nbreak;"
+    ],
+    "native/services/routines/hooks.cpp#Engine::hand_over": [
+      "void Engine::hand_over"
     ],
     "native/services/routines/hooks.cpp#Engine::keep_awake": [
       "void Engine::keep_awake",
@@ -25,16 +36,25 @@
     "native/services/routines/hooks.cpp#Engine::mark": [
       "game.mark_written(t,"
     ],
+    "native/services/routines/hooks.cpp#Engine::on_worker_before": [
+      "if (slot->rest_worker"
+    ],
+    "native/services/routines/hooks.cpp#Engine::rests": [
+      "bool Engine::rests(void"
+    ],
     "native/services/routines/routines.cpp#check_layout": [
       "bool check_layout(std",
       "if (l.ctx_dynamic_tracker"
     ],
     "native/services/routines/routines.cpp#decide": [
-      "bool decide(std::string"
+      "// Everything the service"
     ],
     "native/services/routines/routines.cpp#decide_keep_home": [
       "bool decide_keep_home",
       "if (tracker != saved"
+    ],
+    "native/services/routines/routines.cpp#decide_rest_worker": [
+      "bool decide_rest_worker"
     ],
     "native/services/routines/routines.cpp#ensure_keep_link": [
       "void ensure_keep_link() {",
@@ -42,6 +62,11 @@
     ],
     "native/services/routines/routines.cpp#ensure_links": [
       "// Tick thread. The subscriptions",
+      "auto sub_decide = gf",
+      "auto sub_set_a = gf::",
+      "auto sub_fin_a = gf::",
+      "auto sub_sleep = gf::",
+      "auto sub_cmd_a = gf::",
       "auto sub_wrk_a = gf::"
     ],
     "native/services/routines/routines.cpp#kActiveSize": [
@@ -50,8 +75,17 @@
     "native/services/routines/routines.cpp#kSavedSize": [
       "constexpr uint32_t kSavedSize"
     ],
+    "native/services/routines/routines.cpp#listen_commands": [
+      "bool listen_commands"
+    ],
+    "native/services/routines/routines.cpp#look_at": [
+      "bool look_at(uint32_t"
+    ],
     "native/services/routines/routines.cpp#on_ready": [
       "void KILN_CALL on_ready"
+    ],
+    "native/services/routines/state.cpp#Book::still_rests": [
+      "bool Book::still_rests"
     ]
   }
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Shared by the host and SDK. Only validated, normalized values leave this reader. No mod code is loaded here.
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -104,30 +106,91 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     internal bool AllowTestProviders { get; init; }
     // A test host may supply its own service instance. A package cannot provide
     // a path, select another assembly or opt its host into product queries.
-    internal System.Reflection.Assembly? BlockService { get; init; }
+    internal Assembly? BlockService { get; init; }
     // Host-verified Kiln.Hooks assembly for gameFunction providers using checked adapters.
-    internal System.Reflection.Assembly? HooksService { get; init; }
+    internal Assembly? HooksService { get; init; }
     // Only the live runtime needs a core table. Offline checking and TestKit have no running core.
     internal bool MissingGameRegistry { get; init; }
 
-    internal static string? BlockRefusal(Version? requested, LibraryTarget? target)
+    // Every 0.2.0 build stamped Kiln's assemblies 0.2.0.0, so an unchanged 0.x library names
+    // exactly this identity for Kiln.Blocks or Kiln.Hooks.
+    internal static readonly Version LegacyServiceReference = new(0, 2, 0, 0);
+
+    /// <summary>Whether a library's own reference to Kiln.Blocks or Kiln.Hooks may bind to the host's
+    /// <paramref name="service"/>, compared by the service's real assembly version. The exact identity binds as
+    /// it always has; the target, format and binding of that case are the resolver's and loader's checks.
+    /// Kiln's assembly versions follow the product (X.Y.Z.0) and its API only grows within a major, so across
+    /// releases a verified 1.x service also takes the legacy 0.2.0.0 of an unchanged 0.x library, or the
+    /// reference of a library compiled with an earlier 1.x release. Both need a qualified stable 1.x target
+    /// with format 1, binding 1 and the local pin. A later release than the service, another major, another
+    /// 0.x identity and version data Kiln never stamps (a revision, or a missing component) never cross.
+    /// The mod API, a manifest range and the version a package was built for play no part here.</summary>
+    internal static bool ServiceReferenceMatches(Version requested, Version? service, LibraryTarget? target)
     {
-        if (requested is null) return null;
-        if (target?.BlockService is { IsCollectible: false, IsDynamic: false } assembly &&
-            assembly.GetName() is { Name: "Kiln.Blocks", Version: var version } && version == requested &&
-            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
-                System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
-        return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
+        if (service is null || !Complete(requested) || !Complete(service)) return false;
+        if (service == requested) return true;
+        return target is not null && ProductReference(service) && service.Major == LibraryManifest.LastBindingMajor &&
+            CarriesServiceReferences(target) &&
+            (requested == LegacyServiceReference ||
+             (ProductReference(requested) && requested.Major == service.Major && requested < service));
     }
 
-    internal static string? HooksRefusal(Version? requested, LibraryTarget? target)
+    private static bool Complete(Version version) => version.Build >= 0 && version.Revision >= 0;
+    private static bool ProductReference(Version version) => Complete(version) && version.Revision == 0;
+
+    // A qualified installed 1.x target: stable 1.x API, format 1, binding 1 and the local binding pin.
+    private static bool CarriesServiceReferences(LibraryTarget target) =>
+        target.Format == 1 && target.Binding == 1 && target.BindingPin == LibraryManifest.LocalPin &&
+        target.Api.Major == LibraryManifest.LastBindingMajor && LibraryManifest.QualifiedRuntimeApi(target.Api);
+
+    internal static string? BlockRefusal(Version? requested, LibraryTarget? target) =>
+        ServiceRefusal(requested, target, target?.BlockService, "Kiln.Blocks", "product queries");
+
+    internal static string? HooksRefusal(Version? requested, LibraryTarget? target) =>
+        ServiceRefusal(requested, target, target?.HooksService, "Kiln.Hooks", "game function adapters");
+
+    private static string? ServiceRefusal(Version? requested, LibraryTarget? target, Assembly? assembly,
+        string name, string use)
     {
         if (requested is null) return null;
-        if (target?.HooksService is { IsCollectible: false, IsDynamic: false } assembly &&
-            assembly.GetName() is { Name: "Kiln.Hooks", Version: var version } && version == requested &&
-            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
-                System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
-        return $"Unavailable: Kiln.Hooks {requested} game function adapters require the matching host service. Use a qualified target and restart.";
+        var service = HostService(assembly, name);
+        if (service is not null && ServiceReferenceMatches(requested, service, target)) return null;
+        var refusal = $"Unavailable: {name} {requested} {use} require the matching host service.";
+        // A library compiled with a later 1.x release than this host's service. Its apiVersion can still be a
+        // binding floor, so say which host it needs.
+        if (service is not null && ProductReference(requested) && requested.Major == LibraryManifest.LastBindingMajor &&
+            (service.Major != requested.Major || requested > service))
+        {
+            var release = requested.ToString(3);
+            return refusal + $" A library compiled with Kiln {release} needs a verified Kiln {release} or later " +
+                $"{requested.Major}.x host, even when its apiVersion is {LibraryManifest.LocalApi} or {LibraryManifest.GameFunctionApi}. " +
+                $"This host provides {name} {service}. Update Kiln and restart, or rebuild the library with the oldest Kiln it supports.";
+        }
+        return refusal + " Use a qualified target and restart.";
+    }
+
+    // The 1.x host, projection and services must be from the same product. AssemblyVersion alone
+    // cannot distinguish a release from its release candidate. The source revision after '+' can differ.
+    internal static SemVersion? ProductVersion(Assembly assembly)
+    {
+        var rows = assembly.GetCustomAttributes<AssemblyInformationalVersionAttribute>().Take(2).ToArray();
+        var text = rows.Length == 1 ? rows[0].InformationalVersion?.Split('+')[0] : null;
+        return SemVersion.TryParse(text, out var version) && version.ToString() == text ? version : null;
+    }
+
+    internal static bool SameProduct(Assembly host, Assembly component) =>
+        host.GetName().Version is { Revision: 0 } version && component.GetName().Version == version &&
+        ProductVersion(host) is { } product && product.Release.ToString() == version.ToString(3) &&
+        ProductVersion(component) == product;
+
+    private static Version? HostService(Assembly? assembly, string name)
+    {
+        var host = typeof(LibraryTarget).Assembly;
+        if (assembly is not { IsCollectible: false, IsDynamic: false } ||
+            assembly.GetName() is not { Name: var simple, Version: { } version } || simple != name ||
+            AssemblyLoadContext.GetLoadContext(assembly) != AssemblyLoadContext.GetLoadContext(host)) return null;
+        if (version.Major == 0 && host.GetName().Version?.Major == 0) return version;
+        return version.Major == LibraryManifest.LastBindingMajor && SameProduct(host, assembly) ? version : null;
     }
 
     internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false,
@@ -136,10 +199,10 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         if (manifest.Libraries is not { } libraries) return null;
         var exactApi = actual.ToString();
         if (target is null || target.Api.ToString() != exactApi || target.Format != 1 || target.Binding != libraries.Binding ||
-            target.BindingPin != libraries.BindingPin || !manifest.ApiRange.Satisfies(actual) ||
+            target.BindingPin != libraries.BindingPin ||
             (libraries.BindingPin == LibraryManifest.LocalPin
-                ? actual.IsPrerelease || actual.Build.Length != 0 || actual.Major != 0
-                : exactApi != LibraryManifest.FixtureApi))
+                ? !LibraryManifest.CarriesBindingFloor(manifest, actual)
+                : exactApi != LibraryManifest.FixtureApi || !manifest.ApiRange.Satisfies(actual)))
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (libraries.Members.Any(m => m.Kind == "gameFunction") &&
             (target.BindingPin != LibraryManifest.LocalPin || actual < SemVersion.Parse(LibraryManifest.GameFunctionApi)))
@@ -174,6 +237,23 @@ internal sealed partial class LibraryManifest
     internal const string GameFunctionApi = "0.2.64";
     internal const string LocalPin = "csharp/1/1/" + LocalApi;
     internal static bool IsLocalApi(string api) => api is LocalApi or GameFunctionApi;
+    // The pin and the 0.2.63 and 0.2.64 floors name the binding a package was built for,
+    // not the running API. A stable 1.x runtime keeps binding 1, so it qualifies with the
+    // same pin and installation evidence. A later major needs its own binding evidence.
+    internal const int LastBindingMajor = 1;
+
+    /// <summary>A running API that can carry binding 1: a stable release without build metadata,
+    /// either 0.x from <see cref="LocalApi"/> on or any 1.x. Never a prerelease or a later major.
+    /// This qualifies the version only. Callers still need the pins and the verified components.</summary>
+    internal static bool QualifiedRuntimeApi(SemVersion api) =>
+        !api.IsPrerelease && api.Build.Length == 0 &&
+        (api.Major == 0 ? api >= SemVersion.Parse(LocalApi) : api.Major == LastBindingMajor);
+
+    /// <summary>The bare 0.2.63 or 0.2.64 floor of a local binding on <paramref name="actual"/>: its own range on 0.x,
+    /// and carried by any qualified 1.x. The exact fixture prerelease never gets this.</summary>
+    internal static bool CarriesBindingFloor(Manifest manifest, SemVersion actual) =>
+        manifest.Libraries?.BindingPin == LocalPin && IsLocalApi(manifest.ApiVersion) && QualifiedRuntimeApi(actual) &&
+        (manifest.ApiRange.Satisfies(actual) || actual.Major == LastBindingMajor);
     internal string? BindingPin { get; private init; }
     internal const int MaxMembers = 128;
     private static readonly Regex Local = new(@"\A[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+\z", RegexOptions.NonBacktracking);

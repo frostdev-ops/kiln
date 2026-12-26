@@ -123,8 +123,6 @@ public sealed partial class PlayerStorageStoreTests
     {
         using var h = new InstanceHarness();
         using var s = new HostedSession();
-        var client = typeof(CharacterSync).GetField("_clientCharacter", Hidden)!;
-        var oldClient = (Guid)client.GetValue(null)!;
         var backend = Backend.Current;
         var tap = new Tap();
         try
@@ -147,7 +145,7 @@ public sealed partial class PlayerStorageStoreTests
         finally
         {
             Backend.Current = backend;
-            client.SetValue(null, oldClient);
+            CharacterSync.ResetClientHelloForTests();
         }
     }
 
@@ -290,8 +288,6 @@ public sealed partial class PlayerStorageStoreTests
     {
         using var h = new InstanceHarness();
         using var s = new HostedSession();
-        var client = typeof(CharacterSync).GetField("_clientCharacter", Hidden)!;
-        var oldClient = (Guid)client.GetValue(null)!;
         var backend = Backend.Current;
         var tap = new Tap();
         var path = CharacterSidecar.PathOf(s.Character.Id);
@@ -312,7 +308,7 @@ public sealed partial class PlayerStorageStoreTests
             CharacterSidecar.RetryPending();  // the bytes still waiting are written before the folder goes
             SaveWriter.Shared.Drain("test");
             Backend.Current = backend;
-            client.SetValue(null, oldClient);
+            CharacterSync.ResetClientHelloForTests();
         }
     }
 }

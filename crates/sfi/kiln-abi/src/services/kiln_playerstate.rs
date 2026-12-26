@@ -3,6 +3,11 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnPlayerGearWriteFn = Option<unsafe extern "C" fn(*const KilnPlayerGearWriteResult, *mut core::ffi::c_void)>;
+pub const KILN_AUTO_COLLECT_HELD: i32 = 2;
+pub const KILN_AUTO_COLLECT_MODE_OFF: i32 = 1;
+pub const KILN_AUTO_COLLECT_MODE_ON: i32 = 2;
+pub const KILN_AUTO_COLLECT_MODE_OWN: i32 = 0;
+pub const KILN_AUTO_COLLECT_ON: i32 = 1;
 pub const KILN_GEAR_FLAG_BITS_KNOWN: i32 = 1;
 pub const KILN_GEAR_FLAG_CHECKED: i32 = 8;
 pub const KILN_GEAR_FLAG_HELD: i32 = 64;
@@ -27,6 +32,7 @@ pub const KILN_GEAR_WRITE_UNCHANGED: i32 = 1;
 pub const KILN_GEAR_WRITE_WRITTEN: i32 = 0;
 pub const KILN_PLAYERSTATE_CLIENT_ACTIONS: u32 = 48;
 pub const KILN_PLAYERSTATE_KNOWN_CLIENT_ACTIONS: u32 = 23;
+pub const KILN_PLAYERSTATE_KNOWN_SEEKS_GROUND: u32 = 24;
 pub const KILN_PLAYERSTATE_PREDICTION: i32 = 1;
 pub const KILN_PLAYERSTATE_REPLICATED: i32 = 2;
 pub const KILN_PLAYERSTATE_SERVER: i32 = 0;
@@ -37,6 +43,7 @@ pub const KILN_PLAYERSTATE_VERSION: u32 = 1;
 pub const KILN_PLAYERSTATE_WANT_ACTOR: i32 = 1;
 pub const KILN_PLAYERSTATE_WANT_BASE_ZONE: i32 = 8;
 pub const KILN_PLAYERSTATE_WANT_EXTRA: i32 = 2;
+pub const KILN_PLAYERSTATE_WANT_GROUND: i32 = 64;
 pub const KILN_PLAYERSTATE_WANT_INPUT: i32 = 32;
 pub const KILN_PLAYERSTATE_WANT_MOTION: i32 = 16;
 pub const KILN_PLAYERSTATE_WANT_VITALS: i32 = 4;
@@ -46,6 +53,7 @@ pub const KILN_PLAYER_INPUT_LOOK: i32 = 2;
 pub const KILN_PLAYER_INPUT_MOVE: i32 = 1;
 pub const KILN_PLAYER_INPUT_NONE: i32 = 0;
 pub const KILN_PLAYER_INPUT_REPLICATED: i32 = 1;
+pub const KILN_PLAYER_INPUT_SECONDARY_BUTTON: i32 = 32;
 pub const KILN_PLAYER_INPUT_SNEAK: i32 = 16;
 pub const KILN_PLAYER_INPUT_SPRINT: i32 = 8;
 pub const KILN_PLAYER_INPUT_STALE: i32 = 1;
@@ -324,4 +332,7 @@ pub struct KilnPlayerStateApi {
     pub gear_visibility: Option<unsafe extern "C" fn(KilnEntity, *mut KilnPlayerGearVisibility) -> KilnResult>,
     pub set_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32, u32, KilnPlayerGearWriteFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub release_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
+    pub auto_collect: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
+    pub set_auto_collect: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
+    pub updraft: Option<unsafe extern "C" fn(KilnEntity, u32, *mut u32, *mut u32) -> KilnResult>,
 }

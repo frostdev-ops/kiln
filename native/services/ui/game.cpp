@@ -34,6 +34,7 @@
 #include "menu_rows.h"
 #include "menu_site.h"
 #include "native_images.h"
+#include "overlay_store.h"
 #include "overlay_guard_runtime.h"
 #include "seq_snap.h"
 #include "ui.h"
@@ -301,6 +302,7 @@ struct Raw {
 // 0.2.0-dev.32.16 their numbers come from the build's reflection by name (hud_screens.h; game_ready), published once.
 hud_screens::TargetScreens g_hud_targets;
 std::atomic<bool> g_hud_targets_read{false};
+std::atomic<int64_t> g_hud_ingame{-1};  // keen::HudScreenType InGame by name (game_ready)
 bool target_screen(uint8_t hud) {
     return g_hud_targets_read.load(std::memory_order_acquire) && hud_screens::is_target(g_hud_targets, hud);
 }
@@ -603,6 +605,7 @@ void after_frame(uintptr_t sys10) {
     g_screen = s;
     g_have_prev = true;
     g_screen_snap.write(s);
+    share_frame(s);  // kiln.ui.input's shares: a world or a panel's screen that ended takes them (input_share.cpp)
     g_ui_state_now.store(s.ui_state, std::memory_order_relaxed);
     input_set_ui_state(s.ui_state);
     // the game's UI runs: Kiln's XInput hook goes in if no swapchain said so first (xinput_order.h)
@@ -813,6 +816,7 @@ bool game_install() {
         [](const auto& ev) {
             after_frame(reinterpret_cast<uintptr_t>(ev.uiSystem));
             kui::native_images::ui_frame();  // the UI ids of Kiln's native images going back (nothing when it has none)
+            kui::overlay_store::ui_frame();  // the character overlay's binds (nothing without one)
         },
         /*priority=*/0);
     gf::Subscription frame_before;
@@ -932,6 +936,7 @@ void game_ready() {
     g_hud_targets = hud_screens::target_screens(
         [types](std::string_view type, std::string_view name) { return kiln::game_enum::value(types, type, name); });
     g_hud_targets_read.store(true, std::memory_order_release);
+    g_hud_ingame.store(kiln::game_enum::value(types, hud_screens::kType, "InGame"), std::memory_order_release);
     backpack_scroll_ready();
     if (const int lost = hud_screens::missing(g_hud_targets))
         logf(KILN_LOG_WARN, "ui: %d chest-style HUD screen(s) not in this build's keen::HudScreenType (%s; kiln.types %s): Kiln.Ui "
@@ -952,6 +957,8 @@ bool game_in_menu() {
     if (!L.screens) return false;
     return g_api->world(KILN_WORLD_SERVER) == 0 && g_api->world(KILN_WORLD_CLIENT) == 0;
 }
+
+int64_t game_ingame_hud() { return g_hud_ingame.load(std::memory_order_acquire); }
 
 uint32_t game_screen_target() { return L.screens ? g_target.load(std::memory_order_relaxed) : 0; }
 

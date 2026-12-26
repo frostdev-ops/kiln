@@ -11,6 +11,7 @@ pub mod assets;
 pub use commands::mod_files;
 // data-only build packs: the index on frostdev.io read every two hours for the game folders this launcher knows
 pub mod buildpacks;
+pub mod channel_move;
 pub mod commands;
 /// The optional Discord features beside their commands: Rich Presence, the posts' refresh, reports, testers.
 pub mod community;
@@ -39,6 +40,8 @@ pub mod fonthang;
 /// The backend timing harness (ignored tests; tools/launcher/perf.sh).
 #[cfg(test)]
 mod perf;
+/// The runtime a direct build is paired with and downloads (feature `runtime-fetch`); the Nexus Mods build ships its own.
+pub mod pair;
 /// How the window is drawn on Linux (the GPU, or software mode and the fallback to it).
 pub mod render;
 /// "Open folder" / "Show in folder" (app_open_path): a path made safe for Explorer / the file manager, a file shown
@@ -58,6 +61,8 @@ pub mod state;
 pub mod supervise;
 /// (0.2.0-dev.32.9) The tray icon and "Keep running in the tray when closed".
 pub mod tray;
+/// (1.0) Which of Kiln's own names the loaded mods use: made and sent after a game this launcher started.
+pub mod usage_counts;
 pub mod watch;
 /// The page's web process ending (Linux: reload once, then a native fallback screen) and a close that never waits for a
 /// dead page (0.2.0-dev.31.13).
@@ -106,6 +111,8 @@ pub fn run(program: &'static program::Program) {
         None => builder,
     };
     builder
+        // a restart must not repeat this start's link or file
+        .manage(commands::app::restart_env())
         .register_uri_scheme_protocol("kiln-asset", |_ctx, req| assets::serve(req.uri().path()))
         .setup(|app| {
             // the release version the relay hears, as About shows it (commands/community.rs)
@@ -173,6 +180,8 @@ pub fn run(program: &'static program::Program) {
             commands::game::game_start_set,
             commands::runtime::runtime_list,
             commands::runtime::runtime_import,
+            commands::runtime::runtime_old,
+            commands::runtime::runtime_remove_old,
             commands::runtime::runtime_status,
             commands::runtime::runtime_install,
             commands::runtime::runtime_uninstall,
@@ -205,6 +214,7 @@ pub fn run(program: &'static program::Program) {
             commands::library::library_rollback,
             commands::library::library_replace_dll,
             commands::config::config_list,
+            commands::config::config_open_folder,
             commands::config::config_read,
             commands::config::config_set,
             commands::config::config_write,
@@ -220,6 +230,8 @@ pub fn run(program: &'static program::Program) {
             commands::launch::launch_progress,
             commands::launch::launch_end,
             commands::launch::launch_health_log,
+            commands::launch::launch_crash_skips,
+            commands::launch::launch_try_again,
             commands::logs::logs_list,
             commands::logs::logs_read,
             commands::logs::logs_follow,
@@ -437,8 +449,29 @@ pub fn run(program: &'static program::Program) {
             commands::app::app_render_report,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_rows,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_plan,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_update,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_switch,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_apply_queued,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_cancel,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_history,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_undo_preview,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_undo,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_settings,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_set,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_told,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_manage,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_auto,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_news,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_told,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_preview,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_back,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_written,
+            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_went_back,
             commands::app::app_desktop_set,
             commands::app::app_locales,
+            commands::app::app_usage_last,
             commands::app::app_sandbox_set,
             commands::app::app_dialog_default,
             commands::app::app_dialog_remember,
@@ -655,6 +688,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
         for line in kiln_manage::saves::profile_saves::recover_all(&d) {
             commands::app::launcher_log("saves", &line);
         }
+        // mod updates: a switch or an Undo a stop left half done is finished or taken back before anything uses it
+        #[cfg(feature = "mod-updates")]
+        commands::mod_updates::startup(app.clone(), &d);
     }
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)

@@ -78,7 +78,8 @@ internal static class CharacterSync
     private static bool _started;
     private static ulong _ticks;
     private static CharacterSettings _settings = new();
-    private static Guid _clientCharacter;
+    private sealed record ClientHelloState(NetPeer Server, Guid Character, string? World);
+    private static ClientHelloState? _clientHello;
     private static bool _clientSaid;  // client: the first update written in this visit was said
     private static long _imports, _refused, _kept, _dropped, _updates, _updateBytes, _sidecarWrites;
     private static readonly Dictionary<uint, Session> Sessions = new();
@@ -126,9 +127,13 @@ internal static class CharacterSync
         public NetPeer? Peer;
         public bool Local, HelloTried, HelloSent, Speaks, Offered;
         public uint Handle;
+        public ulong Serial;  // the player entity's: another one is another visit
         public bool ServerOwned, ValuesOffered;
         public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
+        /// <summary>Why a <see cref="CharacterImportingEvent"/> handler refused this session's progress import (null: none
+        /// did). Decided once per session: a later handler change or a resent offer does not undo it.</summary>
+        public string? Veto;
         public readonly StorageOfferWindow StorageWindow = new(Clock());
         public TimeSpan? HelloAgain;  // when a hello that went out is sent again; null: it asks for no answer
         public TimeSpan HelloAt;      // the last try
@@ -171,6 +176,7 @@ internal static class CharacterSync
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's, not the calling mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (Network.Available)
                 _channel = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: 256 * 1024)
                     .RegisterJson<CharHello>(OnHello, NetDirection.ToClient)
@@ -216,6 +222,51 @@ internal static class CharacterSync
         return session.ImportRule;
     }
 
+    /// <summary>The players' sessions now: the visits of Kiln.Saves' carried values (CarriedSync) are these, with the
+    /// hosted-local and server-owned state this file decided. Tick thread.</summary>
+    internal static IEnumerable<(EntityId Entity, CharacterKey Key, string Name, bool Local, bool ServerOwned)> Visits() =>
+        Sessions.Values.Select(s => (s.Entity, s.Key, s.Name, s.Local, s.ServerOwned));
+
+    internal enum Progress
+    {
+        /// <summary>The visit's progress import let its carried values be decided (taken, refused for itself, or none came).</summary>
+        Open,
+
+        /// <summary>The player's progress offer is still due, or came late and asked no mod: one may yet refuse the visit's import.</summary>
+        Waiting,
+
+        /// <summary>A <see cref="CharacterImportingEvent"/> handler refused the visit's progress import.</summary>
+        Vetoed,
+    }
+
+    /// <summary>What the ordinary progress import of <paramref name="player"/>'s session as <paramref name="character"/>
+    /// says for its carried values (CarriedSync, and a claim of a kept carried offer): a refusal by a mod's
+    /// <see cref="CharacterImportingEvent"/> handler holds for the whole session (<paramref name="reason"/>). Open with no
+    /// such session (none of this file's), for a hosted game's own player (its sidecar is decided at the session's start),
+    /// a server-owned one, one whose imports are off here (its carried values are refused by the same setting), one
+    /// whose offer came, and a player whose game has no kiln:character. A late offer newer than this server's copy takes
+    /// nothing in (<see cref="Decide"/>), so no handler was asked: with one there, it is no answer. Tick thread.</summary>
+    internal static Progress ProgressGate(EntityId player, CharacterKey character, out string reason)
+    {
+        reason = "";
+        if (player.IsNone || !Sessions.TryGetValue(player.Value, out var s) || s.Key != character) return Progress.Open;
+        if (s.Veto is { } veto)
+        {
+            reason = veto;
+            return Progress.Vetoed;
+        }
+        if (s.Local || s.ServerOwned || !s.ProgressAllowed) return Progress.Open;
+        if (s.KeptRevision is not null && Events.HasSubscribers<CharacterImportingEvent>()) return Progress.Waiting;
+        if (s.Offered) return Progress.Open;
+        var peer = s.Peer ?? (Network.Available ? Network.PeerOf(s.Entity) : null);
+        return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
+    }
+
+    /// <summary>The progress offer came late and is not taken, and a mod that may refuse the visit's import was not asked: no
+    /// answer comes in this visit any more.</summary>
+    internal static bool ProgressUnasked(EntityId player, CharacterKey character) =>
+        ProgressGate(player, character, out _) == Progress.Waiting && Sessions[player.Value].KeptRevision is not null;
+
     /// <summary>The player's own copy of their character may still be on its way (ItemCosts.Give waits for it).</summary>
     internal static bool Awaited(EntityId player)
     {
@@ -225,8 +276,46 @@ internal static class CharacterSync
         return !s.StorageWindow.Missed && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
     }
 
-    /// <summary>Client side: the character the server said this player joined with (empty before its hello).</summary>
-    internal static Guid ClientCharacter => _clientCharacter;
+    private static ClientHelloState? ActiveClientHello()
+    {
+        var h = Volatile.Read(ref _clientHello);
+        if (h is null) return null;
+        if (h.Server.State == NetPeerState.Closed)
+        {
+            Interlocked.CompareExchange(ref _clientHello, null, h);
+            return null;
+        }
+        if (Network.Available && !ReferenceEquals(Network.Server, h.Server))
+        {
+            Interlocked.CompareExchange(ref _clientHello, null, h);
+            return null;
+        }
+        return h;
+    }
+
+    /// <summary>Client side: the character the server said this player joined with (empty before its hello or after leaving that server).</summary>
+    internal static Guid ClientCharacter => ActiveClientHello()?.Character ?? Guid.Empty;
+
+    /// <summary>Client side: the world id the server sent in its hello (null when unknown, before hello, or after leaving that server).</summary>
+    internal static string? ClientWorld => ActiveClientHello()?.World;
+
+    /// <summary>Client side (main thread only): reads the local player's character display name from the client world's
+    /// <c>CustomPlayerStringsSystem</c> via <c>kiln.items.client</c>, or null when unavailable or absent.</summary>
+    internal static string? ReadClientCharacterName(EntityId entity)
+    {
+        if (entity.IsNone || !Client.Available || !Client.IsClientThread || !ClientItems.ReadsAvailable) return null;
+        try
+        {
+            var name = ClientItems.ContainerName(entity);
+            return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    internal static void ResetClientHelloForTests() => Volatile.Write(ref _clientHello, null);
 
     // ---------------------------------------------------------------------------------------------- server side ----
     private static void Tick(in TickInfo tick)
@@ -241,7 +330,7 @@ internal static class CharacterSync
             var key = CharacterStore.KeyOf(p);
             if (Sessions.TryGetValue(p.Entity.Value, out var s))
             {
-                if (s.Key == key && (!s.ServerOwned || s.Handle == p.Handle)) continue;
+                if (s.Key == key && s.Handle == p.Handle && s.Serial == ((PlayerRef)p).Entity.Serial) continue;
                 Close(s);
                 Sessions.Remove(p.Entity.Value);
             }
@@ -255,10 +344,10 @@ internal static class CharacterSync
             Returned(key);
             SavesRuntime.Store.Storage.NewVisit(key);
             s = Sessions[p.Entity.Value] = new Session(key, p.Entity, p.Name)
-            { ProgressAllowed = _settings.ImportProgress, StorageTrusted = _settings.Storage?.TrustClient ?? false };
+            { Handle = p.Handle, Serial = ((PlayerRef)p).Entity.Serial, ProgressAllowed = _settings.ImportProgress,
+                StorageTrusted = _settings.Storage?.TrustClient ?? false };
             if (ServerCharacters.Enabled)
             {
-                s.Handle = p.Handle;
                 s.ServerOwned = true;
                 s.ImportRule = ServerCharacters.TakeImportRule(p.Handle, key);
                 s.ProgressAllowed &= s.ImportRule != null;
@@ -684,6 +773,7 @@ internal static class CharacterSync
             {
                 _refused++;
                 s.Speaks = false;
+                s.Veto = ev.Reason;
                 SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offer refused: {ev.Reason}");
                 return Answer(s, false, ev.Reason);
             }
@@ -915,7 +1005,7 @@ internal static class CharacterSync
     // ---------------------------------------------------------------------------------------------- client side ----
     private static void OnHello(CharHello m, NetContext ctx)
     {
-        _clientCharacter = m.Character;
+        Volatile.Write(ref _clientHello, new ClientHelloState(ctx.Sender, m.Character, string.IsNullOrWhiteSpace(m.World) ? null : m.World.Trim()));
         _clientSaid = false;
         if (!m.Imports)
         {
@@ -989,7 +1079,7 @@ internal static class CharacterSync
 
     private static void OnUpdate(CharUpdate m, NetContext ctx)
     {
-        if (m.Character != _clientCharacter || m.Changes is null) return;
+        if (ActiveClientHello() is not { } h || !ReferenceEquals(ctx.Sender, h.Server) || m.Character != h.Character || m.Changes is null) return;
         try
         {
             CharacterSidecar.Apply(m.Character, m.Revision, m.Changes, null);
@@ -1201,6 +1291,22 @@ internal static class CharacterSidecar
         return path;
     }
 
+    /// <summary>Replaces a player-side file of Kiln's own (this sidecar, the carried items' copy, CarriedCompanion) atomically
+    /// and through to the disk: a <paramref name="readable"/> file becomes <c>.prev</c> first (never a broken file over the
+    /// good older copy); an unreadable one is archived (<c>.corrupt-...</c>) first, and when that fails nothing is replaced
+    /// (the only copy of the damaged bytes must not disappear). The caller holds its folder's write lock.</summary>
+    internal static void Replace(string path, byte[] bytes, bool readable, ref DiskTime disk)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (readable) File.Copy(path, path + ".prev", overwrite: true);
+        else if (File.Exists(path))
+        {
+            var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
+            WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref disk, WorldStore.Durability.Through);
+        }
+        WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
+    }
+
     /// <summary>Writes the newest contents of <paramref name="path"/> if they are not written yet (a later save's job finds
     /// them written by an earlier one, which took the newest). On a failure they stay to be written by the next write of
     /// the file.</summary>
@@ -1216,15 +1322,7 @@ internal static class CharacterSidecar
                 if (!Known.TryGetValue(path, out known) || known.Pending is null) return disk;
                 bytes = known.Pending;
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            if (Readable(path)) File.Copy(path, path + ".prev", overwrite: true);  // never a broken file over the good older copy
-            else if (File.Exists(path))
-            {
-                // If preservation fails, abort the replacement: the only copy of the damaged bytes must not disappear.
-                var archive = path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "-" + Guid.NewGuid().ToString("N");
-                WorldStore.WriteAtomic(archive, File.ReadAllBytes(path), ref disk, WorldStore.Durability.Through);
-            }
-            WorldStore.WriteAtomic(path, bytes, ref disk, WorldStore.Durability.Through);
+            Replace(path, bytes, Readable(path), ref disk);
             lock (Known)
                 if (Known.TryGetValue(path, out var latest) && ReferenceEquals(latest, known) && ReferenceEquals(known.Pending, bytes))
                 {

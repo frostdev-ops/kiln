@@ -197,5 +197,6 @@ internal static unsafe partial class QueriesNative
     {
         _table = null;
         _cells = null;
+        ForgetCellsWithBox();
     }
 }

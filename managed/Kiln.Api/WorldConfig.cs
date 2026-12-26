@@ -44,7 +44,7 @@ public static partial class Config
     /// </summary>
     /// <param name="name">For a second per-world config of the mod: becomes part of the file name.</param>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers (Registrant, Config.cs)
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that registers (Registrant, Config.cs)
     public static WorldConfig<T> RegisterWorld<T>(string? name = null) where T : class, new()
     {
         var caller = System.Reflection.Assembly.GetCallingAssembly();
@@ -78,6 +78,7 @@ public static partial class Config
             Backend.Current.Log(0, LogLevel.Error, $"config {id}: could not be bound to the open world: {e.Message}");
         }
         StartWatching();
+        BumpChangeRevision();
         RegistryChanged?.Invoke();
         return file;
     }

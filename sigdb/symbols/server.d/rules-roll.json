@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "PlayerRules.NoLandingRoll: the two places of the player's action step that start the roll when a glide ends on the ground, statically matched in the server build 27410843 and the client build 27410447. The places are those of Greeneye0's Air Time (MIT, Copyright (c) 2026 Greeneye0).",
+  "symbols": {
+    "rules/LandingRoll": {
+      "comment": "The first of the two: the sequence's number in r9d, then the trigger 24 and the call of abilities/TriggerSequence (rcx = its 24-byte answer). The hook is on the trigger's store, right before the call: r13 = the ProgramContext.",
+      "find": [
+        { "pattern": "41 B9 8B C7 77 D9 66 C7 44 24 20 18 00 E8 {abilities/TriggerSequence:rel32} E9 ?? ?? ?? ?? 84 DB 74", "offset": 6 }
+      ]
+    },
+    "rules/LandingRollOther": {
+      "comment": "The second branch of the same step that starts the same roll; the same registers.",
+      "find": [
+        { "pattern": "41 B9 8B C7 77 D9 66 C7 44 24 20 18 00 E8 {abilities/TriggerSequence:rel32} E9 ?? ?? ?? ?? B2 23 48 8B CE", "offset": 6 }
+      ]
+    }
+  },
+  "features": {
+    "rules.landing_roll": {
+      "symbols": [
+        "rules/LandingRoll",
+        "rules/LandingRollOther",
+        "abilities/TriggerSequence"
+      ]
+    }
+  }
+}

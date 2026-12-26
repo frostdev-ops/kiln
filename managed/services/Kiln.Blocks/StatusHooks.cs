@@ -29,11 +29,12 @@ internal static class StatusHooks
         {
             if (trigger.Effects is not { Count: > 0 }) throw new BlockError(ctx.Block, "onHitDealt.effects", "a trigger needs at least one effect");
             if (trigger.Hits is < 1) throw new BlockError(ctx.Block, "onHitDealt.hits", $"{trigger.Hits} is less than 1");
+            if (!Enum.IsDefined(trigger.Targets)) throw new BlockError(ctx.Block, "onHitDealt.targets", $"{trigger.Targets} is not a target filter (all, creatures, objects)");
             var program = TargetProgram(ctx, low, $"{key}.hitDealt", trigger.Effects, "onHitDealt.effects");
-            var options = new HitDealtOptions { Hits = trigger.Hits, Attacks = trigger.Attacks, Consume = trigger.Consume, CountKilnHits = trigger.CountKilnHits };
+            var options = new HitDealtOptions { Hits = trigger.Hits, Attacks = trigger.Attacks, Consume = trigger.Consume, CountKilnHits = trigger.CountKilnHits, Targets = trigger.Targets };
             var name = ctx.Block;
             hooks.Add(() => Abilities.HitTriggers.Add(buff, h => Run(program, h.Holder, h.Target, name), options, null));
-            low.Json["onHitDealt"] = $"{(trigger.Hits is { } n ? $"next {n} hits" : "every hit")}{(trigger.Attacks != AttackCategories.None ? $" ({trigger.Attacks.DisplayName()})" : "")}{(trigger.Consume ? ", consumed" : "")}{(trigger.CountKilnHits ? ", Kiln's hits too" : "")}";
+            low.Json["onHitDealt"] = $"{(trigger.Hits is { } n ? $"next {n} hits" : "every hit")}{(trigger.Attacks != AttackCategories.None ? $" ({trigger.Attacks.DisplayName()})" : "")}{(trigger.Targets != TriggerTargets.All ? $", {trigger.Targets.DisplayName().ToLowerInvariant()} only" : "")}{(trigger.Consume ? ", consumed" : "")}{(trigger.CountKilnHits ? ", Kiln's hits too" : "")}";
         }
         if (s.Tags is { Count: > 0 }) low.Json["tags"] = string.Join(", ", s.Tags.Select(t => t.Name));
         if (hooks.Count == 0) return;

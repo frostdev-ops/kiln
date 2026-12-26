@@ -15,6 +15,13 @@ const SELF_UPDATE: Option<&dyn SelfUpdate> = Some(&kiln_launcher_update::DirectU
 #[cfg(not(feature = "self-update"))]
 const SELF_UPDATE: Option<&dyn SelfUpdate> = None;
 
+// The pin of the runtime this launcher downloads, as build.rs wrote it; empty in a developer's build and in a build
+// that carries its runtime.
+#[cfg(feature = "runtime-fetch")]
+const RUNTIME_PIN: &str = include_str!(concat!(env!("OUT_DIR"), "/kiln-runtime-pin.json"));
+#[cfg(not(feature = "runtime-fetch"))]
+const RUNTIME_PIN: &str = "";
+
 pub fn this_program() -> Program {
     Program {
         version: kiln_stamp::version!(),
@@ -23,6 +30,7 @@ pub fn this_program() -> Program {
         beta: env!("KILN_LAUNCHER_BUILD_BETA"),
         base_release: env!("KILN_LAUNCHER_BUILD_BASE_RELEASE"),
         distribution_marker: DISTRIBUTION_MARKER,
+        runtime_pin: RUNTIME_PIN,
         self_update: SELF_UPDATE,
         context: || tauri::generate_context!(),
     }

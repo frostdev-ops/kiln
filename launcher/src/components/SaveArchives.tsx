@@ -56,6 +56,7 @@ export function ActionColumnSpacer({ label }: { label: string }) {
         fontFamily: "var(--k-font-ui)",
         fontWeight: 400,
         letterSpacing: "normal",
+        textTransform: "none",
       }}
     >
       <span className="k-btn k-btn-s" style={{ minHeight: 0, flex: "none" }}>{label}</span>
@@ -259,11 +260,15 @@ export function ProfileIsolationModal({
       } else {
         qc.invalidateQueries({ queryKey: ["saves_profile_status"] });
       }
+      const details = [
+        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : null,
+        res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
+      ].filter(Boolean);
       toast.ok(
         isolated
           ? tr("profileSaves.enabledToast", { name: profileName })
           : tr("profileSaves.disabledToast", { name: profileName }),
-        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
+        details.length > 0 ? details.join(" ") : undefined,
       );
       onApplied?.(res);
       onClose();
@@ -672,9 +677,18 @@ export function RestoreArchiveModal({
     onSuccess: (res) => {
       const idx = options.find((o) => o.slotKey === res.restoredSlot)?.slotIndex ?? null;
       const lbl = formatSlotLabel(archive!.kind, archive!.slotFormat, res.restoredSlot, idx);
+      const aside = res.worldFilesAside;
+      const folder = aside && aside.length > 0
+        ? Array.from(new Set(aside.map((p) => p.replace(/[\\/][^\\/]+$/, "")))).join(", ")
+        : null;
+      const details = [
+        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : null,
+        folder ? tr("saveBackups.worldFilesAside", { folder }) : null,
+        res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
+      ].filter(Boolean);
       toast.ok(
         tr("saveArchives.restoredToast", { name: archive!.name, slot: archive!.fromOldCopies ? archive!.sourceSubdir ?? lbl : lbl }),
-        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
+        details.length > 0 ? details.join(" ") : undefined,
       );
       onDone();
       onClose();

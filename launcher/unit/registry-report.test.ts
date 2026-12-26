@@ -215,6 +215,19 @@ describe("untrusted registry report", () => {
     expect(g.live[0].place).toBe("creatureState.attributes.stamina");
     expect(g.live[0].writers[0]).toEqual({ who: "staminapin", text: "hold: at least, every step · new SDK · keys: 2 · when removed: kept" });
     expect(g.live[1].writers[0].text).toBe("one-time write · old SDK · keys: 1 · when removed: put back");
+    // removed: true on a Gate instance writer (since 1.0: mod removed/reloaded, nothing of it left in the value)
+    const withGone = gateRegistryFixture();
+    (withGone.instance[0].writers as Record<string, unknown>[]).push({ who: "oldpin", kind: "hold:pin", generation: 1, keys: 1, removal: "revert", cadence: "step", removed: true });
+    const parsedGone = parse(withGone);
+    expect(parsedGone.gate!.live[0].writers[0].text).not.toContain("mod removed");
+    expect(parsedGone.gate!.live[0].writers[1]).toEqual({
+      who: "oldpin",
+      text: "hold: pinned, every step · new SDK · keys: 1 · when removed: put back · mod removed, no longer in effect",
+    });
+    // a mod that declared its own code writes the field (declare_in_place): no keys, nothing to put back
+    const declared = gateRegistryFixture();
+    (declared.instance[0].writers as Record<string, unknown>[]).push({ who: "stepper", kind: "inPlace", generation: 1, keys: 0, removal: "keep" });
+    expect(parse(declared).gate!.live[0].writers[1]).toEqual({ who: "stepper", text: "in place, by its own code · new SDK" });
     expect(g.removals.map(x => x.text)).toEqual(["gone · creatureState[e:3.1].health: put back",
       "gone · creatureState[e:3.1].attributes.stamina: left as it is: the game or another writer changed it", "failed · creatureState.health: set aside: the mod did not load"]);
     expect(g.removals[1].who).toBe("Changed by the game");
@@ -652,11 +665,26 @@ describe("gameFunctions section", () => {
       { id: "combat.applyDamage", name: "Apply Damage", side: "server", stability: "advanced", state: "hooked", hooked: true, subscribers: 2 },
     ]);
     expect(gf.conflicts).toEqual([
-      { id: "combat.applyDamage", name: "Apply Damage", kind: "override", winner: "mod:beta", losers: ["mod:alpha", "mod:gamma"] },
+      { id: "combat.applyDamage", name: "Apply Damage", kind: "override", winner: "mod:beta", losers: ["mod:alpha", "mod:gamma"], reason: "" },
     ]);
     const serialized = JSON.stringify(gf);
     expect(serialized).not.toContain("0x12345678");
     expect(serialized).not.toContain("game.combat.apply_damage");
+  });
+
+  test("a refused wrapper on a named call has no winner but a reason, without its address", () => {
+    const gf = sampleGameFunctions();
+    gf.conflicts = [{
+      function: "players.gravity", call: "players.gravity#terminalSpeed", displayName: "Gravity: Terminal Speed",
+      symbol: "players/GravitySystem.TerminalSpeedCall", kind: "call", winner: "", winnerLabel: "",
+      losers: [{ owner: "mod:alpha", label: "players.gravity#terminalSpeed" }],
+      reason: "something stands on the call already at 0xDEADBEEF",
+    }] as unknown as typeof gf.conflicts;
+    const [row] = parse({ ...registryFixture(), gameFunctions: gf }).gameFunctions!.conflicts;
+    expect(row).toMatchObject({ id: "players.gravity#terminalSpeed", name: "Gravity: Terminal Speed", kind: "call", winner: "", losers: ["mod:alpha"] });
+    expect(row.reason).toContain("something stands on the call already");
+    expect(JSON.stringify(row)).not.toContain("DEADBEEF");
+    expect(JSON.stringify(row)).not.toContain("TerminalSpeedCall");
   });
 
   test("redacts raw hex addresses and raw paths inside gameFunctions display strings", () => {

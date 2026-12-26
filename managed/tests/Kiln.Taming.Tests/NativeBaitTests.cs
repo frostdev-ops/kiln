@@ -531,6 +531,28 @@ public sealed class NativeBaitTests : IDisposable
         }
     }
 
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 B20, C21): code Kiln runs for a mod as it unloads (the retired instance
+    // on the thread) gets PlaceBait's checks and their throws (here an invalid distance), then places nothing, logged once:
+    // 33.23 spawned the bait. Code of the gone mod with no mod on the thread (its own thread, a timer, an await) makes no
+    // check and places nothing.
+    [Fact]
+    public void The_retired_instances_placement_gets_the_checks_and_then_places_nothing()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("retired-bait", "retired-bait", "1", "."), 124, ".");
+        var thrown = new List<string>();
+        var answers = new List<string>();
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            try { _ = NativeTaming.PlaceBait(Dog, distance: -1); }
+            catch (ArgumentOutOfRangeException e) { lock (thrown) thrown.Add(e.ParamName ?? ""); }
+            var t = NativeTaming.PlaceBait(Dog);
+            lock (answers) answers.Add($"{t.IsCompletedSuccessfully} {t.Result.IsNone}");
+        }, () => (_w.Spawned.Count, NativeBaitRuntime.Count));
+        Assert.Equal(["distance", "distance"], thrown);  // the retired instance, on the tick and on a worker
+        Assert.Equal(["True True", "True True", "True True"], answers);
+        Assert.Empty(_w.Spawned);
+    }
+
     [Fact]
     public void Zero_generation_is_not_an_animal_identity_even_when_the_read_succeeded()
     {
@@ -684,17 +706,38 @@ public sealed class NativeBaitTests : IDisposable
 
     // A late call (code of a mod after it was gone) places no bait. Here a boot author whose OnBoot ended: its context still
     // reads as live to the placement's own check, so a bait was placed for a mod that nothing would ever unload.
+    [Fact]
+    public void A_late_call_of_a_boot_author_whose_OnBoot_ended_places_no_bait()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("taming-late-boot", "lab", "1", "."), 125, ".");
+        mod.EndBoot();
+        NativeBaitRuntime.Owner = () => ModContext.CurrentMod;
+        var before = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var t = NativeTaming.PlaceBait(Dog, new WorldPosition(13, 5, 20));
+            Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        }
+        finally { ModContext.CurrentMod = before; }
+        Assert.Empty(_w.Spawned);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+        Assert.Equal(0, mod.RetiringHandlers);
+    }
+
     // A placement whose mod is gone by the time it is kept (its unload began while the bait was spawned) subscribed a
     // cleanup that never ran and stayed pending. It ends at once now, and its unclaimed bait goes.
     [Fact]
-    public void A_placement_whose_mod_is_gone_by_the_time_it_is_kept_ends_at_once()
+    public void A_placement_whose_mod_is_gone_by_the_time_it_is_kept_ends_at_once_and_subscribes_nothing()
     {
         var mod = HostAccess.CreateContext(new ModInfo("taming-gone-bait", "lab", "1", "."), 126, ".");
-        mod.Retire();
+        mod.EndBoot();  // gone, yet live to Place's first check: the window a racing unload opens
         var state = NativeTamingRuntime.Read(Dog, placement: true)!;
         var t = NativeBaitRuntime.Place(mod, state, new WorldPosition(13, 5, 20), 0);
         Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(0, mod.RetiringHandlers);
         Assert.Equal(0, NativeBaitRuntime.Count);
+        Assert.Equal(Placed(_w), Assert.Single(_w.Destroyed));
     }
 
     // kiln#387's client pass: a ground ray at a spot nothing has read yet answers NotLoaded, even 10 m from the player, and
@@ -871,6 +914,7 @@ public sealed class NativeBaitTests : IDisposable
         var state = NativeTamingRuntime.Read(Dog, placement: true)!;
         var t = NativeBaitRuntime.Place(mod, state, null, 2.5);
         Assert.False(t.IsCompleted);
+        Assert.Equal(1, mod.RetiringHandlers);
         mod.Retire();
         Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
         _w.GroundY = 4.6;
@@ -881,14 +925,15 @@ public sealed class NativeBaitTests : IDisposable
     }
 
     [Fact]
-    public void A_wait_for_a_mod_already_gone_ends_at_once()
+    public void A_wait_for_a_mod_already_gone_ends_at_once_and_subscribes_nothing()
     {
         var mod = HostAccess.CreateContext(new ModInfo("taming-gone-wait", "lab", "1", "."), 128, ".");
-        mod.Retire();
+        mod.EndBoot();  // gone, yet live to Place's first check: the window a racing unload opens
         GroundNotThereYet();
         var state = NativeTamingRuntime.Read(Dog, placement: true)!;
         var t = NativeBaitRuntime.Place(mod, state, null, 2.5);
         Assert.True(t.IsCompletedSuccessfully && t.Result.IsNone);
+        Assert.Equal(0, mod.RetiringHandlers);
         Assert.Equal(0, NativeBaitRuntime.Waiting);
     }
 }

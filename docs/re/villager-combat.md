@@ -136,6 +136,104 @@ No faction change is needed for him to fight. kiln.npcai can give him relations 
   4.5 m/s at 1.125x -> Player Sprint 6.75 m/s at 1.0x) and `Main/Run` (Run 4.5 m/s at 1.125x -> Player Sprint 6.75 m/s at
   1.0x), synced across `Main/Walk` <-> `Main/Run` via `syncNodes` (docs/kiln/services/villager-moves.md).
 
+### 1.6 His graph and the enemy brain's motions [data]
+Server 27410843: the three brain templates, the sequences they name, villager graph `402df515` and the player's `21319e83`
+read with `tools/kfc`. A state's id is the FNV-1a of its GUID. The merge copies the player's `Block_FullBody`,
+`Hit_FullBody`, `Stun_FullBody`, `Die_FullBody` and `Idle_Combat_FullBody` with the melee states (`playeranim/villager.cpp`
+`kTransplant`).
+
+| Motion | Field | State | In his graph |
+|---|---|---|---|
+| Sleep | `sleepSetup.sleepAnimation` `ea9acc29` (every brain) | `0x44e4f057` | yes: his own `Sleep` |
+| Idle turn | `turnSetup.turn*Sequence` (12 sequences) | `0x108329b9`, `0x06ce1743`, `0xaf4cab42`, `0xc81c7d33` | yes: his own four `Turn_*` |
+| Block | `blockingSetup.blockSequence` | `0xeb2a5b2e` | yes: the player's `Block_FullBody`, merged |
+| Combat idle | `combatSetup.combatIdleAnimation` `3f4d9c3e` | `0x5d8fed2b` | yes: merged |
+| Flee | `fleeSetup.fleeAnimation` `1a892ccd` (companion, Scavenger), `903e834c` (Vukah) | `0x4f93c537`, `0x000f8e2b` | no; `Walk` `0x1a8dbbbb` is |
+| Taunt | `tauntSetup.tauntSequence` | `0x2f52ce18` | no |
+| Call for help | `callForHelpSequence` | `0x436f1bff` | no |
+| Spawn show | `spawnSequence` | `0x3c8b0d84` (companion); `Idle` `0x1490bed7` (Vukah, Scavenger) | companion no, the others yes |
+
+- The Flee state (`0x138c15`) is the only reader of `fleeAnimation`. It reads it through the entity's template slot, so a
+  per-entity value counts [static].
+- Flee ends by itself: at `maxFleeDuration`, 0.2 s after the last danger, or when the walk arrived, is stuck or stood still
+  for 1 s (`0x138a30`). IsFinished then leads to `WaitAfterFlee` (17), whose handler (`0x13ce14`) never raises IsFinished and
+  whose row of the transition table ignores TargetSelected. Only death, a hit, a stun, a fall, an attack that controls him or
+  an IsFinished from a rule ends it [static].
+- The game's own arsenals show both uses. Three of the four that raise WantsToFlee leave the creature cowering there. The
+  fourth (`553c27d7`, birds) has rule `8929a7c9` for it: OnEnterState, StateConstrain `WaitAfterFlee`, interval and cooldown
+  0, TriggerStateConditionAction IsFinished [data]. Kiln adds the same rule to a villager who can flee. IsFinished leads to
+  Idle, and the state change clears the target counter, so TargetSelected is raised again (`0x12ced0`) [static].
+- The states that play a sequence (Taunt `0x13631a`, CallForHelp `0x136347`, Block `0x13625b`, Turn `0x13da00`, the spawn show
+  `0x13c4e0`) wait while a sequence is playing on him, not for a state of his graph. One that never started, or whose length is
+  over, lets them go on. All of their sequences have a fixed length and do not loop. Interact (`0x13cfb0`) waits for the entity it
+  spawned [static].
+- Combat's feature bit is read only where a state change into Combat is looked up (`0x12e5ac`). Turning it off leaves him in the
+  fight he is in. Every state that leads to Combat has other ways out, so none of them holds him [static].
+- `DynamicEnemy01BehaviorState.enabledFeatures` is read first: with its bit there, a feature is on. Otherwise its bit in
+  `disabledFeatures` turns it off, and without either the template decides (Combat: `0x12e5ac`, `0x12e5bd`, `0x12e5d2`). The
+  arsenal's enable and disable actions move the bit between the two masks (`0x121e71`, `0x121259`) [static].
+- None of these motions has been seen live on a villager.
+
+### 1.7 A villager without a combat body: what his own brain reads [static]
+Server 27410843 (`8fbc801b…`) and its game data. Nothing in this section was run in a game.
+
+- His worker (`npc_active_behavior`) reads `ActiveNpcState`, `NpcState`, `PathWalker` and `MovementColliderConfig`, each through his own
+  template slot, so a per-entity value counts. It has no senses, target, health, arsenal or flight.
+- DecideTask (`0x1ff3c0`) takes what is asked of him first: scripted flags, sleep, a pending target. Then comes the weighted draw
+  (`0x1ff460`-`0x1ff4fb`, picker `0x4a260`) over `decisionSetup`: idle 2, inspect 6, sit 3, roam 1 on all 58 villager templates [data]. The
+  action he did last counts 0. With every weight at 0 the picker answers error 0x16 and he stays in DecideTask, standing; commands, sleep,
+  talks and water still come first. A neighbour's call is taken only in Idle or Roam.
+- `roamingSetup` (shortest distance from where he is, farthest from his spawn place): (2, 10) on 31 templates, (4, 30) on 17, (4, 10) on 8,
+  (1.5, 10) and (5, 30) on one each [data].
+- The Roam state (`0x200f60`) uses the range saved on him (`ActiveNpcStateSaved` +0x10, when the flag at +0xc is set), else his template's.
+  The server writes that range from a player's input: `0x1feb15` sets the flag and `0x1feb50` the value, taken from
+  `ClientPlayerInputData.npcInputAction.roamingRange` (+0x1c0) when its `targetNpc` (+0x1bc) is the id of this villager (`0x1feade`). Besides
+  it only the reader of saved worlds (`0x717420`, `0x6e41a0`) writes both. The roster's `NpcResource.npcRoamingRange` is not copied into
+  them there.
+  **A range of 0 ends the state at once** (`0x20108a` to FinishState `0x1fb250`). A GoTo is a Roam too, so with a range of 0 it ends as well.
+  After a talk the game puts him in Roam by itself.
+- `Faction` is on all 58 templates (`Player`) and is read on others by `impact_simulation`, `movement_collider`, `friend_sensor`, `flee_sensor`
+  and `player_target_selector` [data] [static].
+- A mod's brain needs no enemy brain: Kiln's movement lease works on any body with the input components. Both it and the worker write the same
+  movement, so the worker rests meanwhile ([routines.md](../kiln/services/routines.md)).
+- **The movement lease stops his worker by itself.** `SteeringAgent` is in the required write list of `npc_active_behavior`, so the game
+  calls the worker only for a villager who has one, and the lease takes it away. [rt server] in a lab of 2026-12-23: a brain whose hold
+  counted only the updates the worker was called in lost him two steps after it had him, about four times a second, for as long as leases
+  lasted. So while he is driven, whatever wants him has to be seen without the worker (1.9).
+- What else writes to him [static], from the server's program list: `npc_socializing` writes his state (`DynamicActiveNpcState`), and
+  `npc_behavior` the talk bits (`NpcCommon`); neither needs his `SteeringAgent`. His bed is read only by the worker's own day.
+
+### 1.8 The chase leash [static] [data]
+Server 27410843 and client 27410447. Nothing in this section was run in a game.
+
+- enemy01 reads `EnemySettings.maxTargetDistanceToHomeZone` (+0x3c, float32) per entity while it fights (server `0x1353af`-`0x1354f0`,
+  client `0x377d2f`): the straight distance from the target to `homeZonePosition`. Without the component, or with 0, there is no limit.
+- With the target outside, the inside flag (dynamic state +0x151) goes off and combat goes to its sub-state `TargetOutsideLeash` (16)
+  for 15 to 20 s, unless it is in the middle of an attack. Nothing in 16 attacks, and the flag is one of the attack choice's conditions, so
+  no attack starts from where he stands either. He strolls around home meanwhile (`0x12bba9`) and fights on when the target is inside again
+  (`0x1368e9`). His target stays set the whole time: the game neither drops it nor picks another for this reason. That is why Kiln's
+  `Hold` adds its own part (VillagerFights.Leash.cs).
+- `homeZoneSetup.radius` is another thing: where the walk home ends. It limits no chase.
+- **The first step writes over two things, once.** Entering Start, enemy01 copies `EnemySettings`' two feature masks over its own when the
+  creature has that component (`0x1258d6`, client `0x368256`); entering Spawning, it makes the place it stands its home (`0x13c781`). On a
+  villager the first step comes only after an order turned `Combat` on, so an empty component alone would turn it off again. Kiln puts its
+  layers back at the first Pre after that step.
+- The game's own use [data]: 544 of 552 enemy templates have `homeZoneSetup.radius` 10. 108 templates carry `EnemySettings`, all of them
+  spawners, all with leash 0. 58 of the 4,249 placed spawn points set one, 20 to 200 m.
+
+### 1.9 What wakes a villager's worker [static]
+Server 27410843.
+
+- Reset and GoTo reach him only through the event list in the worker's context; nothing but the worker takes them. While Kiln rests it for
+  a mod's brain, Kiln therefore looks into that list before each update and runs the whole worker when a command for him is there, or when the
+  list does not look as expected ([routines.md](../kiln/services/routines.md); `sigdb/capabilities/routines.json`, `routines.rest_worker`).
+- Calling the game's own command function (`routines/ProcessCommands`) by itself is no way to do it: the worker seeds its random numbers from
+  the entity id and the frame first, so on its own it would draw from a generator that was never set.
+- A talk is read from his interaction state (turning, greeting, playing a sequence), which the worker also ends.
+- **While a brain drives him the worker isn't called** (1.7), and a command is an event that is gone after its step. Kiln's own program
+  `kiln_routines_commands` reads `NpcCommandEvent` in those steps. The worker takes only the first command for a villager in an update, and
+  in Start only a Reset, so Kiln keeps the first of each step and hands the kept ones to `ProcessCommands` one an update.
+
 ## 2. The lab proof (server only, no player, readiness forced)
 
 Kiln 0.2.0-dev.31.31's server package, a fresh world, one lab at a time. The probe mod is a boot resource patch on

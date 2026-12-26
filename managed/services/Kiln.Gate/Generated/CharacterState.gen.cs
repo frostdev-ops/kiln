@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back. The Gate's instance registry playerState: one value per character key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class CharacterState
 {
     /// <summary>The registry's name: <c>playerState</c>.</summary>
@@ -15,13 +14,13 @@ public static class CharacterState
     public static readonly global::Kiln.GateField<int> Experience = new("playerState", "experience");
     /// <summary>What the current level needs for the next one (0 until the game has set it). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> ExperienceNeeded = new("playerState", "experienceNeeded");
-    /// <summary>Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login). (read-only)</summary>
+    /// <summary>Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back the levels that are not paid for). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPoints = new("playerState", "skillPoints");
     /// <summary>Skill points from the level and from skill-point knowledge. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPointsTotal = new("playerState", "skillPointsTotal");
-    /// <summary>The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
+    /// <summary>The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions, of one level for a node with levels (a node that is listed is not raised by it: the unlock action does that). A mod removed takes back what its list changed and leaves what the character bought or another mod's list holds; a change the game will not put back (a node another one hangs on) stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Nodes = new("playerState", "nodes");
-    /// <summary>The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes its own grants back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
+    /// <summary>The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes back what its list changed and leaves what the character earned or another mod's list holds; on a build where the game's own grants cannot be seen the list stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Knowledge = new("playerState", "knowledge");
     /// <summary>The <c>rules</c> fields.</summary>
     public static class Rules
@@ -78,16 +77,46 @@ public static class CharacterState
     /// <summary>The <c>attributes</c> fields.</summary>
     public static class Attributes
     {
-        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game). (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
         public static readonly global::Kiln.GateField<double> Stamina = new("playerState", "attributes.stamina");
-        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game). (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
         public static readonly global::Kiln.GateField<double> Mana = new("playerState", "attributes.mana");
         /// <summary>The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> BodyHeat = new("playerState", "attributes.bodyHeat");
         /// <summary>The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Oxygen = new("playerState", "attributes.oxygen");
     }
-    /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>The <c>velocity</c> fields.</summary>
+    public static class Velocity
+    {
+        /// <summary>The character's velocity along x (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> X = new("playerState", "velocity.x");
+        /// <summary>The character's velocity up (negative: falling), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. Gravity is added after that, so a falling character moves a little faster than a held value. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Y = new("playerState", "velocity.y");
+        /// <summary>The character's velocity along z (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Z = new("playerState", "velocity.z");
+    }
+    /// <summary>Seconds left before the game takes a character who is outside the world's bounds back. A hold changes it only while the character is outside, inside the game's step; it takes holds only. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+    public static readonly global::Kiln.GateField<double> OutsideCountdown = new("playerState", "outsideCountdown");
+    /// <summary>What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it). A hold changes it only while such a fall is pending, inside the game's step, and never makes one; max 0 = no fall damage. It takes holds only. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+    public static readonly global::Kiln.GateField<double> PendingFallDamage = new("playerState", "pendingFallDamage");
+    /// <summary>The <c>rootMotionScale</c> fields.</summary>
+    public static class RootMotionScale
+    {
+        /// <summary>How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. Read without a hold: 1, or what the running animation asks for. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> X = new("playerState", "rootMotionScale.x");
+        /// <summary>How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at all. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Y = new("playerState", "rootMotionScale.y");
+        /// <summary>How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Z = new("playerState", "rootMotionScale.z");
+    }
+    /// <summary>How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the ground does not count). Read any time. A write sets it: less gives jumps back, more takes them away (rules.airJumps says how many there are). The game clears it on the ground, and a write there changes nothing. New in 1.0, not yet seen in a running game.</summary>
+    public static readonly global::Kiln.GateField<int> AirJumpsUsed = new("playerState", "airJumpsUsed");
+    /// <summary>Whether the glider's updraft is used up until the character stands on the ground again. Read any time. A write sets it: false gives the updraft back, true takes it away. Under rules.updraftsPerFlight the game keeps it set from the first updraft of the flight, and the number of updrafts given is Kiln's count: false starts that count again. New in 1.0, not yet seen in a running game.</summary>
+    public static readonly global::Kiln.GateField<bool> UpdraftUsed = new("playerState", "updraftUsed");
+    /// <summary>Whether the game does not let the character's glider open right now. The game works it out again on every step, so it is read only: true on the ground, with no glider equipped, or while something keeps the glider closed. To close it for a while, use rules.noGlider (PlayerRules.NoGlider) or a glider action hold, and end that to give it back. New in 1.0, not yet seen in a running game. (read-only)</summary>
+    public static readonly global::Kiln.GateField<bool> GliderBlocked = new("playerState", "gliderBlocked");
+    /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, long amount, long? source = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -95,20 +124,20 @@ public static class CharacterState
         if (source != null) a.Set("source", source.Value);
         return global::Kiln.GateActions.Of(Name, key, "addExperience", a);
     }
-    /// <summary>Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The receipt's given is how many the game gave. When the character or the world was gone before anyone saw them given, the answer is UNCERTAIN: they wait in the game's queue. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction GiveSkillPoints(global::Kiln.GateKey key, long points)
     {
         var a = new global::Kiln.GateArgs();
         a.Set("points", points);
         return global::Kiln.GateActions.Of(Name, key, "giveSkillPoints", a);
     }
-    /// <summary>Every skill node back, free, as the game's own reset at login. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Every skill node back, free, as the game's own reset at login. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Respec(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "respec", a);
     }
-    /// <summary>Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Unlock(global::Kiln.GateKey key, long node, bool? force = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -116,7 +145,7 @@ public static class CharacterState
         if (force != null) a.Set("force", force.Value);
         return global::Kiln.GateActions.Of(Name, key, "unlock", a);
     }
-    /// <summary>Locks a skill node (or one level of it). The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Locks a skill node (or one level of it). The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Lock(global::Kiln.GateKey key, long node, bool? force = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -124,7 +153,7 @@ public static class CharacterState
         if (force != null) a.Set("force", force.Value);
         return global::Kiln.GateActions.Of(Name, key, "lock", a);
     }
-    /// <summary>Grants a knowledge entry through the game's knowledge path. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction GrantKnowledge(global::Kiln.GateKey key, long id, long? value = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -132,7 +161,7 @@ public static class CharacterState
         if (value != null) a.Set("value", value.Value);
         return global::Kiln.GateActions.Of(Name, key, "grantKnowledge", a);
     }
-    /// <summary>Takes a knowledge entry back. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction RevokeKnowledge(global::Kiln.GateKey key, long id)
     {
         var a = new global::Kiln.GateArgs();

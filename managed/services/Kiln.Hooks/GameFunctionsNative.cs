@@ -116,6 +116,36 @@ internal static unsafe class GameFunctionsNative
         public fixed byte Capability[64];
     }
 
+    /// <summary>One named call of the game; mirrors KilnGameCallPointInfo (688 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CallPointInfoRaw
+    {
+        public uint Size;
+        public uint FuncId;
+        public uint CallIndex;
+        public uint CalleeId;
+        public uint Available;
+        public uint Wrappers;
+        public fixed byte Name[128];
+        public fixed byte DisplayName[96];
+        public fixed byte Callee[96];
+        public fixed byte Reason[248];
+        public fixed byte Symbol[96];  // since 1.0; empty from an older core
+    }
+
+    /// <summary>One wrapper on a named call; mirrors KilnGameCallPointLink (184 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CallPointLinkRaw
+    {
+        public uint Size;
+        public int Priority;
+        public uint NewestFirst;
+        public uint Pad;
+        public ulong Handle;
+        public fixed byte Owner[64];
+        public fixed byte Label[96];
+    }
+
     /// <summary>The descriptors' size before <c>on_disabled</c>: the least a core accepts.</summary>
     public const uint DescV1Size = 48;
 
@@ -161,8 +191,11 @@ internal static unsafe class GameFunctionsNative
     public const uint TableV1Size = 160;
     /// <summary>The table's size up to tap_state (before address/prepare_call).</summary>
     public const uint TableV1StateSize = 176;
+    /// <summary>The table's size with the named calls (wrap_call, find_call, call_at, call_link).</summary>
+    public const uint TableCallsSize = 248;
 
-    /// <summary>The kiln.gate.functions v1 service table; mirrors KilnGateFunctionsApi (208 bytes; 176 before address, 160 before state).</summary>
+    /// <summary>The kiln.gate.functions v1 service table; mirrors KilnGateFunctionsApi (248 bytes; 216 before the named
+    /// calls, 176 before address, 160 before state).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -192,6 +225,11 @@ internal static unsafe class GameFunctionsNative
         public delegate* unmanaged[Cdecl]<uint, uint, nuint> TapAddress;
         public delegate* unmanaged[Cdecl]<ulong, uint, int, uint, nuint*, int> PrepareCall;
         public delegate* unmanaged[Cdecl]<uint, nuint, uint, void> NoteCallFault;
+        public delegate* unmanaged[Cdecl]<ulong, uint, void*, void*, void**, ulong*, int> Wrap;
+        public delegate* unmanaged[Cdecl]<ulong, StrRaw, void*, void*, void**, ulong*, int> WrapCall;
+        public delegate* unmanaged[Cdecl]<StrRaw, CallPointInfoRaw*, int> FindCall;
+        public delegate* unmanaged[Cdecl]<uint, uint, CallPointInfoRaw*, int> CallAt;
+        public delegate* unmanaged[Cdecl]<StrRaw, uint, CallPointLinkRaw*, int> CallLink;
     }
 
     private static nint _table;
@@ -325,6 +363,57 @@ internal static unsafe class GameFunctionsNative
         return true;
     }
 
+    /// <summary>The table with the named calls; null on a core from before them.</summary>
+    private static Table* CallsTable()
+    {
+        var t = T;
+        return t != null && t->Header.Size >= TableCallsSize ? t : null;
+    }
+
+    public static bool TryFindCall(string name, out CallPointInfoRaw info)
+    {
+        info = default;
+        var t = CallsTable();
+        if (t == null || t->FindCall == null) return false;
+        CallPointInfoRaw raw = default;
+        raw.Size = (uint)sizeof(CallPointInfoRaw);
+        var bytes = Encoding.UTF8.GetBytes(name);
+        int rc;
+        fixed (byte* p = bytes)
+            rc = t->FindCall(new StrRaw { Ptr = p, Len = (nuint)bytes.Length }, &raw);
+        if (rc != Ok) return false;
+        info = raw;
+        return true;
+    }
+
+    public static bool TryCallAt(uint stableId, uint index, out CallPointInfoRaw info)
+    {
+        info = default;
+        var t = CallsTable();
+        if (t == null || t->CallAt == null || stableId == 0) return false;
+        CallPointInfoRaw raw = default;
+        raw.Size = (uint)sizeof(CallPointInfoRaw);
+        if (t->CallAt(stableId, index, &raw) != Ok) return false;
+        info = raw;
+        return true;
+    }
+
+    public static bool TryCallLink(string name, uint index, out CallPointLinkRaw link)
+    {
+        link = default;
+        var t = CallsTable();
+        if (t == null || t->CallLink == null) return false;
+        CallPointLinkRaw raw = default;
+        raw.Size = (uint)sizeof(CallPointLinkRaw);
+        var bytes = Encoding.UTF8.GetBytes(name);
+        int rc;
+        fixed (byte* p = bytes)
+            rc = t->CallLink(new StrRaw { Ptr = p, Len = (nuint)bytes.Length }, index, &raw);
+        if (rc != Ok) return false;
+        link = raw;
+        return true;
+    }
+
     public static string? ReadReportJson()
     {
         var t = T;
@@ -363,7 +452,7 @@ internal static unsafe class GameFunctionsNative
         Unavailable => "unavailable",
         WrongThread => "wrong thread",
         BufferTooSmall => "buffer too small",
-        Revoked => "owner revoked",
+        Revoked => "the mod has unloaded",
         Internal => "internal error",
         HooksNative.SigMismatch => "the function's code does not fit its signature descriptor",
         HooksNative.SigUnknown => "the function's code could not be followed far enough to verify its signature",
@@ -371,7 +460,7 @@ internal static unsafe class GameFunctionsNative
         ErrFaulted => "faulted during native invocation",
         ErrModeDenied => "mode denied by function declaration",
         ErrWrongSide => "function is not available on this process side",
-        ErrStabilityDenied => "stability denied (only advanced functions can be hooked by mods)",
+        ErrStabilityDenied => "stability denied (only the community projection enforces stability)",
         ErrUseSlowCall => "use slow call path",
         ErrIncompatibleSignature => "function signature is not supported for native call or subscription",
         _ => $"error {rc}",

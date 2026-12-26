@@ -92,7 +92,9 @@ public sealed record Pin(PinId Id, WorldPosition Position, uint Type, PinColour 
 /// image, e.g. a <see cref="Markers.Icons"/> icon's <see cref="MarkerIcon.Id"/> or an existing pin's
 /// <see cref="Pin.Type"/>). When Kiln cannot read that list, any type but 0 is accepted, which does not make it the game's.</param>
 /// <param name="Colour">Its colour scheme (White by default).</param>
-/// <param name="Name">Its name: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).</param>
+/// <param name="Name">Its name/note: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).
+/// The game's character-save pin record has only this single 128-byte text field and no separate note field (verified
+/// on client build 27410447; kiln#330). For longer notes or custom PNG pin kinds, see <c>MapCustomPins</c> in Kiln.Map.</param>
 public sealed record PinSpec(WorldPosition Position, uint Type, PinColour Colour = PinColour.White, string Name = "");
 
 /// <summary>What a <see cref="PinEvent"/> reports. Since 0.2.0-dev.32.2.</summary>
@@ -130,7 +132,8 @@ public enum PinResultStatus
     Full = 2,
     /// <summary>No current character, or it changed before the request ran.</summary>
     NotReady = 3,
-    /// <summary>The request did not run: its character or session ended first, or the mod unloaded before it was answered.</summary>
+    /// <summary>The request did not run: its character or session ended first, or the mod unloaded before it was answered, or
+    /// (since 1.0) the calling mod had already unloaded: a late call, from its thread, a timer or an await.</summary>
     Cancelled = 4,
     /// <summary>The game refused it, or a fault stopped it (<see cref="PinResult.OutcomeUncertain"/> then: it may have
     /// applied).</summary>
@@ -239,14 +242,19 @@ public static unsafe partial class Markers
         /// <param name="spec">The pin.</param>
         /// <returns><c>Accepted</c>, or a refusal: <c>Invalid</c> (checked before anything is queued), <c>Unavailable</c>,
         /// <c>QueueFull</c>, <c>Full</c> (the game's 1024), <c>NotReady</c>, <c>Cancelled</c>, <c>GameRefused</c>.</returns>
+        /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+        /// unload; logged once) queues nothing, not even as Kiln: <c>Cancelled</c> at once. A live mod's own thread, timer or
+        /// await is the mod's (since 1.0; before, it threw as Kiln's own call).</remarks>
         /// <exception cref="ArgumentNullException"><paramref name="spec"/> or its name is null.</exception>
-        /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+        /// <exception cref="InvalidOperationException">No mod's code calls it (Kiln's own call), the mod has no native owner,
+        /// or code Kiln runs for the mod as it unloads ("the mod is unloading", as before 1.0).</exception>
         [ClientOnly, AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
         public static Task<PinResult> CreateAsync(PinSpec spec)
         {
             ArgumentNullException.ThrowIfNull(spec);
             ArgumentNullException.ThrowIfNull(spec.Name, nameof(spec) + ".Name");
-            var mod = PinRequests.Caller(nameof(CreateAsync));
+            if (PinRequests.Caller(nameof(CreateAsync), System.Reflection.Assembly.GetCallingAssembly()) is not { } mod) return PinRequests.Late;
             if (Check(spec, out var pin) is { } invalid) return Task.FromResult(invalid);
             var t = PinsNative.T;
             if (t == null) return Task.FromResult(PinRequests.Unavailable());
@@ -264,13 +272,18 @@ public static unsafe partial class Markers
         /// <returns><c>Accepted</c>, or a refusal: <c>NotFound</c> (a stale or unknown id: nothing queued, or the pin went
         /// before the request ran), <c>Unavailable</c>, <c>QueueFull</c>, <c>NotReady</c>, <c>Cancelled</c>,
         /// <c>GameRefused</c>.</returns>
+        /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+        /// unload; logged once) removes nothing, not even as Kiln: <c>Cancelled</c> at once. A live mod's own thread, timer or
+        /// await is the mod's (since 1.0; before, it threw as Kiln's own call).</remarks>
         /// <exception cref="ArgumentException"><paramref name="id"/> is <c>default(PinId)</c>.</exception>
-        /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+        /// <exception cref="InvalidOperationException">No mod's code calls it (Kiln's own call), the mod has no native owner,
+        /// or code Kiln runs for the mod as it unloads ("the mod is unloading", as before 1.0).</exception>
         [ClientOnly, AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
         public static Task<PinResult> RemoveAsync(PinId id)
         {
             if (id.Value == 0) throw new ArgumentException("the id must not be default(PinId): use a Pin.Id", nameof(id));
-            var mod = PinRequests.Caller(nameof(RemoveAsync));
+            if (PinRequests.Caller(nameof(RemoveAsync), System.Reflection.Assembly.GetCallingAssembly()) is not { } mod) return PinRequests.Late;
             var t = PinsNative.T;
             if (t == null) return Task.FromResult(PinRequests.Unavailable());
             var request = PinRequests.Begin(mod);
@@ -341,14 +354,29 @@ internal static unsafe class PinRequests
         }
     }
 
-    /// <summary>The calling mod, as Markers' binding asks for it.</summary>
-    internal static ModContext Caller(string api)
+    /// <summary>The calling mod, as Markers' binding asks for it; null for a late call (code of a mod that already unloaded:
+    /// its thread, a timer, an await; logged once): the request answers <see cref="Late"/> and nothing is queued. Before 1.0
+    /// that call threw "the mod is unloading" (and a boot author's code after its OnBoot acted). The retired instance's own
+    /// call (Kiln running its code as it unloads) still throws "the mod is unloading", as in 0.2.0-dev.33.23 (R6, For R6 A9).
+    /// A live mod's own thread, timer or await is the mod's (its calling code, <paramref name="calling"/>, or its flow; R6,
+    /// decision 3): before 1.0 it threw "must be called from a mod's code".</summary>
+    internal static ModContext? Caller(string api, System.Reflection.Assembly calling)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"Markers.Pins.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} is unloading");
+        if (!ModContext.TryCallerOrRetired($"Markers.Pins.{api}", calling, out var mod)) return null;
+        if (mod is null) throw new InvalidOperationException($"Markers.Pins.{api} must be called from a mod's code");
+        if (!mod.Alive)
+        {
+            if (ModContext.RunsHere(mod)) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} is unloading");
+            ModContext.LateCall($"Markers.Pins.{api}", mod);  // it went since its lookup, on a thread of its own
+            return null;
+        }
         if (mod.Owner == 0) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} has no native owner (no Kiln core in this process)");
         return mod;
     }
+
+    /// <summary>A late request's answer: nothing queued.</summary>
+    internal static Task<PinResult> Late => Task.FromResult(new PinResult(PinResultStatus.Cancelled, null,
+        "Cancelled: the calling mod has unloaded (a late call); nothing was queued", 0));
 
     /// <summary>A new waiting request of <paramref name="mod"/>, registered before the native call (its answer can come on the
     /// client's thread before that call returns).</summary>
@@ -358,9 +386,15 @@ internal static unsafe class PinRequests
         {
             var request = new Request(++_next, mod);
             Waiting.Add(request.Key, request);
-            if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
-            // Caller checked before the spec/service lookup. Retirement may have taken its cleanup snapshot since then:
-            // register first, then recheck under the same lock as Retire so no request misses both cleanup paths.
+            // Caller checked before the spec/service lookup; the mod may have gone since. TryOnRetiring refuses a gone mod
+            // (a cleanup stored then would never run): its request is answered Cancelled here, with nothing queued.
+            if (!Watched.Contains(mod))
+            {
+                if (mod.TryOnRetiring(() => Retire(mod))) Watched.Add(mod);
+                else Retire(mod);
+            }
+            // Retirement may have taken its cleanup snapshot since then: register first, then recheck under the same lock as
+            // Retire so no request misses both cleanup paths.
             if (!mod.Alive) Retire(mod);
             return request;
         }

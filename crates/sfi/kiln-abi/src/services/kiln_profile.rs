@@ -3,6 +3,7 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub const KILN_PROFILE_ACTIVE: i32 = 1;
+pub const KILN_PROFILE_API_V1_SIZE: u32 = 88;
 pub const KILN_PROFILE_INVALID: i32 = 4;
 pub const KILN_PROFILE_KINDS: i32 = 4;
 pub const KILN_PROFILE_KIND_EMF: i32 = 3;
@@ -41,4 +42,5 @@ pub struct KilnProfileApi {
     pub config_dir: Option<unsafe extern "C" fn() -> KilnStr>,
     pub data_dir: Option<unsafe extern "C" fn() -> KilnStr>,
     pub json: Option<unsafe extern "C" fn() -> KilnStr>,
+    pub known_mods: Option<unsafe extern "C" fn() -> KilnStr>,
 }

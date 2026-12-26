@@ -54,8 +54,7 @@
     ],
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities": [
       "internal const string WeaponMoves",
-      "_ => new Row(CapabilityState",
-      "RoutineAnchors = \"routines"
+      "internal static Row TravelRow"
     ],
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure": [
       "if (Interlocked.Exchange",
@@ -63,6 +62,10 @@
     ],
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FollowUpsRow": [
       "/// Open on both sides"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow": [
+      "_ => new Row(CapabilityState",
+      "/// <summary>The row of chests"
     ],
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.MovesRow": [
       "internal static Row MovesRow"
@@ -103,6 +106,69 @@
     "managed/services/Kiln.Blocks/Notices/Notices.cs#ReportRow": [
       "/// <summary>The row"
     ],
+    "managed/services/Kiln.Blocks/Npc/RoutineJson.cs#RoutineTaskConverter.Read": [
+      "public override RoutineTask"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Apply": [
+      "private static int Apply"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.BindNpc": [
+      "private static void BindNpc("
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Book": [
+      "if (!BlocksBridge.WorldDataReady"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Ensure": [
+      "if (_restored == world"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RemoveMismatch": [
+      "/// <summary>Routines"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RetryTravel": [
+      "// Retry only the rows"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver": [
+      "public static void Follow",
+      "private static void TargetGone",
+      "private static void Work",
+      "private static int? CountStock"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.CaptureEntity": [
+      "private static (EntityRef"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.GameClock": [
+      "private static (double Minute, uint Counter)? GameClock"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Observe": [
+      "public static void Observe"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Reach": [
+      "private static void Reach"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Ready": [
+      "private static void Ready"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Replay": [
+      "private static void Replay("
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.RestorePlace": [
+      "private static void RestorePlace"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Seat": [
+      "private static void Seat"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.SendBusy": [
+      "private static void SendBusy"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Step": [
+      "public static void Step"
+    ],
+    "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Inspect": [
+      "private static RoutineSnapshot? Inspect"
+    ],
+    "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Remove": [
+      "/// <summary>Takes the"
+    ],
     "managed/services/Kiln.Blocks/ProgramBuilder.cs#ProgramBuilder.Finish": [
       "if (!VfxSlots.TryNative"
     ],
@@ -126,6 +192,12 @@
     ],
     "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps": [
       "/// world.vitals and"
+    ],
+    "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Against": [
+      "internal string? Against"
+    ],
+    "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Ready": [
+      "internal void Ready("
     ],
     "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Press": [
       "public bool Press(EntityId"
@@ -221,6 +293,71 @@
     ],
     "managed/services/Kiln.Saves/InstanceSynced.cs#InstanceData.SyncCapability": [
       "internal const string"
+    ],
+    "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent": [
+      "public static ConcurrentRead<ConcurrentEntity"
+    ],
+    "native/services/routines/engine.h#enum": [
+      "enum : uint8_t { Start",
+      "enum : uint8_t { WantsRoam"
+    ],
+    "native/services/routines/hooks.cpp#Engine::mark": [
+      "game.mark_written(t,"
+    ],
+    "native/services/routines/hooks.cpp#Engine::on_worker_after": [
+      "void Engine::on_worker_after"
+    ],
+    "native/services/routines/hooks.cpp#Engine::steer": [
+      "void Engine::steer(void"
+    ],
+    "native/services/routines/hooks.cpp#Engine::walk": [
+      "bool Engine::walk(void"
+    ],
+    "native/services/routines/routines.cpp#decide_travel": [
+      "bool decide_travel(std"
+    ],
+    "native/services/routines/routines.cpp#kActiveSize": [
+      "constexpr uint32_t kActiveSize"
+    ],
+    "native/services/routines/routines.cpp#locate": [
+      "bool locate(uint32_t"
+    ],
+    "native/services/routines/routines.cpp#on_pre": [
+      "void KILN_CALL on_pre"
+    ],
+    "native/services/routines/routines.cpp#on_ready": [
+      "// since 1.0: travel,"
+    ],
+    "native/services/routines/routines.cpp#settle_job": [
+      "KilnResult KILN_CALL settle_job"
+    ],
+    "native/services/routines/routines.cpp#travel_flags": [
+      "uint32_t KILN_CALL travel_flags() {"
+    ],
+    "native/services/routines/state.cpp#Book::commit": [
+      "due_ = settles_.size"
+    ],
+    "native/services/routines/state.cpp#Book::judge": [
+      "// walk's own word ("
+    ],
+    "native/services/routines/state.cpp#Book::places_for": [
+      "std::vector<Place> Book"
+    ],
+    "native/services/routines/state.cpp#Book::publish": [
+      "void Book::publish(uint64_t",
+      "// Assignments change"
+    ],
+    "native/services/routines/state.cpp#Book::settle_job": [
+      "KilnResult Book::settle_job"
+    ],
+    "native/services/routines/state.cpp#Book::work_current": [
+      "bool Book::work_current"
+    ],
+    "native/services/routines/state.cpp#at_place": [
+      "bool at_place(const float"
+    ],
+    "native/services/routines/surface.h": [
+      "// The signatures can"
     ]
   }
 }

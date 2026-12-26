@@ -4,7 +4,7 @@ Turns a definition, written in JSON or C#, into the game's `VfxResource` data. N
 compiler. `kiln.vfx` runs the builder at boot, and `kiln-vfxcook` runs the same code offline. For playing effects from code, see
 [vfx.md](vfx.md). Format research: `docs/re/vfx.md`.
 
-**Status:** the data passes every check below and has run on real GPUs in a standalone Vulkan harness. Effects built this way have been seen in the game client (the public mod More Spells on Windows and Linux; additive particles and point lights on Windows); not every kind has ([modding/vfx.md](../modding/vfx.md)).
+**Status:** the data passes every check below and has run on real GPUs in a standalone Vulkan harness. Effects built this way have been seen in the game client (the public mod More Spells on Windows and Linux; additive particles, point lights and images on the ground on Windows); not every kind has ([modding/vfx.md](../modding/vfx.md)).
 
 | Layer | Where |
 |---|---|
@@ -45,6 +45,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `rate` | per second; at most 64 spawn per tick, about 3840 a second (warns above) | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
+| `time` | since 1.0: `"real"`, or `"speed"`: the emitter's clock runs at the play's `speed` (`delay`, `duration`, `rate`, bursts, loops; `KE_FLAG_SPEED_TIME`) | real |
 | `maxCount` | alive at once, 1 to 798914 (warns above 4096) | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
@@ -77,6 +78,23 @@ the light lights the game's volumetric fog), `offset`. `fog` is stored in the li
 shaders mask bits 8-15 out; only kiln.ui's fog patch reads them ([modding/vfx.md](../modding/vfx.md#lights-and-fog)). The ABI (`KILN_VFX_ABI`) is unchanged: `kiln_light.hlsl` already
 copies the whole word into the game's light list, so the module needs no change.
 
+Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 16,384, tested up to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
+(metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, tested 0 to 86,400; larger warns), `rotation` (degrees about the surface's
+normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (0 to 180 degrees, tested 5 to 180, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
+default 1, or 0 when `surfaces` leaves out `terrain`). Values outside tested ranges warn once instead of refusing ([limits](../modding/limits.md#known-to-work-and-above-it)). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
+
+- **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
+  as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.
+  The angle of a `rotation` range comes from the instance's position and the block's seed, not from the particle's random seed, so every client draws the same one for an effect at a place. An effect that follows an entity starts where each client's copy of the entity is, so its angle can differ between clients.
+- **The images** are cooked as a material's maps are (mips, BC, the cache, streamed). Albedo: BC7 sRGB with rgb multiplied by alpha in linear light before the mips. Normal: BC5; without one, a flat
+  16x16 (the game's shader reads a missing normal map as a tilted normal). Roughness and metallic: a constant 16x16 BC4, only when not 0.7 and 0. The tint stays out of the texture.
+- **Grass** (`flattenGrass` above 0). The game shrinks its scattered grass, the tall grass of a meadow included, by a second decal list (set 1, bindings 12 and 11) that its boss decals are on too
+  ([re/vfx.md](../../re/vfx.md) 3.9). `kiln_decal_grass.spv` is `kiln_decal.hlsl` built with `KILN_DECAL_GRASS`: it appends the record to that list as well, with the wider sphere the game's modules give it and `flattenGrass` × the fade × the play's
+  alpha as the colour's alpha, under the list's own capacity, and its block is 84 B (`KD_FLATTEN`). The decal's material gets a scatter map (`scatterScaleMap`, factor 1): BC4, the image's side or 64 px
+  if that is smaller, `255 × (1 − min(1, 2 × mean alpha))`, counted as a streamed texture. A decal with `flattenGrass` 0 is written as it was before the field: `kiln_decal`, no map.
+- **`keen::RenderDecal`** (one per decal of a block, GUID from `<mod>:decal:<name>:<index>`) is a render data block with its textures, patch points and feedbacks. The effect names it through a
+  `keen::VfxDecalPatchPoint` in `VfxResource` at +0x44, `{at, 4, guid}`: the game writes the decal material's index into the entry's `KD_MATERIAL`.
+
 `sound` is accepted and counted in the budget, but not played yet: a VFX needs a sound module first, and the log says so.
 
 A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 0 is outside 1..798914`. A wrong block
@@ -84,19 +102,21 @@ registers nothing, and the file's other blocks still load. Unknown fields are er
 grid; a grid that divides but doesn't match the art can't be detected.
 
 ## Per-play parameters
-Every `VfxResource` the builder writes describes the same five parameters, with the same defaults, so a play, a template, a sequence or a buff
+Every `VfxResource` the builder writes describes the same six parameters, with the same defaults, so a play, a template, a sequence or a buff
 can set them by name, and a server can lay the block out without a VFX of its own (`VfxParameterBlock` in Kiln.Blocks):
 
 | Name | DsTypeId | Bytes | Default | Does |
 |---|---|---|---|---|
 | `color` | `VfxEffectParameterColor` `0x53039620`, RGBA8 sRGB | 0–3 | white | tints particles and light; alpha multiplies alpha |
 | `size` | `VfxEffectParameterFloat` `0x90b5085d` | 4–7 | 1 | particle size |
-| `speed` | float | 8–11 | 1 | start speed |
+| `speed` | float | 8–11 | 1 | start speed, and the emitter's clock for a particle with `"time": "speed"` |
 | `brightness` | float | 12–15 | 1 | particle colour and light |
 | `count` | float | 16–19 | 1 | burst and rate. A burst keeps at least one particle above 0, and what a count above 1 adds comes only as far as `maxCount` has room at that moment |
+| `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
 
 Word 15 of the defaults is `KX_MAGIC` ("KILN"): the modules read the block only when it is there, so a start that passed no block can't make an
-effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. Layout: `KX_*` in `native/services/vfx/shaders/kiln_vfx_params.h`.
+effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. `age` is tested up to 1,000,000 s (larger finite values warn once and pass through on CPU and relay; starter GPU modules clamp at 1,000,000); a value that isn't
+finite reads as 0, and with 0 the modules write what they wrote before it existed. Layout: `KX_*` in `native/services/vfx/shaders/kiln_vfx_params.h`.
 
 ## What a block becomes
 Ids follow the rule of all blocks, `UUIDv5(6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77, "<mod>:vfx:<name>")`, the same as `BlockIds.Derive(mod, "vfx", name)` in
@@ -104,7 +124,8 @@ C#. With `was`, the old name decides the id.
 
 | Resource | From | Notes |
 |---|---|---|
-| `keen::VfxResource` | a block | Two entries per particle block (emitter, sprite), one for a light. Parameters live in Kiln's own blocks, `native/services/vfx/shaders/kiln_vfx_params.h` |
+| `keen::RenderDecal` | a decal of a block | see above |
+| `keen::VfxResource` | a block | Two entries per particle block (emitter, sprite), one for a light, one for a decal. Parameters live in Kiln's own blocks, `native/services/vfx/shaders/kiln_vfx_params.h` |
 | `keen::VfxMeshResource` | `quad`, `quad-xz` | Kiln's, shared by all mods. GUIDs from `kiln:vfx-mesh:<name>` |
 | `keen::RenderTextureResource` | a PNG | BC7 with a full mip chain, cached in `kiln/data/vfx/cache`. GUID from `<mod>:vfx-texture:<path>` |
 | `keen::RenderMaterialResource` | a block of the `materials` section | [materials.md](../modding/materials.md). GUID from `<mod>:material:<name>`. Its textures are inline, as the game's are: BC7, BC5, BC1, a blob for the chain and one for the mip tail |
@@ -115,9 +136,10 @@ Every blob, shader or not, is served under its real `ContentHash`, so the output
 The game enumerates VFX resources once, so everything is served in `on_ready`, before its entry point.
 
 1. **Fingerprint.** The game's reflection records for every structure the builder and modules rely on are read from the exe image, with no signatures.
-   A change turns mod particles off with a log line naming the type, and a change in a material's layouts turns new materials off the same way, each without the other. Game VFX and materials aren't affected.
+   A change turns mod particles off with a log line naming the type, and a change in a material's layouts turns new materials off the same way, each without the other. Ground decals have a gate of their own: a change in what a
+   `RenderDecal` or its patch point is laid out as leaves decals out, builds the rest of each effect and lowers `vfx.decals`. Game VFX and materials aren't affected.
 2. **Budget.** Counts come from the KFC directory (`enshrouded.kfc`) on whatever build this is, except what would need decompressing: mesh memory, sounds and streamed textures are measured per build.
-3. **Mods**, in load order, from `blocks/*.json` and `kiln/data/vfx/pending/<id>/`. `kiln/config/vfx.json` can list `"skipMods"`.
+3. **Mods**, in load order, from `blocks/*.json` and `kiln/data/vfx/pending/<id>/`. `kiln/config/vfx.json` can list `"skipMods"`, and `"decals": false` leaves every mod's ground decals out.
 4. **Serve** through `kiln.assets`: blobs first, each read back and re-hashed, then meshes and textures, then VFX.
 5. **Late check.** At the first FxController update, once `vfx/vfx.gpc` is resident, the binding lists of every descriptor set the modules use
    (`GlobalDescriptorSetLayout` and `VfxUpdateDescriptorSetLayout` today) are read and checked against the layout the modules were built for at boot ([Binding layouts](#binding-layouts)): `vfx: the particle bindings match: layout
@@ -161,7 +183,9 @@ remapped. Kiln's own sprite with a mod's hooks linked in gets the same set-1 mov
 
 The late check keeps the set-1 hash as the layout key, but reads **every used set's** list from the GPC. It passes only when the key is listed and
 every used binding's number, name, type and stride matches both that layout's per-set contract and the served modules' contract. Today that includes
-set 0 binding 2, `g_counterBuffer` (`RWByteAddressBuffer`, type 10, stride 0), as well as all 13 set-1 slots. A missing list or a changed binding turns
+set 0 binding 2, `g_counterBuffer` (`RWByteAddressBuffer`, type 10, stride 0), as well as all 13 set-1 slots. The decal module's two slots (35, stride 112, and 36, stride 8)
+are judged alone: a change there refuses only effects with decals, and `vfx.decals` says why. So are the grass list's two (11, stride 8, and 12, stride 112): a change there builds every decal as
+`flattenGrass` 0, with one log line. Should it show only at the late check, the effects with a flattening decal are refused. A missing list or a changed binding turns
 Kiln's particles off for that session, with a log line naming the set and binding (for example, `set 0 binding 2 (g_counterBuffer)`); game VFX are not
 affected. Up to 0.2.0-dev.32.10 the check compared the whole list's hash with one value compiled into kiln-vfx.dll (`e69e178e`), so the 2026-12-01 update, which
 added a binding no Kiln module uses, turned every mod particle off on clients 27054636 and 27063612 (`hash f4783aed, made for e69e178e`).
@@ -196,7 +220,7 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
 
 - `notes`: what a block chose on purpose and is still worth knowing (`gameSpriteModule`). Kiln.Blocks logs only the `warnings`.
 - `status`: `"registered"` means the game has this block with this definition; `"pending"` means it's there from the next start. A block with errors isn't listed.
-- `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16. `Vfx.PlayAt` without a `lifetime` applies it on its own. It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
+- `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16, at speed 1. `Vfx.PlayAt` without a `lifetime` applies it on its own; for particles with `"time": "speed"` it takes the delay and the duration at the speed the play starts with (held to 1/16 at least). It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
 - `budget.effectTextures` (since 0.2.0-dev.33.28): the textures of this document's effects, in bytes of the game's effect texture pool at full size, and
   how many there are ([effect textures](../modding/vfx.md#effect-textures)).
 - `budget.effectData` (since 0.2.0-dev.33.28): the bytes this document's effects take in the game's store for effect data, and how many effects there
@@ -217,12 +241,13 @@ the installed game. Blocks add 280 B of meshes at most, so a stale number refuse
 | "out of vfx mesh memory" | 17,825,792 B; the game uses 17,789,548. About 20 KB is left for all mods together after a 16 KB margin | Budget. Kiln's quad takes 140 B |
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
-| "too many streamed textures" | 16,384 slots, one reserved; the game uses 13,930, so 2,453 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
-| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,403, so 693 are always safe | Budget: warns, because overflow is non-fatal (models without a slot simply don't draw) |
+| "too many streamed textures" | 16,384 slots, one reserved; the game uses 14,169, so 2,214 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
+| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,471, so 625 are always safe | Budget: warns, because overflow is non-fatal (models without a slot simply don't draw) |
 | "corrupted streamed texture parameters" | a material from after boot, with a texture the renderer didn't list | A definition from code waits for the next start |
 | "error loading streamed texture mip tail" | a tail blob not served | Blobs are served before what names them. If serving fails, nothing is registered |
 | "SmallDynamicArray is out of elements" | more than 8 images in one feedback list | A block makes at most 4 |
 | "invalid vfx pipeline code hash", "error streaming vfx pipeline" | a module's hash is empty, wrong or not served | C++ `ContentHash`, checked against the Python reference and read back after serving. If serving fails, no VFX is registered |
+| Decal material table | 2,048; the game uses 52 | Budget: the whole mod is refused, by name. Each distinct decal of a block takes one; its images count as streamed textures |
 | "error creating vfx compute pipeline" | a module the driver refuses | SPIR-V ≤ 1.5, entry `cs_main`, `LocalSize 32 1 1`, the game's capabilities, at every boot |
 | "error streaming vfx mesh data" | a mesh's blob is missing | Blobs are served and read back before any resource names them |
 | "invalid vfx mesh reference" | a null mesh GUID | Every sprite names a built-in mesh. An unknown GUID isn't fatal, it draws nothing |
@@ -243,20 +268,24 @@ These aren't aborts, but the builder holds them too:
 ```sh
 tools/vfxcook/native/build.sh              # or --windows; KILN_OUT picks the build folder
 kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR]
-kiln-vfxcook check --mod DIR ...           # the report only
+kiln-vfxcook check --mod DIR ...           # the report only; --no-decals cooks as with decals turned off, --no-grass as on a build without the grass list
 kiln-vfxcook hash FILE ...                 # 128-bit hash and ContentHash
 kiln-vfxcook modules [--layout HASH] [--bindings FILE] [--out DIR]   # the starter modules and their hashes for a binding layout ("moved": bindings placed elsewhere)
 kiln-vfxcook id MOD KIND NAME              # a block's GUID
 kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE] [--bindings FILE]   # "bindings": the gpc's layout, ok when Kiln's modules fit it
-kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N]
+kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N,decalMaterials=N]
 kiln-vfxcook material-roundtrip FILE       # {u32 size, bytes} records of RenderMaterialResources, rewritten by the builder's own code
 kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]   # a mod's shaders/*.hlsl -> hook modules shaders/build/*.spv: stamped, verified, test-linked
 kiln-vfxcook shader check FILE.spv ...     # the verify-and-link kiln.vfx runs at boot (JSON: hooks, cost, loop cap, clamped indices)
+kiln-vfxcook surface build --mod DIR [--glslang PATH]   # a mod's surfaces/*.hlsl -> surface hooks surfaces/build/*.spv: stamped, verified, test-linked
+kiln-vfxcook surface check FILE.spv ...    # a transparent material's hook: the cook's verify and a link alone (JSON)
+kiln-vfxcook surface graft GRID_FS.spv SURFACE.spv --out OUT.spv   # kiln.ui's graft of a cooked surface module into a Grid fragment shader (JSON: verdict grafted, not_grid or refused, why; spirv-val); exit 1 unless grafted
 kiln-vfxcook shader link FILE.spv --out LINKED.spv   # the linked module the game would compile (for the harnesses)
-kiln-vfxcook shader kit --out DIR          # the hook kit's headers
+kiln-vfxcook shader kit --out DIR          # the hook kits' headers (particle and surface)
 ```
 
-`cook` writes what the game would be served: `assets.json`, `cooked/` and `report.json`, the report above plus which file is what. It exits 1 on any error
+`cook` writes what the game would be served: `assets.json`, `cooked/` and `report.json`, the report above plus which file is what. With transparent
+materials whose hooks passed, it also writes `cooked/surface.spv`, the linked surface module (`report.json` `surfaceModule`). The game is never served it as a file: at boot kiln.vfx keeps it in memory and grafts it into the game's Grid shader when kiln.ui asks (`surface graft` runs the same code). It exits 1 on any error
 or refusal. A blob's `hash` in `assets.json` is kiln.assets' spelling (the size in decimal, the words in hex:
 [assets.md](assets.md#mod-layout-assetsassetsjson)); the file names and the report use the cook's own all-hex spelling. Up to 0.2.0-dev.31.21 the
 manifest had the all-hex one too, which kiln.assets read as another size.
@@ -266,6 +295,8 @@ manifest had the all-hex one too, which kiln.assets read as another size.
 python3 -m unittest discover -s tools/vfxcook/tests
 KILN_OUT=<dir> native/services/vfx/tests/bindings_test.sh     # the binding layouts: native test, the CPU harness on every layout, fingerprint
 python3 tools/vfxcook/tests/material_gpu.py [--device NAME]   # the game's G-buffer shader over Kiln's materials, on a real GPU
+python3 tools/vfxcook/tests/test_surface.py                   # surface hooks built, linked into one module and run on the CPU (glslangValidator)
+KILN_GAME=<dir> python3 tools/vfxcook/tests/grid_gpu.py       # the game's Grid shader over Kiln's transparent records, on a real GPU
 ```
 
 Without the game: `ContentHash` against the Python reference; bytes decoded and re-encoded through `tools/kfc`, identical; the structural rules; each field's
@@ -299,17 +330,17 @@ A replacement is built under the game material's GUID and listed in `resources` 
 GUID is listed with `standby` (the report's `served.standby`; not in `assets.json`). kiln.vfx serves each override under an owner
 `vfx-reskin:<mod>` (never its own), ties it to the mod's owner when Kiln.Blocks compiles the block (`define_json`'s owner), and on a tick probes
 that owner once a second: when it is revoked (the mod unloaded) the override is removed and the next mod in load order, if any, is served. See
-[materials.md](../modding/materials.md#it-belongs-to-your-mod). Targets are checked against the original KFC material keys before serving, in both boot and define paths; unknown or mod-defined targets are refused by field. If those keys cannot be read, replacements fail closed. The offline cook without a game-key callback cannot validate target existence.
+[materials.md](../modding/materials.md#it-belongs-to-your-mod). Boot, code definitions and the offline cook with `--kfc` check targets against the original KFC material keys. They refuse unknown or mod-defined targets by field. If those keys cannot be read, replacements fail closed. Without `--kfc` the offline cook cannot verify target existence.
 
 Explicit release of unattached, boot-only replacements requires Kiln.Blocks' data pass to be running. `Kiln.Content/GameData.cs` currently starts it only for a loaded mod with a `blocks/` folder; `Blocks.Define` also starts it. Without either trigger, a mod that fails before attaching its owner can leave its boot replacement unwatched until restart.
 
 ## Cooked ABI compatibility
 The JSON format remains 1. Particle ABI 2 grows the sprite block from 272 to 328 bytes and sprite state from 60 to 64 bytes;
-it adds the five play parameters. Older, self-contained cooked ABI 1 assets keep their original modules by content hash and have
+it adds the play parameters (five, and `age` since 1.0: the block and the ABI are the same, the word was 0). Older, self-contained cooked ABI 1 assets keep their original modules by content hash and have
 no play parameters and zero defaults. The offline strict checker accepts that layout as well as ABI 2, rejecting mixed root ABIs.
 Re-cooking source definitions produces ABI 2; do not substitute an ABI 2 module into an ABI 1 asset or merely change its stamp.
 
 ## Not done yet
 - The sound of a VFX, decals, fog and custom meshes.
-- Named parameters of a block's own: every Kiln VFX has the five above.
+- Named parameters of a block's own: every Kiln VFX has the six above.
 - A definition from code doesn't take effect until the next start.

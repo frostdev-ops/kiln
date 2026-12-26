@@ -260,7 +260,7 @@ internal static unsafe class UiWorldSnapshotNative
 
     /// <summary>Adds a demand. <paramref name="strict"/>: the public API's error rule (ArgumentException, KilnUnavailableException,
     /// InvalidOperationException); else every failure is a refused registration (the block runtime).</summary>
-    internal static UiDemandRegistration Demand(ulong owner, UiWorldFields fields, bool strict)
+    internal static UiDemandRegistration Demand(ulong owner, UiWorldFields fields, bool strict, ModContext? mod = null)
     {
         if (!ValidFields(fields))
         {
@@ -282,11 +282,13 @@ internal static unsafe class UiWorldSnapshotNative
                 break;
             case InvalidArgument when strict:
                 throw new ArgumentException($"kiln.ui.snapshot refused the groups {fields}", nameof(fields));
-            case Revoked when strict:
+            case Revoked when strict && ModContext.RunsHere(mod):
                 throw new InvalidOperationException("the mod is unloading");
             case Unavailable when strict:
                 throw ServiceCaps.Unavailable(UiWorldCaps.World, "kiln.ui.snapshot is not available here");
             case Revoked:
+                // strict: the mod unloaded since its own thread's call was read, a late call by now; nobody there catches an exception
+                if (strict) ModContext.LateCall(BlockUi.DemandApi, mod);
                 return new UiDemandRegistration(false, "Revoked", 0, null);
             default:
                 if (strict) throw new InvalidOperationException($"kiln.ui.snapshot: demand_add failed ({rc})");
@@ -298,7 +300,7 @@ internal static unsafe class UiWorldSnapshotNative
         {
             var table = T;
             if (table != null) table->DemandRemove(handle);  // NOT_FOUND after the owner was revoked: fine
-        });
+        }, fields, mod);
     }
 
     // ---- UiWorldSource's defaults (the block runtime): never throw ----

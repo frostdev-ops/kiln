@@ -10,7 +10,7 @@
 // sounds to their entity's CurrentTransform, applies stop/position requests, steps volume fades, and forgets finished
 // handles after 60 s. Handles are Kiln ids; the game's instance ids behind them are generation-checked by the game.
 //
-// Volume fades are Kiln's: the game's SoundSetVolume takes a fade but never reads it on any
+// Volume fades are Kiln's (since 0.2.0-dev.33.24): the game's SoundSetVolume takes a fade but never reads it on any
 // client build with a sigdb record (it stores the volume and tail-calls SetVoiceVolume, which ignores the fade;
 // docs/re/audio.md, "SoundSetVolume's fade"), so set_volume's fade and play's fade_in_ns were instant. Each drain now
 // hands the game the fade's value for the time (linear from where the volume stood to the target, a steady clock, so the
@@ -18,9 +18,10 @@
 // Pitch (set_pitch) is the game's per-voice pitch, stepped the same way and handed over on every drain.
 //
 // The Gate (lane G15): kiln.audio is the binder of the client-owned kind localAudio (schema/registry/localAudio.json;
-// gate_kind.h, ../../core/src/services/client_gate.h): its views (live, voiceVolume) and its actions (play, stop) for
-// Kiln.Gate under the calling mod's owner at the client turn. The table keeps its immediate behaviour and records each call
-// with the Gate under its caller (a handle's stop, volume and position under the sound's owner).
+// gate_kind.h, ../../core/src/services/client_gate.h): its views (live, voiceVolume) and its actions (play, stop,
+// voiceover, narrate) for Kiln.Gate under the calling mod's owner at the client turn. The table keeps its immediate
+// behaviour and records each call with the Gate under its caller (a handle's stop, volume and position under the sound's
+// owner).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -1325,10 +1326,42 @@ void gate_stop(void*, kiln::gate::actions::Call& c) {
     if (owner_of(h) != c.w.owner) return c.refuse("gate:no_key: no sound " + std::to_string(h) + " of the calling mod");
     c.applied(cg::receipt("stopped", static_cast<int64_t>(api_stop(h, fade) == KILN_OK ? 1 : 0)));
 }
+// localAudio.voiceover and narrate (v1-gate-media): the calls Voiceover.Play and Voiceover.Narrate make (kiln.audio
+// voiceover_play and narrate) under the calling mod's owner, at the client turn. The service's api_* functions, not the
+// table's t_* entries: Table::dispatch records this call once, and t_* would note it a second time. A line the service
+// took no handle for is refused with the service's reason; the handle is the receipt, as the old call's record has it.
+// The Gate request plays the line only: Kiln.Audio's managed extras (HUD subtitles, ending a line at its cooked length)
+// are Voiceover.Play's, as they are Sound.Play's and not localAudio.play's.
+void refuse_line(kiln::gate::actions::Call& c, bool feature, const char* feature_name) {
+    if (!feature) return c.refuse(std::string("gate:unavailable: ") + feature_name + " is off on this build (kiln/state caps)");
+    if (kiln::retire::gone(c.w.owner)) return c.refuse("gate:revoked: the calling mod is unloading (kiln.audio takes no line from it)");
+    if (!g_voice_session.load()) return c.refuse("gate:no_world: the client world has stopped");
+    c.refuse("gate:refused: kiln.audio took no line (4096 sounds and lines live)");
+}
+void gate_voiceover(void*, kiln::gate::actions::Call& c) {
+    LineRequest r;
+    std::string why;
+    if (!voiceover_from_args(c.args, &r, &why)) return c.refuse(why);
+    const KilnSound h = api_voiceover_play(c.w.owner, r.line, r.speaker, r.has_at ? &r.at : nullptr);
+    if (!h) return refuse_line(c, H.voiceover, "audio.voiceover");
+    c.after = cg::vint(h);
+    c.applied(cg::receipt("sound", static_cast<int64_t>(h)));
+}
+void gate_narrate(void*, kiln::gate::actions::Call& c) {
+    LineRequest r;
+    std::string why;
+    if (!narrate_from_args(c.args, &r, &why)) return c.refuse(why);
+    const KilnSound h = api_narrate(c.w.owner, r.line, r.name_loca, r.description_loca);
+    if (!h) return refuse_line(c, H.narration, "audio.narration");
+    c.after = cg::vint(h);
+    c.applied(cg::receipt("sound", static_cast<int64_t>(h)));
+}
 void attach_gate() {
     cg::Kind& k = gate_kind();
     k.table().on(gs::kLocalAudioActPlay, &gate_play, nullptr);
     k.table().on(gs::kLocalAudioActStop, &gate_stop, nullptr);
+    k.table().on(gs::kLocalAudioActVoiceover, &gate_voiceover, nullptr);
+    k.table().on(gs::kLocalAudioActNarrate, &gate_narrate, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(g_api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g_api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));

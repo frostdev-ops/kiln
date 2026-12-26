@@ -126,6 +126,28 @@ Events.On<ItemsReceivedEvent>(e =>
 - Check `Items.ReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it). Reference:
   [services/items.md](../services/items.md#replacing-an-item-since-020-dev3211).
 
+### Replacing a whole stack (since 1.0)
+A timer that turns one item into another (food that spoils, ore that rusts) used to `TakeSlot` the stack and then `Give` the
+new one: two transactions, and the player may eat from the stack in between, or the give finds no room after the take. Do it
+in one call: the slot as you read it, the new item and its count.
+
+```csharp
+if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
+    foreach (var s in inventory.Slots)
+        if (s.Item == freshMeat)
+            _ = Items.ReplaceStack(player, s, spoiledMeat, s.Count);   // all of it, if it is still all there
+```
+
+- It runs at the next step in one transaction: the whole stack goes and the new item comes, in that slot first and then in
+  empty slots (never on top of other stacks), or nothing happens. `SlotChanged` when the slot holds another item or another
+  count by then (read it again next time); `NoRoom` when the new count does not fit, with the old stack still there.
+- Plain stacks only: a slot with gear in it is `Invalid`, use `Items.Replace` for one piece of gear. For part of a stack,
+  `Take` and `Give` stay the way.
+- The new item's `ItemsReceivedEvent` is a give's (`Created`, your mod), with no `Replaces`: a plain stack has no ref.
+- Check `Items.StackReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it, and give the old stack
+  back if the give fails). Kiln.TestKit's fake inventory runs it too. Reference:
+  [services/items.md](../services/items.md#replacing-a-stack-since-10).
+
 ### Checked moves
 
 `Items.Move` names its source by slot number: when it runs, it moves whatever is in that slot then. A move a player asked
@@ -374,6 +396,15 @@ report what happens to stored data: `InstanceDataRestoredEvent` (back on its ite
 `InstanceData.Discard(parked)` (dev.27); an admin does it with `/instances claim <record> <player|holder> <flat slot>`
 and `/instances discard <record>`.
 
+A `Persist.Carried` value (since 1.0.0, below) can be set aside for another reason: the player brought it from another
+world, and this world did not take it, because both worlds changed the value since they last agreed. `Parked` lists it
+like any other record. Your decision counts in both worlds: `Claim` says the offered values win, `Discard` says this
+world's win. Once every record of that offer is claimed or discarded (other mods' parts too), the player takes this
+world's values along, and the other world replaces its own with them at the character's next visit. If the other world
+was played on since, it keeps its own values and gets an offer to decide about. So do not discard these records just to
+clean up: on a world that has no value of its own, a discard removes the player's for good. Look at `Value` first
+([saves.md](../services/saves.md#carried-values-persistcarried)).
+
 ### Showing a value in the player's game (dev.27)
 (dev.28: to draw such a value in the game's own item detail view, slot bar or held indicator, or to list it in Kiln's
 Item details window, see `Ui.Values` in [../ui.md](../ui.md#values-in-the-games-own-ui-dev28). A synced value is keyed by
@@ -430,9 +461,13 @@ template-and-position identity once bound a tag to the wrong sword after a resta
 items.
 
 `Sync` says which players get a value on their game (above); `Persist` says where a value is kept. `Persist.World` (the default) keeps the value on this world's save, the item in a
-player's inventory included. `Persist.Session` keeps it until the server stops. **`Persist.Carried` is not in this
-release:** data that travels with a character between worlds is not available yet, and declaring such a key throws
-`KilnUnavailableException("saves.instance_data.carried")` saying so.
+player's inventory included. `Persist.Session` keeps it until the server stops. **`Persist.Carried`** (since 1.0.0, for
+a mod made for mod API 1.0.0 or later) travels with the character between worlds on the player's own Kiln; a mod made
+before (`kilnBuild.api`, else its `apiVersion` floor) gets `KilnUnavailableException` and keeps `Persist.World`. The values on a
+joining player's items wait (up to 15 s; "try again") until the visit's copy is decided; `InstanceData.CarriedStatus(player)`
+says per player whether they travel now and why not ([saves.md](../services/saves.md#carried-values-persistcarried)).
+The value is stored on the carrier's own machine, readable and editable there, even with `Sync = InstanceSync.None`
+(`Sync` only decides who sees the live value). Never put secrets, ownership or currency in it. A paid change takes your own.
 
 ### How a value finds its item again
 The game keeps no id for an item: every load and every join makes new item entities from compact save records. Kiln
@@ -448,10 +483,11 @@ level, perks, gem, dye) and the holder's whole list of items. After a load or a 
   discards it: `InstanceData.Claim` / `Discard`). Since 0.2.0-dev.32.18 a save that could not read a player's inventory
   sets aside only the records whose item it did not read there either, and the records an earlier Kiln set aside, or
   saved, after a single-player quit come back by themselves when certain ([saves.md](../services/saves.md#players-which-file-comes-back));
-- a record whose item is not there waits, its missed sessions counted (`SessionsMissed`, "missed" in `/instances`),
-  until the item comes back or a mod or an admin claims or discards it; Kiln never drops it for missed sessions (since
-  0.2.0-dev.33.16; before, after 3 sessions, `Unmatched`). Only the cap of 256 records per holder and mod pushes the
-  oldest out (`Capped`). A player's records wait for the character's next join.
+- a record whose item is not there waits until the item comes back or a mod or an admin claims or discards it;
+  `SessionsMissed` ("missed" in `/instances`) counts the sessions that left it waiting: its holder or its item was not
+  found, or the holder's items could not be read. Kiln never drops it for missed sessions (since 0.2.0-dev.33.16; before,
+  after 3 sessions, `Unmatched`). Only the cap of 256 records per holder and mod pushes the oldest out (`Capped`). A
+  player's records wait for the character's next join.
 
 **The one case nobody can detect:** two items with equal save records swapped while no Kiln was watching (in another
 world without Kiln, or edited offline), with nothing else in the holder changed; or an item taken away while no Kiln
@@ -531,7 +567,9 @@ void PutBack(ItemInstanceRef item, ItemUid uid)                  // on the serve
   `InstanceData.Claim` has no key to act for. Three calls (server side, tick thread, since 0.2.0-dev.32.35) do for it what
   the admin's command does for a record that holds an id, in the same code: `InstanceData.ParkedUids()` lists every saved
   record that holds an id (`ParkedItemUid`: `Uid`, `State` (`Waiting` or `SetAside`), `Item`, `Holder`, `Character`,
-  `FlatSlot`, `Reason`, `SessionsMissed` and `RecordId`; the shape of `ParkedInstance<T>` without a value);
+  `FlatSlot`, `Reason`, `SessionsMissed` and `RecordId`; the shape of `ParkedInstance<T>` without a value;
+  `SessionsMissed` counts the sessions that left it waiting: its holder or its item was not found, or the holder's items
+  could not be read);
   `InstanceData.ClaimUid(parked, item)` puts one on the item you name (the example above does it for an item the mod knows
   is the right one) and answers an `ItemUidClaimResult` (`Ok`, `Reason`); `InstanceData.DiscardUid(parked)` drops it for
   good. After a damaged or edited save one id can have two records: the set-aside copy is listed too, while the other item
@@ -552,7 +590,7 @@ void PutBack(ItemInstanceRef item, ItemUid uid)                  // on the serve
   (`InstanceKeyOptions.Sync`, above), for example the id's text. Players without Kiln notice nothing.
 - **Limits, the same as for item data:** a plain stack (wood, arrows) has no item entity, so no id (`GetUid` on a none ref
   throws `ArgumentException`); two identical items swapped where no Kiln watched trade their ids (the one case nobody can
-  detect, above); an id does not travel to another world (`Persist.Carried` is not available): the item is a new item there;
+  detect, above); an id does not travel to another world (it is this world's, never `Persist.Carried`): the item is new there;
   an uncertain match after a load is set aside, never guessed. Where `InstanceData` keeps a value (the table in "Which API"
   above), an id is kept too.
 
@@ -653,7 +691,8 @@ items themselves (`InstanceData`), and build a fresh set from what the player ha
 ## Extra equipment slots
 
 Use `Items.RegisterEquipmentSlot` for one item the player wears, such as a charm or a second ring. Kiln draws
-the slot on the Character tab and shows matching backpack items below it. The server mod declares the slot once
+the slot on the Character tab: in a panel with the matching backpack items below it, or, for a player who uses the
+full-screen Equipment Manager, as a box beside the game's own. The server mod declares the slot once
 during `OnLoad`. Here `charm` is the `ItemId` supplied by your mod's item definition.
 
 ```csharp
@@ -704,6 +743,15 @@ private void RegisterCharm(ItemId charm)
   The panel stands at the left edge of the screen, in the empty strip beside the game's Character page, as wide as
   that strip allows (on a game UI drawn too large for one: the lower left corner).
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
+- Players can choose the full-screen Equipment Manager instead of this panel ([the player's setting](../ui.md#the-players-setting),
+  off by default). It shows the same slots in the same order and asks the server for the same moves, so your mod does
+  nothing extra for it.
+- With the Equipment Manager on, the Character page has a box for each slot, the size of the game's own, on the game's
+  slot grid left of its tool and ring slots. A box shows what is worn, or your empty slot's icon. A click, or A on a
+  controller (press the right stick first), opens the full-screen page at that slot, and closing it comes back to the box.
+  A right-click takes the item off. Where the window has room for fewer boxes than there are slots, the last one says how
+  many more there are and opens the page. On a game UI drawn too large for any box, or whose size Kiln cannot read, there
+  is none, and the page's button and key still open it. A box makes way for the game's item tooltip.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
   `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 32 player storages and
   takes one 8-slot page of the 1024 slots all mods' storages share (128 pages; the Character sheet displays up to 32

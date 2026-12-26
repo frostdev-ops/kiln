@@ -69,6 +69,8 @@ void cells_ready();                   // on_ready: the capability row
 void cells_world_closed(uint32_t kind);  // any thread: a world of this kind stops
 KilnResult KILN_CALL t_cells_ground(KilnOwner owner, const KilnQueryGroundRequest* request, KilnQueryGroundResult* out);
 KilnResult KILN_CALL t_cells_cast(KilnOwner owner, const KilnQueryCastRequest* request, KilnQueryCastResult* out);
+KilnResult KILN_CALL t_cells_box(KilnOwner owner, const KilnQueryBoxRequest* request, uint16_t* cells, uint32_t capacity,
+                                 KilnQueryBoxResult* out);  // since 1.0
 
 KilnResult KILN_CALL t_path_submit_ex(KilnOwner, const KilnQueryPathRequestEx*, KilnQueryPathAdmissionEx*);
 KilnResult KILN_CALL t_path_poll_ex(KilnOwner, KilnQueryPathUpdate*, KilnQueryPathPlan*, KilnQueryPathStep*, uint32_t, uint32_t*);

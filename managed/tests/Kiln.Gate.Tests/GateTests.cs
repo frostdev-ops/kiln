@@ -16,7 +16,7 @@ internal sealed unsafe class FakeGate : IGateBackend
     public readonly Dictionary<ulong, GateResult> Results = [];
     public readonly Dictionary<(uint, ulong, ulong), GateNative.Value> Values = [];
     public int WriteRc;
-    public string? HoldLimitReason;
+    public string? HoldReason;
     public bool Layered;
     public bool Notices = true;
     public ulong LastOwner;
@@ -36,7 +36,7 @@ internal sealed unsafe class FakeGate : IGateBackend
         var dot = text.LastIndexOf('.');
         var bra = text.IndexOf('[');
         var handle = (uint)(text[(dot + 1)..].GetHashCode() & 0xffff) | 1;
-        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, Layered ? GateNative.FLayered : 0, GateKeyKind.Entity, "");
+        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, (Layered ? GateNative.FLayered : 0) | ExtraFlags, GateKeyKind.Entity, "");
         // a definitions id gets the Gate's number for it
         if (text[(bra + 1)..].StartsWith("game:", StringComparison.Ordinal))
             key = new GateNative.Key { Size = 24, Kind = (uint)GateKeyKind.Id, A = 77, B = 0 };
@@ -68,14 +68,18 @@ internal sealed unsafe class FakeGate : IGateBackend
     }
 
     public int HoldRc;
+    public GateOutcome? HoldOutcome = GateOutcome.Refused;  // the result behind a refused hold's ticket (null: none is kept)
+    public int ResultReads;
     public int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket)
     {
+        LastOwner = owner;
         if (HoldRc != 0)
         {
-            // kiln.gate's hold(): KILN_ERR_BUFFER_TOO_SMALL; a hold limit also gives a ticket refused with its reason (gate_core.cpp)
+            // kiln.gate's hold(): a refusal gives a ticket refused with its reason (gate_core.cpp); a full queue gives none
             handle = 0;
-            ticket = HoldLimitReason == null ? 0 : ++_next;
-            if (HoldLimitReason != null) Results[ticket] = new GateResult(GateOutcome.Refused, ticket, 0, default, default, HoldLimitReason);
+            ticket = HoldReason == null ? 0 : ++_next;
+            if (HoldReason != null && HoldOutcome is { } outcome)
+                Results[ticket] = new GateResult(outcome, ticket, 0, default, default, HoldReason);
             return HoldRc;
         }
         Holds.Add(h);
@@ -86,20 +90,45 @@ internal sealed unsafe class FakeGate : IGateBackend
 
     public int Release(ulong owner, ulong handle, uint removal)
     {
+        LastOwner = owner;
         Released.Add((handle, removal));
         return 0;
     }
 
-    public int Result(ulong ticket, out GateResult? result) => Results.TryGetValue(ticket, out result) ? 0 : 4;
+    public readonly HashSet<ulong> Dropped = [];  // holds the Gate has ended itself (its thing gone, replaced, ...)
+    public readonly HashSet<ulong> Gone = [];     // owners whose mod unloaded
+    public Action? OnStatus;                      // what another thread does while the question is on its way
+    public uint ExtraFlags;
+    public readonly List<(ulong Owner, string Reference)> Declared = [];
+    public int DeclareRc;
+    public int DeclareInPlace(ulong owner, string reference)
+    {
+        LastOwner = owner;
+        Declared.Add((owner, reference));
+        return DeclareRc;
+    }
+
+    public int HoldStatus(ulong owner, ulong handle)
+    {
+        LastOwner = owner;
+        OnStatus?.Invoke();
+        return Gone.Contains(owner) ? 6 : Dropped.Contains(handle) ? 2 : 0;
+    }
+
+    public int Result(ulong ticket, out GateResult? result)
+    {
+        ++ResultReads;
+        return Results.TryGetValue(ticket, out result) ? 0 : 4;
+    }
     public int TxnBeginRc;
-    public int TxnBegin(ulong owner, out ulong txn) { txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
+    public int TxnBegin(ulong owner, out ulong txn) { LastOwner = owner; txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
     public int TxnCommitRc;
-    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = TxnCommitRc == 0 ? txn + 1 : 0; return TxnCommitRc; }
-    public int TxnAbort(ulong owner, ulong txn) { Aborted = txn; return 0; }
+    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { LastOwner = owner; ticket = TxnCommitRc == 0 ? txn + 1 : 0; return TxnCommitRc; }
+    public int TxnAbort(ulong owner, ulong txn) { LastOwner = owner; Aborted = txn; return 0; }
     public ulong Aborted;
     public int ReportJson(out string json) { json = "{\"gate\": 1}"; return 0; }
     public int JournalJson(string text, out string json) { json = $"{{\"field\": \"{text}\"}}"; return 0; }
-    public int RawRead(ulong owner, string text, nuint address, Span<byte> into) { into.Fill(0xab); return 0; }
+    public int RawRead(ulong owner, string text, nuint address, Span<byte> into) { LastOwner = owner; into.Fill(0xab); return 0; }
     public int DeclareGeneration(ulong owner, uint generation) => 0;
     public bool Subscribe(ulong owner) => Notices;
 
@@ -153,7 +182,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(272, sizeof(GateNative.Result));
         Assert.Equal(40, sizeof(GateNative.Frame));
         Assert.Equal(88, sizeof(GateNative.Status));
-        Assert.Equal(200, sizeof(GateNative.Api));
+        Assert.Equal(216, sizeof(GateNative.Api));
         var w = default(GateNative.Write);
         byte* b = (byte*)&w;
         Assert.Equal(16, (int)((byte*)&w.Ref - b));
@@ -183,6 +212,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(48, (int)((byte*)&a.Hold - ab));
         Assert.Equal(160, (int)((byte*)&a.Subscribe - ab));
         Assert.Equal(192, (int)((byte*)&a.BindForeign - ab));
+        Assert.Equal(208, (int)((byte*)&a.DeclareInPlace - ab));
     }
 
     [Fact]
@@ -235,6 +265,54 @@ public sealed class GateTests : IDisposable
         Assert.True(t.Ok && h.Ok, t.Reason ?? h.Reason);
         Assert.Equal(0x1800015400001b5bul, _fake.Writes[^1].Key.B);
         Assert.Equal(16ul, _fake.Writes[^1].Key.A);
+    }
+
+    [Fact]
+    public void AnEntityRefWithKilnWorldsIncarnationKeysTheEntityNowAsBefore10()
+    {
+        // 1.0 (v1-entityref-alive): EntityRef.Of gives an entity no source stamps (a prop or a creature the save loaded)
+        // kiln.world's incarnation stamp. The native binders (entity_stamp.h) check players' and spawn stamps only and
+        // would refuse that b, so the key stays the one such a ref had before 1.0, when its serial was 0: the entity now.
+        var prop = new EntityRef(new EntityId(5000), IdentitySources.IncarnationStamp(7, 41));
+        Assert.True(prop.HasSerial);
+        var k = GateKey.Of(prop);
+        Assert.Equal((GateKeyKind.Entity, 5000ul, 0ul), (k.Kind, k.A, k.B));
+        Assert.Equal(GateKey.Of(new EntityId(5000)), k);
+        Assert.Equal("creatureState[e:5000].health", Health.RefOf(k));
+        // the sources' stamps and kiln.world's raw generations are kept whole, as before
+        var spawn = IdentitySources.Stamp(EntitySourceOrder.Spawn, 41);
+        Assert.Equal(spawn, GateKey.Of(new EntityRef(new EntityId(5000), spawn)).B);
+        Assert.Equal(3ul, GateKey.Of(new EntityRef(new EntityId(5000), 3)).B);
+        Assert.Equal(4ul << 60, GateKey.Of(new EntityRef(new EntityId(5000), 4ul << 60)).B);  // no incarnation: not one of its stamps
+    }
+
+    [Fact]
+    public void AModDeclaresWhatItsOwnCodeWritesInTheStep()
+    {
+        var every = Gate.DeclareInPlace(Stamina);
+        var one = Gate.DeclareInPlace("playerState[c:1.2].attributes.mana");
+        Assert.True(every.Ok && one.Ok, every.Reason ?? one.Reason);
+        Assert.Equal(new[] { (0x501ul, "creatureState[*].attributes.stamina"), (0x501ul, "playerState[c:1.2].attributes.mana") },
+            _fake.Declared);
+        _fake.DeclareRc = 2;
+        Assert.StartsWith("gate:unmapped:", Gate.DeclareInPlace("nope").Reason);
+        Gate.TestOwner = 0;
+        Assert.StartsWith("gate:revoked:", Gate.DeclareInPlace(Stamina).Reason);
+        Assert.Equal(3, _fake.Declared.Count);
+    }
+
+    [Fact]
+    public unsafe void AFieldSaysWhetherItCanBeHeldInTheStepAndAResultWhetherAnotherModWritesInPlace()
+    {
+        Assert.False(Gate.CanHoldInStep(Stamina, GateKey.Of(new EntityId(1))));
+        _fake.ExtraFlags = GateNative.FInStep;
+        Assert.True(Gate.CanHoldInStep(Stamina, GateKey.Of(new EntityId(1))));
+        var native = default(GateNative.Result);
+        native.Outcome = (uint)GateOutcome.Applied;
+        Assert.False(Gate.FromNative(&native).InPlace);
+        native.Flags = GateNative.ResultInPlace;
+        var result = Gate.FromNative(&native);
+        Assert.True(result is { InPlace: true, Ok: true, SameTurn: false });
     }
 
     [Fact]
@@ -315,6 +393,185 @@ public sealed class GateTests : IDisposable
         Gate.SetBackend(null);
         Gate.TestOwner = 0x501;
         Assert.StartsWith("gate:no_binder", Gate.Write(Health, GateKey.World, 1).Reason);
+    }
+
+    // 1.0: the any-thread calls take a mod's own Task for the mod's, as the other any-thread APIs do
+    [Fact]
+    public async Task AModsOwnTaskWritesHoldsAndActsAsTheMod()
+    {
+        Gate.TestOwner = null;
+        var backend = Backend.Current;
+        Backend.Current = new OneTickThread(backend);
+        var mod = HostAccess.CreateContext(new ModInfo("gate-own-task", "Own task", "1.0.0", "."), 0x702, ".");
+        try
+        {
+            var key = GateKey.Of(new EntityId(4711));
+            var seen = new List<ulong>();
+            await OnItsOwnTask(mod, () =>
+            {
+                Assert.Null(ModContext.CurrentMod);
+                void Saw() => seen.Add(_fake.LastOwner);
+                Assert.True(Gate.Write(Health, key, 1).Ok);
+                Saw();
+                var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+                Assert.True(hold.Ok, hold.Reason);
+                Saw();
+                Assert.True(hold.Release());
+                Saw();
+                Assert.True(Gate.HoldRange(Health, key, 1, 9).Ok);
+                Saw();
+                Assert.True(Gate.Act(GateActions.Of("creatureState", key, "heal")).Ok);
+                Saw();
+                Assert.True(GateActions.Act("creatureState", key, "heal").Ok);
+                Saw();
+                using (var txn = Gate.Begin())
+                {
+                    Assert.Null(txn.Reason);
+                    Saw();
+                    Assert.True(txn.Write(Health, key, 2).Ok);
+                    Assert.True(txn.Commit().Ok);
+                    Saw();
+                }
+                using (var left = Gate.Begin()) Assert.Null(left.Reason);  // aborted by Dispose
+                Saw();
+                Assert.True(GateRaw.Write(new GateRawRef("addr:0x1000:4"), [1, 2, 3, 4]).Ok);
+                Saw();
+                Assert.True(GateRaw.Read(new GateRawRef("addr:0x1000:4"), new byte[4]));
+                Saw();
+            });
+            Assert.Equal(11, seen.Count);
+            Assert.All(seen, o => Assert.Equal(0x702ul, o));
+        }
+        finally
+        {
+            Backend.Current = backend;
+        }
+    }
+
+    [Fact]
+    public void AHoldTheGateDroppedIsNotOk()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        Assert.True(hold.Ok, hold.Reason);
+        Assert.Null(hold.Reason);
+        _fake.Dropped.Add(hold.Handle);
+        Assert.False(hold.Ok);
+        Assert.StartsWith("gate:no_hold", hold.Reason);
+        Assert.False(hold.Release());
+        Assert.Empty(_fake.Released);
+        // the mod's own release leaves no reason, as before
+        var mine = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        Assert.True(mine.Release());
+        Assert.False(mine.Ok);
+        Assert.Null(mine.Reason);
+    }
+
+    // a Task that outlives its mod asks its hold in a loop: the Gate answers KILN_ERR_REVOKED, and the hold is over
+    [Fact]
+    public void AHoldOfAModThatUnloadedIsNotOk()
+    {
+        var hold = Gate.Hold(Health, GateKey.Of(new EntityId(4711)), GateHoldKind.Min, 5);
+        Assert.True(hold.Ok, hold.Reason);
+        _fake.Gone.Add(0x501);
+        Assert.False(hold.Ok);
+        Assert.Contains("unloaded", hold.Reason);
+        Assert.False(hold.Release());
+    }
+
+    // a library's hold ends inside the mod that calls the library: the Gate knows it by the mod that made it
+    [Fact]
+    public void AHoldAndATransactionStayTheirMakersInsideAnotherModsCode()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        using var txn = Gate.Begin();
+        Gate.TestOwner = 0x502;
+        Assert.True(txn.Write(Health, key, 2).Ok);
+        Assert.Equal(0x501ul, _fake.LastOwner);
+        Assert.True(txn.Commit().Ok);
+        Assert.Equal(0x501ul, _fake.LastOwner);
+        Assert.True(hold.Release());
+        Assert.Equal(0x501ul, _fake.LastOwner);
+    }
+
+    // the mod releases on one thread while another asks: its own release is no drop
+    [Fact]
+    public void AReleaseWhileAnotherThreadAsksIsNoDrop()
+    {
+        var hold = Gate.Hold(Health, GateKey.Of(new EntityId(4711)), GateHoldKind.Min, 5);
+        _fake.OnStatus = () =>
+        {
+            _fake.OnStatus = null;
+            Assert.True(hold.Release());
+            _fake.Dropped.Add(_fake.Released[^1].Handle);
+        };
+        Assert.False(hold.Ok);
+        Assert.Null(hold.Reason);
+        Assert.False(hold.Release());
+        Assert.Single(_fake.Released);
+    }
+
+    // 1.0: a hold says what it holds, so a mod needs no list of its own
+    [Fact]
+    public void AHoldSaysWhatItHoldsAndWhetherItStillDoes()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        Assert.Equal(("creatureState.health", key, GateHoldKind.Min), (hold.Field, hold.Key, hold.Kind));
+        Assert.Equal((new GateValue(GateValueType.Int, 5, 5), default(GateValue), true), (hold.Value, hold.Max, hold.Active));
+        _fake.Dropped.Add(hold.Handle);
+        Assert.False(hold.Active);
+        Assert.Equal(("creatureState.health", 5L), (hold.Field, hold.Value.Integer));   // what it was stays readable
+
+        var mine = Gate.Hold(Stamina, key, GateHoldKind.Pin, 50f);
+        Assert.Equal((new GateValue(GateValueType.Float, 0, 50), true), (mine.Value, mine.Active));
+        mine.Release();
+        Assert.False(mine.Active);
+
+        _fake.HoldRc = 5;
+        var refused = Gate.Hold(Health, key, GateHoldKind.Max, 9);
+        Assert.False(refused.Active);
+        Assert.Equal(("creatureState.health", key, GateHoldKind.Max, 9L), (refused.Field, refused.Key, refused.Kind, refused.Value.Integer));
+    }
+
+    // Gate.Hold's max is 0 when a number's is left out; this one asks for both ends
+    [Fact]
+    public void HoldRangeHoldsBetweenTheTwo()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.HoldRange(Health, key, 10, 90, GateRemoval.Keep, GateCadence.Step);
+        Assert.True(hold.Ok, hold.Reason);
+        var h = Assert.Single(_fake.Holds);
+        Assert.Equal(((uint)GateHoldKind.Range, 10L, 90L), (h.Kind, h.Lo.I, h.Hi.I));
+        Assert.Equal(((uint)GateRemoval.Keep, (uint)GateCadence.Step), (h.Removal, h.Cadence));
+        Assert.Equal((GateHoldKind.Range, 10L, 90L), (hold.Kind, hold.Value.Integer, hold.Max.Integer));
+    }
+
+    // what Kiln does at a mod's entry, so that the Task carries the mod. On a thread of its own: after the test's await its own
+    // thread is the pool's again and could run the Task itself, which then counts as the tick thread's work (OneTickThread)
+    private static Task OnItsOwnTask(ModContext mod, Action what)
+    {
+        var previous = ModAttribution.Enter(mod);
+        try
+        {
+            return Task.Factory.StartNew(what, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+        finally
+        {
+            ModAttribution.Restore(previous);
+        }
+    }
+
+    // the test's thread is the tick thread; a pool thread is not
+    private sealed class OneTickThread(IKilnBackend inner) : IKilnBackend
+    {
+        private readonly int _tick = Environment.CurrentManagedThreadId;
+        public string Version => inner.Version;
+        public bool IsTickThread => Environment.CurrentManagedThreadId == _tick;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
     }
 
     [Fact]
@@ -534,12 +791,59 @@ public sealed class GateTests : IDisposable
     public void AHoldPastTheHoldLimitSaysSo()
     {
         _fake.HoldRc = 5;
-        _fake.HoldLimitReason = "gate:hold_limit: too many holds";
+        _fake.HoldReason = "gate:hold_limit: too many holds";
         var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
         Assert.False(h.Ok);
         Assert.True(h.Reason?.StartsWith("gate:hold_limit", StringComparison.Ordinal) == true, $"hold: {h.Reason}");
-        _fake.HoldLimitReason = null;  // no ticket: the world's queue was full
+        _fake.HoldReason = null;  // no ticket: the world's queue was full
         Assert.StartsWith("gate:queue_full", Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1).Reason);
+    }
+
+    // the core names its reason on the ticket of every hold it refuses; Kiln.Gate read it for rc 5 alone and said
+    // "gate:refused: the hold was refused (rc 3)" for the rest
+    [Theory]
+    [InlineData(3, "gate:unproven: no lab proof of this field on this game build yet")]
+    [InlineData(3, "gate:read_only: healthMax cannot be held")]
+    [InlineData(2, "gate:no_key: creatureState has no e:99")]
+    [InlineData(1, "gate:range: health takes 0..1000000")]
+    public void ARefusedHoldSaysTheGatesReason(int rc, string reason)
+    {
+        _fake.HoldRc = rc;
+        _fake.HoldReason = reason;
+        var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
+        Assert.False(h.Ok);
+        Assert.Equal(reason, h.Reason);
+        Assert.Equal((GateOutcome.Refused, reason), (h.Ticket.Poll().Outcome, h.Ticket.Poll().Reason));
+        Assert.Equal(1, _fake.ResultReads);
+    }
+
+    // no ticket, no text, a result that is not final yet or not kept: the return code's own text, at once
+    [Fact]
+    public void ARefusedHoldWithoutTheGatesReasonSaysTheReturnCode()
+    {
+        _fake.HoldRc = 3;
+        string? Refused() => Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1).Reason;
+        const string byCode = "gate:refused: the hold was refused (rc 3)";
+        Assert.Equal(byCode, Refused());  // no ticket
+        _fake.HoldReason = "";
+        Assert.Equal(byCode, Refused());
+        _fake.HoldReason = "gate:later: not the answer yet";
+        foreach (var open in new GateOutcome?[] { GateOutcome.Queued, GateOutcome.Pending, null })
+        {
+            _fake.HoldOutcome = open;
+            Assert.Equal(byCode, Refused());
+        }
+    }
+
+    // kiln.gate keeps a final result for two reads, and both are the mod's
+    [Fact]
+    public void AHoldThatIsTakenLeavesItsResultToTheMod()
+    {
+        var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
+        Assert.True(h.Ok);
+        Assert.Null(h.Reason);
+        Assert.Equal(0, _fake.ResultReads);
+        Assert.Equal(GateOutcome.Queued, h.Ticket.Poll().Outcome);
     }
 
     // review of G2 (G1a's review: "show UNCERTAIN as the binder never answered"): a PENDING write whose binder never answered
@@ -650,6 +954,7 @@ public sealed class GateTests : IDisposable
         Assert.Single(_fake.Holds);
         Assert.Equal(3L, _fake.Holds[0].Lo.I);
         Assert.Equal(3L, _fake.Holds[0].Hi.I);
+        Assert.Equal(new GateValue(GateValueType.Int, 3, 3), h1.Value);
 
         var h2 = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"scavenger\"");
         Assert.True(h2.Ok, h2.Reason);
@@ -707,10 +1012,12 @@ public sealed class GateTests : IDisposable
 
         // Hold and HoldRange on an unsigned 32-bit GateField<int> preserve unsigned 32-bit ordering
         _fake.Holds.Clear();
-        var hr = Gate.Hold(ItemState.Dye, key, GateHoldKind.Range, unchecked((int)0x80000000u), unchecked((int)uint.MaxValue));
+        var hr = Gate.HoldRange(ItemState.Dye, key, unchecked((int)0x80000000u), unchecked((int)uint.MaxValue));
         Assert.True(hr.Ok, hr.Reason);
         Assert.Single(_fake.Holds);
         Assert.Equal(0x80000000L, _fake.Holds[0].Lo.I);
         Assert.Equal((long)uint.MaxValue, _fake.Holds[0].Hi.I);
+        Assert.Equal(0x80000000L, hr.Value.Integer);
+        Assert.Equal((long)uint.MaxValue, hr.Max.Integer);
     }
 }

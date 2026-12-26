@@ -151,13 +151,16 @@ public static partial class Ui
         /// <summary>Calls <paramref name="handler"/> (on the client's main thread, after the next UI frame) for each click
         /// matching <paramref name="options"/> on a slot of a screen with a pointer: the backpack and inventory menu, a
         /// chest, a crafting station or factory, an NPC's crafting. Never in the play view (the hotbar there attacks).
-        /// Dispose to stop. Throws KilnUnavailableException when the row is off.</summary>
+        /// Dispose to stop. Throws KilnUnavailableException when the row is off. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds no handler: its handle disposes
+        /// nothing (since 1.0).</summary>
         [ClientOnly, AnyThread, RequiresCapability(ClickCapability)]
         public static IDisposable OnClick(SlotClickOptions options, Action<SlotClick> handler) =>
             UiInventoryBridge.Subscribe(options, handler);
 
         /// <summary>The slot under the cursor in the game's latest UI frame (null: none, or not known). The mouse's only: a
-        /// controller's selection is <see cref="Selected"/>.</summary>
+        /// controller's selection is <see cref="Selected"/>. Null for a late read
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) (since 1.0).</summary>
         [ClientOnly, AnyThread]
         public static VisibleSlot? Hovered => UiInventoryBridge.Hovered();
 
@@ -290,7 +293,7 @@ internal static unsafe class UiInventoryBridge
     private static long _next;
     // marks: (mod, item) -> mark; rules per mod
     private static readonly ConcurrentDictionary<(ModContext? Mod, uint Item), SlotMark> Marks = new();
-    private static readonly OwnedList<Func<VisibleSlot, SlotMark?>> Rules = new();
+    private static readonly OwnedList<Func<VisibleSlot, SlotMark?>> Rules = new("Ui.Inventory.MarkWhen");
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static int _drawing;
     private static readonly Action<UiDraw> DrawFn = DrawMarks;
@@ -300,14 +303,15 @@ internal static unsafe class UiInventoryBridge
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
-        if (options.Pad is { } pad) return SubscribePad(pad, options.Take, handler);
+        // a late call: no handler, not even as Kiln's own (its handle disposes nothing)
+        if (!UiModCalls.TryCaller("Ui.Inventory.OnClick", handler, out var mod)) return UiModCalls.Nothing();
+        if (options.Pad is { } pad) return SubscribePad(pad, options.Take, handler, mod);
         if (options.Button is not (SlotButton.Left or SlotButton.Right)) throw new ArgumentException("Button must be Left or Right");
         if ((options.Modifiers & ~(SlotModifiers.Ctrl | SlotModifiers.Shift | SlotModifiers.Alt)) != 0)
             throw new ArgumentException("Modifiers: Ctrl, Shift and Alt only");
         UiValueBridge.RequireCapability(Ui.Inventory.ClickCapability);
         var t = UiInventoryNative.T;
         if (t == null) throw new KilnUnavailableException(Ui.Inventory.ClickCapability, Capabilities.Why(UiInventoryNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         var sub = new Sub { Handler = handler, Mod = mod };
@@ -323,6 +327,7 @@ internal static unsafe class UiInventoryBridge
         if (rc != UiValuesNative.Ok || r.Ok == 0)
         {
             Subs.TryRemove(id, out _);
+            if (rc == UiValuesNative.Revoked && ModContext.FiledAsKilns(mod)) return UiModCalls.Nothing();
             throw rc switch
             {
                 UiValuesNative.Ok => new InvalidOperationException($"Ui.Inventory.OnClick refused: {UiValueBridge.ReasonText(r.Reason)}"),
@@ -334,11 +339,7 @@ internal static unsafe class UiInventoryBridge
         }
         sub.Handle = r.Handle;
         var reg = new Registration(id, mod);
-        if (mod is not null)
-        {
-            mod.Retiring += reg.Dispose;
-            if (!mod.Alive) reg.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(reg.Dispose)) reg.Dispose();  // it unloaded meanwhile
         return reg;
     }
 
@@ -396,11 +397,12 @@ internal static unsafe class UiInventoryBridge
     // ---- hovered ----
     internal static VisibleSlot? Hovered()
     {
+        if (!UiModCalls.TryOwner("Ui.Inventory.Hovered", out var mod)) return null;  // a late read reads nothing, not as Kiln's own
         var t = UiInventoryNative.T;
         if (t == null) return null;
         UiInventoryNative.Hit h = default;
         h.Size = (uint)sizeof(UiInventoryNative.Hit);
-        return t->SlotAt(UiValueBridge.OwnerOf(UiModCalls.Caller), -1, -1, 0, 0, &h) == UiValuesNative.Ok && h.Ok != 0
+        return t->SlotAt(UiValueBridge.OwnerOf(mod), -1, -1, 0, 0, &h) == UiValuesNative.Ok && h.Ok != 0
             ? ToVisible(h.Slot)
             : null;
     }
@@ -416,23 +418,18 @@ internal static unsafe class UiInventoryBridge
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, PadSub> PadSubs = new();
 
-    private static IDisposable SubscribePad(KeyChord pad, bool take, Action<SlotClick> handler)
+    private static IDisposable SubscribePad(KeyChord pad, bool take, Action<SlotClick> handler, ModContext? mod)
     {
         if (!pad.IsPad) throw new ArgumentException($"Pad must be a controller button or combination (Pad:LS, Pad:LB+A), not {pad}");
         UiValueBridge.RequireCapability(Ui.Inventory.ClickCapability);
         UiValueBridge.RequireCapability(Ui.Values.SlotsCapability);
         if (UiValuesNative.T == null) throw new KilnUnavailableException(Ui.Values.SlotsCapability, Capabilities.Why(UiValuesNative.Service));
         UiEngine.EnsureStarted();  // Kiln.Ui's key subscription brings the pad's presses
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         PadSubs[id] = new PadSub { Chord = pad, Take = take, Handler = handler, Mod = mod };
         var reg = new PadRegistration(id, mod);
-        if (mod is not null)
-        {
-            mod.Retiring += reg.Dispose;
-            if (!mod.Alive) reg.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(reg.Dispose)) reg.Dispose();  // it unloaded meanwhile
         return reg;
     }
 
@@ -448,6 +445,18 @@ internal static unsafe class UiInventoryBridge
     }
 
     internal static int PadSubscriptions => PadSubs.Count;
+
+    // Non-taking subscribers also receive the activation. Do not advertise a
+    // combination if the face button or its stick modifier already picks a slot.
+    internal static bool HasSlotBinding(KeyChord key)
+    {
+        if (!key.IsPad || PadSubs.IsEmpty) return false;
+        uint stick = key.Mods == KeyMods.PadLS ? PadKeys.LS : PadKeys.RS;
+        foreach (var sub in PadSubs)
+            if (sub.Value.Chord == key || sub.Value.Chord == new KeyChord(stick, KeyMods.None))
+                return true;
+        return false;
+    }
 
     /// <summary>A pad press during play or on a game screen (UiEngine.Key, the pad's poll thread): the handlers whose chord
     /// it is get it as a click on the selected slot. True: one of them takes it (the game must not see the button).</summary>
@@ -515,10 +524,11 @@ internal static unsafe class UiInventoryBridge
         if (item.Value == 0) throw new ArgumentException("an item entity is needed (not 0)", nameof(item));
         if (!float.IsFinite(mark.Thickness) || mark.Thickness < 0) throw new ArgumentException("Thickness must be finite and >= 0");
         RequireMarks();
-        var mod = UiModCalls.Caller;
+        // a late call (code of an unloaded mod, or no mod under its flow) marks nothing, not even as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Inventory.Mark", out var mod)) return;
         UiModCalls.RequireAlive(mod);
-        Watch(mod);
-        Marks[(mod, item.Value)] = mark;
+        var key = (mod, item.Value);
+        if (!Hold(mod, () => Marks[key] = mark, () => Marks.TryRemove(key, out _))) return;
         EnsureDrawing();
     }
 
@@ -530,16 +540,21 @@ internal static unsafe class UiInventoryBridge
             throw new KilnUnavailableException(Ui.Inventory.MarkCapability, "kiln.ui.inventory is not there (an older kiln-core)");
     }
 
+    // a late call reads and changes nothing: Kiln's own marks (no mod) are not its
     internal static SlotMark? MarkOf(EntityId item) =>
-        Marks.TryGetValue((UiModCalls.Caller, item.Value), out var mark) ? mark : null;
+        UiModCalls.TryOwner("Ui.Inventory.MarkOf", out var mod) && Marks.TryGetValue((mod, item.Value), out var mark) ? mark : null;
 
     internal static void Unmark(EntityId item)
     {
-        Marks.TryRemove((UiModCalls.Caller, item.Value), out _);
+        if (!UiModCalls.TryOwner("Ui.Inventory.Unmark", out var mod)) return;
+        Marks.TryRemove((mod, item.Value), out _);
         StopDrawingIfIdle();
     }
 
-    internal static void ClearMarks() => ClearMarksOf(UiModCalls.Caller);
+    internal static void ClearMarks()
+    {
+        if (UiModCalls.TryOwner("Ui.Inventory.ClearMarks", out var mod)) ClearMarksOf(mod);
+    }
 
     private static void ClearMarksOf(ModContext? mod)
     {
@@ -552,9 +567,11 @@ internal static unsafe class UiInventoryBridge
     {
         ArgumentNullException.ThrowIfNull(rule);
         RequireMarks();
-        var mod = UiModCalls.Caller;
-        Watch(mod);
-        Rules.Add(rule);
+        // a late call: no rule, not even as Kiln's own (its handle disposes nothing)
+        if (!UiModCalls.TryCaller("Ui.Inventory.MarkWhen", rule, out var mod)) return new RuleHandle(rule);
+        UiModCalls.RequireAlive(mod);  // as the rule list refuses it: now before anything is watched
+        if (!Watch(mod)) return new RuleHandle(rule);
+        Rules.Add(rule);  // its owner is checked again under the list's lock, which the unload's removal takes too
         EnsureDrawing();
         return new RuleHandle(rule);
     }
@@ -568,21 +585,42 @@ internal static unsafe class UiInventoryBridge
         }
     }
 
-    private static void Watch(ModContext? mod)
+    // The mod's unload clears its marks and rules. False when the mod is gone: then nothing of it may be added (the check and
+    // the subscription are under this lock, so a mod that is not refused here has its cleanup run after it).
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null) return;
+        if (mod is null) return true;
         lock (Watched)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
         {
-            ClearMarksOf(mod);
-            Rules.RemoveOwnedBy(mod);
-            lock (Watched) Watched.Remove(mod);
-            StopDrawingIfIdle();
-        };
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() =>
+                {
+                    lock (Watched) Watched.Remove(mod);
+                    ClearMarksOf(mod);
+                    Rules.RemoveOwnedBy(mod);
+                    StopDrawingIfIdle();
+                }))
+                return false;
+            Watched.Add(mod);
+            return true;
+        }
+    }
+
+    // Adds what the mod's unload clears (Watch), race-free: false, and nothing stays, when the mod is gone.
+    private static bool Hold(ModContext? mod, Action add, Action undo)
+    {
+        if (mod is null)
+        {
+            add();
+            return true;
+        }
+        return Watch(mod) && mod.TryRegister(add, undo);
     }
 
     private static bool Idle => Marks.IsEmpty && Rules.Count == 0;
+
+    /// <summary>How many mark rules there are (tests).</summary>
+    internal static int RuleCount => Rules.Count;
 
     private static void EnsureDrawing()
     {
@@ -590,7 +628,11 @@ internal static unsafe class UiInventoryBridge
         UiEngine.EnsureStarted();
         var prev = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own handler: a mod's unload must not take it
-        try { UiEngine.FrameHandlers.Add(DrawFn); }
+        try
+        {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+            UiEngine.FrameHandlers.Add(DrawFn);
+        }
         finally { ModContext.CurrentMod = prev; }
         UiEngine.Recount();
     }

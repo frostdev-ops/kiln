@@ -138,7 +138,7 @@ public enum BuildFlags
     /// where the voxel tiles are loaded, and it is saved with the world.</summary>
     None = 0,
     /// <summary>Refuse when a <c>Gameplay.Protect</c> zone denies the <see cref="BuildOptions.Actor"/> building or
-    /// terraforming there (for edits made on a player's behalf).</summary>
+    /// terraforming there, or (a prop removal, since 1.0) breaking there (for edits made on a player's behalf).</summary>
     RespectZones = 1 << 0,
     /// <summary>Allow touching a player base's build zone.</summary>
     InBases = 1 << 1,
@@ -204,6 +204,16 @@ public sealed class BuildOptions
     /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
     public float? Scale { get; init; }
 
+    /// <summary>Props only: the loot a container prop gives (<see cref="PropLoot"/>). Default
+    /// <see cref="PropLoot.Template"/>, the template's own. Any other value on a game build whose layout Kiln does not have:
+    /// <see cref="BuildException"/>, nothing placed. Since 1.0.</summary>
+    public PropLoot Loot { get; init; }
+
+    /// <summary>With <see cref="PropLoot.Fresh"/>: the loot node the container rolls from (0, the default: that of the
+    /// nearest loaded spawner). Another value with any other <see cref="Loot"/>: <see cref="ArgumentException"/>. Since
+    /// 1.0.</summary>
+    public uint LootNode { get; init; }
+
     /// <summary>Jobs only (<see cref="Build.StartJob"/>, <see cref="Build.StartPatchJob"/>): this job's own pace, in cells a tick. Null (the default): the job
     /// shares the server's budget (<see cref="BuildJobSettings.CellsPerTick"/>) with the other jobs, as before. A value
     /// gives this job that many cells every tick for itself, rollback included: it takes nothing from the shared budget
@@ -212,8 +222,8 @@ public sealed class BuildOptions
     /// write of at most 4,194,304 cells, so a bigger pace runs several slices a tick. With
     /// <see cref="MillisecondsPerTick"/> as well, the job stops at whichever comes first. Below 1:
     /// <see cref="ArgumentOutOfRangeException"/>. Other calls ignore it. The tick-rate pause
-    /// (<see cref="BuildJobSettings.MinimumTicksPerSecond"/>) still applies. Undo and redo of the job's entry go at the
-    /// server's pace. Since 0.2.0-dev.32.18.</summary>
+    /// (<see cref="BuildJobSettings.MinimumTicksPerSecond"/>) still applies. Since 1.0 undo and redo of the job's entry go
+    /// at this pace too (before, at the server's). Since 0.2.0-dev.32.18.</summary>
     public int? CellsPerTick { get; init; }
 
     /// <summary>Jobs only (<see cref="Build.StartJob"/>, <see cref="Build.StartPatchJob"/>): this job's own time a tick, in milliseconds, kernel calls
@@ -250,13 +260,15 @@ public enum BuildRefusal
     None = 0,
     /// <summary>A protection zone denies the actor (<see cref="BuildFlags.RespectZones"/>).</summary>
     Zone,
-    /// <summary>The box touches a player base (no <see cref="BuildFlags.InBases"/>).</summary>
+    /// <summary>The box touches a player base (no <see cref="BuildFlags.InBases"/>), or (an undo or redo, since 1.0) a
+    /// base <see cref="BuildHistoryOptions.BasePermission"/> refused.</summary>
     Base,
     /// <summary>The voxel tiles did not stream in in time.</summary>
     NotLoaded,
     /// <summary><see cref="BuildFlags.DryRun"/>.</summary>
     DryRun,
-    /// <summary>A <see cref="BuildEditingEvent"/> handler canceled it.</summary>
+    /// <summary>A <see cref="BuildEditingEvent"/> handler canceled it, or (an undo or redo, since 1.0) its
+    /// <see cref="BuildHistoryOptions.CancellationToken"/> did.</summary>
     Canceled,
     /// <summary><see cref="Build.WriteIfUnchanged"/>: when the edit was about to commit, the world no longer held the
     /// expected cells (a <see cref="BuildEditingEvent"/> handler, or another edit since the caller read them, changed

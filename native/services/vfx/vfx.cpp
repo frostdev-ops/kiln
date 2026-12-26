@@ -11,7 +11,9 @@
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <string_view>
 
+#include "../assets/kiln_assets_internal.h"
 #include "boot.h"
 #include "data_store_hook.h"
 #include "expand_runtime.h"
@@ -20,6 +22,7 @@
 #include "ledger.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
+#include "surface.h"
 #include "texture_pool_hook.h"
 
 namespace kvx {
@@ -165,23 +168,43 @@ bool vfx_held(const KilnApi* api) {
     return kiln_caps_held(caps, KilnStr{"mods.boot.vfx", 13}) != 0;
 }
 
+void KILN_CALL on_copied_vfx_data(KilnStr mod, KilnStr id, uint32_t bytes, void*) {
+    if (!id.ptr || !id.len) return;
+    datastore::add_effect(datastore::Effect{
+        mod.ptr && mod.len ? std::string(mod.ptr, mod.len) : std::string(),
+        std::string(id.ptr, id.len),
+        bytes,
+    });
+}
+
 // Before the game's entry point: ordinary client files are served before resource enumeration,
 // including with a boot profile. Retain failures for the required-participant check in prepare.
 void KILN_CALL on_ready(void*) {
     expansion::register_room_request();  // if kiln.assets was not there at the plugin's main
+    if (const auto* ia = static_cast<const KilnAssetsInternalApi*>(
+            g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+        ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_set_data_sink) + sizeof(void*) && ia->vfx_set_data_sink)
+        ia->vfx_set_data_sink(&on_copied_vfx_data, nullptr);
     if (!g_boot_build) {
         g_held_failures.clear();
         build_on_ready(g_api, g_owner, nullptr, g_held_build ? &g_held_failures : nullptr);
     }
 }
 
-static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 88 && sizeof(KilnVfxStatus) == 64);
+static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64);
+// KilnVfxInfo is size-versioned: v1's 88 bytes, then the play's own values appended in 1.0.
+static_assert(offsetof(KilnVfxInfo, play_flags) == KILN_VFX_INFO_V1_SIZE && offsetof(KilnVfxInfo, rotation) == 96 &&
+                  offsetof(KilnVfxInfo, scale) == 112 && offsetof(KilnVfxInfo, local_offset) == 116 &&
+                  offsetof(KilnVfxInfo, world_offset) == 128 && offsetof(KilnVfxInfo, offset_rotation) == 140 &&
+                  offsetof(KilnVfxInfo, pad) == 156,
+              "KilnVfxInfo grows at its end only");
 // v1's 13 members (112 bytes), then the resource budget's three, appended in 0.2.0-dev.29: the table grows at its end only
 // and move, appended in 0.2.0-dev.32.12, and the parameter reads, appended in 0.2.0-dev.33.28
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&
-                  offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && sizeof(KilnVfxApi) == 168 &&
+                  offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && offsetof(KilnVfxApi, get_culling) == 168 &&
+                  sizeof(KilnVfxApi) == 192 && sizeof(KilnVfxCullingInfo) == 44 &&
                   sizeof(KilnVfxUsage) == 40,
               "kiln.vfx's table grows at its end only");
 
@@ -207,6 +230,9 @@ const KilnVfxApi kTable = {
     &core_get_param,
     &core_get_block,
     &core_usage,
+    &core_get_culling,
+    &core_set_culling,
+    &core_clear_culling,
 };
 
 }  // namespace
@@ -231,7 +257,7 @@ uint64_t now_ms() { return GetTickCount64(); }
 // say wrong-side instead of service-missing. Keep "services" in step with the register_service calls below
 // (native/core/tests/test-caps.sh checks it).
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\",\"kiln.internal.vfx.surface\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -273,8 +299,17 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) {
-        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_name);
+        core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns, &build_has_decals, &build_name);
         budget_start(api, owner);  // the rows of the appended members, with the table (before the mods load)
+        // kiln.internal.vfx.surface (kiln_vfx_surface_internal.h): this start's transparent materials' hooks for kiln.ui, and the row
+        // vfx.surface_transparent. The name is spelled out for the manifest check (native/core/tests/service_manifests_test.py reads only
+        // core/abi's macros); the static_assert keeps it the header's.
+        static_assert(std::string_view{"kiln.internal.vfx.surface"} == KILN_VFX_SURFACE_INTERNAL_SERVICE);
+        kvx::surface::start(api, owner);
+        if (api->register_service(owner, KilnStr{"kiln.internal.vfx.surface", sizeof("kiln.internal.vfx.surface") - 1}, kvx::surface::table()) != KILN_OK) {
+            KV_W("vfx: registering kiln.internal.vfx.surface failed: transparent materials draw the game's grid in their tints");
+            kvx::surface::unpublished();
+        }
         // The larger VFX table: before kiln.assets' manifests are put (its on_ready), which may ask for it.
         if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
         info->on_ready = &on_ready;

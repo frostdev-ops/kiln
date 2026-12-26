@@ -16,6 +16,10 @@ https://frostdev.io/kiln/wiki/status.
 - A particle block needs `burst` or `rate`. Textures are PNGs in `vfx/`, power of two, 4 to 2048.
 - Attach with a `Vfx` field on an effect, area, on-hit, cast, delivery, projectile, prop or status: a block's name, `"other-mod:name"`, `"game:<name>"` or a GUID. From code: `Vfx.PlayAt`, `Vfx.PlayOn`, `Vfx.Stop`. dev.32.12+: `Vfx.Move(handle, position, rotation)` moves a playing `PlayAt`/`PlayFor` effect without a restart (a `VfxMoveResult`; `Attached` for `PlayOn`; `Invalid` for a non-finite position or one outside signed 32.32 metres; guard `Vfx.MoveAvailable`; not yet seen in a running game).
 
+## Screen effects
+- Tints, flashes and fades of the whole picture, also in Kiln.Vfx: a `ScreenEffectBlock`, or `ScreenEffects.Play` from code (server code: every Kiln client; `PlayFor`, `PlayNear`). Pages `docs/kiln/modding/screen-effects.md`, `docs/kiln/services/screen.md`.
+- `ScreenEffects.SetStrength(h, v)` follows a value while it plays; since 1.0 `ScreenEffects.StrengthOf(h)` reads it back (the play's strength until then, not faded; on a server the last value sent) and `ScreenEffects.ShownOf(h)` (client only) how much the last frame showed, the strength times its fade. Both any thread, null once it has ended or where kiln.screen is not here.
+
 ## The game's VFX
 - Never guess a name: `kiln catalog search fireball --section vfx`, then `kiln vfx info <name>` for its length and parameters.
 - VFX have no names of their own. A name is a template or sequence that uses it. Catalog entries without `byName` only have a label: write `"game:<guid>"`. `kiln lint` says when (KL323).
@@ -31,5 +35,9 @@ https://frostdev.io/kiln/wiki/status.
   dev.29+: `Vfx.ResourceBudget` reads what is left from the game's own table once a client world runs; asset-file and
   native VFX count too, and its numbers say what fits from the next start on. `Blocks.Define(name, vfxBlock, options)` answers registered, accepted for the next start, or
   refused (`Blocks.GetVfxRegistration(id)`).
-- A VFX block's `sound` is counted but not played yet. No decals, fog, custom meshes or custom shaders yet.
-- From code, a play reaches only Kiln clients near it, and joiners don't see it. For what every player must see, attach it to data.
+- A VFX block's `sound` is counted but not played yet. No fog, custom meshes or custom shaders yet.
+- Ground decals (since 1.0): `"decals": [{ "texture": "vfx/pool.png", "size": 1.6, "lifetime": 12, "fadeOut": 4 }]`, a PNG with alpha up to 4096 (`DecalBlock` in C#). Give one beside particles a
+  `lifetime`, or it ends with them. Play it at the feet's height. Seen in a game on stone and props. The grass under the painted part goes down by default (`"flattenGrass"`, 0 to 1; 0 keeps it), seen
+  in a tall meadow: tufts beside it lean in by up to about 0.5 m, so blades lie across a narrow ring. A second decal, wider and with `"alpha": 0`, clears more than is painted. For a slope or a wall say
+  "needs a client check".
+- From code, a play reaches only Kiln clients near it, and joiners don't see it (an effect with decals reaches them too). For what every player must see, attach it to data.

@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.places.client (kiln-items, 1.0): the player's graves and the flame altars, from the lists the game's map reads in the client world's G38UiPlayData. Patterns of GreeneyeDS's Embervale Teleport and Town Portals (MIT, Copyright (c) 2026 Greeneye0). Read only, nothing is hooked.",
+  "symbols": {
+    "@places/client.Graves": {
+      "comment": "Where G38UiPlayData keeps the map's graves {data, count}.",
+      "find": [
+        { "pattern": "8B 80 {places/client.graves:d32} 48 05 94 00 00 00" },
+        { "pattern": "8B B7 {places/client.graves:d32} 4D 03 F5 49 39 5E 40" }
+      ]
+    },
+    "@places/client.Altars": {
+      "comment": "Where G38UiPlayData keeps the altar list {records, count}.",
+      "find": [
+        { "pattern": "03 86 {places/client.altars:d32} 80 BB ?? ?? ?? ?? 00" },
+        { "pattern": "03 86 {places/client.altars:d32} 80 BE ?? ?? ?? ?? 00" }
+      ]
+    },
+    "@places/client.TrackedQuest": {
+      "comment": "Where G38UiPlayData keeps the tracked quest's id, u32 (the patterns are GreeneyeDS's Worst Map's, MIT, Copyright (c) 2026 Greeneye0).",
+      "find": [
+        { "pattern": "8B 86 {places/client.tracked_quest:d32} 89 03 49 89 5E 08" },
+        { "pattern": "39 81 {places/client.tracked_quest:d32} 75 ?? B3 01 EB ??" }
+      ]
+    }
+  },
+  "constants": {
+    "places/client.graves": { "min_votes": 1, "comment": "G38UiPlayData -> the graves {data, u64 count}" },
+    "places/client.altars": { "min_votes": 1, "comment": "G38UiPlayData -> the altar list {records, u64 count}" },
+    "places/client.grave_stride": { "value": 160, "comment": "bytes of one grave (0xA0, Embervale Teleport's layout)" },
+    "places/client.grave_position": { "value": 16, "comment": "grave +0x10: the position, three 32.32 fixed-point values" },
+    "places/client.base_stride": { "value": 3016, "comment": "bytes of one record of the altar list (0xBC8, Town Portals' layout)" },
+    "places/client.base_altars": { "value": 40, "comment": "record +0x28: pointer to its altars" },
+    "places/client.base_altar_count": { "value": 48, "comment": "record +0x30: u64, how many" },
+    "places/client.altar_stride": { "value": 72, "comment": "bytes of one altar (0x48)" },
+    "places/client.altar_entity": { "value": 0, "comment": "altar +0x00: u32 entity id" },
+    "places/client.altar_position": { "value": 40, "comment": "altar +0x28: the position, three 32.32 fixed-point values" },
+    "places/client.altar_preferred": { "value": 64, "comment": "altar +0x40: u8, the preferred spawn altar" },
+    "places/client.tracked_quest": { "min_votes": 1, "comment": "G38UiPlayData -> u32, the tracked quest's id" }
+  },
+  "features": {
+    "places.client": {
+      "comment": "kiln.places.client: the player's graves and the flame altars, on a game client.",
+      "symbols": ["@places/client.Graves", "@places/client.Altars"],
+      "constants": ["places/client.graves", "places/client.altars", "places/client.grave_stride", "places/client.grave_position", "places/client.base_stride", "places/client.base_altars", "places/client.base_altar_count", "places/client.altar_stride", "places/client.altar_entity", "places/client.altar_position", "places/client.altar_preferred"]
+    },
+    "places.client.quest": {
+      "comment": "kiln.places.client: the tracked quest, on a game client. On its own: a build where it cannot be found keeps graves and altars.",
+      "symbols": ["@places/client.TrackedQuest"],
+      "constants": ["places/client.tracked_quest"]
+    }
+  }
+}

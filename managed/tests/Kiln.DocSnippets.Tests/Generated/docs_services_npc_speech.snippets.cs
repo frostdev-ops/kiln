@@ -82,25 +82,35 @@ Npcs.Topics(npc).Clear();
 
 namespace DocSnippets.docs_services_npc_speech_3
 {
-    using Kiln.TestKit;
-    using Xunit;
     using static DocSnippets.docs_services_npc_speech_3.Stubs;
     internal static class Stubs
     {
-        public static EntityId npc => default!;
+        public static EntityId wolf => default!;
+        public static EntityId merchant => default!;
+        public static EntityId workshopEntity => default!;
     }
-    public sealed partial class SnippetTest
+    public sealed partial class Snippet : Mod
     {
-        public void Run()
+        public async Task Run()
         {
-#line 348 "docs/kiln/services/npc-speech.md"
-using var h = new KilnHarness();
-h.Step();
-Assert.True(h.Run(() => Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(30))).Ok);
-Assert.Equal("I'm starving...", h.NpcSpeech.Saying(npc));
-Assert.True(h.Run(() => Npcs.Speech(npc).Replace("No food, no work.")).Ok);
-Assert.Equal(SpeechMode.Replace, h.NpcSpeech.ModeOf(npc));
-Assert.Equal(["No food, no work."], h.NpcSpeech.LinesOf(npc));      // LinesOf(npc, "de-de"): German
+#line 225 "docs/kiln/services/npc-speech.md"
+// Hostile creature combat callout:
+_ = Npcs.Say(wolf, UiText.Of(("en", "Intruders!"), ("de", "Eindringlinge!")), TimeSpan.FromSeconds(4));
+
+// Calm creature merchant with a talk menu and crafting/vendor topic:
+_ = Npcs.MenuLine(merchant).Replace("Looking to trade?");
+_ = Npcs.Farewells(merchant).Replace("Safe travels!");
+_ = Npcs.Topics(merchant).Set(
+    new NpcTopic("wares", "Browse wares")
+    {
+        OpenScreen = EntityScreenKind.NpcCrafting,
+        OpenScreenTarget = workshopEntity, // omit if the creature itself carries Crafting
+    },
+    new NpcTopic("rumor", "Any news?")
+    {
+        Reply = new UiText("The Shroud grows thicker to the east."),
+        OnPick = ctx => Log.Info($"{ctx.Player} spoke with merchant {ctx.Npc}"),
+    });
 #line default
         }
     }
@@ -114,6 +124,32 @@ namespace DocSnippets.docs_services_npc_speech_4
     internal static class Stubs
     {
         public static EntityId npc => default!;
+    }
+    public sealed partial class SnippetTest
+    {
+        public void Run()
+        {
+#line 411 "docs/kiln/services/npc-speech.md"
+using var h = new KilnHarness();
+h.Step();
+Assert.True(h.Run(() => Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(30))).Ok);
+Assert.Equal("I'm starving...", h.NpcSpeech.Saying(npc));
+Assert.True(h.Run(() => Npcs.Speech(npc).Replace("No food, no work.")).Ok);
+Assert.Equal(SpeechMode.Replace, h.NpcSpeech.ModeOf(npc));
+Assert.Equal(["No food, no work."], h.NpcSpeech.LinesOf(npc));      // LinesOf(npc, "de-de"): German
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_npc_speech_5
+{
+    using Kiln.TestKit;
+    using Xunit;
+    using static DocSnippets.docs_services_npc_speech_5.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId npc => default!;
         public static EntityId player => default!;
     }
     public sealed partial class SnippetTest
@@ -121,7 +157,7 @@ namespace DocSnippets.docs_services_npc_speech_4
         public void Run()
         {
             using var h = new KilnHarness();
-#line 362 "docs/kiln/services/npc-speech.md"
+#line 425 "docs/kiln/services/npc-speech.md"
 Assert.True(h.Run(() => Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") { OnPick = ctx => _ = ctx.Reply("Thanks!") })).Ok);
 Assert.Equal(["Here, have some bread."], h.NpcSpeech.TopicsOf(npc));
 Assert.True(h.NpcSpeech.PickTopic(npc, "feed", player));

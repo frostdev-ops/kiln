@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE.parents[2] / "schema" / "fixtures" / "dirhash"))
 import dirhash  # noqa: E402  (the reference of kdh1 and of a mod's identity)
 import fakegame as F  # noqa: E402
 from cook import recipe as R  # noqa: E402
+from kfc.util import fnv1a32  # noqa: E402
 
 # what the manifest names of the models' files: b and c are looks of a's mesh, so their entries name a.blob (cook/shared.py)
 SKIPPED_FILES = {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/c.bin"}
@@ -257,6 +258,31 @@ class ServerCook(unittest.TestCase):
         there = sides["server"]["there.model.json"]
         self.assertEqual(there.pop("skipped"), "server")
         self.assertEqual(there, {k: sides["client"]["there.model.json"][k] for k in there})
+
+    def test_the_files_a_server_reads_for_the_description_are_its_sources(self):
+        """The .bin beside a body's glTF has its vertices: another one is another box, on a server as on a client."""
+        listed = {}
+        for side, game in (("client", self.client), ("server", self.server)):
+            r = self._creature(f"mod-creature-bin-{side}")
+            src = r.parent / "src"
+            glb = (src / "golem.glb").read_bytes()
+            n = int.from_bytes(glb[12:16], "little")
+            doc = json.loads(glb[20:20 + n])
+            doc["buffers"][0]["uri"] = "golem_mesh.bin"
+            (src / "golem_mesh.bin").write_bytes(glb[28 + n:])
+            (src / "golem_mesh.gltf").write_text(json.dumps(doc))
+            recipe = json.loads(r.read_text())
+            for st in recipe["steps"]:
+                if st.get("skeleton") == "golem":
+                    st["gltf"] = "src/golem_mesh.gltf"
+            r.write_text(json.dumps(recipe))
+            self.assertTrue(R.run(r, game, self.t, update_manifest=True)["ok"], side)
+            listed[side] = json.loads((r.parent / "cooked/cook-report.json").read_text())["sources"]
+            self.assertFalse(R.needs_cook(r), side)
+            (src / "golem_mesh.bin").write_bytes(glb[28 + n:] + bytes(4))
+            self.assertTrue(R.needs_cook(r), side)
+        self.assertIn("src/golem_mesh.bin", listed["server"])
+        self.assertEqual(listed["server"], listed["client"])
 
     def test_a_servers_cook_without_the_description_is_done_again(self):
         """One by an older Kiln: its report is fresh in all else, and no creature of the mod could be defined there."""
@@ -663,6 +689,28 @@ class OutFolder(unittest.TestCase):
             # a mod reached through a link above its folder is fine: that link is the player's
             (Path(d) / "via").symlink_to(mod, target_is_directory=True)
             self.assertEqual(CP.cooked(Path(d) / "via" / "assets" / "cook.json", "cooked/b.bin", "x"), Path(d) / "via/assets/cooked/b.bin")
+
+    def test_where_the_cooks_entries_go(self):
+        """cookpaths.placed: two entries are of one resource when Kiln reads them so, however they are written."""
+        from cook import cookpaths as CP
+        a_guid = "aaaaaaaa-0000-4000-8000-000000000001"
+
+        def res(file, guid=a_guid, **kw):
+            return dict({"kind": "resource", "guid": guid, "type": "keen::RenderModel", "part": 0, "file": file}, **kw)
+
+        a, icon, blob = res("cooked/a.bin"), {"kind": "icon", "guid": a_guid, "file": "a.png"}, {"kind": "blob", "file": "cooked/a.blob"}
+        for own in (res("own.bin", a_guid.upper()), res("own.bin", a_guid.replace("-", "")), res("own.bin", type=f"0x{fnv1a32('keen::RenderModel'):08X}"),
+                    {k: v for k, v in res("own.bin").items() if k != "part"}):
+            self.assertEqual(CP.placed([icon, own], [blob, a]), [icon, a, own, blob])
+        for other in (res("own.bin", "aaaaaaaa-0000-4000-8000-000000000002"), res("own.bin", type="keen::ItemInfo"), res("own.bin", part=1), icon):
+            self.assertEqual(CP.placed([other], [a]), [other, a])
+        # what an earlier cook made of the resource under another name (a step with a new stem) does not win over the new file
+        old, own = res("cooked/old.bin"), res("own.bin")
+        self.assertEqual(CP.placed([old, own], [a]), [old, a, own])
+        self.assertEqual(CP.placed([old, icon], [a]), [old, icon, a])
+        self.assertEqual(CP.placed([own, old], [a]), [own, old, a])
+        # an entry twice: the later one is the one that counts
+        self.assertEqual(CP.placed([dict(a, mode="new"), icon, a, own], [a]), [icon, a, own])
 
     def test_a_dotdot_climbs_out_of_no_link_and_write_replaces_a_link(self):
         from cook import cookpaths as CP

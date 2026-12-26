@@ -16,9 +16,9 @@
 #include "game_functions/gameplay.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
+#include "hit_shapes.h"
 #include "internal.h"
 #include "kiln_creatures_internal.h"
-#include "rows_1_0.h"
 #include "xp_factor.h"
 #include "../owner_retire.h"
 #include "services/kiln_spawn.h"
@@ -57,6 +57,13 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (!seh_component(world(), hash, e, &p, &n)) return nullptr;
     if (size) *size = n;
     return p;
+}
+
+const void* template_value(KilnEntity e, uint32_t hash) {
+    const auto* w = g_api && g_api->service ? static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1)) : nullptr;
+    if (!w || w->header.size < offsetof(KilnWorldApi, template_component) + sizeof(void*) || !w->template_component) return nullptr;
+    uint32_t size = 0;
+    return w->template_component(e, hash, &size);
 }
 
 bool entity_exists(KilnEntity e) {
@@ -154,7 +161,11 @@ void check_arsenals() {
 
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     g_step = t ? t->step : g_step + 1;
-    if (!world()) return;
+    if (!world()) {
+        hit_shapes_pre();  // clear tracked hit-shape bindings and pose map when a hosted world stops
+        circling_pre();    // and the circle orders
+        return;
+    }
     if (!g_ready) {
         g_ready = true;
         check_arsenals();
@@ -171,11 +182,14 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     if (g_spawn && g_spawn->world_state && g_spawn->world_state() == KILN_SPAWN_WORLD_RUNNING) catalog_check_engine();
     motion_pre();
     layers_pre();
+    top_speed_pre();
     arsenal_pre();
     rules_pre_work();
     ai_pre();
     brains_pre();
     anim_state_pre();
+    hit_shapes_pre();
+    circling_pre();
     rules_publish();
     rules_unhook_if_idle();
 }
@@ -185,7 +199,10 @@ void KILN_CALL on_ready(void*) {
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(kstr(KILN_SPAWN_SERVICE), 1));
     stats_init();  // creatures.stats: the formula values of the game's code (stats.cpp)
     catalog_init(g_spawn);
-    program_register(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
+    const void* world_svc = g_api->service(kstr(KILN_WORLD_SERVICE), 1);
+    program_register(world_svc);
+    hit_shapes_init(world_svc);
+    top_speed_init(static_cast<const KilnWorldApi*>(world_svc));
     brains_init(g_api);
     anim_state_init(g_api);
     anim_screen_init(g_api);
@@ -516,10 +533,15 @@ const KilnCreaturesApi kTable = {
     &npc_motion_api, &npc_go_to_api, &npc_go_to_drop_api, &calm_api, &calm_ready_api,
     &anim_state_set_api, &anim_state_get_api, &anim_state_status_api,
     &villager_return_to_post_api, &target_forget_api,
-    &control_target_later, &rules_job_handler_get_later, &rules_job_handlers_later,  // 1.0's (rows_1_0.h)
+    &program_control_target,
+    &rules_job_handler_get_api, &rules_job_handlers_api,
     &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
     &graph_input_get_api, &graph_state_get_api, &graph_of_api,
     &graph_input_show_api, &graph_input_hide_api, &graph_screen_get_api,
+    &hit_shapes_bind_api, &hit_shapes_unbind_api, &hit_shapes_set_enabled_api, &hit_shapes_get_api, &hit_shapes_status_api,
+    &program_make_noise, &program_last_noise,
+    &circle_set_api, &circle_stop_api, &circle_get_api,
+    &graph_time_get_api, &graph_screen_time_get_api,
 };
 
 }  // namespace
@@ -573,6 +595,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_ready = &on_ready;
     info->on_unload = [](void* user) {
         kiln::retire::shut_down();  // bugs-1206: no owner-retiring task runs after the exit
+        hit_shapes_unload();
         rules_lifetime_unload(user);
     };
     resolve();
@@ -582,9 +605,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     ai_install();
     rules_resolve();
+    hit_shapes_resolve();
     // Before every service's on_ready: npcai prepares its own observer there and must chain through this one.
     rules_lifetime_init();
     arsenal_init();
+    hit_shapes_publish_internal(api, owner);
     KilnHandle h = 0;
     if (KilnResult rc = api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h); rc != KILN_OK) return rc;
     if (!kiln::retire::attach(api, owner, &owner_retiring))

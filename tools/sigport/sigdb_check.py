@@ -14,6 +14,9 @@ A must-port name (tools/sigport/must_port.json) of the side that the definitions
 gets a line of its own, "FAIL  must-port <section> <name>: ...", with what Kiln falls back to without it ("WARN  ..."
 for a warn-level name).
 
+A function of tools/sigport/one_call.json (reached by one call when its names were given) gets a "one-call" line;
+"FAIL  one-call ..." when the exe now has another number of places that reach it (one_call.py says what to do).
+
 Mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/sigport.md "Site contracts of mid links"): every symbol with
 a site block ("site" in its entry or the file's "sites" section) gets a line. With --fptool the contract is compared with the code
 around the site by the core's own pass ("ok  site <name>: match: ..."); without it only the resolution is checked. The
@@ -32,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from peimg import Image  # noqa: E402
 import must_port  # noqa: E402
+import one_call  # noqa: E402
 
 HOLE = re.compile(r"\{([^}:]+):(d8|d16|d32|s32|rel32)\}")
 WIDTH = {"d8": 1, "d16": 2, "d32": 4, "s32": 4, "rel32": 4}
@@ -277,6 +281,10 @@ def main():
         if r is not None and not r["ok"]:
             print(f"{tag}  must-port {must_port.label(e)}: does not resolve on this exe ({r.get('error') or 'no match'}). "
                   f"{e['why']}")
+    if side in one_call.load():
+        for ok, line in one_call.check(img, side, syms):
+            print(line)
+            bad += not ok
     sigs, sig_bad = check_sigs(doc, syms, a.exe, a.fptool)
     bad += sig_bad
     sites, site_bad = check_sites(doc, res, syms, consts, a.exe, a.fptool)

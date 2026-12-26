@@ -773,4 +773,27 @@ public sealed partial class ServerCharacterTests : IDisposable
             _codec.OnLookClear = null;
         }
     }
+
+    [Fact]
+    public void ClientHelloClearsWhenServerPeerCloses()
+    {
+        try
+        {
+            var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), Hidden, null, [uint.MaxValue], null)!;
+            typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, NetPeerState.Ready);
+            var ctx = (NetContext)Activator.CreateInstance(typeof(NetContext), Hidden, null, [null, peer, NetDirection.ToClient], null)!;
+            var onHello = typeof(CharacterSync).GetMethod("OnHello", Hidden)!;
+            var worldId = "11111111-2222-3333-4444-555555555555";
+            onHello.Invoke(null, [new CharHello(Hero.Id, worldId, false, 1024, 0), ctx]);
+            Assert.Equal(Hero.Id, CharacterSync.ClientCharacter);
+            Assert.Equal(worldId, CharacterSync.ClientWorld);
+            typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, NetPeerState.Closed);
+            Assert.Equal(Guid.Empty, CharacterSync.ClientCharacter);
+            Assert.Null(CharacterSync.ClientWorld);
+        }
+        finally
+        {
+            CharacterSync.ResetClientHelloForTests();
+        }
+    }
 }

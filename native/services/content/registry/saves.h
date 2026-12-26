@@ -14,8 +14,8 @@
 //   - the balance table: durability is recomputed for every copy at load keeping its share (docs/re/items.md "Max
 //     durability"); level cap, skill points, the experience curve, flame-level limits and build-zone sizes are read against
 //     saved characters and bases, and a saved altar's level indexes the build-zone list;
-//   - a skill node's cost (dev.32): the game's join check counts a character's unlocked nodes against their skill points and
-//     resets the whole tree, free, when they cost more (docs/re/abilities.md section 4);
+//   - a skill node's cost (dev.32): the game's join check counts a character's unlocked nodes against their skill points, and
+//     levels are given back when they cost more (docs/kiln/services/skills.md "A tree over its skill points");
 //   - the difficulty settings' bounds (dev.32): the game clamps a world's own (Custom) settings into them when it reads them at
 //     start (docs/re/settings.md section 8).
 // judge() says, per field, what an edit from `before` (the value without the registry: the game's, or an older path's) to
@@ -45,7 +45,7 @@ const char* decision_name(Decision d);  // "refuse", "guard", "warn", "report"
 
 struct Verdict {
     std::string cls;   // "stackCut", "levelRange", "perkSlots", "durability", "progressionCap", "experienceCurve", "baseLimits", "listShape",
-                       // "creatureLevel", "skillTree", "settingsRange"
+                       // "creatureLevel", "skillTree", "settingsRange", "rawStart"
     Decision decision = Decision::Warn;
     std::string text;  // what it does to saves, in Kiln words, for registry.json and kiln.log (no game names)
     std::string unguarded;  // Guard: the refusal when the protection is not available ("...; this edit was not applied")
@@ -73,8 +73,11 @@ Value before_registry(const FieldOutcome& fo);
 // elements as they are (no schema check; null is none).
 Value of_json(const json& j);
 
+// Registries whose unmapped start-time raw edits receive a save note and startup log line (balance, difficulty, movement, world).
+bool raw_save_registry(const std::string& registry);
+
 // The notes of a composed (or live) result: every field with registry rows whose judge() verdict is not Refuse (a refused edit
-// is no longer in the result's value), in the result's order.
+// is no longer in the result's value), plus written unmapped start-time raw edits in raw_save_registry(), in the result's order.
 std::vector<SaveNote> notes(const Result& r);
 // registry.json "saves": one row per note.
 json notes_json(const std::vector<SaveNote>& notes);

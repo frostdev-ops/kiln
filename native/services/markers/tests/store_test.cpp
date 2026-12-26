@@ -3,9 +3,12 @@
 // dispatch itself): chapter 04 §6 M01 (local lifecycle), M02 (limits and ownership), M14 logical half (no visibility
 // before the admission slice), plus the publisher rules, the error rule, world stop and the subscription rules.
 #include <atomic>
+#include <chrono>
 #include <cmath>
-#include <functional>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
@@ -63,7 +66,7 @@ struct H {
     KilnHandle handle = 0;
     std::function<void(const KilnMarkerChange&)> also;  // a callback's extra work (reentrancy)
 
-    explicit H(bool world = true) {
+    explicit H(bool world = true, std::chrono::milliseconds patience = std::chrono::milliseconds(100)) : subs(nullptr, patience) {
         sw.local = true;
         sw.compass = true;
         sw.world = true;
@@ -830,6 +833,287 @@ void player_deletes() {
     kmk_test::end("issue 163: a player's map Remove takes a local record (REMOVED, PLAYER_DELETED, the player) or the link's received one, once");
 }
 
+// Since 1.0 (kiln_markers.h get_local, list_client): what the local store holds reads back by the same key, as stored
+// (normalized), per owner; every local record of every publisher (by namespace, then key), then the received ones.
+void reads() {
+    kmk_test::begin();
+    H h;
+    CHECK_EQ(h.bind(1, "zeta_mod"), KILN_OK);
+    CHECK_EQ(h.bind(2, "alpha_mod"), KILN_OK);
+    ReadRow row;
+    CHECK(!h.store.read_local(1, "loot", &row));  // nothing set
+    CHECK(!h.store.read_local(9, "loot", &row));  // not bound
+    KilnMarkerSpecEx ex{};
+    Spec a("loot", "Loot here");
+    ex.base = *&a;
+    ex.base.size = sizeof ex;
+    ex.base.position = {-0.0, 820.5, 1500};
+    ex.base.height = 2.5f;
+    ex.base.max_distance = 300;
+    ex.base.rgba = 0x11223344u;
+    ex.base.priority = -7;
+    ex.base.text_style = 3;
+    ex.base.show_icon = 0;
+    ex.appearance = KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE;
+    ex.bar = 0.25f;
+    ex.shape = 2;
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_ACCEPTED);
+    uint64_t gen = 0;
+    CHECK(h.store.publisher(1, nullptr, &gen));
+    CHECK(h.store.read_local(1, "loot", &row));
+    CHECK(row.source == KILN_MARKER_LOCAL && row.recipient == 0u && row.flags == 0u && row.owner == 1u && row.generation == gen);
+    CHECK(row.ns == "zeta_mod" && row.key == "loot" && row.text == "Loot here");
+    CHECK(row.rec.surfaces == (KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && row.rec.x == 0 && !std::signbit(row.rec.x) &&
+          row.rec.y == 820.5 && row.rec.z == 1500);
+    CHECK(row.rec.height == 2.5f && row.rec.max_distance == 300.0f && row.rec.rgba == 0x11223344u && row.rec.priority == -7);
+    CHECK(row.rec.icon == 0u && row.rec.label_mode == 0u && row.rec.text_style == 3u && row.rec.show_icon == 0u && row.rec.follow == 0u);
+    CHECK(row.rec.appearance == (KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_SHAPE) &&
+          row.rec.bar == 0.25f && row.rec.shape == 2u && row.rec.image == 0u);
+    CHECK(!h.store.read_local(2, "loot", &row));  // another owner's key is not the caller's
+    // an update reads the new value; the old text's bytes are not the row's (it owns a copy)
+    a.text = "Moved";
+    a.s.show_icon = 1;  // the plain spec, its show_icon given (the helper's default is 0)
+    h.set(1, a);
+    CHECK(h.store.read_local(1, "loot", &row) && row.text == "Moved" && row.rec.appearance == 0u && row.rec.show_icon == 1u);
+    a.text.assign(9, 'x');
+    CHECK(row.text == "Moved");
+    // MapScale (kiln#330): the 136-byte record's; a 128-byte one keeps working and cannot ask for it
+    a.sync();
+    ex.base.key = a.s.key;
+    ex.base.text = a.s.text;
+    ex.appearance = KILN_MARKER_APPEAR_MAP_SCALE;
+    ex.map_scale = 0.5f;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_ACCEPTED);
+    CHECK(h.store.read_local(1, "loot", &row) && row.rec.appearance == KILN_MARKER_APPEAR_MAP_SCALE && row.rec.map_scale == 0.5f &&
+          row.rec.scale == 0.0f);
+    ex.base.size = 128;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_ERR_INVALID_ARGUMENT);
+    ex.appearance = KILN_MARKER_APPEAR_SHAPE;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_OK);
+    CHECK(h.store.read_local(1, "loot", &row) && row.rec.appearance == KILN_MARKER_APPEAR_SHAPE && row.rec.map_scale == 0.0f);
+    ex.base.size = sizeof ex;  // map_scale bits without the flag are refused
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_ERR_INVALID_ARGUMENT);
+    h.set(1, a);
+    // every publisher's records, by namespace then key (owner 2 binds after owner 1 but sorts first)
+    Spec b("b_key", "B"), c("a_key", "C");
+    h.set(2, b);
+    h.set(2, c);
+    std::vector<ReadRow> all;
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 3u);
+    if (all.size() == 3) {
+        CHECK(all[0].ns == "alpha_mod" && all[0].key == "a_key" && all[0].owner == 2u && all[0].text == "C");
+        CHECK(all[1].ns == "alpha_mod" && all[1].key == "b_key");
+        CHECK(all[2].ns == "zeta_mod" && all[2].key == "loot" && all[2].owner == 1u);
+    }
+    // received records follow the local ones: owner 0, the virtual publisher, FOLLOWS and the last pose for a followed one
+    ReceivedRecord fixed, followed;
+    fixed.ns = "beta_srv";
+    fixed.remote_generation = 4;
+    fixed.key = "camp";
+    fixed.wire_id = 1;
+    fixed.revision = 1;
+    fixed.rec.surfaces = KILN_MARKER_COMPASS;
+    fixed.rec.x = 100, fixed.rec.y = 200, fixed.rec.z = 300;
+    fixed.rec.text = "Camp";
+    followed = fixed;
+    followed.ns = "a_srv";
+    followed.key = "boss";
+    followed.wire_id = 2;
+    followed.followed = true;
+    followed.rec.text = "Boss";
+    std::string why;
+    CHECK(h.store.received_apply(5, {fixed, followed}, {}, true, KILN_MARKER_SNAPSHOT, &why));
+    h.store.received_pose("a_srv", 4, "boss", 10, 20, 30, KILN_MARKER_READY);
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 5u);
+    if (all.size() == 5) {
+        CHECK(all[2].source == KILN_MARKER_LOCAL);
+        const ReadRow& f = all[3];
+        CHECK(f.source == KILN_MARKER_RECEIVED && f.owner == 0u && f.ns == "a_srv" && f.key == "boss" && f.text == "Boss" && f.generation != 0u);
+        CHECK(f.flags == KILN_MARKER_RECORD_FOLLOWS && f.rec.follow == 0u && f.rec.x == 10 && f.rec.y == 20 && f.rec.z == 30);
+        const ReadRow& x = all[4];
+        CHECK(x.source == KILN_MARKER_RECEIVED && x.ns == "beta_srv" && x.key == "camp" && x.flags == 0u && x.rec.x == 100 && x.text == "Camp");
+    }
+    CHECK(!h.store.read_local(1, "camp", &row));  // get_local is local only
+    // a retired owner has nothing at once; a removed key, a cleared owner, a stopped world neither
+    CHECK_EQ(h.store.retire(2), KILN_OK);
+    CHECK(!h.store.read_local(2, "a_key", &row));
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 3u);
+    h.remove(1, "loot");
+    CHECK(!h.store.read_local(1, "loot", &row));
+    h.set(1, a);
+    h.clear(1);
+    CHECK(!h.store.read_local(1, "loot", &row));
+    h.set(1, a);
+    h.store.world_stopping(KILN_WORLD_CLIENT);
+    CHECK(!h.store.read_local(1, "loot", &row));
+    h.store.read_client(&all);
+    CHECK_EQ(all.size(), 0u);
+    kmk_test::end("1.0 reads: get_local and list_client read the stored, normalized value per owner; local by namespace and key, then received");
+}
+
+// The limits of the tests with a callback held on another thread: it stays held for kHeld at most (a failed check never
+// hangs the run), and what must get past it has kThrough. On a slow machine that comes late; held up, it never comes.
+constexpr std::chrono::seconds kHeld{60}, kThrough{30};
+
+// Two worlds' steps that only meet: the second waits for the first and delivers its notes in the same step, so its pending
+// slots are free again (a publisher that changes markers every step never sees Full for it).
+void steps_that_meet_both_deliver() {
+    kmk_test::begin();
+    H h(true, kHeld);  // the first delivery is always young enough to wait for
+    CHECK_EQ(h.bind(1, "meet_mod"), KILN_OK);
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false, release = false;
+    h.also = [&](const KilnMarkerChange& c) {
+        if (std::strcmp(c.key, "first") != 0) return;
+        std::unique_lock<std::mutex> lk(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait_for(lk, kHeld, [&] { return release; });
+    };
+    Spec first("first"), second("second");
+    CHECK_EQ(h.set(1, first).status, KILN_MARKER_ACCEPTED);
+    std::thread first_step([&] { h.post(); });
+    {
+        std::unique_lock<std::mutex> lk(mu);
+        CHECK(cv.wait_for(lk, kThrough, [&] { return entered; }));
+    }
+    CHECK_EQ(h.set(1, second).status, KILN_MARKER_ACCEPTED);
+    std::atomic<bool> delivered{false};
+    std::thread second_step([&] { delivered = h.subs.try_dispatch([&] { return h.store.take(kRoleClient); }); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));  // it is most likely waiting by now; right either way
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        release = true;
+        cv.notify_all();
+    }
+    first_step.join();
+    second_step.join();
+    CHECK(delivered.load());
+    CHECK_EQ(h.store.pending(kRoleClient), 0u);
+    CHECK_EQ(h.seen.size(), 2u);
+    if (h.seen.size() == 2) CHECK(h.seen[0].key == "first" && h.seen[1].key == "second");
+    kmk_test::end("F9: two steps that meet both deliver, in order, in the same step");
+}
+
+// A blocked callback on one world's dispatch must not block another world's step on deliver_mu_: the second dispatch
+// gives up after its patience and leaves its queued notes intact in exact order for the next step.
+void dispatch_does_not_block_other_world() {
+    kmk_test::begin();
+    H h;
+    CHECK_EQ(h.bind(1, "hang_mod"), KILN_OK);
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false;
+    bool release = false;
+    h.also = [&](const KilnMarkerChange& c) {
+        if (std::strcmp(c.key, "first") != 0) return;
+        std::unique_lock<std::mutex> lk(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait_for(lk, kHeld, [&] { return release; });
+    };
+    Spec first("first"), second("second");
+    CHECK_EQ(h.set(1, first).status, KILN_MARKER_ACCEPTED);
+    std::thread first_step([&] { h.post(); });
+    {
+        std::unique_lock<std::mutex> lk(mu);
+        CHECK(cv.wait_for(lk, kThrough, [&] { return entered; }));
+    }
+    CHECK_EQ(h.set(1, second).status, KILN_MARKER_ACCEPTED);
+    std::promise<void> done_p;
+    auto done_f = done_p.get_future();
+    std::thread second_step([&] {
+        h.post();
+        done_p.set_value();
+    });
+    const bool non_blocking = done_f.wait_for(kThrough) == std::future_status::ready;
+    CHECK(non_blocking);
+    if (non_blocking) CHECK_EQ(h.store.pending(kRoleClient), 1u);  // deferred, not dropped
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        release = true;
+        cv.notify_all();
+    }
+    first_step.join();
+    second_step.join();
+    h.also = nullptr;
+    h.post();
+    CHECK_EQ(h.seen.size(), 2u);
+    if (h.seen.size() == 2) {
+        CHECK(h.seen[0].key == "first");
+        CHECK(h.seen[1].key == "second");
+    }
+    CHECK_EQ(h.store.pending(kRoleClient), 0u);
+
+    // Visibility notes pushed via push_notes stay queued in exact order across a deferred step, and dispatch_for
+    // respects its timeout (logging once on timeout, and delivering when released within the timeout).
+    static std::vector<std::string> logged;
+    logged.clear();
+    auto capture_log = [](int, const char* text) { logged.emplace_back(text); };
+    Subscribers bounded(capture_log);
+    struct VisState {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool entered = false;
+        bool release = false;
+        std::vector<std::string> events;
+    } vs;
+    auto on_chg = [](const KilnMarkerChange* c, void* u) {
+        auto* s = static_cast<VisState*>(u);
+        s->events.push_back(std::string("chg:") + c->key);
+        if (std::strcmp(c->key, "hold") != 0) return;
+        std::unique_lock<std::mutex> lk(s->mu);
+        s->entered = true;
+        s->cv.notify_all();
+        s->cv.wait_for(lk, kHeld, [&] { return s->release; });
+    };
+    auto on_vis = [](const KilnMarkerVisibility* v, void* u) {
+        static_cast<VisState*>(u)->events.push_back(std::string("vis:") + v->key);
+    };
+    KilnHandle bh = 0;
+    CHECK_EQ(bounded.subscribe(901, on_chg, on_vis, nullptr, &vs, &bh), KILN_OK);
+    Spec hold("hold"), next("next");
+    CHECK_EQ(h.set(1, hold).status, KILN_MARKER_ACCEPTED);
+    std::thread holder([&] { bounded.dispatch([&] { return h.store.take(kRoleClient); }); });
+    {
+        std::unique_lock<std::mutex> lk(vs.mu);
+        CHECK(vs.cv.wait_for(lk, kThrough, [&] { return vs.entered; }));
+    }
+    CHECK_EQ(h.set(1, next).status, KILN_MARKER_ACCEPTED);
+    Note vis{};
+    vis.kind = Note::Visibility;
+    vis.role = kRoleClient;
+    vis.visibility.size = sizeof(vis.visibility);
+    std::snprintf(vis.visibility.key, sizeof vis.visibility.key, "%s", "vis_after_next");
+    std::vector<Note> extra{vis};
+    h.store.push_notes(kRoleClient, std::move(extra));
+    CHECK(!bounded.try_dispatch([&] { return h.store.take(kRoleClient); }));
+    CHECK(!bounded.dispatch_for([&] { return h.store.take(kRoleClient); }, std::chrono::milliseconds(30)));
+    CHECK_EQ(logged.size(), 1u);
+    {
+        std::lock_guard<std::mutex> lk(vs.mu);
+        vs.release = true;
+        vs.cv.notify_all();
+    }
+    holder.join();
+    CHECK(bounded.dispatch_for([&] { return h.store.take(kRoleClient); }, std::chrono::milliseconds(500)));
+    CHECK_EQ(vs.events.size(), 3u);
+    if (vs.events.size() == 3) {
+        CHECK(vs.events[0] == "chg:hold");
+        CHECK(vs.events[1] == "chg:next");
+        CHECK(vs.events[2] == "vis:vis_after_next");
+    }
+    kmk_test::end("F9: a blocked callback on deliver_mu_ does not stall another step's dispatch");
+}
+
 int main() {
     spec_style_tail();
     m01_local_lifecycle();
@@ -843,7 +1127,10 @@ int main() {
     capabilities_and_icons();
     native_tooltip_when_on();
     subscriptions();
+    steps_that_meet_both_deliver();
+    dispatch_does_not_block_other_world();
     threads();
     player_deletes();
+    reads();
     return kmk_test::finish("store_test");
 }

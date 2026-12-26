@@ -21,6 +21,8 @@
 
 #include "../game.h"
 
+static int g_drop_warnings = 0, g_drop_lines = 0;  // start_params' "dropped at the start" lines: warnings, and all of them
+static int g_gone_warnings = 0;                    // plays that failed as their entity is not there, at a level a player sees
 static std::mutex g_log_mu;
 static std::vector<std::pair<int, std::string>> g_log;  // every line kiln.vfx wrote, with its level
 static std::atomic<uint64_t> g_ms_ahead{0};  // moves kiln.vfx's clock forward
@@ -32,6 +34,11 @@ void vlog(int level, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
+    if (std::strstr(buf, "dropped at the start")) {
+        ++g_drop_lines;
+        if (level == KILN_LOG_WARN) ++g_drop_warnings;
+    }
+    if (level != KILN_LOG_DEBUG && std::strstr(buf, "the entity is gone")) ++g_gone_warnings;
     if (std::getenv("VFX_TEST_LOG")) std::printf("  log[%d] %s\n", level, buf);
     std::lock_guard lk(g_log_mu);
     g_log.emplace_back(level, buf);
@@ -385,18 +392,13 @@ static void test_move(const uint8_t known[16]) {
     ticks(1);
 }
 
-// ---- a new instance of an effect gets the values set after its start again ----
+// ---- reading a live effect's parameters back (since 1.0): get_param and get_block from Kiln's copy of the block, and a new instance ----
 static uint32_t fnv(const char* s) {
     uint32_t h = 0x811c9dc5u;
     for (; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 0x01000193u;
     return h;
 }
-static float block_float(const uint32_t b[16], int byte) {
-    float v;
-    std::memcpy(&v, reinterpret_cast<const uint8_t*>(b) + byte, 4);
-    return v;
-}
-static bool colour_at(const uint32_t b[16], int byte, const uint8_t c[4]) { return std::memcmp(reinterpret_cast<const uint8_t*>(b) + byte, c, 4) == 0; }
+static bool same_block(const uint32_t a[16], const uint32_t b[16]) { return std::memcmp(a, b, 64) == 0; }
 // the status JSON's "resent": how many new instances got the values set after their start again
 static unsigned long long resent_count() {
     size_t n = 0;
@@ -406,108 +408,11 @@ static unsigned long long resent_count() {
     const char* r = std::strstr(json.data(), "\"resent\":");
     return r ? std::strtoull(r + 9, nullptr, 10) : ~0ull;
 }
-
-static void test_resend(const uint8_t known2[16]) {
-    const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
-    const uint32_t duration = fnv("duration"), color = fnv("color"), radius = fnv("radius");
-    const uint8_t magenta[4] = {0xff, 0x00, 0xff, 0xff}, blue[4] = {0x20, 0x40, 0xff, 0xff}, green[4] = {0x10, 0xc0, 0x10, 0xff};
-    uint32_t game[16] = {};
-
-    // the second simulated VFX: duration (float) at byte 0, 2 by default; color at byte 8, magenta by default
-    auto p1 = at(known2, -1);
-    const KilnVfx a = core_play(1, &p1);
-    ticks(1);
-    check(core_state(a) == KILN_VFX_PLAYING && sim_instance_block(info(a).instance, game) && block_float(game, 0) == 2.f &&
-              colour_at(game, 8, magenta),
-          "re-send: a play without parameters starts with the VFX's defaults");
-    check(core_set_param(a, color, kColor, green, 4) == KILN_OK, "re-send: a set after the start");
-    const float wrong = 9.f;
-    check(core_set_param(a, radius, kFloat, &wrong, 4) == KILN_OK && core_set_param(a, duration, kColor, green, 4) == KILN_OK,
-          "re-send: values the VFX does not take are still accepted (the game ignores them)");
-    ticks(1);
-    check(sim_instance_block(info(a).instance, game) && colour_at(game, 8, green) && block_float(game, 0) == 2.f,
-          "re-send: the instance has the colour set after the start");
-
-    // the game makes the entry a new instance (culling, a retried start): it starts from the start block, Kiln sends the later values again
-    const uint32_t old_instance = info(a).instance;
-    sim_renew_instances();
-    check(!sim_instance_block(old_instance, game), "re-send: the old instance is gone");
-    const float d5 = 5.f;
-    check(core_set_param(a, duration, kFloat, &d5, 4) == KILN_OK, "re-send: a new set in the same update as the new instance");
-    const uint64_t applied = sim_params_applied();
-    ticks(1);
-    const uint32_t renewed = info(a).instance;
-    check(renewed != old_instance && renewed != 0, "re-send: Kiln sees the new instance");
-    check(sim_instance_block(renewed, game) && colour_at(game, 8, green) && block_float(game, 0) == 5.f,
-          "re-send: the colour set before the new instance and the duration set with it are both there");
-    check(sim_params_applied() == applied + 2, "re-send: each value goes once: the colour again and the new duration (not what the VFX ignored)");
-    ticks(2);
-    check(sim_params_applied() == applied + 2, "re-send: nothing more at the next updates");
-
-    // an effect nothing was set on after its start gets nothing again
-    auto p2 = at(known2, -1);
-    const KilnVfx b = core_play(1, &p2);
-    ticks(1);
-    const uint64_t before_b = sim_params_applied();
-    sim_renew_instances();
-    ticks(1);
-    check(sim_params_applied() == before_b + 2 && sim_instance_block(info(b).instance, game) && colour_at(game, 8, magenta),
-          "re-send: an effect nothing was set on after its start gets nothing again (only a's two later values)");
-
-    // a value given before the start is in the start block: a new instance has it from there, it is not sent again
-    auto p3 = at(known2, -1);
-    p3.flags |= KILN_VFX_WAIT_GUID;
-    const KilnVfx c = core_play(1, &p3);
-    core_set_param(c, color, kColor, blue, 4);
-    core_bind_guid(c, known2);
-    ticks(1);
-    check(sim_last_start_params().has == 1, "re-send: a value set while pending goes into the start block");
-    const uint64_t before_c = sim_params_applied();
-    sim_renew_instances();
-    ticks(1);
-    check(sim_params_applied() == before_c + 2 && sim_instance_block(info(c).instance, game) && colour_at(game, 8, blue),
-          "re-send: the new instance has the start block's value, and only a's later values are sent");
-
-    // a stopped effect forgets its later values
-    core_stop(a, 1);
-    ticks(1);
-    const uint64_t before_stop = sim_params_applied();
-    sim_renew_instances();
-    ticks(1);
-    check(sim_params_applied() == before_stop, "re-send: nothing is sent for an effect that ended");
-
-    // a start without an instance yet (an attachment the game resolves late): the first instance gets what was set meanwhile once,
-    // from the queue, and that is no re-send; a new instance after it is one
-    KilnVfxPlay late{};
-    late.size = sizeof late;
-    late.flags = KILN_VFX_ON;
-    std::memcpy(late.vfx, known2, 16);
-    late.entity = kSimEntityNoSlot;
-    late.slot = 8;
-    late.lifetime_ns = -1;
-    const KilnVfx w = core_play(1, &late);
-    ticks(1);
-    check(core_state(w) == KILN_VFX_PLAYING && info(w).instance == 0, "re-send: a start without an instance yet");
-    check(core_set_param(w, color, kColor, green, 4) == KILN_OK, "re-send: a set while it waits for its first instance");
-    const unsigned long long resent0 = resent_count();
-    const uint64_t applied_w = sim_params_applied();
-    sim_give_instances();
-    ticks(1);
-    check(info(w).instance != 0 && sim_instance_block(info(w).instance, game) && colour_at(game, 8, green) && sim_params_applied() == applied_w + 1 &&
-              resent_count() == resent0,
-          "re-send: the first instance gets the value set while it waited once, and that is no re-send");
-    sim_renew_instances();
-    ticks(1);
-    check(sim_params_applied() == applied_w + 2 && resent_count() == resent0 + 1 && sim_instance_block(info(w).instance, game) &&
-              colour_at(game, 8, green),
-          "re-send: a new instance after the first is a re-send, and gets the colour again");
-
-    for (KilnVfx h : {b, c, w}) core_stop(h, 1);
-    ticks(1);
+static float block_float(const uint32_t b[16], int byte) {
+    float v;
+    std::memcpy(&v, reinterpret_cast<const uint8_t*>(b) + byte, 4);
+    return v;
 }
-
-// ---- reading a live effect's parameters back (since 0.2.0-dev.33.28): get_param and get_block from Kiln's copy of the block, and a new instance ----
-static bool same_block(const uint32_t a[16], const uint32_t b[16]) { return std::memcmp(a, b, 64) == 0; }
 
 static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) {
     const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
@@ -626,20 +531,56 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
     check(core_set_param(u, duration, kFloat, &r5, 4) == KILN_OK, "unreadable layout: Set still goes to the game");
     sim_resource_table(kSimKnown);
 
+    // a start without an instance yet (an attachment the game resolves late): the first instance gets what was set meanwhile once,
+    // from the queue, and that is no re-send; a new instance after it is one
+    ticks(1);  // what u still had queued goes now
+    KilnVfxPlay late{};
+    late.size = sizeof late;
+    late.flags = KILN_VFX_ON;
+    std::memcpy(late.vfx, known2, 16);
+    late.entity = kSimEntityNoSlot;
+    late.slot = 8;
+    late.lifetime_ns = -1;
+    const KilnVfx w = core_play(1, &late);
+    ticks(1);
+    check(core_state(w) == KILN_VFX_PLAYING && info(w).instance == 0, "first instance: the start has none yet");
+    check(core_set_param(w, color, kColor, green, 4) == KILN_OK && core_get_param(w, color, kColor, c, 4) == KILN_OK && std::memcmp(c, green, 4) == 0,
+          "first instance: a set while it waits reads back");
+    const unsigned long long resent0 = resent_count();
+    const uint64_t applied0 = sim_params_applied();
+    sim_give_instances();
+    ticks(1);
+    check(info(w).instance != 0 && sim_instance_block(info(w).instance, game) && core_get_block(w, blk) == KILN_OK && same_block(blk, game) &&
+              std::memcmp(reinterpret_cast<const uint8_t*>(game) + 8, green, 4) == 0,
+          "first instance: it has the value set while it waited (its block equals Kiln's copy)");
+    check(sim_params_applied() == applied0 + 1 && resent_count() == resent0, "first instance: the value goes once, and that is no re-send");
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == applied0 + 2 && resent_count() == resent0 + 1 && sim_instance_block(info(w).instance, game) &&
+              std::memcmp(reinterpret_cast<const uint8_t*>(game) + 8, green, 4) == 0,
+          "first instance: a new instance after it is a re-send, and gets the colour again");
+
     // threads: sets and reads from three threads while updates and new instances happen; a read never sees half a value
     {
         auto pt = at(known2, -1);
         const KilnVfx t = core_play(1, &pt);
         ticks(1);
-        const uint8_t even[4] = {};  // four equal bytes from the first read on: the VFX's own magenta has two kinds
-        core_set_param(t, color, kColor, even, 4);
+        // the colour starts as the VFX's default, magenta (ff 00 ff ff): give it four equal bytes first, so that a read before the
+        // setter's first set is not taken for half a value
+        const uint8_t even[4] = {0, 0, 0, 0};
+        check(core_set_param(t, color, kColor, even, 4) == KILN_OK && core_get_param(t, color, kColor, c, 4) == KILN_OK && c[0] == 0 && c[1] == 0,
+              "threads: the colour starts with four equal bytes");
         std::atomic<bool> stop{false};
-        std::atomic<int> torn{0}, reads{0}, last{0};
+        std::atomic<int> torn{0}, param_reads{0}, block_reads{0}, sets{0}, last{0};
+        // each thread yields after its call: g_mu is not fair, and a thread that takes it again at once can starve the others on a
+        // busy machine (the test is about torn values, not about who gets the lock)
         std::thread setter([&] {
             for (int k = 1; !stop; ++k) {
                 const uint8_t v[4] = {static_cast<uint8_t>(k), static_cast<uint8_t>(k), static_cast<uint8_t>(k), static_cast<uint8_t>(k)};
                 core_set_param(t, color, kColor, v, 4);
                 last = k;
+                ++sets;
+                std::this_thread::yield();
             }
         });
         std::thread reader([&] {
@@ -647,8 +588,9 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
                 uint8_t v[4];
                 if (core_get_param(t, color, kColor, v, 4) == KILN_OK) {
                     if (v[0] != v[1] || v[1] != v[2] || v[2] != v[3]) ++torn;
-                    ++reads;
+                    ++param_reads;
                 }
+                std::this_thread::yield();
             }
         });
         std::thread blocks([&] {
@@ -657,21 +599,28 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
                 if (core_get_block(t, w) == KILN_OK) {
                     const auto* v = reinterpret_cast<const uint8_t*>(w) + 8;
                     if (v[0] != v[1] || v[1] != v[2] || v[2] != v[3]) ++torn;
-                    ++reads;
+                    ++block_reads;
                 }
+                std::this_thread::yield();
             }
         });
         for (int i = 0; i < 300; ++i) {
             ticks(1);
             if (i % 7 == 3) sim_renew_instances();
         }
-        for (int w = 0; reads < 2 && w < 2000; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // both readers ran
+        // the sets go on until both readers have read a few times (at most 10 s)
+        for (int w = 0; (param_reads < 8 || block_reads < 8 || sets < 8) && w < 10000; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         stop = true;
         setter.join();
         reader.join();
         blocks.join();
         ticks(1);
-        check(torn == 0 && reads > 0, "threads: concurrent sets and reads never see half a value");
+        char said[160];
+        std::snprintf(said, sizeof said, "threads: concurrent sets and reads never see half a value (%d torn in %d + %d reads, %d sets)", torn.load(),
+                      param_reads.load(), block_reads.load(), sets.load());
+        check(torn == 0, said);
+        std::snprintf(said, sizeof said, "threads: both readers read while the sets ran (%d get_param, %d get_block)", param_reads.load(), block_reads.load());
+        check(param_reads > 0 && block_reads > 0, said);
         check(core_get_param(t, color, kColor, c, 4) == KILN_OK && c[0] == static_cast<uint8_t>(last.load()) && c[3] == static_cast<uint8_t>(last.load()),
               "threads: the last set wins");
         sim_renew_instances();
@@ -681,7 +630,384 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
         core_stop(t, 1);
     }
 
-    for (KilnVfx k : {b, h, z, u}) core_stop(k, 1);
+    for (KilnVfx k : {b, h, z, u, w}) core_stop(k, 1);
+    ticks(1);
+}
+
+// set_param in a size other than the parameter's (since 1.0): the game's setter copies the size it is given, so it would write past the
+// parameter. Refused once the VFX's parameters are known; a value queued before the start is dropped there.
+static void test_param_sizes(const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
+    const uint32_t duration = fnv("duration"), lifetime = fnv("lifetime"), color = fnv("color"), radius = fnv("radius");
+    const float two[4] = {7.f, 8.f, 9.f, 10.f}, d3 = 3.f, life = 0.5f;
+    const uint8_t green[4] = {0x10, 0xc0, 0x10, 0xff};
+    uint32_t blk[16] = {}, game[16] = {};
+    float f = 0;
+
+    // playing, its parameters known: refused, nothing reaches the game, the block stays as it was
+    auto p = at(known2, -1);
+    const KilnVfx a = core_play(1, &p);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING && core_get_block(a, blk) == KILN_OK, "sizes: the effect plays and its parameters are known");
+    const uint64_t applied = sim_params_applied();
+    check(core_set_param(a, duration, kFloat, two, 8) == KILN_ERR_INVALID_ARGUMENT, "sizes: 8 bytes for a 4-byte float parameter: refused");
+    check(core_set_param(a, color, kColor, two, 16) == KILN_ERR_INVALID_ARGUMENT && core_set_param(a, color, kColor, green, 2) == KILN_ERR_INVALID_ARGUMENT,
+          "sizes: a colour of 16 or 2 bytes: refused");
+    ticks(1);
+    check(sim_params_applied() == applied, "sizes: nothing refused reached the game");
+    check(sim_instance_block(info(a).instance, game) && core_get_block(a, blk) == KILN_OK && same_block(blk, game) &&
+              core_get_param(a, duration, kFloat, &f, 4) == KILN_OK && f == 2.f,
+          "sizes: the instance's block and Kiln's copy are as they were (duration still its default 2)");
+    // the parameter's own size, or a name or type the VFX does not have (any size): as before
+    check(core_set_param(a, duration, kFloat, &d3, 4) == KILN_OK && core_set_param(a, radius, kFloat, two, 8) == KILN_OK &&
+              core_set_param(a, duration, kColor, two, 8) == KILN_OK,
+          "sizes: the parameter's own size, an unknown name or another type: taken as before (the game ignores the last two)");
+    ticks(1);
+    check(core_get_param(a, duration, kFloat, &f, 4) == KILN_OK && f == 3.f && sim_instance_block(info(a).instance, game) &&
+              core_get_block(a, blk) == KILN_OK && same_block(blk, game),
+          "sizes: the value of the parameter's size took effect, and the instance's block equals Kiln's copy");
+    core_stop(a, 1);
+
+    // pending (not started: its parameters are not known yet): taken, then dropped at the start, never sent to the game
+    auto q = at(known2, -1);
+    q.flags |= KILN_VFX_WAIT_GUID;
+    const KilnVfx h = core_play(1, &q);
+    check(core_set_param(h, duration, kFloat, two, 8) == KILN_OK, "sizes: pending, the parameters not known yet: an 8-byte float is taken");
+    check(core_set_param(h, lifetime, kFloat, &life, 4) == KILN_OK, "sizes: pending: and a value of the right size");
+    const uint64_t applied2 = sim_params_applied();
+    core_bind_guid(h, known2);
+    ticks(2);
+    check(core_state(h) == KILN_VFX_PLAYING && sim_params_applied() == applied2, "sizes: the queued 8-byte value is dropped at the start: the game never gets it");
+    check(core_get_param(h, duration, kFloat, &f, 4) == KILN_OK && f == 2.f && core_get_param(h, lifetime, kFloat, &f, 4) == KILN_OK && f == life,
+          "sizes: the effect starts with the default duration and the lifetime given");
+    check(sim_instance_block(info(h).instance, game) && core_get_block(h, blk) == KILN_OK && same_block(blk, game), "sizes: its instance's block equals Kiln's copy");
+    core_stop(h, 1);
+
+    // a build where the VFX's parameters can't be read: as before, any size goes to the game
+    sim_resource_table(1);
+    auto r = at(known2, -1);
+    const KilnVfx u = core_play(1, &r);
+    ticks(1);
+    const uint64_t applied3 = sim_params_applied();
+    check(core_state(u) == KILN_VFX_PLAYING && core_set_param(u, duration, kFloat, two, 8) == KILN_OK, "sizes: unreadable parameters: an 8-byte float is taken as before");
+    ticks(1);
+    check(sim_params_applied() == applied3 + 1, "sizes: unreadable parameters: it goes to the game as before");
+    sim_resource_table(kSimKnown);
+    core_stop(u, 1);
+    ticks(1);
+}
+
+// info()'s tail (since 1.0): the play's own values as given, a move's rotation over its own; a caller of the 88-byte struct gets 88 bytes.
+static void test_info_given(const uint8_t known[16]) {
+    auto p = at(known, -1);
+    p.rotation[1] = 2.f;  // not normalised
+    p.scale = 0.f;        // plays as 1
+    const KilnVfx a = core_play(1, &p);
+    KilnVfxInfo i = info(a);
+    check(i.size == sizeof(KilnVfxInfo) && i.play_flags == KILN_VFX_AT && i.rotation[0] == 0.f && i.rotation[1] == 2.f && i.rotation[2] == 0.f &&
+              i.rotation[3] == 0.f && i.scale == 0.f && i.slot == 0 && i.pad == 0,
+          "given: AT's rotation and scale read back as given, not normalised, scale 0 not made 1");
+    ticks(1);
+    const WorldTransform st = sim_last_start_transform();
+    check(core_state(a) == KILN_VFX_PLAYING && st.rot[1] == 1.f && st.scale[0] == 1.f, "given: the effect plays with them sanitised (rotation normalised, scale 1)");
+    const KilnVec3 to{1, 2, 3}, to2{4, 5, 6};
+    const float turn[4] = {0, 0, 3, 0};
+    check(core_move(a, &to, turn) == KILN_OK, "given: a move with a rotation");
+    i = info(a);
+    check(i.rotation[1] == 0.f && i.rotation[2] == 3.f && i.position.x == 1 && i.scale == 0.f, "given: the move's rotation as given replaces the play's");
+    check(core_move(a, &to2, nullptr) == KILN_OK && info(a).rotation[2] == 3.f && info(a).position.x == 4, "given: a move without a rotation keeps it");
+
+    // a caller built before 1.0 owns 88 bytes: nothing past them is written, and its size says 88
+    alignas(8) unsigned char buf[sizeof(KilnVfxInfo)];
+    std::memset(buf, 0xab, sizeof buf);
+    KilnVfxInfo* v1 = reinterpret_cast<KilnVfxInfo*>(buf);
+    v1->size = KILN_VFX_INFO_V1_SIZE;
+    const KilnResult rc = core_info(a, v1);
+    bool kept = true;
+    for (size_t k = KILN_VFX_INFO_V1_SIZE; k < sizeof buf; ++k) kept = kept && buf[k] == 0xab;
+    check(rc == KILN_OK && v1->size == KILN_VFX_INFO_V1_SIZE && v1->state == KILN_VFX_PLAYING && v1->position.x == 4 && kept,
+          "given: a caller of the 88-byte struct gets its 88 bytes and nothing past them");
+    v1->size = KILN_VFX_INFO_V1_SIZE - 8;
+    check(core_info(a, v1) == KILN_ERR_INVALID_ARGUMENT, "given: a size below the 88-byte struct: invalid");
+    core_stop(a, 1);
+
+    // ON: the slot and the offset as given
+    KilnVfxPlay on{};
+    on.size = sizeof on;
+    on.flags = KILN_VFX_ON;
+    std::memcpy(on.vfx, known, 16);
+    on.entity = kSimEntity;
+    on.slot = 8;
+    on.local_offset[0] = 0.5f;
+    on.local_offset[2] = -1.f;
+    on.world_offset[1] = 0.25f;
+    on.offset_rotation[3] = 2.f;  // not normalised
+    on.lifetime_ns = -1;
+    const KilnVfx b = core_play(1, &on);
+    i = info(b);
+    check(i.play_flags == KILN_VFX_ON && i.slot == 8 && i.local_offset[0] == 0.5f && i.local_offset[1] == 0.f && i.local_offset[2] == -1.f &&
+              i.world_offset[0] == 0.f && i.world_offset[1] == 0.25f && i.world_offset[2] == 0.f && i.offset_rotation[3] == 2.f &&
+              i.offset_rotation[0] == 0.f && i.rotation[3] == 0.f && i.scale == 0.f && i.entity == kSimEntity,
+          "given: ON's slot and offset read back as given; no rotation or scale given");
+    ticks(1);
+    check(core_state(b) == KILN_VFX_PLAYING && info(b).slot == 8 && info(b).offset_rotation[3] == 2.f, "given: and still once it plays");
+    core_stop(b, 1);
+    ticks(1);
+    check(core_state(b) == KILN_VFX_STOPPED && info(b).slot == 8 && info(b).local_offset[0] == 0.5f, "given: and after it ended, until the handle expires");
+}
+
+// The drop of a mis-sized queued value (since 1.0) says so once per start, as a warning for the first 40 starts and at debug level after
+// that: a mod that queues one at every play must not fill the log.
+static void test_drop_lines_bounded(const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, duration = fnv("duration");
+    const float two[2] = {7.f, 8.f};
+    const int lines = g_drop_lines;
+    std::vector<KilnVfx> hs;
+    for (int i = 0; i < 60; ++i) {
+        auto p = at(known2, -1);
+        const KilnVfx h = core_play(1, &p);
+        core_set_param(h, duration, kFloat, two, 8);  // pending: taken, dropped at the start
+        hs.push_back(h);
+    }
+    ticks(2);
+    bool playing = true;
+    for (KilnVfx h : hs) playing = playing && core_state(h) == KILN_VFX_PLAYING;
+    check(playing && g_drop_lines - lines == 60, "drops: each start that drops a queued value says so once");
+    check(g_drop_warnings <= 40, "drops: at most 40 of those lines are warnings, the rest debug (no flood)");
+    for (KilnVfx h : hs) core_stop(h, 1);
+    ticks(1);
+}
+
+// preload (since 1.0): a VFX already taken or waiting takes no second place in the queue, and past 4,096 waiting (the places of the larger VFX table) a request is refused
+// (KILN_ERR_BUFFER_TOO_SMALL), not answered KILN_OK and dropped, so Vfx.IsPreloaded never says true for one kiln.vfx did not take.
+static void test_preload_queue(const uint8_t known2[16]) {
+    const uint64_t asked = sim_preloads();
+    uint8_t g[16];
+    auto other = [&](int i) {
+        std::memset(g, 0, sizeof g);
+        g[0] = 0xa7;
+        g[1] = static_cast<uint8_t>(i);
+        g[2] = static_cast<uint8_t>(i >> 8);
+        return g;
+    };
+    bool ok = core_preload(known2) == KILN_OK && core_preload(known2) == KILN_OK;  // the second is no new request
+    for (int i = 0; i < 4095; ++i) ok = ok && core_preload(other(i)) == KILN_OK;     // 4,096 different VFX wait
+    check(ok, "preload queue: 4,096 different VFX wait, a repeated one counted once");
+    check(core_preload(other(4095)) == KILN_ERR_BUFFER_TOO_SMALL, "preload queue: the 4,097th different VFX is refused, not answered OK");
+    check(core_preload(known2) == KILN_OK && core_preload(other(3)) == KILN_OK, "preload queue: one already waiting is still OK when full");
+    ticks(1);
+    check(sim_preloads() == asked + 1, "preload queue: the game is asked once for the registered one");
+    check(core_preload(other(4095)) == KILN_OK, "preload queue: drained, a new request is taken again");
+    ticks(1);
+}
+
+// ---- 33.24's port test (33e4c7e8a9), kept beside the reads: a new instance gets the values set after its start again; a value
+// given before the start comes from the start block; an ended effect sends nothing ----
+static bool colour_at(const uint32_t b[16], int byte, const uint8_t c[4]) { return std::memcmp(reinterpret_cast<const uint8_t*>(b) + byte, c, 4) == 0; }
+
+static void test_resend(const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
+    const uint32_t duration = fnv("duration"), color = fnv("color"), radius = fnv("radius");
+    const uint8_t magenta[4] = {0xff, 0x00, 0xff, 0xff}, blue[4] = {0x20, 0x40, 0xff, 0xff}, green[4] = {0x10, 0xc0, 0x10, 0xff};
+    uint32_t game[16] = {};
+
+    // the second simulated VFX: duration (float) at byte 0, 2 by default; color at byte 8, magenta by default
+    auto p1 = at(known2, -1);
+    const KilnVfx a = core_play(1, &p1);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING && sim_instance_block(info(a).instance, game) && block_float(game, 0) == 2.f &&
+              colour_at(game, 8, magenta),
+          "re-send: a play without parameters starts with the VFX's defaults");
+    check(core_set_param(a, color, kColor, green, 4) == KILN_OK, "re-send: a set after the start");
+    const float wrong = 9.f;
+    check(core_set_param(a, radius, kFloat, &wrong, 4) == KILN_OK && core_set_param(a, duration, kColor, green, 4) == KILN_OK,
+          "re-send: values the VFX does not take are still accepted (the game ignores them)");
+    ticks(1);
+    check(sim_instance_block(info(a).instance, game) && colour_at(game, 8, green) && block_float(game, 0) == 2.f,
+          "re-send: the instance has the colour set after the start");
+
+    // the game makes the entry a new instance (culling, a retried start): it starts from the start block, Kiln sends the later values again
+    const uint32_t old_instance = info(a).instance;
+    sim_renew_instances();
+    check(!sim_instance_block(old_instance, game), "re-send: the old instance is gone");
+    const float d5 = 5.f;
+    check(core_set_param(a, duration, kFloat, &d5, 4) == KILN_OK, "re-send: a new set in the same update as the new instance");
+    const uint64_t applied = sim_params_applied();
+    ticks(1);
+    const uint32_t renewed = info(a).instance;
+    check(renewed != old_instance && renewed != 0, "re-send: Kiln sees the new instance");
+    check(sim_instance_block(renewed, game) && colour_at(game, 8, green) && block_float(game, 0) == 5.f,
+          "re-send: the colour set before the new instance and the duration set with it are both there");
+    check(sim_params_applied() == applied + 2, "re-send: each value goes once: the colour again and the new duration (not what the VFX ignored)");
+    ticks(2);
+    check(sim_params_applied() == applied + 2, "re-send: nothing more at the next updates");
+
+    // an effect nothing was set on after its start gets nothing again
+    auto p2 = at(known2, -1);
+    const KilnVfx b = core_play(1, &p2);
+    ticks(1);
+    const uint64_t before_b = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_b + 2 && sim_instance_block(info(b).instance, game) && colour_at(game, 8, magenta),
+          "re-send: an effect nothing was set on after its start gets nothing again (only a's two later values)");
+
+    // a value given before the start is in the start block: a new instance has it from there, it is not sent again
+    auto p3 = at(known2, -1);
+    p3.flags |= KILN_VFX_WAIT_GUID;
+    const KilnVfx c = core_play(1, &p3);
+    core_set_param(c, color, kColor, blue, 4);
+    core_bind_guid(c, known2);
+    ticks(1);
+    check(sim_last_start_params().has == 1, "re-send: a value set while pending goes into the start block");
+    const uint64_t before_c = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_c + 2 && sim_instance_block(info(c).instance, game) && colour_at(game, 8, blue),
+          "re-send: the new instance has the start block's value, and only a's later values are sent");
+
+    // a stopped effect forgets its later values
+    core_stop(a, 1);
+    ticks(1);
+    const uint64_t before_stop = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_stop, "re-send: nothing is sent for an effect that ended");
+
+    // a start without an instance yet (an attachment the game resolves late): the first instance gets what was set meanwhile once,
+    // from the queue, and that is no re-send; a new instance after it is one
+    KilnVfxPlay late{};
+    late.size = sizeof late;
+    late.flags = KILN_VFX_ON;
+    std::memcpy(late.vfx, known2, 16);
+    late.entity = kSimEntityNoSlot;
+    late.slot = 8;
+    late.lifetime_ns = -1;
+    const KilnVfx w = core_play(1, &late);
+    ticks(1);
+    check(core_state(w) == KILN_VFX_PLAYING && info(w).instance == 0, "re-send: a start without an instance yet");
+    check(core_set_param(w, color, kColor, green, 4) == KILN_OK, "re-send: a set while it waits for its first instance");
+    const unsigned long long resent0 = resent_count();
+    const uint64_t applied_w = sim_params_applied();
+    sim_give_instances();
+    ticks(1);
+    check(info(w).instance != 0 && sim_instance_block(info(w).instance, game) && colour_at(game, 8, green) && sim_params_applied() == applied_w + 1 &&
+              resent_count() == resent0,
+          "re-send: the first instance gets the value set while it waited once, and that is no re-send");
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == applied_w + 2 && resent_count() == resent0 + 1 && sim_instance_block(info(w).instance, game) &&
+              colour_at(game, 8, green),
+          "re-send: a new instance after the first is a re-send, and gets the colour again");
+
+    for (KilnVfx h : {b, c, w}) core_stop(h, 1);
+    ticks(1);
+}
+
+static float age_now(uint32_t instance) {
+    uint32_t b[16] = {};
+    return sim_instance_block(instance, b) ? block_float(b, 20) : -1.f;
+}
+static bool close_to(float a, float b) { return std::fabs(a - b) < 0.3f; }  // the clock runs on while the test does
+
+// Ground decals (1.0). An effect with them starts without an end time (past the cull distance the game destroys an instance that has one,
+// and only parks one that has none), the queue ends it, and `age`, the seconds into its life, is kept current so that an instance that
+// comes back from parking goes on where it was. kiln-vfxcook's VFX (the third of the sim) has `age`; the first two do not.
+static void test_decal_effects(const uint8_t known[16], const uint8_t known2[16], const uint8_t built[16]) {
+    const uint32_t kFloat = 0x90b5085du, age = fnv("age");
+    const int64_t s = 1'000'000'000;
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g, float) -> int64_t { return g[15] == 3 ? 5'000'000'000 : 0; },
+                         [](const uint8_t* g) { return g[15] == 3; });
+    float f = -1;
+    uint32_t blk[16] = {};
+    auto play = [&](const uint8_t g[16], int64_t life, const float* given) {
+        auto p = at(g, life);
+        const KilnVfx h = core_play(1, &p);
+        if (given) core_set_param(h, age, kFloat, given, 4);
+        ticks(1);
+        return h;
+    };
+
+    const KilnVfx a = play(built, 0, nullptr);
+    check(core_state(a) == KILN_VFX_PLAYING && !sim_last_start_timing().has, "decals: the game is given no end time");
+    check(info(a).lifetime_ns == 5 * s, "decals: info still says how long the effect runs");
+    sim_advance(48 * s / 10);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING, "decals: still playing just before its length");
+    sim_advance(3 * s / 10);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_STOPPED && info(a).reason == KILN_VFX_END_FINISHED, "decals: Kiln ends it at its length, as finished");
+
+    // a plain effect keeps the game's end time
+    const KilnVfx plain = play(known, 0, nullptr);
+    check(sim_last_start_timing().has && sim_last_start_timing().ns == info(plain).lifetime_ns, "decals: an effect without them keeps its end time");
+    core_stop(plain, 1);
+
+    const float three = 3.f, six = 6.f, two = 2.f;
+    const KilnVfx late = play(built, 0, &three);
+    check(core_state(late) == KILN_VFX_PLAYING && sim_instance_block(info(late).instance, blk) && close_to(block_float(blk, 20), 3.f),
+          "decals: a start with an age puts it in the start block");
+    sim_advance(18 * s / 10);
+    ticks(1);
+    check(core_state(late) == KILN_VFX_PLAYING, "decals: ...and it runs for what is left");
+    sim_advance(3 * s / 10);
+    ticks(1);
+    check(core_state(late) == KILN_VFX_STOPPED && info(late).reason == KILN_VFX_END_FINISHED, "decals: ...then ends");
+
+    const KilnVfx over = play(built, 0, &six);
+    check(core_state(over) == KILN_VFX_STOPPED && info(over).reason == KILN_VFX_END_FINISHED && info(over).fx_handle == 0,
+          "decals: a start past its end finishes at once, without the game");
+
+    const KilnVfx given = play(built, s, &two);
+    check(core_state(given) == KILN_VFX_PLAYING && !sim_last_start_timing().has, "decals: a lifetime the caller gave: no end time either");
+    sim_advance(11 * s / 10);
+    ticks(1);
+    check(core_state(given) == KILN_VFX_STOPPED, "decals: ...and Kiln ends it after that lifetime, whatever the age");
+
+    // the refresh, and what reads back
+    const KilnVfx loop = play(built, -1, nullptr);
+    const uint32_t inst = info(loop).instance;
+    check(core_state(loop) == KILN_VFX_PLAYING && !sim_last_start_timing().has && age_now(inst) == 0.f, "age: a fresh effect starts at 0");
+    sim_advance(s);
+    ticks(1);
+    check(close_to(age_now(inst), 1.f), "age: the instance's block follows the time since the start");
+    check(core_get_param(loop, age, kFloat, &f, 4) == KILN_OK && close_to(f, 1.f), "age: get_param answers it");
+    check(core_get_block(loop, blk) == KILN_OK && close_to(block_float(blk, 20), 1.f), "age: get_block holds it");
+    const float nine = 9.f;
+    check(core_set_param(loop, age, kFloat, &nine, 4) == KILN_ERR_INVALID_ARGUMENT, "age: it cannot be set on a running effect");
+    sim_advance(2 * s);
+    sim_renew_instances();
+    ticks(1);
+    check(info(loop).instance != inst && close_to(age_now(info(loop).instance), 3.f), "age: a new instance gets the age it has now, at once");
+    core_stop(loop, 1);
+    ticks(1);
+    check(core_get_param(loop, age, kFloat, &f, 4) == KILN_ERR_NOT_FOUND && core_state(loop) == KILN_VFX_STOPPED, "age: an ended effect has none");
+
+    // a Kiln VFX without decals: the age reads the same, nothing is sent to the game
+    core_set_build_hooks(nullptr, nullptr, nullptr);
+    const float four = 4.f;
+    const KilnVfx other = play(built, -1, &four);
+    const uint64_t sent = sim_params_applied();
+    sim_advance(2 * s);
+    ticks(1);
+    check(core_get_param(other, age, kFloat, &f, 4) == KILN_OK && close_to(f, 6.f), "age: any Kiln effect answers start age plus the time since");
+    check(sim_params_applied() == sent && close_to(age_now(info(other).instance), 4.f), "age: without decals nothing is sent");
+    check(core_set_param(other, age, kFloat, &nine, 4) == KILN_ERR_INVALID_ARGUMENT, "age: and it cannot be set either");
+    core_stop(other, 1);
+
+    // age above 1,000,000 s passes through without clamping (warned once)
+    const float big_age = 2'000'000.f;
+    const KilnVfx ancient = play(built, -1, &big_age);
+    sim_advance(5 * s);
+    ticks(1);
+    check(core_get_param(ancient, age, kFloat, &f, 4) == KILN_OK && close_to(f, 2'000'005.f), "age: above 1,000,000 s is not clamped");
+    core_stop(ancient, 1);
+
+    // a game VFX is not Kiln's: an `age` of its own would be left alone
+    const KilnVfx game = play(known2, -1, nullptr);
+    check(core_get_param(game, age, kFloat, &f, 4) == KILN_ERR_NOT_FOUND && core_set_param(game, age, kFloat, &nine, 4) == KILN_OK,
+          "age: a VFX without Kiln's block is untouched");
+    core_stop(game, 1);
     ticks(1);
 }
 
@@ -700,8 +1026,8 @@ static std::array<uint8_t, 16> nth_guid(uint8_t family, uint32_t n) {
     return g;
 }
 
-static void test_data_store(const uint8_t known2[16]) {
-    // one effect is held already (the preload above), of 4 KiB: a size that is not known
+static void test_data_store(const uint8_t built[16]) {
+    // two effects are held already (the preloads above), of 4 KiB each: a size that is not known
     const uint64_t before = sim_preloads();
     for (uint32_t i = 0; i < 300; ++i) {
         const auto g = nth_guid(0xa0, i);
@@ -710,10 +1036,10 @@ static void test_data_store(const uint8_t known2[16]) {
     }
     ticks(1);
     check(sim_preloads() == before + 300, "data store: 300 preloads before an update are 300 asked");
-    check(logged("effect data: 301 effects stay loaded for the session (1204 KiB)") == 1, "data store: one line for what is held");
+    check(logged("effect data: 302 effects stay loaded for the session (1208 KiB)") == 1, "data store: one line for what is held");
 
     sim_set_data_bytes(1024);
-    sim_set_hold_limit(1214 * 1024);
+    sim_set_hold_limit(1218 * 1024);
     for (uint32_t i = 0; i < 20; ++i) {
         const auto g = nth_guid(0xb0, i);
         sim_add_known(g.data());
@@ -721,46 +1047,50 @@ static void test_data_store(const uint8_t known2[16]) {
     }
     ticks(1);
     check(sim_preloads() == before + 310, "data store: past the limit nothing is held");
-    check(logged("effect data: 311 effects stay loaded for the session (1214 KiB), 10 load when they first play") == 1,
+    check(logged("effect data: 312 effects stay loaded for the session (1218 KiB), 10 load when they first play") == 1,
           "data store: what is not held is counted");
 
-    sim_set_hold_limit(1215 * 1024);
-    core_preload(known2);  // an effect of the game's own counts like a mod's
+    sim_set_hold_limit(1219 * 1024);
+    core_preload(built);  // one the simulated game always had counts like one that was added
     const auto last = nth_guid(0xc0, 0);
     sim_add_known(last.data());
     core_preload(last.data());
     ticks(1);
-    check(sim_preloads() == before + 311 && logged("effect data: 312 effects stay loaded for the session (1215 KiB), 11 load when they first play") == 1,
+    check(sim_preloads() == before + 311 && logged("effect data: 313 effects stay loaded for the session (1219 KiB), 11 load when they first play") == 1,
           "data store: a game effect that is held counts too");
 
     // the queue: as many as the larger VFX table has places (Kiln.Blocks preloads every registered effect in one update, up to 2,485 of
-    // them), and one warning
-    for (uint32_t i = 0; i < 2485; ++i) core_preload(nth_guid(0xd0, i).data());
-    check(logged("VFX are waiting already") == 0, "data store: 2,485 preloads fit the queue");
-    for (uint32_t i = 0; i < 1700; ++i) core_preload(nth_guid(0xd1, i).data());
+    // them). The full queue of test_preload_queue was the one warning.
+    const int unknown = logged("vfx: preload: unknown VFX"), full = logged("VFX are waiting already");
+    int taken = 0;
+    for (uint32_t i = 0; i < 2485; ++i) taken += core_preload(nth_guid(0xd0, i).data()) == KILN_OK;
+    check(taken == 2485 && logged("VFX are waiting already") == full, "data store: 2,485 preloads fit the queue");
+    for (uint32_t i = 0; i < 1700; ++i) taken += core_preload(nth_guid(0xd1, i).data()) == KILN_OK;
+    check(taken == 4096, "data store: what the full queue does not take is answered so");
     check(logged("vfx: preload: 4096 VFX are waiting already") == 1, "data store: a full queue is said once");
     ticks(1);
-    check(logged("vfx: preload: unknown VFX") >= 4096, "data store: 4,096 were queued");
+    check(logged("vfx: preload: unknown VFX") - unknown == 4096, "data store: 4,096 were queued");
 
     // the watch: ready once nothing held is pending, then what is pending too long, by name
     datastore::Use use;
     use.size = 1024 * 1024, use.used = 400 * 1024, use.free = use.size - use.used, use.effects = 312, use.most = 312;
-    use.pending[0] = uint64_t{1} << 1;  // known2, index 1
+    const uint32_t not_held = kSimKnown + 300 + 10;  // the 11th of the second lot
+    use.pending[0] = uint64_t{1} << 1;  // the second one the simulated game knows, which is held
     sim_set_data_use(&use);
     g_ms_ahead += 1000;
     ticks(1);
     check(logged("are ready after") == 0, "data store: not ready while a held effect is pending");
     use.pending[0] = 0;
-    use.pending[312 / 64] = uint64_t{1} << (312 % 64);  // the 11th of the second lot, which is not held
+    use.pending[not_held / 64] = uint64_t{1} << (not_held % 64);
     sim_set_data_use(&use);
     g_ms_ahead += 1000;
     ticks(1);
-    check(logged("effect data: all 312 are ready after ") == 1, "data store: ready");
+    check(logged("effect data: all 313 are ready after ") == 1, "data store: ready");
     g_ms_ahead += 1600;
     ticks(1);
     check(logged("effect data: 'a game effect ") == 1 && logged("is not ready after 1.5 s") == 1, "data store: a pending effect is said");
-    core_set_build_hooks(nullptr, nullptr, nullptr, [](const uint8_t*) { return std::string("more-spells:fire_burst"); });
-    use.pending[313 / 64] |= uint64_t{1} << (313 % 64);
+    core_set_build_hooks(nullptr, nullptr, nullptr, nullptr, [](const uint8_t*) { return std::string("more-spells:fire_burst"); });
+    use.pending[(not_held + 1) / 64] |= uint64_t{1} << ((not_held + 1) % 64);
     sim_set_data_use(&use);
     g_ms_ahead += 1000;
     ticks(1);
@@ -770,7 +1100,7 @@ static void test_data_store(const uint8_t known2[16]) {
 
     // a full store: a warning; an effect that only waits is none
     use.idle = 0, use.used = use.size - 1024, use.free = 1024;
-    use.pending[314 / 64] |= uint64_t{1} << (314 % 64);
+    use.pending[(not_held + 2) / 64] |= uint64_t{1} << ((not_held + 2) % 64);
     sim_set_data_use(&use);
     sim_set_data_missing(5 * 1024);
     g_ms_ahead += 1000;
@@ -789,7 +1119,7 @@ static void test_data_store(const uint8_t known2[16]) {
     sim_add_known(light.data());
     core_preload(light.data());
     ticks(1);
-    check(sim_preloads() == held + 1 && logged("effect data: 313 effects stay loaded for the session (1215 KiB)") == 1,
+    check(sim_preloads() == held + 1 && logged("effect data: 314 effects stay loaded for the session (1219 KiB)") == 1,
           "data store: a full limit does not keep out what takes nothing");
 
     core_set_build_hooks(nullptr, nullptr, nullptr);
@@ -799,8 +1129,49 @@ static void test_data_store(const uint8_t known2[16]) {
     sim_set_hold_limit(UINT32_MAX);
 }
 
+static void test_draw_distance(const uint8_t* id, const uint8_t* unknown) {
+    const auto idle = sim_culling_reads();
+    core_culling_frame(nullptr);
+    check(sim_culling_reads() == idle, "draw distance: no table access without a user");
+    KilnVfxCullingInfo s{};
+    s.size = sizeof s;
+    check(core_get_culling(1, unknown, &s) == KILN_ERR_NOT_FOUND, "draw distance: unloaded effect");
+    check(core_get_culling(1, id, &s) == KILN_OK && !s.held, "draw distance: read before setting");
+    const auto game = s.shown;
+    check(core_set_culling(0, id, 1, 2) == KILN_ERR_INVALID_ARGUMENT &&
+          core_set_culling(1, id, 2, 1) == KILN_ERR_INVALID_ARGUMENT &&
+          core_set_culling(1, id, 1, NAN) == KILN_ERR_INVALID_ARGUMENT, "draw distance: invalid pairs and owner");
+    check(core_set_culling(1, id, 1, 2) == KILN_OK, "draw distance: request");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.min_m == 1 && s.shown.max_m == 2 &&
+          s.held && s.own && s.game.max_m == game.max_m, "draw distance: original and shown");
+    const auto writes = sim_culling_writes();
+    core_culling_frame(nullptr);
+    check(sim_culling_writes() == writes, "draw distance: no repeated writes");
+    core_set_culling(2, id, 3, 4);
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.min_m == 3 && s.mine.min_m == 1 && s.wanted.max_m == 4,
+          "draw distance: newest wins, first owner still knows its pair");
+    core_culling_retire(2);
+    check(core_set_culling(2, id, 1, 2) == KILN_ERR_REVOKED, "draw distance: no late call can reoccupy the stack");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.max_m == 2, "draw distance: retirement reveals first");
+    check(core_clear_culling(1, id) == KILN_OK, "draw distance: release");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && !s.held && !std::memcmp(&game, &s.shown, sizeof game),
+          "draw distance: exact restoration");
+    const auto released = sim_culling_reads();
+    core_culling_frame(nullptr);
+    check(sim_culling_reads() == released, "draw distance: idle again");
+    core_set_culling(3, id, 5, 6);
+    core_culling_frame(nullptr);
+    core_world_ended();
+    check(core_get_culling(3, id, &s) == KILN_OK && !s.held && !std::memcmp(&game, &s.shown, sizeof game),
+          "draw distance: world stop restores the pair");
+}
+
 int main(int argc, char** argv) {
-    static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 88 && sizeof(KilnVfxStatus) == 64);
+    static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
     if (argc > 1) test_real_guids(argv[1]);
     if (argc > 2) test_real_resources(argv[2]);
@@ -817,6 +1188,7 @@ int main(int argc, char** argv) {
     check(s0.flags == 0 && s0.updates == 0, "no game: status is all off");
 
     core_set_game(sim_game());
+    test_draw_distance(known, unknown);
     KilnVfxStatus s1 = status();
     check((s1.flags & KILN_VFX_SIM) && (s1.flags & KILN_VFX_HAS_GUARD) && (s1.flags & KILN_VFX_HAS_PLAY) && s1.registered == kSimKnown, "sim: status");
     check(core_is_registered(known) == 1 && core_is_registered(unknown) == 0, "is_registered: known and unknown");
@@ -1058,6 +1430,7 @@ int main(int argc, char** argv) {
     // A persistent status can only play on the actual holder. A later snapshot gets another chance.
     KilnVfxPlay aura = verify;
     aura.flags = KILN_VFX_ON | KILN_VFX_VERIFY;
+    const int gone_warnings = g_gone_warnings;
     const KilnVfx absent = core_play(1, &aura);
     aura.entity = kSimEntity;
     const KilnVfx elsewhere = core_play(1, &aura);
@@ -1067,6 +1440,7 @@ int main(int argc, char** argv) {
     check(info(absent).state == KILN_VFX_FAILED && !info(absent).fx_handle, "status: no entity, no stationary effect");
     check(info(elsewhere).state == KILN_VFX_FAILED && !info(elsewhere).fx_handle, "status: a mismatched entity cannot leave a stationary effect");
     check((info(present).flags & KILN_VFX_INFO_ATTACHED) && info(present).state == KILN_VFX_PLAYING, "status: attach when the holder arrives");
+    check(g_gone_warnings == gone_warnings, "an entity that is not here yet is tried again: no warning in the log for it");
     core_stop(absent, 1);
     core_stop(elsewhere, 1);
     core_stop(present, 1);
@@ -1203,14 +1577,23 @@ int main(int argc, char** argv) {
     ticks(1);
     check(status().live == 0, "all stopped: live count 0");
 
-    // ---- too many ----
+    // ---- many live handles (past 16,384: warns once per owner and keeps admitting) ----
     auto p21 = at(known, -1);
+    const size_t logs_before_flood = [&] { std::lock_guard lk(g_log_mu); return g_log.size(); }();
     std::vector<KilnVfx> flood;
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 17000; ++i) {
         const KilnVfx h = core_play(10, &p21);
         if (h) flood.push_back(h);
     }
-    check(flood.size() == 1024, "the 1,025th live handle is refused");
+    check(flood.size() == 17000, "handles past 16,384 are admitted without refusal");
+    const size_t flood_warns = [&] {
+        std::lock_guard lk(g_log_mu);
+        size_t n = 0;
+        for (size_t i = logs_before_flood; i < g_log.size(); ++i)
+            if (g_log[i].first == KILN_LOG_WARN && g_log[i].second.find("16384") != std::string::npos) ++n;
+        return n;
+    }();
+    check(flood_warns == 1, "crossing 16,384 live handles warns once per owner");
     core_stop_owner(10, 1);
     ticks(30);
     check(status().live == 0, "the flood stops");
@@ -1248,6 +1631,7 @@ int main(int argc, char** argv) {
     core_preload(unknown);
     ticks(1);
     check(sim_preloads() == 1, "preload of an unknown GUID: the game is not asked");
+    test_preload_queue(known2);
 
     // ---- a registered VFX the builder turned off, and its update hook ----
     static int build_updates = 0;
@@ -1262,7 +1646,7 @@ int main(int argc, char** argv) {
     check(core_is_registered(known) == 1, "build hook: no hook, no refusal");
 
     // ---- how long a built one-shot runs: the builder knows; anything else keeps the rule ----
-    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g) -> int64_t { return g[15] == 1 ? 917'000'000 : 0; });
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t* g, float) -> int64_t { return g[15] == 1 ? 917'000'000 : 0; });
     auto p_built = at(known);
     const KilnVfx h_built = core_play(1, &p_built);
     ticks(1);
@@ -1283,9 +1667,49 @@ int main(int argc, char** argv) {
     test_usage(known);
     test_pool_use();
     test_move(known);
-    test_resend(known2);
     test_param_reads(known, known2);
-    test_data_store(known2);
+    test_param_sizes(known2);
+    test_drop_lines_bounded(known2);
+    test_info_given(known);
+    test_resend(known2);
+    uint8_t built[16];
+    sim_known_guid(2, built);
+    // ---- the length is asked for at the speed the play starts with: an emitter with "time": "speed" takes longer at half speed ----
+    static float asked = -1.f;
+    core_set_build_hooks(nullptr, nullptr, [](const uint8_t*, float speed) -> int64_t { asked = speed; return static_cast<int64_t>(2e9f / std::max(speed, 0.0625f)); });
+    auto at_speed = [&](const uint8_t g[16], const float* speed) {
+        auto p = at(g);
+        const KilnVfx h = core_play(1, &p);
+        if (speed) core_set_param(h, fnv("speed"), 0x90b5085du, speed, 4);
+        ticks(1);
+        return h;
+    };
+    const float half = 0.5f, none = 0.f, silly = 99.f, broken = std::nanf("");
+    KilnVfx h_speed = at_speed(built, nullptr);
+    check(asked == 1.f && info(h_speed).lifetime_ns == 2'000'000'000, "length at a speed: 1 without one");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &half);
+    check(asked == 0.5f && info(h_speed).lifetime_ns == 4'000'000'000, "length at a speed: the play's own");
+    check(core_set_param(h_speed, fnv("speed"), 0x90b5085du, &none, 4) == KILN_OK && (ticks(1), info(h_speed).lifetime_ns == 4'000'000'000),
+          "length at a speed: a later change does not move the end");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &none);
+    check(asked == 0.f, "length at a speed: 0 is passed on");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &silly);
+    check(asked == 16.f, "length at a speed: held to the modules' limit");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(built, &broken);
+    check(asked == 1.f, "length at a speed: not a number reads as 1");
+    core_stop(h_speed, 1);
+    h_speed = at_speed(known, &half);
+    check(asked == 1.f, "length at a speed: a \"speed\" of a VFX that is not Kiln's is its own");
+    core_stop(h_speed, 1);
+    core_set_build_hooks(nullptr, nullptr, nullptr);
+    ticks(1);
+
+    test_decal_effects(known, known2, built);
+    test_data_store(built);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

@@ -21,6 +21,8 @@
 #include <tuple>
 #include <vector>
 
+#include "../src/gate_schema.g.h"
+#include "../src/services/ui_gate_actions.h"
 #include "../src/services/ui_values.cpp"
 #include "../src/services/ui_values_text.cpp"
 #include "../src/services/ui_values_bars.cpp"
@@ -3136,6 +3138,7 @@ void moved_layout() {
 #include "ui_native_playerbars_test.inc"
 #include "ui_slot_subscription_compat_test.inc"
 #include "ui_values_gate_test.inc"
+#include "ui_values_gate_remove_test.inc"
 
 void perf_regression_tests() {
     // 1. EnemyBars: coalesce contiguous entry reads into 1 env().read (plus 1 for setting flag) and fall back cleanly.
@@ -3767,6 +3770,7 @@ int main() {
     pbtest::native_playerbars_tests();
     slot_subscription_compat_tests();
     gate_noted_tests();
+    gate_remove_tests();
     perf_regression_tests();
     perf_fallback_tests();
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

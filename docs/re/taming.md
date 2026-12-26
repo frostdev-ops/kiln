@@ -35,7 +35,7 @@ bait and the steps:
 | `favoriteFood` | +0x04 (16-byte TemplateReference) | the bait entity's template (`FoodBait_*`) |
 | `necessaryTamingSteps` | +0x14 (u8) | the steps to the farm transformation |
 | `foodBaitSensorRange` | +0x18 (f32, m) | how far it senses a bait |
-| `foodBaitAngleCheckMinDistance` | +0x1c | |
+| `foodBaitAngleCheckMinDistance` | +0x1c (f32, m) | nearer than this a bait is sensed in any direction, from here on only within `viewConeHalfAngle` (80° for the dog) of the animal's forward. The dog's value: 2.5 in 26430253, 4.0 in 27054986, 27235125 and 27410843 |
 | `foodBaitEatMaxDuration` | +0x20 (Time, ns) | how long it eats one bait |
 | `alertDurationHigh`, `alertDurationMediumFoodEat` | +0x28, +0x30 | alert times (startle) |
 | `foodBaitEatAdaptFleeRadiusDistance`, `tamingApproachFinishedFleeRadius`, `foodBaitEatSnoutPivotDistance` | +0x38, +0x3c, +0x40 | placement while eating |
@@ -125,8 +125,10 @@ that lasts 3.75 s while the animal eats the right bait; a petting while it does 
 Nothing in the game's taming is hooked. Kiln (Kiln.Taming's `NativeTaming`) reads the Wildlife template's taming setup by
 its reflection paths (`Wildlife.enabledFeatures`, `Wildlife.tamingSetup.*`, `Wildlife.tamingPetInteractionSequence`,
 through kiln.creatures, once per template), the per-entity `DynamicWildlife` by its bytes (its size is checked against
-this build's reflection), and `IsTame`. It plays the animal's own pet sequence for a server-side step
-(`Abilities.PlaySequence`, not aborting what runs), places a bait template, and leaves every native offer alone. Signatures: 19e's four programs
+this build's reflection; `hasFullyAtenFoodBait` only when a meal's bait went, through a shape of its own, so a build
+without it keeps the rest: section 11), and `IsTame`. It plays the animal's own pet sequence for a server-side step
+(`Abilities.PlaySequence`, not aborting what runs), places the animal's favourite bait (section 11, held off), and
+leaves every native offer alone. Signatures: 19e's four programs
 resolve exactly once at the same RVAs on both current exes (`out/tame/re/sigcheck-{server,client}-taming.log`): nothing
 moved since dev.28.
 
@@ -183,6 +185,12 @@ What the lab settles:
   item's placement makes what the sensor looks for, a template spawn does not. So `NativeTaming.PlaceBait` (a template
   spawn) and the counted half of `NativeTaming.PetStep` ship **experimental (KILNX002)**; which part of the placement
   the sensor needs is **[open]**.
+  **Corrected by section 11 (v1-bait, static, server 27410843):** `World.Has` reads the per-entity component map, and
+  `FoodBait` is a template component, so it is false for a thrown bait as well; the sensor asks for the template's
+  `FoodBait`, the favourite's template, range, view and line of sight, not how the bait was made. In this run the bait
+  was spawned 2.5 m in front at the dog's own height (no ground under it looked for), the dog had just spawned (Idle),
+  and line of sight was never checked: the run does not show that a template spawn cannot be sensed. **It can** [lab]: a
+  dog on 27410843 chose a bait spawned this very way and began to eat it (section 11, "Seen in a lab").
 - **IsTame is readable per entity** (0756, bot 0855: `World.Has(dog, "IsTame")` true after the transformation), unlike
   `FoodBait` on a spawned bait.
 - **Rows**: `taming.native` (sigdb) Available, `kiln.taming` and `taming.steps` Available, `taming.native_observe`
@@ -259,7 +267,7 @@ current state's handler with phase 1 (`0x223030`, a switch over the state). The 
 
 | From | Event | To | Who sends it |
 |---|---|---|---|
-| Idle 3, Roaming 6, Alert 4 | 8 | FoodBaitPursue 14 | Roaming's update when a bait is set and sensed; Alert's update with alert level 1, a sensed bait and the bait not behind the danger (`0x220120`: the flee sensor's ignore time then runs 6 s) |
+| Idle 3, Roaming 6, Alert 4 | 8 | FoodBaitPursue 14 | Idle's (`0x222610`) and Roaming's update when a bait is set and sensed; Alert's update with alert level 1, a sensed bait and the bait not behind the danger (`0x220120`: the flee sensor's ignore time then runs 6 s) |
 | Pursue 14 | 0 | FoodBaitEat 15 | the path move (`0x21dd20`): the path walker reached the bait (`PathWalkerState` TargetReached 8) |
 | Pursue 14 | 5 | Roaming 6 | the path move: `TargetNotReachable` 9 or `Stuck` 10 |
 | Pursue 14 | 9 | Idle 3 | the bait is gone (`0x2219e0` enter) |
@@ -496,3 +504,167 @@ with a player that builds.
   - A farm goat 3 m from the bot is `Unhappy` within a few steps (no bed, shelter or food): `Paused`, its timer stays at
     the 1 s Kiln wrote and no Milk comes. A wild goat (`Animal_Wildlife_T1_Goat_AG2`) is `Unhappy` both 7 m and 317 m from
     the bot: its timer stands at 600 s.
+
+## 11. Placing a bait the game senses (v1-bait, server 27410843) [static]
+
+Server `8fbc801b…` (Steam 27410843). Static reading with capstone over the PE image (the exe is only read), the
+program lists of `sigdb/programs/server/8fbc801b….json` and `tools/kfc` over the server's own data. Evidence:
+`dev33/out/v1-bait/re/` (`bait-sensor-27410843.asm`, `bait-query-16a180.asm`, `aabb-query-67e5{00,30}.asm`,
+`sensor-caller-224200.asm`, `behavior-update-2225f0.asm`).
+
+- **When the sensor runs.** `0x221d90` (`taming/BaitSensor`) has one caller, `0x224270` (the flee and alert sensors'
+  update), which the wildlife behaviour `0x2224e0` calls every update while the actor is ready for gameplay (actor flag
+  50), **in every state**: the open question of `labbot.md` ("which wildlife states reach that call") is answered for
+  this build. It looks only for a Tameable template (`Wildlife` `+0x80` bit 3); only when `0x221340` allows (no stamp at
+  `+0x78`, or 10 s after it); only with no bait set (a set bait whose entity is gone is cleared first, `0x649020`); and
+  only on its frame of the 32 (`0x6a19b0(world, 4)`). The query's answer goes to `foodBaitEntityId` (`+0x88`) with the
+  time at `+0x80`; `hasSensedFoodBait` (`+0x8c`) turns on 0.5 s later.
+- **What it looks for** (`0x16a180`). An AABB of the sensor range around the animal through `0x67e500` → `0x67e530`,
+  filtered by component hash `0xfb877d0f` (data `0xbf726c`): FNV-1a of `keen::ecs::FoodBait`, not a collision mask.
+  `0x67e530` looks the hash up in the registry's template components (`+0x30`) first and its entity components (`+0x88`)
+  second (`0x651c70` both) and tests each entity's archetype bits: **a template's `FoodBait` counts.** Then, nearest
+  first: the entity (`0x652240`); its template (`0x65f8b0`, the `TemplateInfo` GUID) must be the favourite food; the
+  squared distance within the range; from `foodBaitAngleCheckMinDistance` on (4.0 m for the dog in this build's data,
+  2.5 m in 26430253's) the angle to the animal's forward; the line of sight through the collider raycast `0x9419a0`.
+  The first that passes is chosen.
+- **So the sensor does not ask how a bait was made.** The item use's bait and a template spawn are the same template
+  (`FoodBait_T2_Dog`: AttachToSurface, CheckPlayerInRange, ClientCollider, ClientInteractionOffer, Collider,
+  ColliderResourceComponent, CurrentTransform, DestroyOnLoot, DismantleOverride, DoNotSave, **FoodBait**, Friction,
+  Gravity, InertialFrame, InteractionOfferRuntime, LastTransform, ModelComponent, ModelRenderHint, ModelResource,
+  MovementCollider, MovementColliderConfig, OnCreate, RenderTransform, RuntimePickupItem, SlopeConfig, SpawnTime,
+  UiOffsets, Velocity, VfxComponent, VfxComponentResource, VfxParametersTemplateComponent). The item path adds
+  `UsedItem` (hash `0x0b02361d`), which no taming program reads; no program lists `FoodBait` at all (the query names it
+  itself). Both ways of making an entity put it in the entity grid the query reads (`spawn.md`).
+- **Kiln's component reads miss it.** `World.Has`, `World.Find` and `GetComponent` read the entity components (`+0x88`,
+  sigdb `world/registry.components`), never the template's (`+0x30`, `world/registry.templates`): their "no FoodBait" is
+  the wrong map (section 6, corrected).
+- **Ordinary pickup remains available** [static, and lab: trial 5 below]. The template supplies `RuntimePickupItem`,
+  `DestroyOnLoot` and the interaction offer. Kiln adds no special pickup restriction or inventory charge. Mods decide cost.
+  - **It takes two requests.** `interaction_attempt` (`0xa6840`) answers an `AcceptOfferedInteractionEvent` only with
+    `InteractionAcceptedEvent` or `DeclinedInteraction` and notes guest and offer in `lastAcceptData`. No item moves.
+    `loot_pickup_item` (`0x1ac590`) acts only on a `LootInteractionEvent`: its host must be the bait (`0x1ac7a4`) and,
+    without `bypassInteraction`, its guest and offer those of the last accept (`0x1ac7b2` to `0x1ac7c8`). For a player the
+    pickup sequence sends it, without the bypass (`actor_game_events`, `0x7b1f0` to `0x7b2a4`).
+  - **Walking over a bait never collects it.** `loot_pickup_in_range` excludes entities with `InteractionOfferRuntime`, and
+    every bait has one. A bot put 0.8 m from one got nothing in 40 s [lab].
+
+The held `NativeTaming.PlaceBait` reads the animal's current favourite and sensor range, including per-animal
+overrides. Section 2 lists 8.5 m for this dog and 10 m for the goat. The player item's 8 m placement setting does
+not limit the creature sensor. An explicit spot ignores the distance argument. The default probe starts 1.5 m
+above the height ahead and places the bait 0.05 m above the ground. Both paths use the full 3D range.
+
+**The ground it finds is the voxel floor, not the top of a prop.** The probe is `Queries.GroundBelow`, which sees terrain
+and building voxels only (`queries.md`). Statues, braziers and daises are entities with colliders. In the start vault
+21 recorded bodies rested within 0.0001 m of the ray's floor. Five stood on props, 0.326 to 1.357 m above it. So the game
+does not smooth a building floor. Where a body rests higher than the ray says, it stands on a prop. A bait aimed at such a
+spot starts inside the prop. What happens then:
+
+- **Up to about 0.55 m the game puts it on top** [static, and seen once for a thrown bait]. A bait has no `Actor`, so
+  `0x6be9e0` moves it. After the step's sweep it casts a ray through the collider system (voxels and props) from 0.5 m
+  above the feet (`0x6bf15e`) to 10 m below (`0x6bf112`). For a hit at or above the feet the height above ground becomes 0
+  (`0x6bf39b` to `0x6bf3ce`), and at height 0 the position is set to the hit (`0x6bf7d8`, `0x6bf83f` to `0x6bf855`). A
+  thrown bait rested on a dais at exactly its top, 0.356 m above the voxel floor.
+- **Inside a taller prop it ended on top too** [lab]. Three baits from the template, put 0.05 m above the voxel floor inside
+  props 0.755, 1.357 and 4.2 m high, came to rest at exactly those heights. The two lower ones were there at the first look,
+  the third 0.17 s later. Why the ray from inside reaches the top is not traced. On a high prop the bait is out of an
+  animal's reach, and the call may then return null after 15 seconds and remove it.
+
+No Kiln query returns the height a body would rest at on a prop. `CheckBodyPlacement` reports that a collider is in the way
+but not its height. A mod that needs an exact spot next to props can pass the position itself.
+
+The spawn is transient and untracked. Kiln captures the server session and both entity generations before
+publishing the spawn event. The task observes `foodBaitEntityId` for 15 seconds of simulation and returns the
+id only for this animal and this live bait. The timeout ends pending observation. It never takes a selected
+bait back, touches a replacement or undoes a pickup. A pending failure checks other live animals for a claim
+before removal. The game's ordinary thrown bait and step handling are unchanged.
+
+**Seen in a lab** (27410843, December 20, dedicated server with a bot player, `dev33/out/v1-bait/REVIEW-12.md`). Nine fresh
+wild dogs (`Animal_Wildlife_Dog_05_white_AG2`), each 2 m from its favourite bait on a flat floor, and each chose it:
+
+- **How a bait was made makes no difference.** A thrown bait and three of `PlaceBait`'s (in front, at an exact spot, after a
+  wrong bait) were pursued and eaten to the end. The dev.32 template spawn and a grounded one were pursued and the meal began, then
+  they were cleaned up. Every choice fits the one update of 32 that `0x6a19b0` gives that dog (update + entity id divisible by 32),
+  and all seven dogs that were left alone began to eat exactly 141 updates after it. A cat's bait was ignored for 5 s.
+- **A whole meal leaves the eat timer at 0, a petting step does not.** The step zeroes it in the update in which it destroys
+  the bait (`0x22017a`). `EatBait` goes on adding time first (`0x2254dd`) and returns while the pet sequence plays
+  (`0x2254e9`), so the timer read 0.233 s (14 updates) when the dog left Eat, and kept that value. The next choice of a bait
+  zeroes it (`0x221f9a`). The step came 225 updates (3.75 s) after `PetStep`.
+- **A dog that runs from a player keeps its chosen bait** and comes back for it, again and again, while the player stays near.
+
+**Trial 5** (27410843, December 20, 4:56 to 5:05 PM Eastern, dedicated server, a bot player who is no admin, Kiln at
+`90b0af3b7d`; `dev33/out/v1-bait/TRIAL-5.md` and `REVIEW-13.md`). All twelve phases and the restart passed:
+
+- **A player picks a placed bait up through the game's own pickup.** A fresh dog chose `PlaceBait`'s bait (update 14139)
+  and `PlaceBait` answered it. The bot went 0.8 m beside it (the dog ran), labbot's accept was taken by the game (update
+  14183, offer 1, guest the bot), then `tf loot` sent the loot request without the bypass. At update 14197 the game's
+  item receipt (`ItemsReceivedEvent`) named this bait, the bot, `Food_T2_Dog_Bait`, count 1, a world pickup, no mod grant
+  and the placing mod as the spawn's origin. The bait went, the bot had one item more, the dog no progress and no meal.
+- **The rest again, with the corrected checks.** Three placed baits (in front, at an exact spot, after a cat's bait the dog
+  ignored for 5 s) were eaten to the end, each past 15.5 of its 16 s. A petting step on a placed bait counted for the bot
+  (timer 0.233 s after it). A pending bait 4.5 m behind a dog went with the placing mod's reload. An exact spot 9.5 m away
+  was refused at once (`OutOfRange`) and spawned nothing. A chosen bait whose dog was then removed lived through two world
+  writes (to revision 11), and after a restart of the same world (revision 13 loaded, a new process) none was there.
+- **A bait the player throws carries `DoNotSave` too** (the scans of `player`), so the game never saves a bait; a placed
+  one is the same, whichever of Kiln's transient flag and the template's own component put it there.
+- **Kiln's watch reported a bait taken away mid-meal as eaten** (fixed since). In `old` the lab mod destroyed a plain
+  spawned bait 0.18 s into the meal, and `NativeBaitEatenEvent` said `eaten (no step)` before the dog was removed. The
+  watch checked only that the bait entity was gone, so a pickup during a meal read the same, for thrown baits as well.
+  It now also asks the game's own mark of a finished meal, `hasFullyAtenFoodBait` (sections 3 and 9.2), and says
+  nothing while it is clear, unless the progress rose as the bait went (the step took it). The scans show the mark set
+  after a whole meal (`player`: Roaming, `ate` true) and after a step (`placestep`: at update 15693 still state 15
+  with no bait, progress 1, `ate` true; at 15706 Roaming, `ate` still true). No scan saw a dog after a bait was taken
+  away mid-meal (`old` and `template` removed the dog right after), so that the mark stays clear then is section 3's
+  static reading, not yet tested on a live server. A build whose kiln.types cannot read the mark keeps
+  `taming.native`; there the watch counts any bait gone, as before, and kiln.log says so once.
+
+**Switched on (December 20).** `taming.native_bait` is on wherever a server world runs, a dedicated server or a world a
+game hosts, still experimental (KILNX002); the lab switch (`kiln/control/taming-bait.lab`) is gone. **Still open:** not
+tried live are a hosted world (the game in the client exe, 27410447), animals other than this dog, animals the world spawned itself, spots to the side or with something in between,
+two players, many baits at once, and a real client (what it draws, its own pickup key).
+
+For persistence, witness a live untracked bait across two successful world writes. Keep the world id, revision,
+process start and bait location from `save.json`. Restart the same server world, verify a later process start and
+at least that revision, load the previous spot and check for residue with `--phases residue --witness <save.json>`.
+A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup. This passed on December 20 (trials
+4 and 5).
+
+## 12. Which animal an id is: the watch's serial (1.0) [static]
+
+The watch kept what it saw of an animal by its entity id alone (since dev.32). The game reuses an id once its entity is
+gone, so an animal that took a gone animal's id between two looks, or while nobody listened, was read against the gone
+one: a false or late step, bait or tame, a hook's `Remove` of the new animal, and the old one's `TamedBy`/`LastStepBy`.
+Since 1.0 each watched animal keeps its serial: kiln.world's incarnation of the id with the world session, the identity
+`PlaceBait` checks (`GameNativeTamingWorld.Identity`, `world.entity_incarnation` and `world.ecs_read`). Another serial
+under the id is another animal, seen fresh. No serial (unreadable, or generation 0) checks nothing: the watch goes by the
+id, as before.
+
+**Does a serial survive a save and load? No, by construction** (offline; [entity-lifetime.md](entity-lifetime.md),
+`native/services/world/lifetime_ledger.h`, `ecs_lookup.cpp` 106-115):
+- An incarnation is minted at every emplace into the server storage's entity map, from one counter per ledger (one per
+  process): never 0, never repeated. Loading a save makes its entities through the grid deserializer and the state
+  applier's create-or-update, which is the emplace, so every loaded animal gets a new serial. A world stop forgets that
+  storage's serials, and a new process starts a new ledger.
+- kiln.world's entity reads report that incarnation as the ref's generation once the ledger runs (0: the id has none;
+  a busy ledger answers unreadable, never another entity).
+- `EntityRef`'s spawn stamp (`identity.entities`) does not survive either: entities loaded from the save carry no
+  SpawnTime (`SpawnStampSource`).
+- So nothing the watch keeps can be carried over a load by the serial, and nothing is lost by it: the watch starts anew
+  with each world session (`NativeBaitRuntime.Epoch`, `Lifecycle.ServerSession`: a dedicated server's one, or each world a
+  game hosts), and `TamedBy` was never saved (the game keeps no tamer, section 4).
+
+**Rebirths and streaming.** The ledger also mints a new serial when the state applier updates a record in place under an
+id that is still there (a "rebirth"). For the same animal that would read as a new animal: no event, `TamedBy` empty. All
+166 server-stop lines of kiln.world's ledger in the dev.33 lab logs under `dev33/out` (20 lab folders, dedicated servers;
+list in `dev33/out/v1-taming-identity/logs/ledger-rebirths-dev33-labs.txt`) count **0 rebirths**. Their births equal
+their retirements, but that says nothing about streaming: a world stop retires every entity, and a retirement followed by
+a birth under the same id counts as one of each, not as a rebirth.
+
+The dedicated server does unload far areas within a session: `world/SceneCellUnload` unloads a 256 m cell once every
+corner is over 258 m from every player, and the keep-area lab saw 729 entities near the spawn fall to 22 a second after a
+lease ended with the bot 778 m away ([world.md](world.md), keeping a far area). An entity that comes back enters the
+entity map again through the emplace, the map's only insertion (streamed grids: the world update's grid deserializer and
+create-or-update, [collider-registration.md](collider-registration.md)), so it has a new serial: a returning animal reads
+as a new animal. While anyone listens that is as before 1.0 (a look
+that finds the id gone forgets it). Only through a time nobody listens did the id alone carry `TamedBy` over, and only if
+the animal came back under the same id. Open for the end-phase lab: whether a streamed animal keeps its id, and whether
+the server ever updates a live animal in place.

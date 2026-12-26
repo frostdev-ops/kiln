@@ -65,7 +65,9 @@ def check_sources(sources, macros):
                 raise ValueError('manifest must return a constant string, with no work')
             manifests.append(json.loads(string_value(body[1], macros)))
         calls = re.findall(r'\bregister_service\s*\(', text)
-        names = re.findall(r'\bregister_service\s*\(\s*[^,]+,\s*KilnStr\s*\{([^,{}]+),', text)
+        # the name as KilnStr{NAME, length}, or through a source's own helper for it: ks(NAME), kstr(NAME), str(NAME)
+        names = [a or b for a, b in re.findall(
+            r'\bregister_service\s*\(\s*[^,]+,\s*(?:KilnStr\s*\{([^,{}]+),|k?s(?:tr)?\(\s*([^(),]+?)\s*\)\s*,)', text)]
         if len(calls) != len(names):
             raise ValueError('unrecognized register_service call (cannot check its name)')
         published.update(string_value(name, macros) for name in names)
@@ -168,6 +170,11 @@ class CheckerTests(unittest.TestCase):
     def test_unknown_registration_syntax_is_not_silently_skipped(self):
         with self.assertRaisesRegex(ValueError, 'unrecognized'):
             check_sources([self.source() + '\napi->register_service(owner, dynamic_name, &table);'], self.macros)
+
+    def test_name_through_a_helper_is_read(self):
+        for helper in ('ks', 'kstr', 'str'):
+            with self.assertRaisesRegex(ValueError, 'other.table'):
+                check_sources([self.source() + f'\napi->register_service(owner, {helper}("other.table"), &table);'], self.macros)
 
     def test_malformed_manifest_is_rejected(self):
         with self.assertRaises(ValueError):

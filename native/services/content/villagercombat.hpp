@@ -41,6 +41,7 @@ constexpr char kMergeColliders[] = "$mergeColliders";  // the collider union of 
 constexpr char kGuardRow[] = "combat.villager_guard";  // kiln.combat's death guard: without it no body is published
 constexpr char kBodyRow[] = "villagers.combat.body";   // this start's bodies (reported by the patches collector)
 constexpr char kTemplateType[] = "keen::ecs::TemplateResource";
+constexpr char kSettings[] = "EnemySettings";  // the optional component enemy01 reads a chase leash from
 constexpr char kPlayerTemplate[] = "c3db66d6-89a5-4a6c-a8e3-d9a1f6009812";  // 1_Player: collider shapes, hit reactions
 
 struct Villager {
@@ -103,18 +104,19 @@ inline constexpr const char* kOwnSkeleton[] = {
 // VillagerFightStyle's members, as Kiln.Blocks writes them (camelCase).
 inline constexpr const char* kStyles[] = {"unarmed", "swordAndShield", "greatsword", "hammer", "dualDaggers"};
 
-// A brain: the template its enemy brain and combat components are copied from (an AIs.* premade's), and its leash.
+// A brain: the template its enemy brain and combat components are copied from (an AIs.* premade's). heavy is the Vukah's: what
+// AIs.Heavy changes on it (its 40 m leash) is an NPC block's to ask for (ai), on him alone. Before 1.0 the heavy body had those
+// 40 m as its homeZoneSetup.radius, which is only where a walk home ends, and which every post of an order sets itself.
 struct Brain {
     const char* key;
     const char* source;       // template GUID
     const char* source_name;  // for messages
-    double leash;             // homeZoneSetup.radius; 0: the source's own
 };
 inline constexpr Brain kBrains[] = {
-    {"companion", "10f892be-2374-4d31-ae27-85e0a36f3853", "Player_Companion_Skeleton_Melee_GemOfNecromancy", 0},
-    {"vukah", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee", 0},
-    {"scavenger", "53bf33ac-f81a-4874-9f0c-7c23daf4e24e", "Enemy_Scavenger_Melee01", 0},
-    {"heavy", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee", 40},
+    {"companion", "10f892be-2374-4d31-ae27-85e0a36f3853", "Player_Companion_Skeleton_Melee_GemOfNecromancy"},
+    {"vukah", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee"},
+    {"scavenger", "53bf33ac-f81a-4874-9f0c-7c23daf4e24e", "Enemy_Scavenger_Melee01"},
+    {"heavy", "d5d05217-52dc-467a-9192-26b4f661d8d9", "Enemy_Vukah_Melee"},
 };
 // Copied whole from the brain's template: the enemy brain, what a hit needs (Health, CombatFlags, susceptibility, the
 // damage attributes) and how health and level come about (Level, EnemyScaling), with their network copies; the client's
@@ -276,13 +278,18 @@ inline std::string key_of(const Body& b, const Villager& v) {
     return std::string(kPrefix) + b.name + "/" + (id.rfind("game:", 0) == 0 ? lower(v.name) : id);
 }
 
-// The resource patch that gives one villager template its combat body.
-inline nlohmann::json patch(const Body& b, const Villager& v) {
+// The resource patch that gives one villager template its combat body. settings: the running build has EnemySettings as the
+// chase leash needs it (else the body is the same without one, and kiln.creatures refuses the game's leash on him).
+inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = true) {
     const Brain* brain = find_brain(b.brain);
     if (!brain) brain = &kBrains[0];
     nlohmann::json copy = nlohmann::json::object();
     for (const char* c : kBrainComponents) copy[c] = brain->source;
     copy["HitReactionBehavior"] = kPlayerTemplate;
+    // The spawn event uses the combat target when the shooter's RangedWeapon asks it
+    // to turn. Use the game's empty, holstered component. The item and ammo still have
+    // to come from this actor's inventory. See docs/re/villager-ranged.md.
+    copy["RangedWeapon"] = kPlayerTemplate;
     nlohmann::json features = nlohmann::json::array();
     for (const char* f : kFeatures) features.push_back(f);
     nlohmann::json set = {
@@ -293,26 +300,30 @@ inline nlohmann::json patch(const Body& b, const Villager& v) {
         {"Enemy01BehaviorState.guardSetup.canGuardPlayer", false},
         {"Enemy01BehaviorState.dodgingSetup.isEnabled", false},
         {"Enemy01BehaviorState.flankingSetup.isEnabled", false},
+        {"RangedWeapon.shallPlayerTurnTowardsTarget", true},
         {"ClientLocomotion.runSpeed", 4.5},
     };
-    if (brain->leash > 0) set["Enemy01BehaviorState.homeZoneSetup.radius"] = brain->leash;
     nlohmann::json flags = nlohmann::json::array();
     for (const char* f : kMergeFlags) flags.push_back(f);
-    return {{"resource", v.guid},
-            {"type", kTemplateType},
-            {"copyComponents", copy},
-            {kMergeColliders, {{"from", kPlayerTemplate}, {"isA", flags}}},
-            {"set", set}};
+    nlohmann::json p = {{"resource", v.guid},
+                        {"type", kTemplateType},
+                        {"copyComponents", copy},
+                        {kMergeColliders, {{"from", kPlayerTemplate}, {"isA", flags}}},
+                        {"set", set}};
+    // Zeroed, so no limit until kiln.creatures sets one for him (KILN_CF_LEASH). The game's spawners give theirs the same
+    // way; enemy01 also copies its feature masks when it first runs, which kiln.creatures' layers outlast (layers.cpp).
+    if (settings) p["addComponents"] = {kSettings};
+    return p;
 }
 
 // Every block's villagers, one patch per template. false + *r: a second brain for a villager (the later mod is refused).
-inline bool expand(const std::vector<Body>& bodies, std::vector<Expanded>* out, Refusal* r) {
+inline bool expand(const std::vector<Body>& bodies, std::vector<Expanded>* out, Refusal* r, bool settings = true) {
     out->clear();
     for (const Body& b : bodies) {
         for (const Villager* v : b.villagers) {
             auto it = std::find_if(out->begin(), out->end(), [&](const Expanded& e) { return e.villager == v; });
             if (it == out->end()) {
-                out->push_back({b.mod, b.name, key_of(b, *v), v, b.styles, patch(b, *v), b.brain});
+                out->push_back({b.mod, b.name, key_of(b, *v), v, b.styles, patch(b, *v, settings), b.brain});
                 continue;
             }
             const std::string& had = it->brain;

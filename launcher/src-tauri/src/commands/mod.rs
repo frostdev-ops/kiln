@@ -38,6 +38,9 @@ pub mod cook;
 pub mod cook_ahead;
 pub mod data_folder;
 pub mod updates;
+/// Installing mod updates (direct builds only).
+#[cfg(feature = "mod-updates")] // the Nexus Mods build installs no mod updates
+pub mod mod_updates;
 pub mod vendor;
 pub mod community;
 pub mod pack;
@@ -85,6 +88,8 @@ pub const NAMES: &[&str] = &[
     "game_start_set",
     "runtime_list",
     "runtime_import",
+    "runtime_old",
+    "runtime_remove_old",
     "runtime_status",
     "runtime_install",
     "runtime_uninstall",
@@ -117,6 +122,7 @@ pub const NAMES: &[&str] = &[
     "library_rollback",
     "library_replace_dll",
     "config_list",
+    "config_open_folder",
     "config_read",
     "config_set",
     "config_write",
@@ -132,6 +138,8 @@ pub const NAMES: &[&str] = &[
     "launch_progress",
     "launch_end",
     "launch_health_log",
+    "launch_crash_skips",
+    "launch_try_again",
     "logs_list",
     "logs_read",
     "logs_follow",
@@ -349,8 +357,24 @@ pub const NAMES: &[&str] = &[
     "app_render_report",
     "updates_check",
     "updates_crucible_install",
+    "mod_updates_rows",
+    "mod_updates_plan",
+    "mod_updates_update", "mod_updates_switch",
+    "mod_updates_apply_queued",
+    "mod_updates_cancel",
+    "mod_updates_history",
+    "mod_updates_undo_preview",
+    "mod_updates_undo",
+    "mod_updates_settings",
+    "mod_updates_set",
+    "mod_updates_told",
+    "mod_updates_manage",
+    "mod_updates_auto",
+    "mod_updates_news",
+    "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
     "app_desktop_set",
     "app_locales",
+    "app_usage_last",
     "app_sandbox_set",
     "app_dialog_default",
     "app_dialog_remember",
@@ -499,7 +523,7 @@ mod tests {
     fn handler_list_matches_names() {
         let lib = include_str!("../lib.rs");
         let start = lib.find("generate_handler![").expect("generate_handler! in lib.rs");
-        let block = &lib[start..start + lib[start..].find(']').unwrap()];
+        let block = &lib[start..start + lib[start..].find("])").unwrap()];
         let registered: Vec<&str> = block.split("commands::").skip(1).filter_map(|s| s.split("::").nth(1))
             .map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap()).collect();
         assert_eq!(registered, super::NAMES);

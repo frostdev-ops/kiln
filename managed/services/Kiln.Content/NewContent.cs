@@ -78,9 +78,14 @@ public sealed record ItemDefinition
     public IReadOnlyList<(uint Mask, string Model)>? VisualModels { get; init; }
 
     /// <summary>The icon: <c>"item:&lt;name&gt;"</c> (another item's icon and icon setup), an item GUID, or a PNG file
-    /// (relative to the mod's folder; drawn by kiln.assets on Kiln clients, the base's icon until then). Null: the
+    /// (relative to the mod's folder; drawn by kiln.assets on Kiln clients that have the mod, the base's icon until then).
+    /// A PNG is never sent: with <c>clients: kiln</c> a player without the mod gets the item with the base's icon. Null: the
     /// base item's.</summary>
     public string? Icon { get; init; }
+
+    /// <summary>With a PNG <see cref="Icon"/>: the item (<c>"item:&lt;name&gt;"</c>) whose icon shows wherever the PNG doesn't (a player
+    /// without the file, until it is served, a bad file). Null: the base's. Kiln.Blocks sets it, to the icon of the item a look is like.</summary>
+    internal string? IconFallback { get; init; }
 
     /// <summary>Perk slots (up to 5): a perk GUID, <c>"item:&lt;name&gt;"</c> (that item's perk in the same slot),
     /// <c>"none"</c>, or null to keep the base's slot.</summary>
@@ -158,7 +163,9 @@ public sealed record ItemDrop(string Table)
 public enum RecipeUnlock
 {
     /// <summary>No knowledge needed: the station lists it once the player knows one of its ingredients (the game's
-    /// rule for recipes without a requirement).</summary>
+    /// rule for recipes without a requirement). That is not "listed from the start": for most raw materials the game
+    /// counts an ingredient as known only after the player has picked it up (other items are known from the start). Use
+    /// <see cref="RecipeDefinition.UnlockedBy"/> <c>"start"</c> to list a recipe from the start.</summary>
     Always = 0,
 
     /// <summary>The base recipe's knowledge requirement (EMF observed that a copied requirement may keep the recipe
@@ -213,6 +220,16 @@ public sealed record RecipeDefinition
     /// workshop after it: the title over the station's recipe list and its screen. Null: the <see cref="Menu"/> workshop's name.</summary>
     public string? StationItem { get; init; }
 
+    /// <summary>At a <c>"workshop:&lt;guid&gt;"</c> of a mod's own: marks the client's <c>WorkshopResource</c> as an NPC workshop
+    /// (<c>isNpc = 1</c>), so the crafting UI checks the owning villager's unlock and shows the craftsman requirement. False (default):
+    /// a regular station workshop. Requires <see cref="Station"/> to be <c>"workshop:&lt;guid&gt;"</c>. Since 1.0.</summary>
+    public bool NpcWorkshop { get; init; }
+
+    /// <summary>At a <c>"workshop:&lt;guid&gt;"</c> of a mod's own: the <c>LocaTagId</c> written into <c>WorkshopResource.name</c>,
+    /// overriding the default title taken from <see cref="StationItem"/> (used for a villager's profession label). Null: default.
+    /// Non-zero when set; requires <see cref="Station"/> to be <c>"workshop:&lt;guid&gt;"</c>. Since 1.0.</summary>
+    public uint? WorkshopNameTag { get; init; }
+
     /// <summary>The tab (and subcategory) of the game's crafting menu that lists it, one the game already has: a <see cref="CraftingGroups"/> constant
     /// (<c>CraftingGroups.Carpenter.Essentials</c>). Its workshop must be the menu the recipe shows in: its station's, or <see cref="Menu"/>.
     /// Null: kiln.content picks the place (beside its base recipe, or recipes making the same kind of item). When a player's menu has no such tab
@@ -258,6 +275,27 @@ public sealed record RecipeDefinition
 
     /// <summary>How the recipe is unlocked in the crafting UI (default <see cref="RecipeUnlock.Always"/>).</summary>
     public RecipeUnlock Unlock { get; init; } = RecipeUnlock.Always;
+
+    /// <summary>What unlocks the recipe, said in words, in place of <see cref="Unlock"/> (leave that at
+    /// <see cref="RecipeUnlock.Always"/>). Sent as the definition's <c>"unlockedBy"</c>, the key a data pack's recipe uses:
+    /// <list type="bullet">
+    /// <item><c>"start"</c>: listed from the start, also before the player has picked anything up.</item>
+    /// <item><c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge: your mod's (<c>quests/*.json</c>), another mod's
+    /// (<c>"knowledge:other-mod:name"</c>) or any knowledge by its id (<c>"knowledge:0x…"</c>).</item>
+    /// <item><c>"pickup:&lt;item&gt;"</c>, or several as <c>"pickup:a,b,c"</c>: a player who has picked up one of those items at least
+    /// once (an item's name, <c>"0x…"</c> id or GUID, as for <see cref="Inputs"/>). With several, the player's game looks for the one
+    /// the player has, a moment after the first pickup of it.</item>
+    /// </list>
+    /// Only the crafting menu reads it. A player whose Kiln is older than 1.0 lists the recipe as <see cref="RecipeUnlock.Always"/>.
+    /// Null (the default): <see cref="Unlock"/> says. Since 1.0.</summary>
+    /// <example><code>
+    /// Content.Recipes.Register(new RecipeDefinition
+    /// {
+    ///     Guid = new("2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21"), Name = "MyMod_Flint_Axe", Station = "0xbddd74e6",
+    ///     UnlockedBy = "pickup:Material_T1_Stone", Inputs = [("Material_T1_Stone", 3)], Outputs = [("Tool_Axe_T1", 1)],
+    /// });
+    /// </code></example>
+    public string? UnlockedBy { get; init; }
 
     /// <summary>A recipe name (most recipes show their result's name). Null: none.</summary>
     public string? DisplayName { get; init; }
@@ -305,6 +343,11 @@ public sealed record ContentDefinition(ContentKind Kind, Guid Guid, uint Id, str
     /// <summary>The normalized definition (the data-pack form).</summary>
     public string? DefinitionJson { get; init; }
 
+    /// <summary>A recipe's <see cref="RecipeDefinition.UnlockedBy"/> words (<c>"unlockedBy"</c> of the definition); null for a
+    /// recipe without them, for an item, and while <see cref="DefinitionJson"/> is not given (right after Register). Since 1.0.</summary>
+    public string? UnlockedBy => Kind == ContentKind.Recipes && DefinitionJson is { } text && JsonNode.Parse(text)?["unlockedBy"] is JsonValue v
+                                 && v.TryGetValue(out string? words) ? words : null;
+
     /// <summary>The kind, the name, the id, the state and the worlds, for logs.</summary>
     public override string ToString() => $"{Kind} {Name} (0x{Id:x8}, {State}{(Worlds.Count > 0 ? " in " + string.Join("+", Worlds) : "")})";
 }
@@ -347,9 +390,20 @@ public static unsafe class NewContent
     }
 
     /// <summary>Registers a new item as the calling mod's (see <see cref="ItemDefinition"/>).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) registers nothing, not even as Kiln: the definition's <see cref="ContentDefinition.State"/> is
+    /// <c>error</c> and its <see cref="ContentDefinition.Problem"/> says why.</remarks>
     /// <exception cref="ArgumentException">The definition is invalid (the message says why).</exception>
     [RequiresCapability("content.new")]
-    public static ContentDefinition Register(ItemDefinition def) => Register(def, Content.Owner());
+    public static ContentDefinition Register(ItemDefinition def) =>
+        Content.TryOwner("NewContent.Register", out var owner, out _, retired: () =>
+        {
+            // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content (Register(def, owner) without
+            // keeping the look-alike), then nothing is registered
+            _ = def.VanillaLook;
+            _ = ToJson(def);
+            Table($"Content.{ContentKind.Items}.Register");
+        }) ? Register(def, owner) : NotRegistered(ContentKind.Items, def?.Guid, def?.Name);
 
     /// <summary>Registers a new item as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(ItemDefinition def, ulong owner)
@@ -397,6 +451,7 @@ public static unsafe class NewContent
         if (def.Model != null) j["model"] = def.Model;
         if (def.VisualModels != null) j["visualModels"] = new JsonArray(def.VisualModels.Select(v => (JsonNode)new JsonObject { ["mask"] = v.Mask, ["model"] = v.Model }).ToArray());
         if (def.Icon != null) j["icon"] = IconPath(def.Icon);
+        if (def.IconFallback != null && IsPng(def.Icon)) j[FallbackKey] = def.IconFallback;
         if (def.Perks != null) j["perks"] = new JsonArray(def.Perks.Select(p => p == null ? null : (JsonNode)JsonValue.Create(p)!).ToArray());
         if (def.WeaponType != null) j["weaponType"] = def.WeaponType;
         if (def.Refs is { Count: > 0 })
@@ -421,17 +476,30 @@ public static unsafe class NewContent
         return j;
     }
 
+    /// <summary>A definition's <see cref="ItemDefinition.IconFallback"/>. Kiln's own key: kiln.content keeps it with the definition, and it is never
+    /// sent (<see cref="SharedIcons"/> sends its value as the icon) nor in the data-pack form's schema.</summary>
+    internal const string FallbackKey = "iconFallback";
+
+    internal static bool IsPng(string? icon) => icon != null && icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+
     // a PNG icon relative to the calling mod's folder -> absolute (kiln.assets reads it)
     private static string IconPath(string icon)
     {
-        if (!icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || Path.IsPathRooted(icon)) return icon;
+        if (!IsPng(icon) || Path.IsPathRooted(icon)) return icon;
         var mod = ModContext.CurrentMod;
         return mod == null ? icon : Path.GetFullPath(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), icon));
     }
 
     /// <summary>Registers a new recipe as the calling mod's (see <see cref="RecipeDefinition"/>).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) registers nothing: as <see cref="Register(ItemDefinition)"/>.</remarks>
     [RequiresCapability("content.new")]
-    public static ContentDefinition Register(RecipeDefinition def) => Register(def, Content.Owner());
+    public static ContentDefinition Register(RecipeDefinition def) =>
+        Content.TryOwner("NewContent.Register", out var owner, out _, retired: () =>
+        {
+            // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content, then nothing is registered
+            _ = ToJson(def);
+            Table($"Content.{ContentKind.Recipes}.Register");
+        }) ? Register(def, owner) : NotRegistered(ContentKind.Recipes, def?.Guid, def?.Name);
 
     /// <summary>Registers a new recipe as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(RecipeDefinition def, ulong owner) => Define(ContentKind.Recipes, ToJson(def), owner);
@@ -445,6 +513,20 @@ public static unsafe class NewContent
         if (def.Station != null) j["station"] = def.Station;
         if (def.Menu != null) j["menu"] = def.Menu;
         if (def.StationItem != null) j["stationItem"] = def.StationItem;
+        if (def.NpcWorkshop)
+        {
+            if (def.Station?.StartsWith("workshop:", StringComparison.Ordinal) != true)
+                throw new ArgumentException($"recipe {def.Name}: NpcWorkshop requires Station to be \"workshop:<guid>\"");
+            j["npcWorkshop"] = true;
+        }
+        if (def.WorkshopNameTag is { } workshopTag)
+        {
+            if (workshopTag == 0)
+                throw new ArgumentException($"recipe {def.Name}: WorkshopNameTag must not be 0");
+            if (def.Station?.StartsWith("workshop:", StringComparison.Ordinal) != true)
+                throw new ArgumentException($"recipe {def.Name}: WorkshopNameTag requires Station to be \"workshop:<guid>\"");
+            j["workshopNameTag"] = $"0x{workshopTag:x8}";
+        }
         if (def.TrackCrafted) j["trackCrafted"] = true;
         if (def.MenuGroup is { } group)
         {
@@ -458,6 +540,12 @@ public static unsafe class NewContent
         if (def.Duration is { } d) j["duration"] = d.TotalSeconds;
         if (def.Water is { } water) j["water"] = WaterOf(def, water);
         j["unlock"] = def.Unlock == RecipeUnlock.LikeBase ? "base" : "always";
+        if (def.UnlockedBy is { } by)
+        {
+            if (def.Unlock == RecipeUnlock.LikeBase)
+                throw new ArgumentException($"recipe {def.Name}: UnlockedBy says what unlocks it: leave Unlock at Always");
+            j["unlockedBy"] = by;
+        }
         if (def.DisplayName != null) j["displayName"] = def.DisplayName;
         (def.Fields as FieldValues)?.Require("recipes", $"recipe {def.Name}");
         if (def.Fields is { Count: > 0 }) j["fields"] = FieldsJson(def.Fields);
@@ -467,9 +555,40 @@ public static unsafe class NewContent
     }
 
     /// <summary>Registers a definition given in the data-pack form (one entry of an <c>"add"</c> list).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) registers nothing: as <see cref="Register(ItemDefinition)"/>
+    /// (the answer names the GUID and the name when the JSON has them).</remarks>
     [RequiresCapability("content.new")]
-    public static ContentDefinition RegisterJson(ContentKind kind, string json) =>
-        Define(kind, JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected"));
+    public static ContentDefinition RegisterJson(ContentKind kind, string json)
+    {
+        if (!ModContext.TryCallerOrRetired("NewContent.RegisterJson", out _)) return NotRegistered(kind, json);  // late: before any check
+        // 0.2.0-dev.33.23 read the JSON before it looked for the calling mod
+        var definition = JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected");
+        // the unloading instance's own call: 33.23's last check before kiln.content, then nothing is registered
+        if (!Content.TryOwner("NewContent.RegisterJson", out var owner, out _, retired: () => Table($"Content.{kind}.Register")))
+            return NotRegistered(kind, json);
+        return Define(kind, definition, owner);
+    }
+
+    /// <summary>The <see cref="ContentDefinition.Problem"/> of a late register.</summary>
+    internal const string LateProblem = "the calling mod has unloaded (a late call): nothing was registered";
+
+    // A late register's answer: nothing registered, not even as Kiln, and nothing of the definition kept.
+    private static ContentDefinition NotRegistered(ContentKind kind, Guid? guid, string? name) =>
+        new(kind, guid ?? Guid.Empty, IdOf(guid ?? Guid.Empty), name ?? "", "error", [], null, LateProblem);
+
+    private static ContentDefinition NotRegistered(ContentKind kind, string? json)
+    {
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        string? guid = null, name = null;
+        try
+        {
+            var j = json is null ? null : JsonNode.Parse(json) as JsonObject;
+            guid = Text(j?["guid"]);
+            name = Text(j?["name"]);
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { }  // no JSON, a key twice, no valid text
+        return NotRegistered(kind, Guid.TryParse(guid, out var g) ? g : null, name);
+    }
 
     /// <summary>Every definition (of every mod and data pack) with its state.</summary>
     [RequiresCapability("content.new")]
@@ -559,8 +678,6 @@ public static unsafe class NewContent
         if (t->Header.Version < 3 || t->Define == null) throw ContentCaps.Off(ContentCaps.New, $"{api}: kiln.content has no new-content support (v{t->Header.Version})");
         return t;
     }
-
-    private static ContentDefinition Define(ContentKind kind, JsonObject j) => Define(kind, j, Content.Owner());
 
     /// <summary>Defines as a Kiln owner (content sync, missing-content placeholders): any thread.</summary>
     internal static ContentDefinition Define(ContentKind kind, JsonObject j, ulong owner)

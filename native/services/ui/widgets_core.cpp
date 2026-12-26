@@ -647,12 +647,16 @@ uint32_t KILN_CALL t_slider_map(KilnStr id, KilnStr label, float* value, const K
 }
 
 // ---- drop-down ----
+// A choice's text size in the open list, units.
+float choice_text(const w::Env& e) {
+    return ws::own_text(geo::kChoiceText, e.t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size);
+}
 // The open list's rows, under a box (in the pop-up, or in place for a specimen). Answers the row chosen, else -1.
 // When non-null, hovered_out / focused_out receive the 0-based row currently hovered / keyboard-focused (else -1).
 int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr* choices, uint32_t count, int32_t current, float alpha,
                     bool interactive, bool appearing, int32_t* hovered_out = nullptr, int32_t* focused_out = nullptr) {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    const float s = e.s, rh = line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * s;
+    const float s = e.s, rh = line_px(e, choice_text(e)) + 2 * geo::kChoicePadY * s;
     int32_t chosen = -1;
     int32_t hovered_row = -1, focused_row = -1;
     for (uint32_t i = 0; i < count; ++i) {
@@ -682,14 +686,14 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
             tx += (geo::kChoiceDiamond + 6) * s;
         }
         w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, tx, (ry0 + ry1) * 0.5f, choices[i].ptr, choices[i].ptr ? choices[i].len : 0,
-                w::color(e, cur ? KILN_UI_TOKEN_CAPTION_GOLD : KILN_UI_TOKEN_INK), alpha, KILN_RENDER_TEXT_CENTER_Y, geo::kChoiceText);
+                w::color(e, cur ? KILN_UI_TOKEN_CAPTION_GOLD : KILN_UI_TOKEN_INK), alpha, KILN_RENDER_TEXT_CENTER_Y, choice_text(e));
     }
     if (hovered_out) *hovered_out = hovered_row;
     if (focused_out) *focused_out = focused_row;
     return chosen;
 }
 float choices_height(const w::Env& e, uint32_t count) {
-    return (line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * e.s) * static_cast<float>(count) +
+    return (line_px(e, choice_text(e)) + 2 * geo::kChoicePadY * e.s) * static_cast<float>(count) +
            2 * e.t.metrics[KILN_UI_METRIC_HAIRLINE] * e.s;
 }
 
@@ -1230,7 +1234,11 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
     const bool err = ws::error_state(flags, error.len);
     float ew = 0, eh = 0;
     if (err && error.len) w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, error.ptr, error.len, geo::kErrorText, &ew, &eh);
-    ImGui::SetNextWindowPos(ImVec2(last.Min.x, last.Min.y - geo::kTipGap * s - geo::kTipTail * s), ImGuiCond_Always, ImVec2(0, 1));
+    // a long text over a widget near the right edge: moved left so far that it ends on the screen (its tail stays put)
+    const ImGuiViewport* vp = g.CurrentWindow->Viewport;
+    const float whole = std::max(tw, ew + 2 * s) + 2 * geo::kTipPadX * s;
+    const float tip_x = ws::tip_left(last.Min.x, whole, vp->Pos.x, vp->Pos.x + vp->Size.x);
+    ImGui::SetNextWindowPos(ImVec2(tip_x, last.Min.y - geo::kTipGap * s - geo::kTipTail * s), ImGuiCond_Always, ImVec2(0, 1));
     const w::ContainerStyle container(e);  // the tooltip window's style: the tokens', in any look
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(geo::kTipPadX * s, geo::kTipPadY * s));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s);
@@ -1253,7 +1261,7 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
         }
         ImGui::Dummy(ImVec2(std::max(tw, ew + 2 * s), hgt));
         ImGuiWindow* tipw = ImGui::GetCurrentWindow();
-        tip_tail(ImGui::GetForegroundDrawList(tipw->Viewport), e, tipw->Pos.x + geo::kTipTailX * s, tipw->Pos.y + tipw->Size.y - 0.5f * s, e.alpha);
+        tip_tail(ImGui::GetForegroundDrawList(tipw->Viewport), e, tipw->Pos.x + (last.Min.x - tip_x) + geo::kTipTailX * s, tipw->Pos.y + tipw->Size.y - 0.5f * s, e.alpha);
         ImGui::EndTooltip();
     }
     ImGui::PopStyleColor(2);

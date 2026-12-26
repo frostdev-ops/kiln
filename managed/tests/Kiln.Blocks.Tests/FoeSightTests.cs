@@ -177,6 +177,27 @@ public sealed unsafe class FoeSightTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => FoeSight.Reset(player));
     }
 
+    // Code of a mod that already unloaded (its thread, a timer, an await) sets and gives back nothing: a reload of the mod owns its id now.
+    [Fact]
+    public void ALateCallSetsAndGivesBackNothing()
+    {
+        Install();
+        var old = Mod();
+        var calls = () => string.Join("|", Calls);
+        Kiln.TestKit.LateCalls.LateCall(old, () => FoeSight.Set(new EntityId(12), 0.6, 30), calls, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => FoeSight.Reset(new EntityId(12)), calls, refused: static _ => false);
+        Assert.Empty(Calls);
+        // the instance on the thread as it unloads: the same checks, then nothing; what counts still reads, under nobody's id
+        ModContext.CurrentMod = old;
+        Assert.Throws<ArgumentException>(() => FoeSight.Set(EntityId.None, 0.6));
+        FoeSight.Set(new EntityId(12), 0.6);
+        FoeSight.Reset(new EntityId(12));
+        Assert.Empty(Calls);
+        _sight.Factor = 0.375f;
+        Assert.Equal(new FoeSightFactor { Factor = 0.375 }, FoeSight.Of(new EntityId(12)));
+        Assert.Equal(["sight_get nobody 12"], Calls);
+    }
+
     [Fact]
     public void Seconds_above_one_day_warns_once_and_reaches_native()
     {

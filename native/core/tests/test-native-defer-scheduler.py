@@ -89,6 +89,7 @@ void write_state(){++writes;}
 void fail(Mod& m,St state,const std::string&){m.state=state;}
 void load_mod(Mod& m,unsigned){if(on_load)on_load();loads.push_back(m.id);m.state=m.fail?St::Failed:St::Loaded;
  for(const auto& need:m.needs)for(const auto& d:g_mods)if(d.id==need && d.state!=St::Loaded)m.state=St::Failed;}
+void report_failed_hosts(){}
 void start_deferred();
 void plugins_ready();
 void load_plugins(){g_first_pass.status=first_pass::State::Running;}

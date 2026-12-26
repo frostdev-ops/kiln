@@ -32,8 +32,11 @@ public sealed class RegionView : IDisposable
 }
 ```
 
-- **The game draws it.** Terrain and the explored-map fog, from the game's own map renderer, north up, over the HUD's
-  widgets and cut at the rectangle. The canvas requires no draw callback.
+- **The game draws it.** Terrain and the explored-map fog, from the game's own map renderer, over the HUD's widgets and
+  cut at the rectangle. The canvas requires no draw callback.
+- **North up, or turned.** `Rotation` (since 1.0) is the compass bearing at the top, in degrees: 0 is north, 90 east. Set
+  it to the player's facing and the minimap turns with them; `ToUi` turns too, so your markers stay on their spots and your
+  text and icons stay upright.
 - **One scale, centred.** The bounds are drawn whole, centred in the rectangle; the rectangle's shorter side (for the
   bounds' shape) fits them and the other side shows more world. Give bounds with the rectangle's shape to fill it
   exactly. `view.UnitsPerMetre`, `view.VisibleWorld` and `view.ToUi(x, z)` give the same projection Kiln draws with.
@@ -41,22 +44,62 @@ public sealed class RegionView : IDisposable
   or taller on other shapes). `minimap.UiCanvasSize` gives the size once it has drawn, for anchoring to a corner.
 - **Only the map.** The game's marker icons, the player's arrow, Kiln markers and map layers are not on a canvas: draw
   your own on top with Kiln.Ui at `view.ToUi(...)`.
-- **Round.** `Shape = MapCanvasShape.Round` (since 0.2.0-dev.33.17, experimental: opt in with `KILNX002`) cuts the map to
+- **Round.** `Shape = MapCanvasShape.Round` (since 0.2.0-dev.33.17) cuts the map to
   the circle inside `Clip` (an ellipse when the clip is not square). Centre, scale and `ToUi` are unchanged, so your frame
   and markers line up. The rim is stepped: steps up to 4 UI units deep on a minimap up to about 160 units across, about
   1/40 of the width on a bigger one (6 units on a 250-unit minimap), and the map is drawn up to `MapCanvas.RoundPieces`
-  (25) times a frame. Draw your own ring over the edge (half a step wide covers it) for a clean look.
+  (25) times a frame. Draw your own ring over the edge (half a step wide covers it) for a clean look. In a player's game
+  on 0.2.0-dev.33.26, the same route took 12.79 ms a frame on average with a 420 px round minimap on Kiln's canvas and
+  12.74 ms with that mod's own map drawing.
 - **When it shows.** On the plain in-game HUD. Set `AllScreens = true` to keep it while the inventory, the map or a menu
   is open. Hidden HUD and full-screen modes still take precedence. `Visible = false` keeps it without drawing.
-- **Ready and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise `minimap.Reason` says
-  why in plain words (no world yet, another screen, hidden, the map not ready, the frame's draw limit, canvases off
-  here). The canvas waits and draws again on its own.
+- **Ready, Status and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise
+  `minimap.Status` (since 1.0) says why as a value your mod can act on, and `minimap.Reason` says it in plain words (no
+  world yet, another screen, hidden, the map not ready, the frame's draw limit, canvases off here). A canvas that waits
+  draws again on its own; `Faulted`, `NotMade`, `Disposed` and `ModUnloaded` do not come back.
 - **How many.** The game can clip only so much in one frame, so all mods' canvases share one limit: on a plain HUD about
   160 rectangle canvases, or about 6 round ones 200 units across (a round canvas costs up to 25 times a rectangle).
-  A canvas that does not fit whole draws nothing and says so in `Reason`. Every mod's first canvas goes before any mod's
-  second, so keep your most important one first.
+  A canvas that does not fit whole draws nothing and answers `MapCanvasStatus.DrawLimit`. Every mod's first canvas goes
+  before any mod's second, so keep your most important one first.
 - **Where it cannot draw** (a dedicated server, an older Kiln, a game version Kiln has not measured) the canvas is still
   made and never draws: check `Map.CanvasesAvailable` / `Map.CanvasesUnavailableReason`.
+
+A minimap that turns with the camera:
+
+```csharp
+using System;
+using System.Numerics;
+using Kiln;
+
+public static class MinimapHeading
+{
+    // Call it from your mod's update: what the camera looks at is at the top of the minimap.
+    public static void Turn(MapCanvas minimap)
+    {
+        if (!Map.CanvasRotationAvailable) return;  // a turned canvas would not draw here: stay north up
+        if (!Capabilities.Is("camera.rendered_snapshot")) return;
+        if (Camera.GetVisual() is not { Ok: true, Snapshot: { } camera }) return;
+        var forward = Vector3.Transform(Vector3.UnitZ, camera.Pose.Rotation);
+        minimap.Update(minimap.View with { Rotation = Math.Atan2(forward.X, forward.Z) * 180 / Math.PI });
+    }
+}
+```
+
+At the draw limit a mod can ask for less. A rectangle costs a small part of a round canvas:
+
+```csharp
+using Kiln;
+
+public static class MinimapLimit
+{
+    // Call it from your mod's update: a round canvas the frame has no room for becomes a rectangle.
+    public static void Fit(MapCanvas minimap)
+    {
+        if (minimap.Status == MapCanvasStatus.DrawLimit && minimap.View.Shape == MapCanvasShape.Round)
+            minimap.Update(minimap.View with { Shape = MapCanvasShape.Rectangle });
+    }
+}
+```
 
 ## Keep the map in an area
 
@@ -81,6 +124,9 @@ public static class IslandQuest
   on an available service also raises this exception.
 - A limit lasts for the world it was set in (set in the main menu: for the next world). Dispose it, unload the mod, or
   enter another world, and it is gone.
+- `Map.PanLimitOf(limit)` reads one of your limits back (since 1.0, any thread): its bounds while it lasts, null once it
+  is gone (also when the player entered another world and you never disposed it). Whoever holds the limit reads it (code
+  you hand it to as well); a late call (your code after your mod unloaded) reads null and never throws.
 - It acts on the world map only (the M map and the in-game menu's map tab), not on a canvas or the skill tree.
 - `Map.PanLimitsAvailable` / `Map.PanLimitsUnavailableReason` say whether it works here; where it does not, `LimitPan`
   still returns a limit that does nothing.

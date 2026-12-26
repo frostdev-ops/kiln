@@ -129,12 +129,15 @@ internal sealed class VillagerFollows
     internal static void Check(VillagerFollowOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!(options.Distance >= 1) || double.IsInfinity(options.Distance))
-            throw new ArgumentOutOfRangeException(nameof(options), options.Distance, "Distance is a finite 1 m or more");
+        if (!double.IsFinite(options.Distance) || options.Distance < 0)
+            throw new ArgumentOutOfRangeException(nameof(options), options.Distance, "Distance must be finite and 0 m or more");
         if (double.IsNaN(options.CatchUp))
             throw new ArgumentOutOfRangeException(nameof(options), options.CatchUp, "CatchUp is a number (0 or less: never)");
         if (options.StartDistance is { } start && (!(start >= options.Distance) || double.IsInfinity(start)))
             throw new ArgumentOutOfRangeException(nameof(options), start, "StartDistance is finite and at least Distance");
+        if (options.Distance < 1)
+            SoftLimits.WarnOnce("VillagerFollows.Distance",
+                () => $"Villager.FollowWith: Distance {options.Distance:G} m is below the tested 1 m minimum; under 1 m the villager may crowd or bump the target");
     }
 
     private readonly Dictionary<EntityId, Entry> _all = [];
@@ -203,7 +206,7 @@ internal sealed class VillagerFollows
         if (f.Spot is not null) StayEnded?.Invoke(v.Entity);  // since 0.2.0-dev.32.3: a Follow in a Stay's place
         f.Target = target;
         f.Spot = null;
-        f.Distance = Math.Max(1, distance);
+        f.Distance = distance;
         f.CatchUp = catchUp;
         f.NextMs = 0;
         f.Looked = false;

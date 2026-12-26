@@ -51,6 +51,69 @@ public enum GameAction
     /// <see cref="GameInputPlayer"/> step answers <see cref="GameInputRefusal.Unsupported"/>). Since Kiln
     /// 0.2.0-dev.33.18.</summary>
     Special,
+    /// <summary>Glide (the game's <c>Glider</c>): opens the glider in the air. A shared key or button produces
+    /// <see cref="Jump"/> and this on the same press (<see cref="GameInput.TapOrHold"/> tells them apart). A build whose
+    /// reflection lacks the name never reads it as held, and a press there changes nothing (a
+    /// <see cref="GameInputPlayer"/> step answers <see cref="GameInputRefusal.Unsupported"/>). Since Kiln 1.0.</summary>
+    Glide,
+    /// <summary>The right mouse button and the controller's aim trigger as themselves, whatever is in the hand. Since Kiln
+    /// 1.0.</summary>
+    /// <remarks>With keyboard and mouse it is the input of the game's <c>Block</c> binding (the right mouse button unless
+    /// the player moved it), with a controller the game's <c>RangedCombatArm</c> (the trigger); decided at each sample.
+    /// Unlike <see cref="SecondaryAttack"/> it does not change with the item, and unlike <see cref="Block"/> it is the
+    /// trigger on a controller: read it to aim something of your own. Once the game has used a press to cancel an action it
+    /// reads as up until the next press. It reads the input and does not take it from the game;
+    /// <see cref="GameInputSample.Release"/> or a hold does, and then the item's own block or aim does not happen either. A
+    /// build whose reflection lacks the input record's device never reads it as held, and a <see cref="GameInputPlayer"/>
+    /// step there answers <see cref="GameInputRefusal.Unsupported"/>. A server reads a player's with
+    /// <c>PlayerStates.InputOf</c> (Kiln.Players, <c>PlayerInputButtons.SecondaryButton</c>).</remarks>
+    SecondaryButton,
+}
+
+/// <summary>The local player's movement input at the newest client step (<see cref="GameInput.Movement"/>): right and
+/// forward positive, each -1..1, from where the camera looks. Since Kiln 1.0.</summary>
+/// <param name="Player">What the player's keys and controller say.</param>
+/// <param name="Game">What the game gets: the same, or what a mod put there (a movement share, a
+/// <see cref="GameInputPlayer"/> step's direction).</param>
+/// <param name="Shared">A movement share (<c>GameInput.Share</c> with <c>GameInputChannels.Movement</c>) wrote
+/// <paramref name="Game"/>.</param>
+public readonly record struct GameMovement(Vector2 Player, Vector2 Game, bool Shared);
+
+/// <summary>What <see cref="GameInput.TapOrHold"/> decided. Since Kiln 1.0.</summary>
+public enum GameTapOrHoldDecision
+{
+    /// <summary>Let go before <see cref="GameTapOrHoldOptions.HoldTime"/>.</summary>
+    Tap = 1,
+    /// <summary>Still down at <see cref="GameTapOrHoldOptions.HoldTime"/>.</summary>
+    Hold = 2,
+}
+
+/// <summary>What <see cref="GameInput.TapOrHold"/> watches and what it does with the decision. Since Kiln 1.0.</summary>
+public sealed class GameTapOrHoldOptions
+{
+    /// <summary>The input: these actions newly down together at one step (one key or button can be bound to several, as
+    /// jump and glide are by default on a controller; give both). At least one.</summary>
+    public required IReadOnlyCollection<GameAction> Source { get; init; }
+
+    /// <summary>Pressed for the game when it was a tap; may be empty.</summary>
+    public IReadOnlyCollection<GameAction> Tap { get; init; } = [];
+
+    /// <summary>Pressed for the game when it was a hold; may be empty.</summary>
+    public IReadOnlyCollection<GameAction> Hold { get; init; } = [];
+
+    /// <summary>How long it must stay down to be a hold. Default 250 ms; at most 10 s.</summary>
+    public TimeSpan HoldTime { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>A tap is sent only once the <see cref="Tap"/> actions have been up this long (the game ignores a second
+    /// jump within 200 ms). Default: at once. At most 10 s.</summary>
+    public TimeSpan TapGap { get; init; }
+
+    /// <summary>Asked at each step, except while the player still keeps a decided hold down: false leaves the input to the
+    /// game. Null: always. Runs on the game's main thread; keep it short. One that throws answers false.</summary>
+    public Func<bool>? When { get; init; }
+
+    /// <summary>Told each decision, on the game's main thread, at the step the press is sent.</summary>
+    public Action<GameTapOrHoldDecision>? Decided { get; init; }
 }
 
 /// <summary>Where a <see cref="GameInput"/> sample stands: open, or the gate that is closed. Since Kiln
@@ -263,11 +326,33 @@ public static unsafe class GameInput
 
     /// <summary>Whether <paramref name="action"/> was held at the last sample.</summary>
     /// <remarks>The game's own sample of the local player's keys and controller, taken before any handler or
-    /// <see cref="GameInputPlayer"/> writes its input into that step, so a play's steps are never in it (read those with
-    /// <see cref="GameInputPlayer.IsHeld"/>; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> covers both). Fresh
-    /// within 250 ms in the live client world; false otherwise, and false where <see cref="Available"/> is false. Any
+    /// <see cref="GameInputPlayer"/> writes its input into that step, so a mod's presses are never in it (one player's:
+    /// <see cref="GameInputPlayer.IsHeld"/>; what the game gets from everyone, since 1.0: <see cref="IsHeldInGame"/>).
+    /// Fresh within 250 ms in the live client world; false otherwise, and false where <see cref="Available"/> is false. Any
     /// thread; never throws.</remarks>
     public static bool IsHeld(GameAction action) => TryLast(out var s) && (s.Held & GameInputNative.Bit(action)) != 0;
+
+    /// <summary>Whether <paramref name="action"/> is down in what the game itself gets: held by the player's keys or
+    /// controller, or by any mod. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>The input the game goes on with at the newest client step: the player's keys and controller, plus every mod's
+    /// presses and holds (<see cref="OnSample"/> answers, <see cref="Repeat"/>, every <see cref="GameInputPlayer"/>'s
+    /// steps), less what a mod releases. So it reads true for another mod's held charge, and false for a key the player
+    /// holds that a mod releases.</para>
+    /// <para><b>Which read to use.</b> Does the player press it themself: <see cref="IsHeld"/>. Does my own player keep it
+    /// down: <see cref="GameInputPlayer.IsHeld"/>. Is the game getting it, whoever presses: this one. Do not use this one
+    /// to decide what your own mod presses from what it pressed: it reads itself.</para>
+    /// <para>Fresh within 250 ms in the live client world; false otherwise, where <see cref="Available"/> is false, and on a
+    /// Kiln before 1.0. Like <see cref="IsHeld"/>, the first use installs game input's hooks. Any thread; never
+    /// throws.</para>
+    /// </remarks>
+    public static bool IsHeldInGame(GameAction action)
+    {
+        var t = GameInputNative.Members;
+        if (t == null || !Capabilities.Is(Capability) || !GameInputNative.HasHeldInGame(t)) return false;
+        uint held = 0;
+        return t->HeldInGame(&held) == GameInputNative.Ok && (held & GameInputNative.Bit(action)) != 0;
+    }
 
     /// <summary>Whether <paramref name="action"/> went down at the last sample.</summary>
     /// <remarks>Held at the last sample and not at the one before it in the same client world, in the game's own sample
@@ -300,6 +385,158 @@ public static unsafe class GameInput
             if (t == null) return null;
             var slot = uint.MaxValue;
             return t->HotbarSlot(&slot) == GameInputNative.Ok && slot < ToolsHotbarNative.Slots ? (int)slot : null;
+        }
+    }
+
+    /// <summary>The local player's movement input at the newest client step, or null where Kiln cannot read it (a
+    /// server, a build without the movement input, a Kiln before 1.0). Zero and not shared when there is no fresh step,
+    /// and at the very first read. Since Kiln 1.0.</summary>
+    /// <remarks>Any thread; never throws. The first use installs game input's hooks, and the movement is read from then
+    /// on: that first read is zero.</remarks>
+    /// <example><code>
+    /// if (GameInput.Movement is { } m) Log.Info($"stick {m.Player}, the game gets {m.Game}");
+    /// </code></example>
+    public static GameMovement? Movement
+    {
+        get
+        {
+            var t = GameInputNative.Members;
+            if (t == null || !Capabilities.Is(Capability) || !GameInputNative.HasMovement(t)) return null;
+            var m = new GameInputNative.Movement { Size = (uint)sizeof(GameInputNative.Movement) };
+            return t->ReadMovement(&m) == GameInputNative.Ok
+                ? new GameMovement(new(m.PlayerX, m.PlayerY), new(m.GameX, m.GameY), (m.Flags & GameInputNative.MovementShared) != 0)
+                : null;
+        }
+    }
+
+    /// <summary>Tap or hold on one of the game's own inputs: the game does not get the input until it is decided, then
+    /// gets one press of <see cref="GameTapOrHoldOptions.Tap"/> or <see cref="GameTapOrHoldOptions.Hold"/>. Dispose the
+    /// handle to stop. Since Kiln 1.0.</summary>
+    /// <remarks>
+    /// <para>While undecided, and after a hold until the player lets go, the <see cref="GameTapOrHoldOptions.Source"/>
+    /// actions are kept from the game, so without <see cref="GameTapOrHoldOptions.When"/> a jump on the ground waits for the
+    /// decision too: say when the two meanings apply. Where two watch the same action, the newest whose
+    /// <see cref="GameTapOrHoldOptions.When"/> answers true decides; one that decided a hold keeps the input until it is let
+    /// go. A closed gate (a game screen, Kiln's UI, the window losing the focus, leaving the world) starts it over and keeps
+    /// nothing back; an input already down is then not a new press. Disposing, the mod's unload, or five throws in a row of
+    /// <see cref="GameTapOrHoldOptions.When"/> or of <see cref="GameTapOrHoldOptions.Decided"/> end it, and the input is the
+    /// player's again.</para>
+    /// <para>Client only, on this player's game. Any thread.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">No source action, nothing to do with a decision, or a time out of range.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An action that is no <see cref="GameAction"/>.</exception>
+    /// <exception cref="InvalidOperationException">On a dedicated server, where GameInput is unavailable, on a Kiln before
+    /// 1.0, or when one of the actions has no input on this game build.</exception>
+    /// <example><code>
+    /// // jump and glide are one button: in the air, tap to jump, hold to open the glider
+    /// var gesture = GameInput.TapOrHold(new()
+    /// {
+    ///     Source = [GameAction.Jump, GameAction.Glide],
+    ///     Tap = [GameAction.Jump],
+    ///     Hold = [GameAction.Glide],
+    ///     When = () => InTheAir(),   // your own test; on the ground the key stays the game's
+    /// });
+    /// </code></example>
+    public static IDisposable TapOrHold(GameTapOrHoldOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var source = Mask(options.Source, nameof(options.Source));
+        var tap = Mask(options.Tap, nameof(options.Tap));
+        var hold = Mask(options.Hold, nameof(options.Hold));
+        if (source == 0) throw new ArgumentException("no source action", nameof(options));
+        if (tap == 0 && hold == 0 && options.Decided == null)
+            throw new ArgumentException("nothing to do with a decision: give Tap, Hold or Decided", nameof(options));
+        var holdMs = options.HoldTime.TotalMilliseconds;
+        var gapMs = options.TapGap.TotalMilliseconds;
+        if (!(holdMs >= 1 && holdMs <= GameInputNative.MaxTapMs))
+            throw new ArgumentException("HoldTime is 1 ms to 10 s", nameof(options));
+        if (!(gapMs >= 0 && gapMs <= GameInputNative.MaxTapMs)) throw new ArgumentException("TapGap is 0 to 10 s", nameof(options));
+        var t = Require((Delegate?)options.Decided ?? options.When, out var mod);
+        if (!GameInputNative.HasTapOrHold(t))
+            throw new InvalidOperationException("GameInput.TapOrHold needs Kiln 1.0 (kiln.client.game_input has no tap_or_hold)");
+        var reg = new Registration(mod, null, options.When, null, 0) { Decided = options.Decided };
+        var cfg = new GameInputNative.TapHoldSpec
+        {
+            Size = (uint)sizeof(GameInputNative.TapHoldSpec),
+            Source = source,
+            Tap = tap,
+            Hold = hold,
+            HoldMs = (uint)holdMs,
+            TapGapMs = (uint)gapMs,
+        };
+        ulong native = 0;
+        var rc = t->TapOrHold(mod.Owner, &cfg, &OnTapWhenNative, &OnDecidedNative, (void*)reg.Handle, &native);
+        reg.NativeHandle = native;
+        if (rc == GameInputNative.Unavailable)
+        {
+            reg.Refused();
+            throw new InvalidOperationException(
+                $"GameInput.TapOrHold: one of the actions has no input on this game build, or GameInput is unavailable ({Capabilities.Get(Capability).ReasonText})");
+        }
+        reg.Start(rc, "TapOrHold");
+        return reg;
+    }
+
+    private static uint Mask(IReadOnlyCollection<GameAction>? actions, string name)
+    {
+        uint mask = 0;
+        foreach (var a in actions ?? [])
+        {
+            var bit = GameInputNative.Bit(a);
+            if (bit == 0) throw new ArgumentOutOfRangeException(name, a, "not a GameAction");
+            mask |= bit;
+        }
+        return mask;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte OnTapWhenNative(GameInputNative.Sample* s, void* user)
+    {
+        var reg = Resolve(user);
+        if (reg == null || reg.Disposed || !reg.Mod.Alive) return 0;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return 0;
+        if (reg.WhileHeld is not { } when) return 1;
+        var outerMod = ModAttribution.Capture();
+        try
+        {
+            outerMod.SwitchTo(reg.Mod);
+            var on = when();
+            reg.Faults = 0;
+            return on ? (byte)1 : (byte)0;
+        }
+        catch (Exception e)
+        {
+            Fault(reg, ref reg.Faults, $"GameInput.TapOrHold When {when.Method.DeclaringType?.Name}.{when.Method.Name} threw", e);
+            return 0;
+        }
+        finally
+        {
+            outerMod.Restore();
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDecidedNative(uint decision, GameInputNative.Sample* s, void* user)
+    {
+        var reg = Resolve(user);
+        if (reg?.Decided is not { } decided || reg.Disposed || !reg.Mod.Alive) return;
+        using var admission = ModAttribution.Admit(reg.Mod);
+        if (admission.Refused) return;
+        var outerMod = ModAttribution.Capture();
+        try
+        {
+            outerMod.SwitchTo(reg.Mod);
+            decided((GameTapOrHoldDecision)decision);
+            reg.DecidedFaults = 0;
+        }
+        catch (Exception e)
+        {
+            Fault(reg, ref reg.DecidedFaults, $"GameInput.TapOrHold Decided {decided.Method.DeclaringType?.Name}.{decided.Method.Name} threw", e);
+        }
+        finally
+        {
+            outerMod.Restore();
         }
     }
 
@@ -381,11 +618,7 @@ public static unsafe class GameInput
         player.Core.Native = native;
         lock (Gate)
         {
-            if (!Watched.Contains(mod))
-            {
-                Watched.Add(mod);
-                mod.Retiring += () => Forget(mod);
-            }
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() => Forget(mod))) Watched.Add(mod);
             Players.Add(player.Core);
         }
         if (!mod.Alive) player.Dispose();  // retired meanwhile: its Retiring may have run before this was in the list
@@ -475,8 +708,10 @@ public static unsafe class GameInput
         public readonly uint Bit;
         public readonly nint Handle;
         public ulong NativeHandle;
+        public Action<GameTapOrHoldDecision>? Decided;  // TapOrHold
         public uint Session;  // Repeat: the client world it belongs to (0 until its first sample)
         public int Faults;
+        public int DecidedFaults;  // TapOrHold's Decided counts on its own: When answers at every sample in between
         private int _disposed;
 
         public Registration(ModContext mod, GameInputHandler? handler, Func<bool>? whileHeld, GameAction? action, uint bit)
@@ -491,17 +726,19 @@ public static unsafe class GameInput
 
         public bool Disposed => Volatile.Read(ref _disposed) != 0;
 
+        // the native side took nothing
+        public void Refused()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0) GCHandle.FromIntPtr(Handle).Free();
+        }
+
         public void Start(int rc, string api)
         {
             if (rc == GameInputNative.Ok && NativeHandle != 0)
             {
                 lock (Gate)
                 {
-                    if (!Watched.Contains(Mod))
-                    {
-                        Watched.Add(Mod);
-                        Mod.Retiring += () => Forget(Mod);
-                    }
+                    if (!Watched.Contains(Mod) && Mod.TryOnRetiring(() => Forget(Mod))) Watched.Add(Mod);
                     LiveSet.Add(this);
                 }
                 if (!Mod.Alive) Dispose();  // retired meanwhile: its Retiring may have run before this was in the list
@@ -513,7 +750,7 @@ public static unsafe class GameInput
             {
                 GameInputNative.Revoked => new InvalidOperationException($"mod '{Mod.Info.Id}' is unloading"),
                 GameInputNative.BufferTooSmall => new InvalidOperationException(
-                    $"GameInput.{api}: {GameInputNative.MaxSubscriptions} subscriptions (OnSample and Repeat together) already"),
+                    $"GameInput.{api}: {GameInputNative.MaxSubscriptions} subscriptions (OnSample, Repeat and TapOrHold together) already"),
                 GameInputNative.Unavailable => new InvalidOperationException(
                     $"GameInput is unavailable here (kiln.client.game_input answered unavailable: {Capabilities.Get(Capability).ReasonText})"),
                 _ => new InvalidOperationException($"kiln.client.game_input's {api} answered {rc}"),
@@ -596,7 +833,7 @@ public static unsafe class GameInput
         }
         catch (Exception e)
         {
-            Fault(reg, $"GameInput.OnSample handler {handler.Method.DeclaringType?.Name}.{handler.Method.Name} threw", e);
+            Fault(reg, ref reg.Faults, $"GameInput.OnSample handler {handler.Method.DeclaringType?.Name}.{handler.Method.Name} threw", e);
         }
         finally
         {
@@ -630,7 +867,7 @@ public static unsafe class GameInput
         }
         catch (Exception e)
         {
-            Fault(reg, $"GameInput.Repeat({reg.Action}) condition {cond.Method.DeclaringType?.Name}.{cond.Method.Name} threw", e);
+            Fault(reg, ref reg.Faults, $"GameInput.Repeat({reg.Action}) condition {cond.Method.DeclaringType?.Name}.{cond.Method.Name} threw", e);
             return 0;
         }
         finally
@@ -639,12 +876,12 @@ public static unsafe class GameInput
         }
     }
 
-    private static void Fault(Registration reg, string what, Exception e)
+    private static void Fault(Registration reg, ref int faults, string what, Exception e)
     {
         try
         {
             reg.Mod.Log.Error(e, what);
-            if (++reg.Faults < MaxFaults) return;
+            if (++faults < MaxFaults) return;
             reg.Mod.Log.Warn($"{what}: removed after {MaxFaults} faults in a row");
             reg.Dispose();  // from inside the call: kiln.client.game_input marks it and returns at once
         }
@@ -929,8 +1166,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample. Read back whether
     /// this player still keeps it down with <see cref="IsHeld"/>. <see cref="GameInput.IsHeld"/> and
     /// <see cref="GameInput.WasPressed"/> read the game's own sample of the keys, taken before any player's steps are
-    /// written, so this press is not in them; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> covers
-    /// both.</remarks>
+    /// written, so this press is not in them; <see cref="GameInput.IsHeldInGame"/> reads what the game gets, whoever
+    /// presses (since 1.0).</remarks>
     /// <param name="action">The action.</param>
     /// <param name="samples">Samples it stays down: 1 to 36000 (about 10 minutes).</param>
     /// <returns>The step's answer: <see cref="GameInputResult.Ok"/> when every sample was written and the game sent it.</returns>
@@ -1007,7 +1244,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// sample (false while it waits its turn) and up at its up sample, a release or a closed gate. The keys and other
     /// players are not counted. <see cref="GameInput.IsHeld"/> is the game's own sample of the keys, taken before any
     /// player's steps are written, so it does not count this player's steps either; <c>player.IsHeld(action) ||
-    /// GameInput.IsHeld(action)</c> covers both. Another player's steps are in neither.
+    /// GameInput.IsHeld(action)</c> is the keys or this player. Another player's steps are in neither: for every holder
+    /// at once read <see cref="GameInput.IsHeldInGame"/> (since 1.0).
     /// False for a value outside <see cref="GameAction"/>, after <see cref="Dispose"/>, where the row
     /// <c>client.game_input</c> is off and on a Kiln before 0.2.0-dev.33.23. Any thread; never throws.</remarks>
     /// <param name="action">The action.</param>
@@ -1322,9 +1560,15 @@ internal static unsafe class GameInputNative
     public const int V1Size = 40;         // the table up to unsubscribe (v1)
     public const int V2Size = 48;         // ... up to hold (v2)
     public const int V3Size = 72;         // ... up to play_step (v3)
+    public const int V4Size = 80;         // ... up to play_held (v4)
+    public const int V5Size = 88;         // ... up to held_in_game (v5)
+    public const int MovementSize = 96;   // ... up to movement (1.0)
+    public const int TapOrHoldSize = 104; // ... up to tap_or_hold (1.0)
+    public const uint MovementShared = 1; // KILN_GAME_MOVEMENT_SHARED
+    public const uint MaxTapMs = 10000;   // hold_ms and tap_gap_ms
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
-    public const int ActionCount = 9;
+    public const int ActionCount = 11;
     public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4, StepSelectAmmo = 5;  // KILN_GAME_STEP_*
     public const uint StepStick = 1, StepRelative = 2;  // KILN_GAME_STEP_STICK, _RELATIVE
     public const uint ResultQueued = 1, ResultAccepted = 2, ResultRefused = 3;       // KILN_GAME_RESULT_*
@@ -1352,6 +1596,21 @@ internal static unsafe class GameInputNative
         public uint Size, Flags, Release, Reserved;
     }
 
+    /// <summary>KilnGameInputMovement (24 bytes, 1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Movement
+    {
+        public uint Size, Flags;
+        public float PlayerX, PlayerY, GameX, GameY;
+    }
+
+    /// <summary>KilnGameInputTapHold (24 bytes, 1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TapHoldSpec
+    {
+        public uint Size, Source, Tap, Hold, HoldMs, TapGapMs;
+    }
+
     /// <summary>KilnGameInputStep (32 bytes, v3).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Step
@@ -1369,9 +1628,9 @@ internal static unsafe class GameInputNative
         public ulong FirstSequence, LastSequence;
     }
 
-    /// <summary>KilnClientGameInputApi (80 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
+    /// <summary>KilnClientGameInputApi (104 bytes; a v5 table ends at <see cref="V5Size"/>, before <see cref="Table.ReadMovement"/>; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
     /// table at <see cref="V2Size"/>, before <see cref="Subscribe2"/>; a v3 table at <see cref="V3Size"/>, before
-    /// <see cref="PlayHeld"/>).</summary>
+    /// <see cref="PlayHeld"/>; a v4 table at <see cref="V4Size"/>, before <see cref="HeldInGame"/>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -1385,6 +1644,10 @@ internal static unsafe class GameInputNative
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, ulong*, int> Play;  // v3
         public delegate* unmanaged[Cdecl]<ulong, Step*, void*, Result*, int> PlayStep;  // v3
         public delegate* unmanaged[Cdecl]<ulong, uint*, int> PlayHeld;  // v4: read only when HasPlayHeld
+        public delegate* unmanaged[Cdecl]<uint*, int> HeldInGame;       // v5: read only when HasHeldInGame
+        public delegate* unmanaged[Cdecl]<Movement*, int> ReadMovement;  // 1.0 movement: HasMovement
+        public delegate* unmanaged[Cdecl]<ulong, TapHoldSpec*, delegate* unmanaged[Cdecl]<Sample*, void*, byte>,
+            delegate* unmanaged[Cdecl]<uint, Sample*, void*, void>, void*, ulong*, int> TapOrHold;  // 1.0: HasTapOrHold
     }
 
     /// <summary>The table has v2's hold (its header covers it).</summary>
@@ -1394,8 +1657,17 @@ internal static unsafe class GameInputNative
     public static bool HasPlay(Table* t) =>
         t != null && t->Header.Size >= V3Size && t->Subscribe2 != null && t->Play != null && t->PlayStep != null;
 
-    /// <summary>The table has v4's play_held (its header covers the whole <see cref="Table"/>).</summary>
-    public static bool HasPlayHeld(Table* t) => HasPlay(t) && t->Header.Size >= (uint)sizeof(Table) && t->PlayHeld != null;
+    /// <summary>The table has v4's play_held (its header covers it).</summary>
+    public static bool HasPlayHeld(Table* t) => HasPlay(t) && t->Header.Size >= V4Size && t->PlayHeld != null;
+
+    /// <summary>The table has v5's held_in_game (its header covers it).</summary>
+    public static bool HasHeldInGame(Table* t) => HasPlayHeld(t) && t->Header.Size >= V5Size && t->HeldInGame != null;
+
+    /// <summary>The table has 1.0's movement (its header covers it).</summary>
+    public static bool HasMovement(Table* t) => t != null && t->Header.Size >= MovementSize && t->ReadMovement != null;
+
+    /// <summary>The table has 1.0's tap_or_hold (its header covers it).</summary>
+    public static bool HasTapOrHold(Table* t) => t != null && t->Header.Size >= TapOrHoldSize && t->TapOrHold != null;
 
     private sealed record Found(IKilnBackend Backend, nint Table);
     private static volatile Found? _found;

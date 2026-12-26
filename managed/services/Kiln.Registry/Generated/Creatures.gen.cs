@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the creatures registry. Every creature the game defines: enemies, wildlife, farm animals and villagers: their level, faction, size, health and damage scaling, resistances, speeds, random loot, the enemy's sight, and a wild animal's taming (tameable, steps, favourite bait). An edit is global: every creature of the entry, now or later, as the field says.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -86,10 +85,13 @@ public sealed partial class CreatureEntry : IRegistryEntry
     /// <summary>The bait a tameable wild animal eats (the template its bait item places, game:foodbait_t2_dog for a dog); none for an animal with no favourite bait. Writable since dev.32 round 3, at once for every animal of the entry: another bait template (game:foodbait_* or a mod's own); an id that is no bait is refused.</summary>
     [RegistryField("creatures.favoriteBait", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryId? FavoriteBait { get => RegistryCells.OptionalId(_c, CreatureFields.FavoriteBait, _i); set => RegistryCells.SetOptional(_c, CreatureFields.FavoriteBait, _i, value); }
+
+    /// <summary>How far horizontally (X and Z, in metres) the server sends creatures of this entry to players. 0 (the default) uses the game's own rule (100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Scaled by each player's adaptive send factor, with +-2 m enter/leave hysteresis and each player's second streaming point. Works with older and unmodified game clients; hooks install only when a mod sets a non-zero range. Kiln imposes no upper limit, but logs a warning above 400 m: the server unloads 256 m world cells once all four corners are over 258 m from every player (roughly 258 to 620 m depending on position in the cell, pausing AI and flight; see limits.md), and volumetric fog fades contrast around 350 m.</summary>
+    [RegistryField("creatures.visibilityRange", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double VisibilityRange { get => RegistryCells.Double(_c, CreatureFields.VisibilityRange, _i); set => RegistryCells.Set(_c, CreatureFields.VisibilityRange, _i, value); }
 }
 
 /// <summary>How the creature's health grows. Health itself comes from its level through the game's formulas.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureHealth
 {
     private readonly IRegistryCells _c;
@@ -106,7 +108,6 @@ public sealed partial class CreatureHealth
 }
 
 /// <summary>How hard the creature hits.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureDamage
 {
     private readonly IRegistryCells _c;
@@ -123,7 +124,6 @@ public sealed partial class CreatureDamage
 }
 
 /// <summary>How much of each kind of damage the creature takes: 1 = normal, 0 = immune, 2 = double. Creatures that spawn after the edit get it; creatures already in the world keep the value they spawned with.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureResistances
 {
     private readonly IRegistryCells _c;
@@ -188,7 +188,6 @@ public sealed partial class CreatureResistances
 }
 
 /// <summary>How fast the creature moves, in metres per second. Creatures that spawn after the edit get it; creatures already in the world keep the value they spawned with.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureSpeeds
 {
     private readonly IRegistryCells _c;
@@ -225,7 +224,6 @@ public sealed partial class CreatureSpeeds
 }
 
 /// <summary>How many random loot rolls a kill gives: a number from min to max.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureLootSlots
 {
     private readonly IRegistryCells _c;
@@ -242,7 +240,6 @@ public sealed partial class CreatureLootSlots
 }
 
 /// <summary>The random loot a killed creature leaves. Creatures that spawn after the edit get it; creatures already in the world keep the value they spawned with.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureLoot
 {
     private readonly IRegistryCells _c;
@@ -262,7 +259,6 @@ public sealed partial class CreatureLoot
 }
 
 /// <summary>What an enemy sees. Read at once by every enemy of the entry, also those already in the world.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public sealed partial class CreatureSight
 {
     private readonly IRegistryCells _c;
@@ -299,7 +295,6 @@ public sealed partial class CreatureSight
 }
 
 /// <summary>What the creature is, by the behaviour it has: an enemy, a wild animal, a farm animal or pet, a villager.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public enum RegistryCreatureKind
 {
     /// <summary>enemy</summary>
@@ -318,7 +313,6 @@ internal static class RegistryCreatureKindNames
 }
 
 /// <summary>The side the creature fights for (playerAlly: on the players' side). Creatures that spawn after the edit get it; creatures already in the world keep the value they spawned with.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/creatures.md")]
 public enum CreatureFaction
 {
     /// <summary>environment</summary>
@@ -408,4 +402,5 @@ internal static class CreatureFields
     internal const int Tameable = 0x00070026;
     internal const int TamingSteps = 0x00070027;
     internal const int FavoriteBait = 0x00070028;
+    internal const int VisibilityRange = 0x0007002f;
 }

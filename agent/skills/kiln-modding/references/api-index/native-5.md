@@ -1,22 +1,6 @@
-# Native ABI rows (mod API 0.2.79): part 5 of 5
+# Native ABI rows (mod API 1.0.0): part 5 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
-
-## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
-### KilnUiAmmoApi — 40 bytes
-- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
-- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
-
-## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
-### KilnUiBlocksApi — 56 bytes
-- kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
-- kiln_ui_blocks.h `KilnUiBlocksApi.button_ex` @48 `0.2.67` — appended in 0.2.0-dev.33.17 (header.size >= 56)
 
 ## services/kiln_ui_chest.h — service `kiln.ui.chest`
 ### KilnUiChestApi — 24 bytes
@@ -24,7 +8,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
 
 ## services/kiln_ui_chrome.h — service `kiln.ui.chrome`
-### KilnUiChromeApi — 80 bytes
+### KilnUiChromeApi — 88 bytes
 - kiln_ui_chrome.h `KilnUiChromeApi.begin` @8 `0.2.35` — begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push...
 - kiln_ui_chrome.h `KilnUiChromeApi.end` @16 `0.2.35` — end: the frame over the window, then ImGui's End.
 - kiln_ui_chrome.h `KilnUiChromeApi.toasts` @24 `0.2.35` — toasts: draws this frame's notices ('list' oldest first) at their places, newest nearest the place's edge...
@@ -34,6 +18,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_chrome.h `KilnUiChromeApi.push_classic` @56 `0.2.35` — push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before...
 - kiln_ui_chrome.h `KilnUiChromeApi.toasts_avoiding` @64 `0.2.57` — Optional v1 suffix.
 - kiln_ui_chrome.h `KilnUiChromeApi.hud_layout` @72 `0.2.57` — As hud, measuring this frame's group and optionally placing it.
+- kiln_ui_chrome.h `KilnUiChromeApi.hud_layout_avoiding` @80 `1.0.0` — Since 1.0: as hud_layout, stepping aside from the visible panel rectangles in overlay pixels for just this...
 
 ## services/kiln_ui_confirm.h — service `kiln.ui.confirm`
 ### KilnUiConfirmApi — 32 bytes
@@ -102,7 +87,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_hudpanels.h `KilnUiHudPanelsApi.release` @32 `0.2.57` — Any thread.
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
-### KilnUiInputApi — 112 bytes
+### KilnUiInputApi — 152 bytes
 - kiln_ui_input.h `KilnUiInputApi.subscribe_owned` @8 `0.2.22` — fn(input) for every new press of 'sources' (KILN_UI_OWN_*), and the repeats, release and end of the...
 - kiln_ui_input.h `KilnUiInputApi.unsubscribe` @16 `0.2.22` — Ends a subscription (KILN_OK: a call in flight has ended; from inside a kiln.ui callback it may answer...
 - kiln_ui_input.h `KilnUiInputApi.disown` @24 `0.2.22` — Gives up the subscription's press of 'vk' on 'controller' (vk 0: every press it owns) without a callback...
@@ -116,6 +101,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_input.h `KilnUiInputApi.game_rumble` @88 `0.2.56` — The setting: 1 on, 0 off (the default: Enshrouded has rumble off on PC); *strength (may be NULL) its strength.
 - kiln_ui_input.h `KilnUiInputApi.touch_status` @96 `0.2.61` — since 0.2.0-dev.33.3 (ui.pad_rumble.usb, ui.pad_touch; kiln#271): the wired DualSense (above); check...
 - kiln_ui_input.h `KilnUiInputApi.touch_read` @104 `0.2.61` — The touch samples after 'after' (0: every one kept), oldest first, at most 'cap' into 'out' (an array of...
+- kiln_ui_input.h `KilnUiInputApi.share_take` @112 `1.0.0` — Takes *share until share_end, or one of the ends above; end (may be NULL) hears the latter, once. *out its...
+- kiln_ui_input.h `KilnUiInputApi.share_set` @120 `1.0.0` — New channels and values for a live share (why and its place in the order stay).
+- kiln_ui_input.h `KilnUiInputApi.share_end` @128 `1.0.0` — Gives it back, without a call to its end function.
+- kiln_ui_input.h `KilnUiInputApi.share_list` @136 `1.0.0` — The live shares, oldest first, at most 'cap' into 'out' (an array of 'item_size' bytes each, item_size >=...
+- kiln_ui_input.h `KilnUiInputApi.share_movement` @144 `1.0.0` — The movement the newest share gives the game now, into out_xy[0..1]; kiln.client.game_input reads it at...
 
 ## services/kiln_ui_inventory.h — service `kiln.ui.inventory`
 ### KilnUiInventoryApi — 48 bytes
@@ -128,6 +118,39 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_ui_item_detail.h — service `kiln.ui.item_detail`
 ### KilnUiItemDetailApi — 16 bytes
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
+
+## services/kiln_ui_native.h — service `kiln.ui.native`
+### KilnUiNativeApi — 248 bytes
+- kiln_ui_native.h `KilnUiNativeApi.status` @8 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.subscribe` @16 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.unsubscribe` @24 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_passes` @32 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_set` @40 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_update` @48 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_remove` @56 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_count` @64 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_layer` @72 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.end_layer` @80 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_box` @88 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.end_box` @96 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_rect` @104 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_fancy_box` @112 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_nine_slice` @120 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_text` @128 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_image` @136 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_image_ref` @144 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.resolve_image` @152 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_button` @160 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_slider` @168 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_toggle` @176 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_text_field` @184 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.set_text_field_value` @192 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.release_text_input` @200 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_scroll` @208 `1.0.0` — in_out_offset seeds new state and receives the current offset before this call returns.
+- kiln_ui_native.h `KilnUiNativeApi.end_scroll` @216 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.push_draw_order` @224 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.pop_draw_order` @232 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_key_hint` @240 `1.0.0`
 
 ## services/kiln_ui_playerbars.h — service `kiln.ui.playerbars`
 ### KilnUiPlayerBarsApi — 88 bytes
@@ -247,16 +270,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_widgets.h `KilnUiWidgetsApi.dropdown_highlight` @256 `0.2.63` — dropdown_highlight: the 0-based choice currently highlighted inside an open dropdown's pop-up this frame...
 
 ## services/kiln_vfx.h — service `kiln.vfx`
-### KilnVfxApi — 168 bytes
+### KilnVfxApi — 192 bytes
 - kiln_vfx.h `KilnVfxApi.status` @8
 - kiln_vfx.h `KilnVfxApi.play` @16 — 0: unavailable, bad arguments or too many live
 - kiln_vfx.h `KilnVfxApi.stop` @24 — immediate 0: the game's stop.
 - kiln_vfx.h `KilnVfxApi.set_param` @32 — A named parameter of the effect: name_hash = FNV-1a of the name, type_id = keen::DsTypeId, at most 16 B.
 - kiln_vfx.h `KilnVfxApi.state` @40
-- kiln_vfx.h `KilnVfxApi.info` @48
+- kiln_vfx.h `KilnVfxApi.info` @48 — out->size set first.
 - kiln_vfx.h `KilnVfxApi.stop_owner` @56
 - kiln_vfx.h `KilnVfxApi.is_registered` @64 — 1 registered, 0 not, -1 the VFX system is not known or not ready yet
-- kiln_vfx.h `KilnVfxApi.preload` @72 — Holds a reference on the VFX, for the session, so its first real play does not start late.
+- kiln_vfx.h `KilnVfxApi.preload` @72 — Holds a reference on the VFX, for the session, so its first real play does not start late; where the...
 - kiln_vfx.h `KilnVfxApi.status_json` @80 — status + recent handles
 - kiln_vfx.h `KilnVfxApi.define_json` @88 — A VFX defined from code: {"format": 1, "mod": id, "dir": folder, "vfx": {...}}, the same blocks as a JSON...
 - kiln_vfx.h `KilnVfxApi.build_status` @96 — JSON: what was built, the budget, the fingerprint
@@ -268,6 +291,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.get_param` @144 `0.2.74` — reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1).
 - kiln_vfx.h `KilnVfxApi.get_block` @152 `0.2.74` — The whole block get_param reads (16 words, as keen::VfxUserEffectParameterDataBlock), once the effect has...
 - kiln_vfx.h `KilnVfxApi.usage` @160 `0.2.74` — how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.get_culling` @168 `1.0.0` — Since 1.0.
+- kiln_vfx.h `KilnVfxApi.set_culling` @176 `1.0.0`
+- kiln_vfx.h `KilnVfxApi.clear_culling` @184 `1.0.0`
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes
@@ -402,19 +428,44 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldTemplateReadApi.template_read` @680 `0.2.78` — template_component as a guarded copy: the value's first 'capacity' bytes into 'out' (NULL with capacity 0...
 
 ## services/kiln_world_area.h — service `kiln.world.area`
-### KilnWorldAreaApi — 56 bytes
+### KilnWorldAreaApi — 72 bytes
 - kiln_world_area.h `KilnWorldAreaApi.parts` @8 `0.2.42` — KILN_WORLD_AREA_* that work on this build and have not faulted.
 - kiln_world_area.h `KilnWorldAreaApi.keep` @16 `0.2.42` — Takes a lease.
 - kiln_world_area.h `KilnWorldAreaApi.renew` @24 `0.2.42` — A new end, 'seconds' from now (0: the default).
 - kiln_world_area.h `KilnWorldAreaApi.release` @32 `0.2.42` — Ends it (END_RELEASED).
 - kiln_world_area.h `KilnWorldAreaApi.info` @40 `0.2.42` — A lease, live or among the last 64 ended.
 - kiln_world_area.h `KilnWorldAreaApi.status` @48 `0.2.42`
+- kiln_world_area.h `KilnWorldAreaApi.resend` @56 `1.0.0` — Since 1.0; check header.size.
+- kiln_world_area.h `KilnWorldAreaApi.send_range` @64 `1.0.0` — Since 1.0; check header.size.
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 32 bytes
 - kiln_world_budget.h `KilnWorldBudgetApi.program_budget` @8 `0.2.4` — world_kind KILN_WORLD_SERVER or KILN_WORLD_CLIENT.
 - kiln_world_budget.h `KilnWorldBudgetApi.program_reservation` @16 `0.2.4` — Since dev.29: immutable boot declaration for (mod id, key), independent of any live world or binding.
 - kiln_world_budget.h `KilnWorldBudgetApi.program_refusal` @24 `0.2.79` — Since 0.2.0-dev.33.34: why kiln.world refused the declaration (mod id, key) of a mod's kiln.programs.json...
+
+## services/kiln_world_relevance.h — service `kiln.world.relevance`
+### KilnWorldRelevanceApi — 64 bytes
+- kiln_world_relevance.h `KilnWorldRelevanceApi.available` @8 `1.0.0` — 1 when world.relevance_range resolved on this build and has not faulted.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.set_template` @16 `1.0.0` — Sets or clears an owner's direct/block visibility range for a template GUID (game byte order)....
+- kiln_world_relevance.h `KilnWorldRelevanceApi.clear_owner` @24 `1.0.0` — Drops every direct/block template layer held by owner (safe on unload / hot reload).
+- kiln_world_relevance.h `KilnWorldRelevanceApi.set_registry` @32 `1.0.0` — Registry back-end setter for creatures.visibilityRange: range_meters \< 0 clears the registry layer...
+- kiln_world_relevance.h `KilnWorldRelevanceApi.get_template` @40 `1.0.0` — Reads the current custom visibilityRange configuration for a template GUID.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.get_entity` @48 `1.0.0` — Reads the live effective visibility range of an entity in the active server world.
+- kiln_world_relevance.h `KilnWorldRelevanceApi.status` @56 `1.0.0` — Diagnostics snapshot.
+
+## services/kiln_world_travel.h — service `kiln.world.travel`
+### KilnWorldTravelApi — 88 bytes
+- kiln_world_travel.h `KilnWorldTravelApi.parts` @8 `1.0.0` — KILN_WORLD_TRAVEL_* that work on this build.
+- kiln_world_travel.h `KilnWorldTravelApi.set` @16 `1.0.0` — This owner's grants for the player 'player' of the server world; 0 takes them away.
+- kiln_world_travel.h `KilnWorldTravelApi.set_local` @24 `1.0.0` — This owner's grants for the local player of a client (its map and its own prediction); 0 takes them away.
+- kiln_world_travel.h `KilnWorldTravelApi.check` @32 `1.0.0` — What a travel of 'player' would get now.
+- kiln_world_travel.h `KilnWorldTravelApi.cast` @40 `1.0.0` — Casts (see above), all on the server world's tick thread; KILN_ERR_UNAVAILABLE without the CAST part....
+- kiln_world_travel.h `KilnWorldTravelApi.cast_read` @48 `1.0.0` — A cast by id, also a while after it ended.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_of` @56 `1.0.0` — The running cast of a player.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_set_target` @64 `1.0.0` — Change where a running cast goes, the game's own too.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_cancel` @72 `1.0.0` — Stop a running cast: the player is not moved.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_watch` @80 `1.0.0` — Every state change of every cast from now on goes to fn (one per owner; fn null stops).
 
 ## services/kiln_worldtables.h — service `kiln.worldtables`
 ### KilnWorldTablesApi — 184 bytes

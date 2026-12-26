@@ -5,7 +5,8 @@
 // under ASan+UBSan and TSan (tests/gate_functions_test.cpp).
 //
 // Locking order: install_mu_ < mu_.
-//  - install_mu_: serializes physical hook installation (never taken by dispatch_entry / dispatch_tap / unsubscribe / revoke).
+//  - install_mu_: serializes physical hook installation and wrap() (never taken by dispatch_entry / dispatch_tap /
+//    unsubscribe / revoke, so removing a subscription or a wrapper never waits for one).
 //  - mu_: short leaf mutex protecting subscriptions, plans, handles, fakes, and resolved addresses; never held across
 //    user callbacks, destroy_user, install_*_hook, or notify_changed.
 #pragma once
@@ -15,8 +16,10 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "../gate_functions_schema.g.h"
+#include "game_functions_use_log.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 
@@ -123,10 +126,38 @@ struct GameFunctionsEnv {
     // `guarded_invoke_*` (preserving full SEH fault isolation while skipping SubscriberTimer's cross-TU ctor/dtor).
     // False by default so offline tests using custom opaque account pointers route every call through timed_invoke_*.
     bool account_is_timing_counter = false;
+    // wrap(): a kiln.hooks raw link (raw_detour) of `owner` on `target`. It writes the caller's `original` before `fn`
+    // can be reached and replaces a live raw link of the same `fn` there; *out is the link handle. Null (either of the
+    // two): wrap() answers KILN_ERR_UNAVAILABLE.
+    KilnResult (*install_wrap)(void* ctx, KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                               void** original, KilnHandle* out) = nullptr;
+    // Takes that link out again, without waiting for a call inside it. Called outside every lock of the core.
+    KilnResult (*remove_wrap)(void* ctx, KilnHandle link) = nullptr;
+    // The live links on `target` in the order they run, for the report: a wrapper whose link is not among them is
+    // gone (replaced, or taken out through kiln.hooks). False: unknown. Called outside every lock of the core.
+    bool (*chain_order)(void* ctx, uintptr_t target, std::vector<KilnHandle>* out) = nullptr;
+    // wrap_call(): a kiln.hooks chain on the game's call at `site` that ends at `callee` (chain::install_call). Like
+    // install_wrap, with the reason of a refusal in *why; remove_wrap takes its link out again. Null: wrap_call()
+    // answers KILN_ERR_UNAVAILABLE and no call is available.
+    KilnResult (*install_call)(void* ctx, KilnOwner owner, uintptr_t site, uintptr_t callee, const KilnHookOrder* order,
+                               void* fn, void** original, KilnHandle* out, std::string* why) = nullptr;
+    // Why install_call on that place would be refused now ("" = it would not). Changes nothing; outside every lock of
+    // the core. Null: nothing is known against it.
+    std::string (*call_blocker)(void* ctx, uintptr_t site, uintptr_t callee) = nullptr;
+    // chain_order for a wrapped call.
+    bool (*call_order)(void* ctx, uintptr_t site, std::vector<KilnHandle>* out) = nullptr;
+    // Whether two addresses are in one function of the exe: a named call must be inside the function its name says.
+    // Null: not checked.
+    bool (*same_function)(void* ctx, uintptr_t a, uintptr_t b) = nullptr;
+    // wrap_call() refused `mod` before kiln.hooks was asked (which logs its own refusals). Once per mod, call and reason.
+    void (*log_call_refused)(void* ctx, std::string_view call, std::string_view mod, std::string_view why) = nullptr;
     void (*notify_changed)(void* ctx) = nullptr;
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).
     void (*report_fault)(void* ctx, const GameFunctionFault& fault) = nullptr;
+    // Called outside every lock for the first eight distinct non-ADVANCED functions per loaded mod.
+    void (*report_non_advanced_use)(void* ctx, KilnOwner owner, std::string_view owner_name,
+                                    std::string_view func_id, uint32_t stability) = nullptr;
     // Checks whether `owner` was created by the managed host (reg::owner_managed_host). Required to admit dynamic entries.
     bool (*owner_is_managed_host)(void* ctx, KilnOwner owner) = nullptr;
     // Optional test seam overriding deterministic dynamic stable_id derivation (e.g. to force hash collisions in tests).
@@ -161,6 +192,16 @@ public:
                          KilnHandle* out);
     KilnResult subscribe_tap(KilnOwner owner, const KilnGameFuncTapDesc* desc, KilnGameTapFn fn, void* user,
                              KilnHandle* out);
+    // A raw link of `owner` on the function's address that the service knows about (kiln_gate_functions.h, Wrappers).
+    // Takes install_mu_ (as a subscription), never held while the wrapper or an original runs.
+    KilnResult wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
+                    KilnHandle* out);
+    // A link of `owner` on one named call ("<function id>#<call>"; kiln_gate_functions.h, Named calls). As wrap.
+    KilnResult wrap_call(KilnOwner owner, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
+                         KilnHandle* out);
+    KilnResult find_call(KilnStr name, KilnGameCallPointInfo* out);
+    KilnResult call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out);
+    KilnResult call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out);
     KilnResult unsubscribe(KilnHandle h);
     uint32_t revoke_owner(KilnOwner owner);
 
@@ -214,7 +255,8 @@ public:
     // ---- host helpers ----
     std::string resolve_address_string(uintptr_t addr);
     std::string resolve_symbol_label(std::string_view symbol);
-    std::string report_json_string();
+    // File writes also take the pending summaries. Queries leave them for the next write.
+    std::string report_json_string(std::vector<game_functions::NonAdvancedUseSummary>* summaries = nullptr);
 
     // Direct dispatch entry points (used by physical trampolines and offline tests).
     KilnResult dispatch_entry(uint32_t func_idx, KilnCallFrame* frame, uintptr_t caller);

@@ -44,8 +44,21 @@ internal sealed class InstanceSlot
     /// <summary><see cref="Persist.Session"/>: never written.</summary>
     public bool Session;
 
+    /// <summary><see cref="Persist.Carried"/>: this world's committed copy of a value that may leave with the character. The
+    /// scope is the value's, written with it (a record's <c>"carried"</c> list), so a key declared again with another
+    /// <see cref="Persist"/> never reads these bytes as its own. Old records have none: World.</summary>
+    public bool Carried;
+
+    /// <summary>The scope a key of <paramref name="info"/> gives a new slot.</summary>
+    internal static InstanceSlot For(InstanceKeyInfo info) =>
+        new() { Session = info.Persist == Persist.Session, Carried = info.Persist == Persist.Carried };
+
+    /// <summary>True when the stored scope is the one <paramref name="info"/> declares (Session aside: it is never stored).</summary>
+    internal bool ScopeOf(InstanceKeyInfo info) => Carried == (info.Persist == Persist.Carried);
+
     /// <summary>Bytes of the newest form that did not fit under the cap (0: it fits); its last form that fit is written.</summary>
     public int TooBig;
+    internal bool SerializationFailed;
 
     /// <summary>Monotonic dirty version bumped whenever the live object is replaced or handed out for mutation.</summary>
     internal long DirtyVersion;
@@ -358,6 +371,11 @@ internal sealed partial class InstanceStore
     private readonly WorldStore _owner;
     private IInstanceWorld? _world;
     private readonly Dictionary<uint, LiveItem> _live = new();
+    // An item whose last value was removed in this session, by entity id: its ref and its record id. Given a value again, the
+    // same item (the same stamp) keeps its record, as an item that never lost its last value does: a mod that removes its
+    // value and sets it again leaves the item the item a carried snapshot was made of (InstanceStore.Carried.cs). One per
+    // entity id; another stamp on the id is another item, with a record of its own.
+    private readonly Dictionary<uint, (EntityRef Entity, string Id)> _emptied = new();
     private readonly List<HolderEntry> _holders = [];
     private readonly Dictionary<uint, HolderEntry> _byEntity = new();
     private readonly List<Pending> _pending = [];
@@ -455,6 +473,7 @@ internal sealed partial class InstanceStore
         foreach (var l in _live.Values) Unfollow(l);
         foreach (var p in _pending) Unfollow(p.Item);
         _live.Clear();
+        _emptied.Clear();
         _holders.Clear();
         _inactiveCharacters.Clear();
         _origins.Clear();
@@ -496,19 +515,43 @@ internal sealed partial class InstanceStore
         }
         if (map.TryGetValue(name, out var have))
         {
-            if (have.Type != typeof(T))
-                throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with type {have.Type.FullName}, not {typeof(T).FullName}", nameof(name));
-            if (!have.SameOptions(options.Persist, options.Items) || !have.SameSync(options.Sync, options.NearbyRadius))
-                throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with other options (Persist {have.Persist}" +
-                                            $"{(have.Items is null ? "" : $", {have.Items.Count} items")}, Sync {have.Sync})", nameof(name));
+            CheckSame<T>(mod, name, options, have);
             return (InstanceKey<T>)have.Key!;
         }
+        var key = Undeclared<T>(mod, name, options);
+        map[name] = key.Info;
+        return key;
+    }
+
+    /// <summary><see cref="Declare{T}"/>'s checks of a name <paramref name="mod"/> declared before, without declaring: for the
+    /// retired instance's own <see cref="InstanceData.Key{T}"/>, which then declares nothing (R6, rule (b)). Nothing is
+    /// created or watched.</summary>
+    internal void CheckRedeclare<T>(ModContext mod, string name, InstanceKeyOptions options) where T : class, new()
+    {
+        if (_keys.TryGetValue(mod, out var map) && map.TryGetValue(name, out var have)) CheckSame<T>(mod, name, options, have);
+    }
+
+    private static void CheckSame<T>(ModContext mod, string name, InstanceKeyOptions options, InstanceKeyInfo have) where T : class, new()
+    {
+        if (have.Type != typeof(T))
+            throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with type {have.Type.FullName}, not {typeof(T).FullName}", nameof(name));
+        if (!have.SameOptions(options.Persist, options.Items) || !have.SameSync(options.Sync, options.NearbyRadius))
+            throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with other options (Persist {have.Persist}" +
+                                        $"{(have.Items is null ? "" : $", {have.Items.Count} items")}, Sync {have.Sync})", nameof(name));
+    }
+
+    /// <summary>A key of <paramref name="mod"/> that is declared nowhere (<see cref="IsDeclared"/> false): what a late
+    /// <see cref="InstanceData.Key{T}"/> of the mod's unloaded instance answers. Nothing keeps it but its caller.</summary>
+    internal static InstanceKey<T> Undeclared<T>(ModContext mod, string name, InstanceKeyOptions options) where T : class, new()
+    {
         var info = new InstanceKeyInfo(mod, name, typeof(T), options.Persist, options.Items) { Sync = options.Sync, NearbyRadius = options.NearbyRadius };
         var key = new InstanceKey<T>(info);
         info.Key = key;
-        map[name] = info;
         return key;
     }
+
+    /// <summary>Tests: a key of <paramref name="mod"/> is declared here (its map of keys exists).</summary>
+    internal bool HoldsKeysOf(ModContext mod) => _keys.ContainsKey(mod);
 
     internal bool IsDeclared(InstanceKeyInfo info) =>
         info.Mod.Alive && _keys.TryGetValue(info.Mod, out var map) && map.TryGetValue(info.Name, out var have) && ReferenceEquals(have, info);
@@ -550,6 +593,7 @@ internal sealed partial class InstanceStore
         }
         catch (Exception e)
         {
+            s.SerializationFailed = true;
             s.MarkSerialized();
             Note($"ser:{record}:{mod}:{key}", LogLevel.Error, $"Kiln.Saves: instance data {mod} key '{key}' (record {record}) could not be serialized ({e.Message}); its last form is kept");
             SaveFailures.Failed(e);
@@ -565,6 +609,7 @@ internal sealed partial class InstanceStore
             return s.Json;
         }
         s.TooBig = 0;
+        s.SerializationFailed = false;
         s.SetSerializedJson(json);
         return json;
     }
@@ -581,6 +626,7 @@ internal sealed partial class InstanceStore
 
     internal T Materialize<T>(InstanceSlot s, InstanceKeyInfo info, string record, bool create, bool markDirty = true) where T : class, new()
     {
+        CheckScope(s, info);
         if (s.Value is T t)
         {
             if (markDirty)
@@ -682,7 +728,7 @@ internal sealed partial class InstanceStore
         live = new LiveItem
         {
             Ref = new ItemInstanceRef(item.Entity, n.Fields.Item),
-            RecordId = NewRecordId(),
+            RecordId = _emptied.TryGetValue(id, out var was) && was.Entity.Serial == item.Entity.Serial ? was.Id : NewRecordId(),
             Place = n.Place,
             Fields = n.Fields,
             Holder = holder,
@@ -690,13 +736,32 @@ internal sealed partial class InstanceStore
         if (live.Holder.Kind == HolderKind.Player && RetiredVisit(live.Place.Holder, live.Holder.Visit)) return null;
         live.Follow = w.Follow(live.Ref);
         _live[id] = live;
+        _emptied.Remove(id);
         return live;
+    }
+
+    /// <summary>Drops an item that has no value left. Given one again, the same item keeps its record (<see cref="_emptied"/>).</summary>
+    private void DropEmptied(LiveItem live)
+    {
+        _live.Remove(live.Ref.Entity.Id.Value);
+        Unfollow(live);
+        _emptied[live.Ref.Entity.Id.Value] = (live.Ref.Entity, live.RecordId);
     }
 
     private static void CheckAllowed(InstanceKeyInfo? info, ItemId actual, ItemInstanceRef item)
     {
         if (info?.Items is { } allowed && !allowed.Contains(actual))
             throw new ArgumentException($"instance key '{info.Name}' of {info.ModId} is only for {allowed.Count} item type(s); {item} is {actual}", nameof(item));
+    }
+
+    /// <summary>Throws <see cref="InvalidDataException"/> when <paramref name="s"/> was stored under another scope than
+    /// <paramref name="info"/> declares now (World against Carried): the bytes stay as they were, for inspection.</summary>
+    internal static void CheckScope(InstanceSlot s, InstanceKeyInfo info)
+    {
+        if (s.ScopeOf(info)) return;
+        throw new InvalidDataException($"instance data {info.ModId} key '{info.Name}' was stored as Persist.{(s.Carried ? "Carried" : "World")} " +
+                                       $"and the key is declared Persist.{info.Persist} now: the stored value is kept as it was and is not read " +
+                                       "as the other kind (declare the key as before, or remove the value)");
     }
 
     internal static InstanceSlot? SlotOf(LiveItem live, InstanceKeyInfo info, bool create)
@@ -708,18 +773,14 @@ internal sealed partial class InstanceStore
         }
         if (keys.TryGetValue(info.Name, out var s)) return s;
         if (!create) return null;
-        return keys[info.Name] = new InstanceSlot { Session = info.Persist == Persist.Session };
+        return keys[info.Name] = InstanceSlot.For(info);
     }
 
     internal bool Remove(LiveItem live, InstanceKeyInfo info)
     {
         if (!live.Values.ByMod.TryGetValue(info.ModId, out var keys) || !keys.Remove(info.Name)) return false;
         if (keys.Count == 0) live.Values.ByMod.Remove(info.ModId);
-        if (live.Values.IsEmpty)
-        {
-            _live.Remove(live.Ref.Entity.Id.Value);
-            Unfollow(live);
-        }
+        if (live.Values.IsEmpty) DropEmptied(live);
         if (info.ModId == VisualsOwner) BumpVisualsVersion();
         return true;
     }
@@ -781,6 +842,24 @@ internal sealed partial class InstanceStore
         return null;
     }
 
+    /// <summary><see cref="ClaimRecord"/>'s throws, moving nothing: for the retired instance's own InstanceData.ClaimUid,
+    /// which then moves nothing (R6, rule (b)). A record made for the item by this check alone is let go.</summary>
+    internal void CheckClaim(HolderEntry h, SavedRecord r, string? mod, ItemInstanceRef item, InstanceKeyInfo? info)
+    {
+        var (live, existed) = ClaimTarget(h, r, mod, item, info);
+        if (existed is null && live.Values.IsEmpty) DropEmptied(live);
+    }
+
+    // the record still parked, and the item's live record (made when it had none): ClaimRecord's checks
+    private (LiveItem Live, LiveItem? Existed) ClaimTarget(HolderEntry h, SavedRecord r, string? mod, ItemInstanceRef item, InstanceKeyInfo? info)
+    {
+        if (!IsParked(h, r, mod)) throw new ArgumentException($"record {r.Id} is no longer parked", nameof(item));
+        var existed = item.IsNone ? null : LiveOf(item);
+        var live = Lookup(item, info, create: true)
+                   ?? throw new ArgumentException($"{item} is stale: the item is gone, or its id belongs to another item now", nameof(item));
+        return (live, existed);
+    }
+
     /// <summary>Whether the record still waits in its holder with values of <paramref name="mod"/> (null: any mod).</summary>
     internal bool IsParked(HolderEntry h, SavedRecord r, string? mod) =>
         _holders.Contains(h) && h.Records.Contains(r) && (mod is null ? !r.Values.IsEmpty : r.Values.ByMod.TryGetValue(mod, out var k) && k.Count > 0);
@@ -793,10 +872,7 @@ internal sealed partial class InstanceStore
     /// type <paramref name="info"/> does not allow.</exception>
     internal InstanceClaimResult ClaimRecord(HolderEntry h, SavedRecord r, string? mod, ItemInstanceRef item, InstanceKeyInfo? info, string by)
     {
-        if (!IsParked(h, r, mod)) throw new ArgumentException($"record {r.Id} is no longer parked", nameof(item));
-        var existed = item.IsNone ? null : LiveOf(item);
-        var live = Lookup(item, info, create: true)
-                   ?? throw new ArgumentException($"{item} is stale: the item is gone, or its id belongs to another item now", nameof(item));
+        var (live, existed) = ClaimTarget(h, r, mod, item, info);
         // Kiln's item id is not one of the parts: it goes along below when the item has none (InstanceStore.Uid.cs)
         var parts = r.Values.ByMod.Where(kv => kv.Value.Count > 0 && (mod is null || kv.Key == mod) && kv.Key != UidOwner).ToList();
         var taken = new List<string>();
@@ -807,22 +883,26 @@ internal sealed partial class InstanceStore
         if (taken.Count == 0 && parts.Count == 0 && UidRefusal(r, live) is { } refusal)
         {
             // the admin's claim of a record that holds only an item id the item cannot take
-            if (existed is null && live.Values.IsEmpty)
-            {
-                _live.Remove(live.Ref.Entity.Id.Value);  // made for this claim only
-                Unfollow(live);
-            }
+            if (existed is null && live.Values.IsEmpty) DropEmptied(live);  // made for this claim only
             return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", [mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName], false, refusal);
         }
         if (taken.Count > 0)
         {
-            if (existed is null && live.Values.IsEmpty)
-            {
-                _live.Remove(live.Ref.Entity.Id.Value);  // made for this claim only
-                Unfollow(live);
-            }
+            if (existed is null && live.Values.IsEmpty) DropEmptied(live);  // made for this claim only
             return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", taken, false,
                 $"the item already has {string.Join(", ", taken)}: remove {(taken.Count == 1 ? "it" : "them")} first");
+        }
+        var offer = CarriedOfferOf(h, r);
+        if (offer is null && IsKeptOffer(r))
+        {
+            if (existed is null) DropIfEmpty(live);
+            return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, false, "the carried offer index is unavailable");
+        }
+        if (offer is not null && CarriedClaimRefusal(h, r, offer, live, parts) is { } carried)
+        {
+            if (existed is null) DropIfEmpty(live);
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: record {r.Id} of {h.Describe} (kept carried offer {offer.Id}) not claimed by {by}: {carried}");
+            return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, false, carried);
         }
         foreach (var (m, keys) in parts)
         {
@@ -833,9 +913,10 @@ internal sealed partial class InstanceStore
             if (m == VisualsOwner) BumpVisualsVersion();
         }
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
-        if (MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
+        if (offer is null && MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
         if (r.Values.IsEmpty) h.Records.Remove(r);
-        if (!r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer, r.Id);
+        if (offer is null && !r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
             foreach (var (m, keys) in parts.Where(p => Told(p.Key)))
@@ -856,7 +937,10 @@ internal sealed partial class InstanceStore
             r.Values.ByMod.Remove(m);
         }
         if (r.Values.IsEmpty) h.Records.Remove(r);
-        var detail = $"discarded by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
+        var offer = CarriedOfferOf(h, r);
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer, r.Id);
+        var detail = $"discarded by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})" +
+                     (offer is null ? "" : $", of kept carried offer {offer.Id}");
         var told = gone;
         if (UidIn(gone) is { } id && UidKeptBy(id) is { } keeper)
         {
@@ -1081,9 +1165,9 @@ internal sealed partial class InstanceStore
     private readonly Queue<Action> _afterPass = new();
     private int _cleared;  // counts Clear(): a handler that closed the world emptied the queue under the loop below
 
-    private void BeginPass() => _passes++;
+    internal void BeginPass() => _passes++;
 
-    private void EndPass()
+    internal void EndPass()
     {
         if (--_passes > 0 || _draining || _housekeeping != 0 || _housekeepingEvents) return;
         Drain();
@@ -2045,9 +2129,10 @@ internal sealed partial class InstanceStore
             foreach (var record in records)
             {
                 if (record is not JsonObject r || r["slot"]?.GetValue<int>() == null ||
-                    r["rec"] is not JsonArray fields || r["keys"] is not JsonObject)
+                    r["rec"] is not JsonArray fields || r["keys"] is not JsonObject keys)
                     throw new InvalidDataException("incomplete item record");
                 _ = ReadFields(fields, 0);
+                _ = ReadCarriedKeys(r, keys);
                 _ = r["id"]?.GetValue<string>();
                 _ = r["seen"]?.GetValue<uint>();
                 _ = r["state"]?.GetValue<string>();
@@ -2064,6 +2149,28 @@ internal sealed partial class InstanceStore
                             throw new InvalidDataException("incomplete item observation");
             }
         }
+    }
+
+    /// <summary>In front of a key's name, inside "keys": that key's value is Persist.Carried. It says what the record's "carried"
+    /// list says once more, for a Kiln 33.x: that one drops the list, which it does not know, when it saves a world 1.0 wrote, and
+    /// keeps every key. One mark per key, so where it puts two records' values together the marks add up. Never a value of the mod.</summary>
+    internal const string CarriedMark = "kiln:carried:";
+
+    private static bool IsCarriedMark(string key) => key.StartsWith(CarriedMark, StringComparison.Ordinal);
+
+    // Absence of the list is the old World format, but for the keys marked in it. A damaged scope list must fail the same generation
+    // check as the rest of the record, before any of the holder is absorbed.
+    private static HashSet<string> ReadCarriedKeys(JsonObject record, JsonObject keys)
+    {
+        if (!record.TryGetPropertyValue("carried", out var node))
+            return keys.Where(k => IsCarriedMark(k.Key)).Select(k => k.Key[CarriedMark.Length..]).ToHashSet(StringComparer.Ordinal);
+        if (node is not JsonArray names) throw new InvalidDataException("invalid carried key list");
+        var carried = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in names)
+            if (name is not JsonValue value || !value.TryGetValue<string>(out var key) || string.IsNullOrEmpty(key) ||
+                !keys.ContainsKey(key) || !carried.Add(key))
+                throw new InvalidDataException("invalid carried key");
+        return carried;
     }
 
     private void AbsorbHolder(JsonObject o, string mod, CharacterKey character)
@@ -2154,6 +2261,7 @@ internal sealed partial class InstanceStore
         foreach (var rn in records)
         {
             if (rn is not JsonObject ro) continue;
+            if (ro["keys"] is JsonObject { Count: > 0 } left && left.All(k => IsCarriedMark(k.Key))) continue;  // its values were removed on an older Kiln
             var id = ro["id"]?.GetValue<string>() ?? NewRecordId();
             var slot = ro["slot"]!.GetValue<int>();
             var fields = ReadFields(ro["rec"] as JsonArray ?? throw new FormatException("no rec"), 0);
@@ -2184,7 +2292,10 @@ internal sealed partial class InstanceStore
             {
                 if (!r.Values.ByMod.TryGetValue(mod, out var keys))
                     r.Values.ByMod[mod] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
-                foreach (var (k, v) in ks) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null" };
+                // since 1.0.0: the keys of this record whose value is Persist.Carried; none (an older record): all World
+                var carried = ReadCarriedKeys(ro, ks);
+                foreach (var (k, v) in ks)
+                    if (!IsCarriedMark(k)) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null", Carried = carried.Contains(k) };
             }
         }
     }
@@ -2260,14 +2371,14 @@ internal sealed partial class InstanceStore
     /// <summary>Reads game state and freezes mod values on the tick. The returned encoder owns its holder, record,
     /// witness and JSON-string copies: it may run later on the save writer, with no reference to mutable mod values.</summary>
     internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
-        bool shutdown = false, bool betweenSteps = false)
+        bool shutdown = false, bool betweenSteps = false, bool capturesDone = false)
     {
         // Item reads can synchronously announce moves back to this store. Share the same identity cache with them.
         _stagingHolders = new();
         BeginPass();
         try
         {
-            return StageSnapshot(gen, json, settled, shutdown, betweenSteps);
+            return StageSnapshot(gen, json, settled, shutdown, betweenSteps, capturesDone);
         }
         finally
         {
@@ -2277,7 +2388,7 @@ internal sealed partial class InstanceStore
     }
 
     private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled,
-        bool shutdown, bool betweenSteps)
+        bool shutdown, bool betweenSteps, bool capturesDone)
     {
         var w = _world;
         // A world hosted offline does not step while its pause menu is up, and its leave and shutdown saves run like that,
@@ -2674,13 +2785,21 @@ internal sealed partial class InstanceStore
                 var list = all;
                 if (list.Count > MaxRecordsPerHolderPerMod)
                 {
-                    Note($"cap:{h.Key.Text}:{mod}", LogLevel.Warn, $"Kiln.Saves: instance data of {mod} in {h.Describe}: {list.Count} live records, " +
+                    // The bounded dispute archive must never evict ordinary World records or split a kept offer.
+                    var kept = h.Records.Where(IsKeptOffer).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    if (list.Count(r => !kept.Contains(r.Item1.Id)) > MaxRecordsPerHolderPerMod)
+                    {
+                        Note($"cap:{h.Key.Text}:{mod}", LogLevel.Warn, $"Kiln.Saves: instance data of {mod} in {h.Describe}: {list.Count} live records, " +
                                                                    $"over {MaxRecordsPerHolderPerMod}; the rest stays for this session only");
-                    list = list.Take(MaxRecordsPerHolderPerMod).ToList();
+                        var remaining = MaxRecordsPerHolderPerMod;
+                        list = list.Where(r => kept.Contains(r.Item1.Id) || remaining-- > 0).ToList();
+                    }
                 }
                 b.Add((h, list));
             }
         }
+        // Share the exact strings of this freeze. Calling a mod converter a second time can give a different answer.
+        var carried = new Dictionary<InstanceSlot, string>(ReferenceEqualityComparer.Instance);
         var captured = new List<CapturedBundle>();
         foreach (var (scope, entries) in bundles)
         {
@@ -2705,7 +2824,10 @@ internal sealed partial class InstanceStore
                         if (slot.Session) continue;
                         // Converters and arbitrary mod objects remain tick-affine. Only their immutable JSON leaves
                         // this thread; the worker must never enumerate the live value or its dictionaries later.
-                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is { } text) frozen[key] = new InstanceSlot { Json = text };
+                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is not { } text) continue;
+                        frozen[key] = new InstanceSlot { Json = text, Carried = slot.Carried };
+                        if (slot.Carried && slot.TooBig == 0 && !slot.SerializationFailed)
+                            carried[slot] = text;
                     }
                     records.Add((r with { Values = new InstanceValues(), Alt = r.Alt.ToArray() }, frozen));
                 }
@@ -2715,8 +2837,10 @@ internal sealed partial class InstanceStore
                 ? _origins.GetValueOrDefault(ServerCharacters.DataKey(entries[0].h.Key.Character)) : null;
             captured.Add(new CapturedBundle(scope, holders, origins));
         }
+        _owner.Carried.Stage(gen, carried, capturesDone);
         var inactive = _inactiveCharacters.Select(p => (p.Key, p.Value)).ToArray();
-        return () => [.. Encode(captured), .. inactive];
+        var carriedBundles = _owner.CaptureCarriedBundles();
+        return () => [.. Encode(captured), .. inactive, .. carriedBundles()];
     }
 
     private sealed record CapturedBundle(string Scope,
@@ -2790,12 +2914,14 @@ internal sealed partial class InstanceStore
         foreach (var (r, keys) in recs)
         {
             var ko = new JsonObject();
+            var carried = new JsonArray();
             foreach (var (k, s) in keys)
             {
                 if (s.Session) continue;
                 var text = s.Json;
                 if (text is null) continue;
                 ko[k] = JsonNode.Parse(text);
+                if (s.Carried) carried.Add(k);
             }
             if (ko.Count == 0) continue;
             var ro = new JsonObject
@@ -2815,6 +2941,11 @@ internal sealed partial class InstanceStore
             if (r.Alt.Count > 0)
                 ro["alt"] = new JsonArray(r.Alt.Select(a => (JsonNode?)new JsonArray(JsonValue.Create(a.Seen), JsonValue.Create(a.Slot))).ToArray());
             ro["keys"] = ko;
+            if (carried.Count > 0)
+            {
+                ro["carried"] = carried;  // since 1.0.0; sorted, as the keys are
+                foreach (var key in carried) ko[CarriedMark + key!.GetValue<string>()] = true;
+            }
             ra.Add(ro);
         }
         o["records"] = ra;
@@ -2864,17 +2995,23 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>PLAN D7: at most 256 records per holder per mod; over that, the oldest waiting or set-aside parts go
-    /// first, reported.</summary>
+    /// first, reported. A kept carried offer's records never go here: they may be the only copy of a player's values,
+    /// and they are bounded where they are kept (CarriedStore.MaxParked offers per account, ParkCarried's check of this
+    /// cap).</summary>
     private void ApplyCap(HolderEntry h, List<WriteRec>? live)
     {
         var mods = h.Records.SelectMany(r => r.Values.ByMod.Keys).Concat(live?.SelectMany(r => r.Values.ByMod.Keys) ?? []).Distinct(StringComparer.Ordinal).ToArray();
         foreach (var mod in mods)
         {
             var count = (live?.Count(r => r.Values.ByMod.TryGetValue(mod, out var k) && k.Values.Any(s => !s.Session)) ?? 0) +
-                        h.Records.Count(r => r.Values.ByMod.ContainsKey(mod));
+                        h.Records.Count(r => r.Values.ByMod.ContainsKey(mod) && !IsKeptOffer(r));
             var over = count - MaxRecordsPerHolderPerMod;
             if (over <= 0) continue;
-            foreach (var r in h.Records.Where(r => r.Values.ByMod.ContainsKey(mod)).OrderBy(r => r.Since).ThenByDescending(r => r.Missed).Take(over).ToArray())
+            var going = h.Records.Where(r => r.Values.ByMod.ContainsKey(mod) && !IsKeptOffer(r))
+                .OrderBy(r => r.Since).ThenByDescending(r => r.Missed).Take(over).ToArray();
+            over = going.Length;
+            if (over == 0) continue;
+            foreach (var r in going)
             {
                 var keys = r.Values.ByMod[mod];
                 if (mod == UidOwner) PostUidLost(r.Values, r.Fields.Item, ItemInstanceRef.None, InstanceLossReason.Capped,

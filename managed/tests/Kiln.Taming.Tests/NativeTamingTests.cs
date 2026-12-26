@@ -352,9 +352,9 @@ public sealed class NativeTamingTests : IDisposable
 
     // ---- review of dev.32 TAME ----------------------------------------------------------------------------------------
 
-    // PlaceBait refuses loudly and spawns nothing when taming.native_bait is off (no server world, or a needed row off).
+    // No server world runs in this test: a placement refuses before it spawns anything (docs/re/taming.md 11).
     [Fact]
-    public void A_bait_placement_without_a_server_world_refuses_loudly_and_spawns_nothing()
+    public void Without_a_server_world_a_bait_placement_refuses_loudly_and_spawns_nothing()
     {
         var e = Assert.Throws<KilnUnavailableException>(() => { _ = NativeTaming.PlaceBait(Dog); });
         Assert.Equal("taming.native_bait", e.Capability);

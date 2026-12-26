@@ -256,6 +256,10 @@ internal sealed partial class PetRoster
         public PlayerRef Who;
         public PetId Pet;
         public string Payload = "";
+        /// <summary><see cref="Payload"/> without the serials of the entities it names (<see cref="Target"/>, the
+        /// <see cref="Selection"/>'s owner and item), built with <see cref="Add"/> and <see cref="Name"/>. Null (an op Kiln
+        /// makes itself): only its payload compares.</summary>
+        public string? Print;
         public ulong Expected;
         public PetOrder Order;
         public EntityRef Target;
@@ -280,22 +284,69 @@ internal sealed partial class PetRoster
         public int Level;
         public object? Extra;
         public List<CostReceipt> Costs = [];
+        /// <summary>The Gate's ticket when the request came through the Gate (petState's action; since 1.0), else 0.</summary>
+        public ulong GateTicket;
         public bool Internal => Kind == Kind.LoginSummon;
+
+        /// <summary>Text for both <see cref="Payload"/> and <see cref="Print"/>.</summary>
+        public Op Add(string text)
+        {
+            Payload += text;
+            Print += text;
+            return this;
+        }
+
+        /// <summary>An entity the request names: <c>id:serial</c> in <see cref="Payload"/> (as the Gate notes it), its id
+        /// alone in <see cref="Print"/>; <see cref="SameRequest"/> compares its serial apart.</summary>
+        public Op Name(EntityRef e)
+        {
+            Payload += $"{e.Id.Value}:{e.Serial}";
+            Print += $"{e.Id.Value}";
+            return this;
+        }
+
+        /// <summary>Whether <paramref name="now"/>, asked under this retained request's id, is this request again: the same
+        /// payload, or the same <see cref="Print"/> with each entity it names the same by EntityRef's rule
+        /// (IdentitySources.SameSerial, 1.0): a ref captured again for the resend while kiln.world had no answer for it
+        /// (serial 0 against its incarnation) names the same entity; another incarnation or stamp does not (RequestConflict).
+        /// A world's retained requests go with it, so a stamp of another world never meets 0 here.</summary>
+        public bool SameRequest(Op now) => Payload == now.Payload || Print is not null && Print == now.Print &&
+            IdentitySources.SameSerial(Target.Serial, now.Target.Serial) &&
+            IdentitySources.SameSerial(Selection?.InventoryOwner.Serial ?? 0, now.Selection?.InventoryOwner.Serial ?? 0) &&
+            IdentitySources.SameSerial(Selection?.Instance.Entity.Serial ?? 0, now.Selection?.Instance.Entity.Serial ?? 0);
     }
 
     /// <summary>Queues a request; it starts at the next step. A retained operation id gives its first task back; the same id
-    /// with another payload answers RequestConflict.</summary>
+    /// with another request (<see cref="Op.SameRequest"/>) answers RequestConflict.</summary>
     internal Task<PetResult> Submit(Op op)
     {
         var key = (op.OwnerKey, op.OperationId);
         if (_retained.TryGetValue(key, out var have))
-            return have.Payload == op.Payload ? have.Source.Task
+            return have.SameRequest(op) ? have.Source.Task
                 : Task.FromResult(new PetResult(false, "RequestConflict: this operation id was used for another request", Get(op.Pet), op.OperationId, []));
         _retained[key] = op;
         _queue.Add(op);
-        PetsGate.Noted(op.Kind, op.Pet, op.Payload, "Pets." + op.Kind);  // the Gate counts a mod's request (petState's action)
+        op.GateTicket = PetsGate.Asking;
+        // the Gate counts a mod's request (petState's action); one asked through the Gate is its own record, never noted too
+        if (op.GateTicket == 0) PetsGate.Noted(op.Kind, op.Pet, op.Payload, "Pets." + op.Kind);
         return op.Source.Task;
     }
+
+    /// <summary>True when the owner's request id names a request still retained (a retry gets its first answer).</summary>
+    internal bool Retains(CharacterKey owner, Guid operation) => _retained.ContainsKey((owner, operation));
+
+    /// <summary>The owner whose retained request of this id was about <paramref name="pet"/> (a released pet's record goes
+    /// with the save that kept its release; the request's answer stays), or null.</summary>
+    internal CharacterKey? RetainedOwner(PetId pet, Guid operation)
+    {
+        foreach (var ((owner, id), op) in _retained)
+            if (id == operation && op.Pet == pet) return owner;
+        return null;
+    }
+
+    /// <summary>False from a change of the server world until the roster's next step, which ends the old world's records and
+    /// requests.</summary>
+    internal bool InWorld => _world.WorldEpoch == _epoch;
 
     private void Complete(Op op, bool ok, string? reason, PetRecord? p)
     {
@@ -1808,7 +1859,11 @@ internal sealed partial class PetRoster
             return;
         }
         var target = op.Order == PetOrder.Attack ? op.Target : EntityRef.None;
-        if (p.Order == op.Order && p.Target == target)
+        // the order the pet has: a target captured again without a serial while kiln.world had no answer is the one it attacks
+        // (EntityRef's same-entity rule, 1.0); the kept ref stays. A kept target without a serial ordered again with one is
+        // ordered again: the pet keeps the ref that tells a later entity under the id apart
+        if (p.Order == op.Order && (target.IsNone ? p.Target.IsNone
+                : p.Target == target || !target.HasSerial && IdentitySources.SameEntity(p.Target, target)))
         {
             Complete(op, true, null, p);
             return;

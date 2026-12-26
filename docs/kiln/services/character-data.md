@@ -43,7 +43,7 @@ The world save holds **no** per-player progress (`docs/re/quests.md` section 4 s
 | Your mod's data | your choice: `CharacterData` or `CharacterData.Carried` | your choice |
 | Character-owned entity records (`OwnedEntityRecords`) | this world, this character | no |
 | Your mod's data on one item in the character's inventory (`InstanceData`, `Persist.World`) | this world's record of the character (`character-instances/<key>/<mod>`) | **no**: the item's data stays with this world |
-| The same with `Persist.Carried` | (would be `CharacterData.Carried`) | always unavailable (`policy`) |
+| The same with `Persist.Carried` (since 1.0.0) | this world's record, and the player's copy `kiln/data/characters/items/<character>.json` on their own machine | **yes**, when both worlds and the player's game run Kiln 1.0.0 or later; `InstanceData.CarriedStatus` says why not per player |
 | `WorldData`, `PlayerData`, `EntityData` | this world | no. `EntityData` on a player entity is `PlayerData`: per Steam id, not per character |
 
 So one character on two worlds has separate quests and the same talents, and two characters on one world have separate everything.
@@ -79,7 +79,7 @@ CharacterData.MigrateFromPlayerData(who, "standing", player.SteamId, player.Acco
 
 | Event | When | Thread | Cancel |
 |---|---|---|---|
-| `CharacterImportingEvent {Character, Player, Revision, ServerRevision, Mods, Reason}` | a client offered newer carried data, before anything is applied. Not when the setting refuses | tick | refuses the whole offer; the server keeps its copy, the client keeps its file |
+| `CharacterImportingEvent {Character, Player, Revision, ServerRevision, Mods, Reason}` | a client offered newer carried data, before anything is applied. Not when the setting refuses | tick | refuses the whole offer; the server keeps its copy, the client keeps its file. Since 1.0.0 it refuses that visit's carried item values too (`Persist.Carried`), in either order, for the whole visit |
 | `CharacterImportedEvent {Character, Player, Revision, Applied, Kept}` | the data is in place. Check it here | tick | no |
 
 ## A character's items
@@ -96,9 +96,16 @@ follows the item, and an item in a player's inventory belongs to the character:
 - **At a leave** the item entities are destroyed with the character going back to its client; the records wait with the
   character at their last slots (`InstanceDataParkedEvent`, `PlayerLeft`), with no limit in sessions while the character
   stays away. An item trashed while the player is still in game is dropped (`Destroyed`).
-- **In `Carried`** (data that travels to other worlds with the character): not available yet.
-  `InstanceData.Key(name, new() { Persist = Persist.Carried })` throws `KilnUnavailableException("saves.instance_data.carried")`:
-  `Persist.World` keeps the value on this world's save, the item in a player's inventory included.
+- **In `Carried`** (data that travels to other worlds with the character, since 1.0.0): a mod made for mod API 1.0.0 or
+  later declares `InstanceData.Key(name, new() { Persist = Persist.Carried })`; a mod made before still gets
+  `KilnUnavailableException("saves.instance_data.carried")` and keeps `Persist.World`. Each save snapshots the
+  character's Carried values (kiln.items pairs each saved record with the item entity it came from at a capture, and
+  each rebuilt item entity with its record at a join: `items.storage.carried`); the player's Kiln keeps the snapshot
+  next to the character (`kiln:carried-items`), and the next world takes it at the join under its own import rules
+  (`importProgress`, this visit's progress decision above, `CarriedItemsImportingEvent`). A copy it does not take is
+  kept as set-aside records of the character, which `/instances` and `InstanceData.Parked`, `Claim` and `Discard`
+  resolve (with a reason), while the player's copy stays theirs. [saves.md](saves.md#carried-values-persistcarried)
+  has the rules.
 - A character without an id on this build (account-only key) keeps its items' data for the session only.
 
 What a real client must still confirm (the guided client checks in `mods/tests/instances-test/ClientChecks.cs`; none
@@ -138,7 +145,10 @@ It accepts no live body, entity ID, ride state or lease.
 
 Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the current spawn template, its compatible
 payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
-The bounds must enclose the body. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
+The bounds must enclose the body. Since 1.0 `OwnedEntityRecords.Body(id)` reads a definition back as it was given, and
+`OwnedEntityRecords.Bodies` lists them by ID: the calling mod's own of this mod load, as each mod sees records for its own
+definitions (another mod's body reads null). Both are server tick reads, as `DefineBody` (elsewhere they throw); a late call of
+a mod that has unloaded reads null or an empty list on any thread without a throw, as its definitions went with it. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
 joins and the placement site is loaded. The current record must request presence and match the registered payload version.
 
 Kiln must be able to keep temporary bodies out of the game save. Dedicated server builds 27054986, 27235125 and
@@ -264,7 +274,9 @@ Kiln.Quests and Kiln.Skills kept `book`, `gameShadow` and `talents:<tree>` per S
 - **A copy is a new character.** The game's copy to another slot or storage tab gives a new id, so it starts without the original's mod data, on every world. To keep it, copy `kiln/data/characters/<old id>.json` to `<new id>.json` with the game closed.
 - **An unknown build** (the signature doesn't match): `CharacterId` is empty, keys are account-only (`CharacterKey.IsAccountOnly`), characters of one account share their data as before, nothing travels. kiln.log says so once. This is the most stable derivation without the game's id.
 - **The account is in the key**, as in `known_users`: a character whose account key changed starts over on that world, except what its file brings.
-- **The file and the character save aren't one transaction.** Restoring an old character save leaves the file at its newer revision. The launcher's save backups don't include `kiln/data/characters/`.
+- **The file and the character save aren't one transaction.** Restoring an old character save by hand leaves the file at its newer revision. The launcher's save backups, archives and transfers hold `kiln/data/characters/` too, since 1.0.0 with the travelling item values in `items/`, and put it back with the save; a backup from before 1.0.0 leaves those as they are.
+- **A 1.0.0 transfer imported on an earlier Kiln.** That Kiln puts the travelling item values beside the records, as `items-<character>.json`, and doesn't use them. Neither it nor 1.0.0 changes or deletes that file by itself; only another import, a restored backup or a profile switch replaces it, each after a backup. After updating that PC to 1.0.0, import the transfer again and the values are in their place; but an import puts everything in the transfer back to the moment it was made, so anything newer there is then only in the safety backup the launcher makes first. To keep what is newer, before playing with 1.0.0 export a new transfer on that PC (`Kiln mod data only` is enough) and import that one there.
+- **Profiles with their own saves, between 1.0.0 and an earlier Kiln.** A save set made by an earlier Kiln holds no travelling item values, and that Kiln leaves the ones of the profile played last in the game folder. A character that is in two such profiles can therefore have the other profile's values after a switch made there. No save set and no backup of that switch holds the ones it had: they are in the last world that saved them, which keeps its own at the character's next visit and sets values of another line aside ([kept offers](saves.md#carried-values-persistcarried)).
 - **Restoring an old world** brings back its quests and its copy of the carried data; a character with a newer file overrides that copy at its next join.
 - **Revisions count changes, not history.** A character played as a vanilla client on a server, then joining there with a Kiln client whose file is newer, loses that server-only progress (the world store's older generations still hold it).
 - `maxImportBytes` also caps what the server sends. Changes over it stay on the server (error in kiln.log).

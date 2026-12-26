@@ -66,6 +66,74 @@ public sealed class PropBoundsConsumerTests
         }
     }
 
+    // A post one metre square and two high, standing at (x, 0, z); its shapes unknown when known is false.
+    private static PropGeometry Post(uint id, double x, double z = 0, bool known = true)
+    {
+        var placed = new PlacedProp(new(id), Guid.Empty, "Post", new(x, 0, z), Quaternion.Identity, Vector3.One, 0,
+            TemplateKind.Prop, PropFlags.Placed | PropFlags.Saved);
+        return new(placed, null, null, "")
+        {
+            ColliderKnown = known, Collider = known ? new(new(x - 0.5, 0, z - 0.5), new(x + 0.5, 2, z + 0.5)) : null,
+        };
+    }
+
+    private static uint[] Ids(PropRayResult ray) => ray.Hits.Select(h => h.Prop.Prop.Entity.Value).ToArray();
+
+    [Fact]
+    public void RaycastProps_HitsBoxesNearestFirst()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step();
+        kiln.SetPropBounds([Post(4005, 10), Post(4006, 10, z: 3), Post(4007, 4)]);
+
+        var ray = kiln.Run(() => Build.RaycastProps(new(0, 1, 0), new(20, 1, 0)));
+        Assert.True(ray.Complete);
+        Assert.Equal(new uint[] { 4007, 4005 }, Ids(ray));
+        Assert.Same(ray.Hits[0], ray.First);
+        Assert.Equal(3.5, ray.Hits[0].Distance, 9);
+        Assert.Equal(3.5, ray.Hits[0].Point.X, 9);
+        Assert.Equal(1, ray.Hits[0].Point.Y, 9);
+        Assert.Equal(9.5, ray.Hits[1].Distance, 9);
+        Assert.NotNull(ray.Hits[0].Prop.Collider);
+
+        // The other way round the far prop comes first.
+        ray = kiln.Run(() => Build.RaycastProps(new(20, 1, 0), new(0, 1, 0)));
+        Assert.Equal(new uint[] { 4005, 4007 }, Ids(ray));
+        Assert.Equal(9.5, ray.First!.Distance, 9);
+
+        // From inside a box, and as a line of no length.
+        ray = kiln.Run(() => Build.RaycastProps(new(4, 1, 0), new(20, 1, 0)));
+        Assert.Equal(0, ray.First!.Distance);
+        Assert.Equal(4, ray.First.Point.X, 9);
+        Assert.Equal(4007u, Assert.Single(kiln.Run(() => Build.RaycastProps(new(4, 1, 0), new(4, 1, 0))).Hits).Prop.Prop.Entity.Value);
+
+        // A line that ends before the first box, and one that passes over them.
+        Assert.Null(kiln.Run(() => Build.RaycastProps(new(0, 1, 0), new(3, 1, 0))).First);
+        Assert.Empty(kiln.Run(() => Build.RaycastProps(new(0, 3, 0), new(20, 3, 0))).Hits);
+    }
+
+    [Fact]
+    public void RaycastProps_TestsTheLineNotTheBoxAroundIt()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step();
+        // 4008 is inside the box around the slanted line and off the line itself.
+        kiln.SetPropBounds([Post(4008, 8, z: 2), Post(4009, 5, z: 5), Post(4010, 6, z: 6, known: false)]);
+
+        var ray = kiln.Run(() => Build.RaycastProps(new(0, 1, 0), new(10, 1, 10)));
+        Assert.Equal(new uint[] { 4009 }, Ids(ray));
+        Assert.Equal(4.5 * Math.Sqrt(2), ray.First!.Distance, 9);
+        Assert.False(ray.Complete);
+        Assert.Equal(1, ray.Undecided);
+        Assert.NotEmpty(ray.Reason);
+
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Build.RaycastProps(new(double.NaN, 0, 0), default)));
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Build.RaycastProps(default, new(0, double.PositiveInfinity, 0))));
+        Assert.Throws<ArgumentOutOfRangeException>(() => kiln.Run(() => Build.RaycastProps(default, default, (PropExtent)9)));
+    }
+
     [Fact]
     public void PropBounds_InvalidBoxesCannotProveOverlapOrContainment()
     {

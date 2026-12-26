@@ -1,5 +1,12 @@
 # Blocks (Kiln.Blocks): items, part 2 of 2
 
+## LootEntry — One stack a `LootTableBlock` can give.
+- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
+- `CountMax { get; init; } -> int?` — How many, at most.
+- `CountMin { get; init; } -> int` — How many, at least.
+- `Item { get; init; } -> ItemRef` — A `GameItems` constant, or an item of this mod by its block name (or `"other-mod:name"`).
+- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked, among the table's.
+
 ## LootPick — What one roll of a `LootTableBlock` does.
 enum: Each, One
 
@@ -72,6 +79,7 @@ enum: Primary, Heavy, Block, Parried
 
 ## OnHitBlock — What an item does to what its wearer hits.
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each hit does.
+- `Targets { get; init; } -> TriggerTargets` `1.0.0` — Which targets count: everything (`TriggerTargets.All`, the default), creatures and players only...
 - `Vfx { get; init; } -> VfxRef?` — A VFX where a hit lands, as an effect with only a `EffectBlock.Vfx` would show it.
 
 ## `PartRef<T>` — A part of a block: inline, from `Blocks.Define`, a premade's key, or a block's name.
@@ -117,16 +125,17 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `Output { get; init; } -> ItemRef?` — What it makes: in a station's `StationBlock.Recipes`, and in a recipe block of its own, where it is needed.
 - `Seconds { get; init; } -> double?` — Seconds at a timed station.
 - `Sheltered { get; init; } -> bool?` — A player crafts it only under a roof, the game's rule for most bench recipes.
-- `Station { get; init; } -> StationRef` — `Stations.Hand`, a `GameWorkshops` constant, or a `StationBlock` of this mod.
+- `Station { get; init; } -> StationRef` — `Stations.Hand`, a `GameWorkshops` constant, a `StationBlock`, or a villager `NpcBlock` (since 1.0).
 - `TrackCrafted { get; init; } -> bool` `0.2.14` — Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a `KnowledgeBlock` with...
 - `Unlock { get; init; } -> string?` `0.2.74` — Who has it in the crafting menu.
 
-## StationRef — Where a recipe is crafted: `"hand"`, a workshop's `"0x..."` id, or a station block by handle or name.
+## StationRef — Where a recipe is crafted: `"hand"`, a workshop's `"0x..."` id, a station block, or a villager block by handle or name.
 - `StationRef()`
 - `StationRef(string Value)`
+- `static implicit operator StationRef(BlockHandle<NpcBlock> handle) -> StationRef` `1.0.0` — The villager that `Blocks.Define` returned.
 - `static implicit operator StationRef(BlockHandle<StationBlock> handle) -> StationRef` — The station that `Blocks.Define` returned.
 - `static implicit operator StationRef(string value) -> StationRef` — A place by name: `"hand"` (`Stations.Hand`), a workshop's `"0x..."` id or a `GameWorkshops` constant, or a station...
-- `Value { get; init; } -> string` — The place as written: `"hand"`, a workshop's `"0x..."` id, or a station block's name.
+- `Value { get; init; } -> string` — The place as written: `"hand"`, a workshop's `"0x..."` id, or a station or villager block's name.
 
 ## Stations — Placed stations that work on their own (kilns, smelters, looms, grinders, seed beds: every entity with the game's `FactoryStation`), on the server, on the tick thread.
 - `static All() -> IReadOnlyList<EntityId>` `0.2.6` — Every production station of the world (a scan at most every 32 steps).
@@ -201,10 +210,10 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 enum: Harvest, Flatten, Glide, Hook, Fish, Light
 
 ## VisualBlock — What an item looks like.
-- `Animated { get; init; } -> AnimatedModel?` — A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip.
+- `Animated { get; init; } -> AnimatedModel?` — A model with moving parts: a skinned model of the mod's own and the graph that moves it.
 - `Carry { get; init; } -> CarryStyle?` `0.2.74` — How the item is carried: the pose a player takes with it, as with the game's weapons of that family (...
 - `Dropped { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose model this item shows lying on the ground.
-- `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder (then `clients: mod`).
+- `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder.
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection...
 - `Model { get; init; } -> string?` — The model alone: `item:<name>`, or the GUID of a model your `assets/assets.json` serves (then `clients: mod`).
 - `Tint { get; init; } -> string?` — `#rrggbb`: the colour of the parts the game lets you tint.

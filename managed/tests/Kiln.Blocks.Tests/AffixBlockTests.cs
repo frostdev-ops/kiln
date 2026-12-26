@@ -569,6 +569,7 @@ namespace AffixBlockFace
         public static BlockHandle<T> Define<T>(string name, T block) where T : class, IBlock => Blocks.Define(name, block);
         public static BlockHandle? Find(string name, string? mod = null) => Blocks.Find(name, mod);
         public static string? Lowered(string name, string? mod = null) => Blocks.Lowered(name, mod);
+        public static StatusHold? StatusOn(EntityId entity, BlockHandle status) => Blocks.StatusOn(entity, status);
         internal static ModBlocks ModFor(string id, Func<ulong> owner) => Blocks.ModFor(id, owner);
     }
 }

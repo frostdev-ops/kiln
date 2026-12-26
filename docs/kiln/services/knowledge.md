@@ -165,7 +165,7 @@ result; new submissions after the stop are refused as unavailable rather than le
 A request and a catch-up belong to the character that plays the entity when they are made: if it leaves first, they end with
 "player left", also when another character gets the same entity right after.
 
-### The journal on a joined client (since 0.2.0-dev.33.17, experimental)
+### The journal on a joined client (since 0.2.0-dev.33.17)
 Everything above reads the server world, so it works on a dedicated server or the host. A client that joined someone
 else's server has no server world, but the game keeps its own copy of the knowledge its journal shows (the client
 world's `G38Knowledge`, filled from what the server sends). `LocalJournal` reads that copy through the client's own
@@ -174,7 +174,6 @@ Minimap). A client-only mod can show what the player has found without a server 
 to the server, and the client only sees what the server has sent it.
 
 ```csharp
-#pragma warning disable KILNX002   // or <NoWarn>$(NoWarn);KILNX002</NoWarn> in the project
 using Kiln;
 
 // once (any thread): the requirements to follow, in the order the states come back
@@ -229,8 +228,72 @@ when the states change. A new version with identical answers leaves the revision
 It works the same on a hosting client: there it reads the host's own client copy, not the server world. How the
 client's code was found, and the static proof on every client build: [docs/re/quests.md](../../re/quests.md) "The
 joined client's journal". The C side: `KilnKnowledgeApi.local_watch` / `local_read` / `local_unwatch` (appended at 336
-in 0.2.0-dev.33.17; check `header.size` first). Experimental (`KILNX002`, [analyzers](../modding/analyzers.md#kilnx002)):
-it matches every client build's code, but no player has confirmed it in a real game yet.
+in 0.2.0-dev.33.17; check `header.size` first). It
+matches every client build's code. In the game (Maskinen's check, 0.2.0-dev.33.24, game build 1326332, kiln#329) all
+10,910 knowledge ids matched the server in Shared and Personal watches when hosting, and so did every id the server's data
+has when joined to a dedicated server. New grants arrived about 250 ms later. 12 ids are only in the client's data, not in
+the dedicated server's: they read `Unmet`. Lore collected in ordinary play shows up live: a player joined to a dedicated
+server saw a watch go from 167 to 169 of 474 requirements while playing (sdfox945's check, 0.2.0-dev.33.26, client build
+27410447, kiln#329).
+
+### Per-NPC dialogue snapshot on the client (since 1.0)
+`LocalNpcDialogue` gives a client mod a read-only snapshot of what a loaded NPC currently has to say (kiln#435): its
+overhead hint kind, its eligible dialogue options, whether each option has already been heard, and whether each option
+is tied to a journal quest. Nothing is written to game memory, nothing is sent to the server, no dialogue menu is
+opened, and no topic is marked as heard. It works in solo play, hosted worlds, joined worlds, and on a dedicated server
+without any mod installed there.
+
+```csharp
+using Kiln;
+
+// Subscribe once (or compare LocalNpcDialogue.Revision on your own timer):
+LocalNpcDialogue.Changed += rev =>
+{
+    foreach (var npc in LocalNpcDialogue.LoadedNpcs())
+    {
+        var snap = LocalNpcDialogue.Read(npc);
+        if (snap.IsReady && snap.HasUnheardQuestConversation)
+            Log.Info($"{npc}: overhead={snap.OverheadHint}, options={snap.Options.Count}");
+    }
+};
+```
+
+| Member | Threads | Notes |
+|---|---|---|
+| `LocalNpcDialogue.Available` | any | True when `kiln.knowledge` exposes the 1.0 client NPC dialogue reads |
+| `LocalNpcDialogue.Status` | any | Aggregate readiness: `Off`, `NoWorld`, `Unknown`, `Ready` |
+| `LocalNpcDialogue.Revision` | any | Cheap monotonic revision; moves only when a loaded NPC's eligible options, overhead hint, heard state, or the client world/character changes |
+| `LocalNpcDialogue.Changed` | client tick | Raised with the new revision when `Revision` moves; polling stops when no handlers remain, and mod handlers detach automatically on mod unload |
+| `LocalNpcDialogue.LoadedNpcs()` | any | Client entity ids of all NPCs currently in the game's dialogue record map (bounded by loaded NPCs) |
+| `LocalNpcDialogue.Read(EntityId npc)` | any | Complete `LocalNpcDialogueSnapshot` in one call: `Status`, `Reason`, `Revision`, `KnowledgeVersion`, `OverheadHint`, `StrongestOptionHint`, `EligibleHintMask`, `IsFlame`, `HasQuestConversation`, `HasUnheardQuestConversation`, `DataIndexed`, `Options` |
+
+**How quest association is computed.** The game does not store a "quest" boolean on dialogue options (for example, a
+quest-starting Barber option carries `LocalNpcDialogueHint.Hint` rather than `Attention` or `MainQuest`). Instead,
+Kiln indexes `JournalRegistryResource`, `GameKnowledgeQueryResourceDb` (expanding nested named `Extern` queries with
+cycle protection), and `TemplateResource`s with `NpcDialog` from `kiln.assets` on the client. An eligible option has
+`IsQuestRelated == true` and lists the matching sorted `QuestIds` (`JournalQuestResource.entryId`) whenever its
+requirement query, any of its `knowledgeUnlockOperations`, or its own `optionId` (heard mark) is referenced by any
+journal quest step's `visible`, `done`, or `progressStepsRequirement` query. Because `QuestIds` are exposed on every
+`LocalNpcDialogueOption`, a mod can inspect or filter the exact quest(s) linked to an option.
+
+**Heard state.** Matching the game's `ui_dialog` program, an option counts as heard only when its `optionId` holds in
+both Shared and Personal scopes on the client's `G38Knowledge` copy. For options with a nonzero static `uiHintType`,
+the game clears the live hint to `None` when heard, so Kiln reads it in O(1) without calling the evaluator. For options
+with static hint `None`, Kiln calls `quests/LocalQueryEval` in both scopes and caches the result per client
+`KnowledgeVersion`.
+
+**Bounds and cache lifetime.** Work is bounded by the NPCs currently loaded in the client's `G38UiPlayData` dialogue
+record map and runs only after a mod calls `LocalNpcDialogue`. `LocalNpcDialogue.Read` and `LoadedNpcs` reuse cached
+immutable snapshots while `Revision` is unchanged, so polling every frame allocates nothing when nothing changed. A map
+resize or edit seen mid-read retries on the next client step instead of faulting. All cached NPC records and heard
+answers are dropped immediately on client world stop/start, character switch, and entity despawn. On a dedicated server
+or a build without capability `quests.local_npc_dialogue`, `Read` returns `LocalNpcDialogueStatus.Off` with a
+plain-English `Reason`. The C ABI appends `local_npc_dialogue_summary` (368) and `local_npc_dialogue_read` (376) to
+`KilnKnowledgeApi`. Static RE evidence across all 7 client builds (26404966 to 27410447):
+[docs/re/quests.md](../../re/quests.md).
+
+**Live-game status.** `LocalNpcDialogue` has been verified statically against all 7 client builds and in host/managed
+unit tests; it has not yet been tried in a live game client.
 
 ### Which NPC runs which workshop
 Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is
@@ -285,6 +348,7 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 | `share_status`, `object_count/at(kind, …)`, `catchup_start/status/cancel`, `experience_guard(owner, player, ids, n)` (+264 .. +312) | any (`experience_guard`: tick) | appended in 0.2.0-dev.32.13 (table 320 B): [shared progression](#shared-progression-since-020-dev3213); `KILN_KNOW_REQ_NO_EXPERIENCE` on a grant request; `KilnKnowledgeResult.experience`, `experience_dropped` |
 | `list_states(target, out, cap, &count)` (+320) | tick | appended in 0.2.0-dev.32.14 (check `header.size`): `list` with each id's type and "new" markers, `KilnKnowledgeListState {id, value, type, type_reason, new_mask}` (12 B). `type` comes from the target's static object, as `info` reads it; `KILN_KNOW_NONE` with `type_reason` `KILN_KNOW_TYPE_NO_OBJECT` (no object of that target with that id in this build) or `KILN_KNOW_TYPE_UNREAD` (the objects did not read). Same count, BUFFER_TOO_SMALL and UNAVAILABLE as `list` |
 | `experience_guard_ex(owner, player, ids, n, &refusal)` (+328) | tick | appended in 0.2.0-dev.32.14 (table 336 B; check `header.size`): `experience_guard`, and which refusal a `KILN_ERR_UNAVAILABLE` was: `KILN_KNOW_GUARD_NOT_READY` (quest rewards not guarded here and the journal not read yet: a wait, it passes once `KilnKnowledgeShareStatus.guard_ready` is 1), `NOT_IN_GAME`, `OFF` (the guard does not work here), `QUEST_REWARD` (a quest's entry id without `quest_guard`); `KILN_KNOW_GUARD_OK` for every other result. `refusal` may be null. `KilnKnowledgeShareStatus` is 232 B since then (`guard_ready` at 224) |
+| `experience_guard_get(owner, player, out, cap, &count)` (+360) | any | appended in 1.0 (table 368 B; check `header.size`): the ids `owner` withholds the XP of for `player` as the guard holds them now (its last accepted `experience_guard`, sorted, each once); `count` 0 once released or dropped (the player left, the world stopped, a fault turned the guard off, the owner unloaded). `BUFFER_TOO_SMALL` with the first `cap` written; `out` may be null with `cap` 0. `KnowledgeScope.WithheldExperience` reads it |
 
 ## Security (opt-in; `kiln/config/knowledge.json`)
 ```jsonc
@@ -523,6 +587,7 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 | `KnowledgeCatchUpOptions` | | `SuppressExperience`; `StartNow` (do not wait for the character record); `GrantsPerStep` (0 = 256); `KeepQueueBelow` (a lower limit than `QueueLimit` for this one) |
 | `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here (never for an empty list); (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build. `NotSupportedException` (not the capability) when the player is not in game. Not ready yet (quest rewards cannot be withheld here and the journal is not read yet) stays the `quests.quest_reward_guard` exception of 0.2.0-dev.32.13, its message saying "not ready yet": `TryWithholdExperience` tells it apart |
 | `scope.TryWithholdExperience(ids)` | tick, a player scope | since 0.2.0-dev.32.14: `WithholdExperience` with a `KnowledgeGuardResult {Player, Outcome, Reason, Ok}` instead of those exceptions: `Held`, `NotReady` (a wait: try again once `ShareStatus.GuardReady`), `PlayerNotInGame`, `Unavailable` (`quests.experience_guard` off), `QuestRewardsUnavailable`. Nothing changes on a refusal. Against a kiln.knowledge before 0.2.0-dev.32.14 not ready cannot be told apart and comes back as `QuestRewardsUnavailable` with a reason that says so. `InvalidOperationException` for the world scope or off the tick thread |
+| `scope.WithheldExperience` | tick, a player scope | since 1.0: the ids this mod withholds the XP of for the player, read back: what `WithholdExperience` / `TryWithholdExperience` last set and the guard still holds, sorted, each once. Empty when this mod set none, released them, or the guard dropped them (the player left, the world stopped, a fault turned the guard off). A refused call changes nothing, so it still answers the ids of before. Only this mod's ids (`ShareStatus.GuardedIds` counts every mod's); empty for the world scope, without kiln.knowledge and on a client. Kiln asks the guard itself (kiln.knowledge's `experience_guard_get`); against an older kiln.knowledge, which has no read of the guard, it keeps a copy of each accepted set per mod and player and drops it as the guard does. `InvalidOperationException` off the tick thread |
 | `Knowledge.WhenGuardReady(timeout?)` | any | since 0.2.0-dev.32.14: completes with `ShareStatus` once `GuardReady`, or the guard does not work (`ExperienceGuard` false; null without kiln.knowledge 0.2.0-dev.32.13), or after the timeout (default 10 minutes; `TimeSpan.Zero`: now) with the status of then. Checked each service tick; completes on the tick thread (at once when settled) |
 
 A catch-up start refused as unavailable throws `NotSupportedException`: the player's knowledge may not be loaded, or
@@ -725,7 +790,8 @@ Exploration, 34 Quest and 1 a value of source None), so they stay `Unknown`. 264
 the apply's third argument + `quests/xp.list` (`{data, count, capacity, ...}`, 8-byte entries `{player,
 experienceGainId}`; the per-player apply `quests/KnowledgeApplyPlayer` appends one per player object with an XP id whose
 value changed): Kiln reads the count before one apply and cuts it back after. The guard's detour on
-`quests/KnowledgeApplyPlayer` is installed at the first non-empty `WithholdExperience`, so a server that never uses it
+`quests/KnowledgeApplyPlayer` is installed at the first non-empty `WithholdExperience` or a mod's first write to a
+`playerState` knowledge list (which needs to know what the game itself granted meanwhile), so a server that uses neither
 has no hook there. Quest rewards: a detour on `quests/QuestReward` (trigger_quest_rewards' payment helper, one call
 site) and a mid hook at `quests/QuestRewardPaid` (right after its rewarded-mark push succeeded: `rax` = the resolved list's
 length, `rsi` its start; entries `quests/qreward.stride` bytes, the source in the first byte, the amount at

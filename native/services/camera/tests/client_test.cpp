@@ -31,6 +31,8 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
 #include "services/game_functions_core.h"
+#include "services/client_aim.h"
+#include "services/client_input.h"
 #include "../seh.h"
 #include "../../world/flight_lead_view.h"
 
@@ -39,6 +41,17 @@ namespace kcam {
 bool seh_done(KilnCameraDone fn, const KilnCameraResult* r, void* u) { fn(r, u); return true; }
 bool seh_changed(KilnCameraChanged fn, const KilnCameraChange* r, void* u) { fn(r, u); return true; }
 }  // namespace kcam
+
+// Real input selection and aim, host memory and no building request.
+namespace kiln::building_input {
+void observe(const Observation&, const Memory&) {}
+}
+namespace kiln::guard {
+bool copy(void* dst, uintptr_t src, size_t n) {
+    std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+    return true;
+}
+}
 
 static int checks;
 #define CHECK(x)                                                         \
@@ -273,6 +286,26 @@ KilnTickFn client_pre = nullptr, server_pre = nullptr;
 void* client_pre_user = nullptr;
 bool live = false;
 
+namespace ca = kiln::client_aim;
+namespace ci = kiln::client_input;
+constexpr ca::Layout input_layout{32, 56};
+int64_t now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool input_ready = true;
+KilnClientAimInternalApi aim_table{
+    {sizeof(KilnClientAimInternalApi), KILN_CLIENT_AIM_INTERNAL_VERSION},
+    +[](const char**) -> uint32_t { return input_ready; },
+    +[](const char**) -> KilnResult {
+        ci::set_aim_consumer(+[](uintptr_t record, uintptr_t, uintptr_t, KilnEntity entity, uint32_t session, uint32_t version) {
+            ca::visit({record, entity, session, version}, now_ns(), input_layout, ci::guarded_memory());
+        });
+        return KILN_OK;
+    },
+    +[](const KilnClientAimPose* p) -> KilnResult { return ca::publish(*p, true, ci::selection().entity); },
+    &ca::clear, &ca::stats,
+};
+
 // kiln-world's lean of a ridden mount (services/world/flight_lead_view.h): how far the horse on the screen is beside the
 // server's one, in metres. 0: it leads nothing.
 double led_metres = 0;
@@ -285,6 +318,7 @@ const kw::flight_lead::Table lead_table{{sizeof(kw::flight_lead::Table), 1}, nul
 
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string n = str(name);
+    if (n == KILN_CLIENT_AIM_INTERNAL_SERVICE && (scenario == "aim" || scenario == "aim-incomplete")) return &aim_table;
     if (n == KILN_HOOKS_SERVICE) return &hooks_table;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) return scenario == "no-mid2" ? nullptr : &gf_table;
     if (n == KILN_CAPS_SERVICE) return &caps_table;
@@ -443,6 +477,7 @@ int main(int argc, char** argv) {
     types_table.type_by_hash = &type_by_hash;
     types_table.type_info = &type_info;
     types_table.type_field = &type_field;
+    if (scenario == "aim-incomplete") aim_table.stats = nullptr;
     if (scenario == "bad-reflection") t_rt.size = 160;
     set_transform(render_transform, 0, 1, 0);
     set_transform(horse_transform, 10, 0, 0);
@@ -538,6 +573,58 @@ int main(int argc, char** argv) {
         return 0;
     }
     available("camera.local_fov");
+    if (scenario == "aim") {
+        available("camera.local_aim");
+        world_event(KILN_WORLD_STARTED, 7);
+        ci::publish(1, 7);
+        pre();
+        KilnCameraKey key{};
+        key.pose.position[0] = 8.25;
+        key.pose.rotation[1] = key.pose.rotation[3] = 0.70710677f;
+        auto q = lens(0);
+        q.parts = KILN_CAMERA_PATH;
+        q.lens_source = KILN_CAMERA_LENS_NONE;
+        q.input_policy = KILN_CAMERA_AIM_TOO;
+        q.keys = &key;
+        q.key_count = 1;
+        Done d;
+        KilnCameraLease lease = 0;
+        CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_OK && lease);
+        frame();
+        pre();
+        CHECK(!d.seen);
+        uint32_t world_step = 123;
+        const uintptr_t wp = reinterpret_cast<uintptr_t>(&world_step);
+        const uintptr_t input = reinterpret_cast<uintptr_t>(&wp);
+        uint8_t record[96]{};
+        const uintptr_t address = reinterpret_cast<uintptr_t>(record);
+        record[72] = 0x55;
+        ci::visit(input, address, 2, {0, 0});
+        CHECK(!record[36]);
+        ci::set_consumer(+[](uintptr_t, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) { ci::publish(2, 7); });
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!record[36]);  // a preceding callback changed the selection
+        ci::set_consumer(nullptr);
+        ci::publish(1, 7);
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!std::memcmp(record + 32, &renderer[4616872], 40) && record[72] == 0x55);
+        ca::message({address, 1, 7, world_step}, now_ns(), input_layout, ci::guarded_memory());
+        pre();
+        CHECK(d.seen && d.r.ok && d.r.frame == 1);
+        // Block the next writer. Only the message guard runs before the game copies the same record again.
+        ca::message({address, 1, 7, ++world_step}, now_ns(), input_layout, ci::guarded_memory());
+        const uint8_t original[40]{};
+        CHECK(!std::memcmp(record + 32, original, 40) && record[72] == 0x55);
+        input_ready = false;
+        pre();
+        unavailable("camera.local_aim", KILN_CAP_REASON_FAULTED);
+        CHECK((local_bits() & KILN_CAMERA_CAP_LOCAL_AIM) == 0);
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!std::memcmp(record + 32, original, 40));
+        std::printf("camera client aim: PASS (%d checks)\n", checks);
+        return 0;
+    }
+    if (scenario == "aim-incomplete") unavailable("camera.local_aim", KILN_CAP_REASON_SERVICE_OLDER);
     if (scenario == "bad-reflection" || scenario == "pose-row-off") {
         if (scenario == "bad-reflection") {
             // a path and a shake read no position: only the follow profile needs the sampler

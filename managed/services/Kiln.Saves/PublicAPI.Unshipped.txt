@@ -1,1 +1,47 @@
 #nullable enable
+Kiln.CarriedItemValue
+Kiln.CarriedItemValue.DisplayName.get -> string!
+Kiln.CarriedItemValue.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemValue.Item.get -> Kiln.ItemInstanceRef
+Kiln.CarriedItemValue.Json.get -> string!
+Kiln.CarriedItemValue.Key.get -> string!
+Kiln.CarriedItemValue.Mod.get -> string!
+Kiln.CarriedItemsImportedEvent
+Kiln.CarriedItemsImportedEvent.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.CarriedItemValue!>!
+Kiln.CarriedItemsImportedEvent.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemsImportedEvent.DisplayName.get -> string!
+Kiln.CarriedItemsImportedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemsImportedEvent.Kept.get -> int
+Kiln.CarriedItemsImportedEvent.Player.get -> Kiln.EntityId
+Kiln.CarriedItemsImportedEvent.Revision.get -> ulong
+Kiln.CarriedItemsImportingEvent
+Kiln.CarriedItemsImportingEvent.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemsImportingEvent.DisplayName.get -> string!
+Kiln.CarriedItemsImportingEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemsImportingEvent.Player.get -> Kiln.EntityId
+Kiln.CarriedItemsImportingEvent.Reason.get -> string!
+Kiln.CarriedItemsImportingEvent.Reason.set -> void
+Kiln.CarriedItemsImportingEvent.Revision.get -> ulong
+Kiln.CarriedItemsImportingEvent.Values.get -> System.Collections.Generic.IReadOnlyList<Kiln.CarriedItemValue!>!
+Kiln.CarriedItemsImportingEvent.WorldRevision.get -> ulong
+override Kiln.CarriedItemValue.ToString() -> string!
+Kiln.CarriedItemStatus
+Kiln.CarriedItemStatus.<Clone>$() -> Kiln.CarriedItemStatus!
+Kiln.CarriedItemStatus.CanTravel.get -> bool
+Kiln.CarriedItemStatus.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemStatus.DisplayName.get -> string!
+Kiln.CarriedItemStatus.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemStatus.Equals(Kiln.CarriedItemStatus? other) -> bool
+Kiln.CarriedItemStatus.ParkedCount.get -> int
+Kiln.CarriedItemStatus.Pending.get -> bool
+Kiln.CarriedItemStatus.Reason.get -> string!
+Kiln.CarriedItemStatus.Revision.get -> ulong
+Kiln.PaidChangeRefusal.ModUnloaded = 4 -> Kiln.PaidChangeRefusal
+override Kiln.CarriedItemStatus.Equals(object? obj) -> bool
+override Kiln.CarriedItemStatus.GetHashCode() -> int
+override Kiln.CarriedItemStatus.ToString() -> string!
+static Kiln.CarriedItemStatus.operator !=(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
+static Kiln.CarriedItemStatus.operator ==(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
+static Kiln.InstanceData.CarriedStatus(Kiln.EntityId player) -> Kiln.CarriedItemStatus!
+static Kiln.OwnedEntityRecords.Bodies.get -> System.Collections.Generic.IReadOnlyList<Kiln.OwnedEntityBodyDefinition!>!
+static Kiln.OwnedEntityRecords.Body(string! id) -> Kiln.OwnedEntityBodyDefinition?

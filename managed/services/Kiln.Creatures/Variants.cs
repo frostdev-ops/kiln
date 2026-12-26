@@ -66,6 +66,10 @@ public sealed class CreatureVariant
     /// (Kiln.Saves EntityData of the registering mod) and apply it again after a restart. Enemies are DoNotSave.</summary>
     public bool Persist { get; init; }
 
+    /// <summary>How far from its home each creature chases (metres, 0: no limit); null leaves what its spawner gave it. A creature
+    /// block's <c>ai.leash</c>.</summary>
+    internal double? Leash { get; init; }
+
     /// <summary>The display name when there is one, else the id.</summary>
     public override string ToString() => Name ?? Id;
 }
@@ -151,7 +155,10 @@ public static class CreatureVariants
     /// Tick thread or OnLoad.</summary>
     public static IDisposable Register(CreatureVariant variant)
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "CreatureVariants.Register");
+        // a late call of an unloaded mod registers nothing (the retired instance's own call: Add's 33.23 checks first)
+        var key = Creatures.OwnerKey.Caller("CreatureVariants.Register", retiredChecks: true);
+        if (!Creatures.TryOwner(key, "CreatureVariants.Register", out var owner, () => CheckAdd(variant, key.Mod?.Owner ?? 0)))
+            return new Registration(static () => { });
         Add(variant, owner, "code");
         return new Registration(() => Remove(variant.Id, owner));
     }
@@ -166,7 +173,10 @@ public static class CreatureVariants
     /// <summary>Adds a natural-spawn rule for the calling mod (removed when it unloads, or when disposed).</summary>
     public static IDisposable AddSpawnRule(CreatureSpawnRule rule)
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "CreatureVariants.AddSpawnRule");
+        // a late call of an unloaded mod adds nothing (the retired instance's own call: AddRule's 33.23 checks first)
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("CreatureVariants.AddSpawnRule", retiredChecks: true), "CreatureVariants.AddSpawnRule", out var owner,
+                () => CheckRule(rule)))
+            return new Registration(static () => { });
         var r = AddRule(rule, owner, "code");
         return new Registration(() =>
         {
@@ -177,19 +187,24 @@ public static class CreatureVariants
 
     // ---------------------------------------------------------------------------------------------- internals ----
 
-    internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
+    // Add's checks before it registers anything (also the retired instance's own Register, which then registers nothing): an
+    // id and a base, an id no other owner holds, a base known now or later (not a typo).
+    private static void CheckAdd(CreatureVariant v, ulong owner)
     {
         if (string.IsNullOrWhiteSpace(v.Id)) throw new ArgumentException("a variant needs an id");
         if (string.IsNullOrWhiteSpace(v.Base)) throw new ArgumentException($"variant {v.Id} needs a base template");
-        if (ById.TryGetValue(v.Id, out var old) && old.Owner.Native != owner.Native)
+        if (ById.TryGetValue(v.Id, out var old) && old.Owner.Native != owner)
             throw new ArgumentException($"variant id '{v.Id}' belongs to {old.Owner.Name}");
+        if (Resolve(v.Base) is null && !IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
+    }
+
+    internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
+    {
+        CheckAdd(v, owner.Native);
         var e = new Entry { Variant = v, Owner = owner, Source = source };
+        // a kiln.content clone that is not in kiln.spawn's list yet: keep it and resolve on first use
         if (!TryResolveBase(e))
-        {
-            // a kiln.content clone that is not in kiln.spawn's list yet, or a typo: keep it and resolve on first use
-            if (!IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
             Backend.Current.Log(0, LogLevel.Info, $"Kiln.Creatures: variant {v.Id}: base '{v.Base}' is not loaded yet; resolved when it appears");
-        }
         ById[v.Id] = e;
         if (v.Persist && owner.Mod is { } mod) StartPersistPump(mod);
         return e;
@@ -233,12 +248,18 @@ public static class CreatureVariants
         if (ById.TryGetValue(id, out var e) && e.Owner.Native == owner.Native) ById.Remove(id);
     }
 
-    internal static Rule AddRule(CreatureSpawnRule spec, Creatures.OwnerKey owner, string source)
+    // AddRule's checks before it adds anything (also the retired instance's own AddSpawnRule, which then adds nothing).
+    private static void CheckRule(CreatureSpawnRule spec)
     {
         if (!ById.ContainsKey(spec.Variant)) throw new ArgumentException($"spawn rule: unknown variant '{spec.Variant}'");
         if (spec.Chance is < 0 or > 1) throw new ArgumentException("spawn rule: chance must be 0..1");
         if (Resolve(spec.Template) is null && !IsKnownLater(spec.Template))
             throw new ArgumentException($"spawn rule: unknown template '{spec.Template}'");
+    }
+
+    internal static Rule AddRule(CreatureSpawnRule spec, Creatures.OwnerKey owner, string source)
+    {
+        CheckRule(spec);
         var r = new Rule { Spec = spec, Owner = owner, Source = source };
         Rules.Add(r);
         EnsureNaturalHook();
@@ -333,12 +354,11 @@ public static class CreatureVariants
     // cleanup, so its creature goes at once (false: destroyed).
     internal static bool TrackDespawn(ModContext mod, EntityId e)
     {
-        if (!mod.Alive)
+        if (mod.Gone || !Creatures.Watch(mod))
         {
             try { Spawn.Destroy(e); } catch { /* already gone */ }
             return false;
         }
-        Creatures.Watch(mod);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
         l.Add(e);
         return true;
@@ -350,8 +370,13 @@ public static class CreatureVariants
         foreach (var list in Despawn.Values) list.Remove(e);
     }
 
-    internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural)
+    // noLeash: why its spawn could not make room for a leash
+    internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural, string? noLeash = null)
     {
+        // A variant of a mod that is gone (its spawn landed after the unload began: a mod's unload inside the spawn's
+        // handlers) applies nothing: no layer, no record, no saved mark, no event. Its layers would be refused one by one
+        // anyway (a gone owner's key), but its record and its EntityData mark would stay with nobody to take them back.
+        if (ModContext.Skips("CreatureVariants.Apply", e.Owner.Mod)) return [];
         var v = e.Variant;
         var c = new CreatureRef(entity, e.Owner);
         var errors = new List<string>();
@@ -376,6 +401,11 @@ public static class CreatureVariants
         if (v.EnableFeatures != 0) Try("features on", () => c.Features.Enable(v.EnableFeatures));
         if (v.DisableFeatures != 0) Try("features off", () => c.Features.Disable(v.DisableFeatures));
         foreach (var (path, val) in v.Ai) Try($"ai {path}", () => c.Ai.Set(path, val));
+        if (v.Leash is { } m) Try("leash", () =>
+        {
+            if (noLeash != null) throw new NotSupportedException(noLeash);
+            c.SetLeash(m);
+        });
         Applied[entity] = v.Id;
         CreatureModelLayers.SetVariant(entity, v.Id);
         if (v.Persist && e.Owner.Mod is { } mod) Persist(mod, entity, v.Id);
@@ -385,23 +415,38 @@ public static class CreatureVariants
         return errors;
     }
 
-    internal static async Task<EntityId> SpawnVariant(Entry e, WorldPosition pos, float yaw, CreatureSpawnOptions o)
+    // Creatures.Spawn refuses this name itself, before kiln.spawn is asked for a creature: null (thrown here), a variant whose
+    // base is not loaded, a blank name or an empty GUID, or no kiln.spawn. What only kiln.spawn can tell (an unknown template)
+    // is not one: it would have to be asked. For the retired instance's own call: true sends it to that refusal, and nothing
+    // can spawn on the way; it changes nothing (TryResolveBase would keep the base it finds).
+    internal static bool RefusedBeforeSpawning(string variantOrTemplate)
     {
-        var mod = ModContext.CurrentMod;
+        if (EntryOf(variantOrTemplate) is { } e)
+        {
+            if (e.BaseId == Guid.Empty && Resolve(e.Variant.Base) is null) return true;
+        }
+        else if (string.IsNullOrWhiteSpace(variantOrTemplate) || (Guid.TryParse(variantOrTemplate, out var g) && g == Guid.Empty)) return true;
+        return !global::Kiln.Spawn.Available;
+    }
+
+    // mod: the spawning mod (Creatures.Spawn's caller; null: Kiln's own spawn)
+    internal static async Task<EntityId> SpawnVariant(Entry e, WorldPosition pos, float yaw, CreatureSpawnOptions o, ModContext? mod)
+    {
         if (!TryResolveBase(e)) throw new SpawnException($"variant {e.Variant.Id}: base template '{e.Variant.Base}' is not loaded", 2);
         // by name: kiln.spawn finds kiln.content clones by name as soon as they are registered
+        string? noLeash = null;
+        var settings = e.Variant.Leash != null ? ChaseLeash.For(e.BaseName, out noLeash) : null;
         // Spawn.Entity completes before it returns (Task.FromResult), so this runs in the same call and is never a
         // dropped continuation; Creatures.Spawn promises as much. If that ever changes, tracking must move before the await.
-        var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });
+        var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags, Components = settings != null ? [settings] : null });
         if (o.DespawnOnUnload && mod != null && !TrackDespawn(mod, id)) return id;  // the mod is gone: no layers for it
-        ApplyTo(id, e, natural: false);
+        ApplyTo(id, e, natural: false, noLeash);
         CreatureModelLayers.ApplySpawn(mod, id, o.Model);
         return id;
     }
 
-    internal static async Task<EntityId> SpawnPlain(string template, WorldPosition position, float yaw, CreatureSpawnOptions o)
+    internal static async Task<EntityId> SpawnPlain(string template, WorldPosition position, float yaw, CreatureSpawnOptions o, ModContext? mod)
     {
-        var mod = ModContext.CurrentMod;
         var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });  // completes at once (SpawnVariant)
         if (o.DespawnOnUnload && mod != null && !TrackDespawn(mod, id)) return id;
         CreatureModelLayers.ApplySpawn(mod, id, o.Model);
@@ -500,13 +545,22 @@ public static partial class Creatures
 {
     /// <summary>Spawns a variant (by id) or a plain template (by name/GUID) and applies the variant's overrides in
     /// the same step, before any client sees the creature. The task is complete when it returns. Tick thread.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, or an await that resumes after the
+    /// unload) spawns nothing: the task is complete with <see cref="EntityId.None"/>, and kiln.log says so once. Since 1.0;
+    /// before, the creature was spawned (and with <see cref="CreatureSpawnOptions.DespawnOnUnload"/> false it stayed).</remarks>
     [TickThreadOnly]
     public static Task<EntityId> Spawn(string variantOrTemplate, WorldPosition position, float yawDegrees = 0,
         CreatureSpawnOptions? options = null)
     {
+        // before the tick check: a late call from a thread or a timer answers too, and never throws there. The retired
+        // instance's own call gets 33.23's tick check (on a worker, its refusal), then spawns nothing (33.23 spawned there).
+        if (!ModContext.TryCallerOrRetired("Creatures.Spawn", out var mod)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("Creatures.Spawn");
+        // (a name 33.23 refused before it asked kiln.spawn goes on to that refusal: a throw, or a faulted task)
+        if (!(mod is { Alive: false } && CreatureVariants.RefusedBeforeSpawning(variantOrTemplate)) && ModContext.LateCall("Creatures.Spawn", mod))
+            return Task.FromResult(EntityId.None);
         var o = options ?? new CreatureSpawnOptions();
-        if (CreatureVariants.EntryOf(variantOrTemplate) is { } e) return CreatureVariants.SpawnVariant(e, position, yawDegrees, o);
-        return CreatureVariants.SpawnPlain(variantOrTemplate, position, yawDegrees, o);
+        if (CreatureVariants.EntryOf(variantOrTemplate) is { } e) return CreatureVariants.SpawnVariant(e, position, yawDegrees, o, mod);
+        return CreatureVariants.SpawnPlain(variantOrTemplate, position, yawDegrees, o, mod);
     }
 }

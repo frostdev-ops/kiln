@@ -38,6 +38,8 @@
 - `AdditionalKeys { get; init; } -> IReadOnlyDictionary<string, string>?` `0.2.63` — Other default shortcuts by stable slot ID.
 - `Category { get; init; } -> string?` — The group in the Keys tab.
 - `Comment { init; }` — A note in a data file, ignored.
+- `Context { get; init; } -> UiKeyContext?` `1.0.0` — Fire only while a value is this one: `new UiKeyContext { Of = "game.screen", Is = "Map" }`.
+- `ContextLabel { get; init; } -> UiText?` `1.0.0` — When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and...
 - `Description { get; init; } -> UiText?` — What the Keys tab says.
 - `Does { get; init; } -> UiAction` — What the key does.
 - `Help { get; init; } -> UiText?` `0.2.63` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected.
@@ -128,6 +130,11 @@
 - `Version { get; } -> UiStateVersion` — The window's state version after the change.
 - `Window { get; } -> WindowRef` — The window the tab bar or tree is in.
 
+## UiDataPublication `1.0.0` — A data source's last committed publication (`Bindings.Current`): what `Bindings.Publish` took, and the version it was committed at.
+- `DisplayName { get; } -> string` — "3 rows at version 4", "A value at version 1", "5 nodes at version 2".
+- `Snapshot { get; init; } -> UiDataSnapshot` — The publication in the terms Publish took: a scalar, rows in their order, or a tree's nodes (each node before its...
+- `Version { get; init; } -> ulong` — The source's version it was committed at: the `UiDataPublishResult.Version` its Publish answered, and...
+
 ## UiDataPublishResult `0.2.17` — What `Bindings.Publish` returned: the source's version after the publication was committed, or why not (`UiStateReasons.Superseded` when a newer one replaced it first).
 - `UiDataPublishResult(bool Ok, string? Reason, ulong Version)`
 - `Ok { get; init; } -> bool` — True when the publication was committed.
@@ -178,6 +185,7 @@ enum: Scalar, Rows, Tree
 
 ## UiDemandRegistration `0.2.17` — A request that the world collector gather some groups (`BlockUi.DemandWorld`).
 - `Dispose() -> void` — Stops asking.
+- `Fields { get; } -> UiWorldFields` `1.0.0` — The groups this registration asks kiln-core to collect: the `fields BlockUi.DemandWorld` took.
 - `Handle { get; } -> ulong` — The collector's handle; 0 when refused.
 - `Ok { get; } -> bool`
 - `Reason { get; } -> string?`
@@ -205,6 +213,10 @@ enum: Blur, Enter
 - `Key { get; init; } -> string` — The slot's key, `l:` + 8 hex digits of the page + `:` + the slot index: the row key a table tells slots apart by.
 - `Pide { get; init; } -> uint` — The stack's own item entity in this game's world; 0 for a plain stack without one.
 - `SlotIndex { get; init; } -> byte` — The slot's index in its page.
+
+## UiKeyContext `1.0.0` — When a `KeyBindingBlock`'s key fires: only while the value `UiKeyContext.Of` names is `UiKeyContext.Is`.
+- `Is { get; init; } -> object` — What it has to be: a true/false, a number or a text, as the value takes (an option of `game.screen`, of...
+- `Of { get; init; } -> string` — The value's name: any single value a condition may test outside a window (`game.screen`, `game.menuTab`...
 
 ## UiMenu — An entry in the game's own menus that opens a window.
 - `In { get; init; } -> UiMenuIn` — Which of the game's menus holds the entry.

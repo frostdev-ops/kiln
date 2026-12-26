@@ -13,6 +13,43 @@
 - `WorldId { get; init; } -> string` — The world's GUID as text.
 - `WorldUnix { get; init; } -> uint` — The save time in the world file's header (UTC seconds, 0 when unknown).
 
+## CarriedItemsImportedEvent `1.0.0` — A player's carried item values (`Persist.Carried`) are on their items here: the snapshot is this world's last, and the next save descends from it.
+- `Applied { get; } -> IReadOnlyList<CarriedItemValue>` — The values now on items.
+- `Character { get; } -> CharacterKey` — The character whose carried values these are: the one the player is in game as.
+- `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
+- `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
+- `Kept { get; } -> int` — How many values of the snapshot were not attached: this world keeps them for inspection...
+- `Player { get; } -> EntityId` — The player's entity in game: the values are on items in its inventory.
+- `Revision { get; } -> ulong` — The snapshot's revision.
+
+## CarriedItemsImportingEvent `1.0.0` — A player's Kiln offered carried item values (`Persist.Carried`) that this world would take: a first visit, or a descendant of the last snapshot this world made or took.
+- `Character { get; } -> CharacterKey` — The character whose carried values these are: the one the player is in game as.
+- `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
+- `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
+- `Player { get; } -> EntityId` — The player's entity in game: the values go onto items in its inventory.
+- `Reason { get; set; } -> string` — Shown in the log and sent to the player's Kiln when canceled.
+- `Revision { get; } -> ulong` — The offered snapshot's revision.
+- `Values { get; } -> IReadOnlyList<CarriedItemValue>` — The values that would go on items now.
+- `WorldRevision { get; } -> ulong` — The revision of the last snapshot of this character's carried values that this world made or took (0: none, a first...
+
+## CarriedItemStatus `1.0.0` — The answer to `InstanceData.CarriedStatus`: whether a player's `Persist.Carried` values can travel with their character now.
+- `CanTravel { get; } -> bool` — True when the character's carried values go with it at the next confirmed save.
+- `Character { get; } -> CharacterKey` — The player's character (none when the entity is no player with a known character).
+- `DisplayName { get; } -> string` — A name to show: "Carried item data of" the player's or character's name.
+- `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` when the name is the player's, `DisplayNameSource.Derived` when Kiln made it from the...
+- `ParkedCount { get; } -> int` — Unresolved offers of the character kept here, not attached (stale, refused, conflicting, or values that did not fit...
+- `Pending { get; } -> bool` — True while this visit's carried values are still being decided (a snapshot on its way): carried values of the...
+- `Reason { get; } -> string` — Why not, or what is pending; "" when `CarriedItemStatus.CanTravel` and nothing is pending.
+- `Revision { get; } -> ulong` — The revision of the last snapshot of the character's carried values this world took or made (0: none).
+
+## CarriedItemValue `1.0.0` — One carried value of a player's snapshot (`Persist.Carried`) and the item it is for: one that would go on the item (`CarriedItemsImportingEvent.Values`), or one now...
+- `DisplayName { get; } -> string` — Whose value and on what: "\<mod's name>: \<key> on \<item's name>", the mod's id when it has no name here, and the...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where the item's name in it comes from.
+- `Item { get; } -> ItemInstanceRef` — The live item in the player's inventory the value is for.
+- `Json { get; } -> string` — The value as JSON, as the player's Kiln offered it (editable there: check it).
+- `Key { get; } -> string` — The key's name, as that mod declared it (`Persist.Carried`).
+- `Mod { get; } -> string` — The id of the mod that declared the key.
+
 ## CharAck — Client to server: an update was written to the client's sidecar.
 - `CharAck(Guid Character, long Revision)`
 - `Character { get; init; } -> Guid` — The game's character id.
@@ -194,6 +231,7 @@ enum: None, Exact, Staged, Older
 
 ## InstanceData — Values that stay with one item: `sword.Get(Kills).Count++`, and the count follows that sword through moves between chests and players, saves, restarts, `kill -9` and...
 - `static All<T>(InstanceKey<T> key) -> IReadOnlyList<(ItemInstanceRef Item, T Value)>` — Every item in this session that carries a value of `key`, with the value (the live object).
+- `static CarriedStatus(EntityId player) -> CarriedItemStatus` `1.0.0` — Whether `player`'s carried values (`Persist.Carried`) can travel with their character now, and if not, why.
 - `static Claim<T>(ParkedInstance<T> parked, ItemInstanceRef item) -> InstanceClaimResult` `0.2.2` — Puts a parked record of the key's mod on `item`: every value the mod has in that record (all its keys, not only this...
 - `static ClaimUid(ParkedItemUid parked, ItemInstanceRef item) -> ItemUidClaimResult` `0.2.54` — Puts a parked item id (`InstanceData.ParkedUids`) on `item`, as if its record had been matched to it: the item...
 - `static Discard<T>(ParkedInstance<T> parked) -> bool` `0.2.2` — Drops a parked record of the key's mod: every value the mod has in that record goes (other mods' values stay parked).
@@ -353,6 +391,8 @@ enum: Set, Removed, Moved, Gone
 - `Revision { get; init; } -> ulong` — The record's revision within this world, starting at 1.
 
 ## OwnedEntityRecords `0.2.58` — Character-owned entity records stored with this server world's saves.
+- `static Bodies { get; } -> IReadOnlyList<OwnedEntityBodyDefinition>` `1.0.0` — Every body `OwnedEntityRecords.DefineBody` registered for the calling mod in this mod load, as given, by ID (ordinal).
+- `static Body(string id) -> OwnedEntityBodyDefinition?` `1.0.0` — The body `OwnedEntityRecords.DefineBody` registered under `id` in this mod load, as it was given; null when the...
 - `static Create(CharacterKey owner, string definition, string displayName, uint payloadVersion, string payloadJson, bool desiredPresence) -> OwnedEntityChange` — Creates an independent record for a definition in the calling mod's namespace.
 - `static DefineBody(OwnedEntityBodyDefinition definition) -> void` — Registers a body's template and bounds for this mod load.
 - `static Delete(OwnedEntityRecord expected) -> OwnedEntityChange?` — Deletes the current revision in this world session.
@@ -372,7 +412,7 @@ enum: Set, Removed, Moved, Gone
 - `Result { get; } -> PaidChangeResult` — What became of it.
 
 ## PaidChangeRefusal `0.2.54` — Why a paid change was refused.
-enum: None, Cost, RequestConflict, NotKept
+enum: None, Cost, RequestConflict, NotKept, ModUnloaded `1.0.0`
 
 ## PaidChangeResult `0.2.54` — A paid change's outcome.
 - `Cost { get; } -> CostReceipt?` — The cost's receipt (null while `PaidChangeState.Pending`, or when no receipt is known).
@@ -403,7 +443,7 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 - `Item { get; } -> ItemId` — The item type it was saved on.
 - `Reason { get; } -> string` — Why it is not on an item, in words.
 - `RecordId { get; } -> string` `0.2.2` — The saved record's id (what `/instances` lists and `/instances claim` takes).
-- `SessionsMissed { get; } -> int` — Sessions in which its holder or its item was not found.
+- `SessionsMissed { get; } -> int` — Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.
 - `State { get; } -> ParkedState` — Whether it waits for its item or was set aside (`ParkedState`).
 - `Value { get; } -> T?` — A copy of the value; null when it does not read as `T`.
 
@@ -414,7 +454,7 @@ enum: Pending, Applied, Refused, Uncertain, Recovered, PaidNotApplied
 - `Item { get; } -> ItemId` — The item type it was saved on.
 - `Reason { get; } -> string` — Why it is not on an item, in words.
 - `RecordId { get; } -> string` — The saved record's id (what `/instances` lists and `/instances claim` takes).
-- `SessionsMissed { get; } -> int` — Sessions in which its holder or its item was not found.
+- `SessionsMissed { get; } -> int` — Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.
 - `State { get; } -> ParkedState` — Whether it waits for its item or was set aside (`ParkedState`).
 - `Uid { get; } -> ItemUid` — The id.
 

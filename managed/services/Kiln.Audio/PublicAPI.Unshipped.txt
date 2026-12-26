@@ -1,1 +1,2 @@
 #nullable enable
+static Kiln.Sound.ReplacementOf(Kiln.SoundId cue) -> Kiln.SoundId?

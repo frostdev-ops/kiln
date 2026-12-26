@@ -19,12 +19,41 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
     private const string GuardTarget = "guardSetup.targetDistance", GuardStart = "guardSetup.startDistance",
         HomeRadius = "homeZoneSetup.radius", Aggro = "combatCommitmentSetup.gain.inRange.range",
         HealthScale = "EnemyScaling.enemyLevelScaling.healthScaleFactor";
+    // since 1.0: a Hold's leash, in his own EnemySettings (CreatureRef.SetLeash)
+    private const string LeashPath = ChaseLeash.Component + "." + ChaseLeash.Field;
+    // CreatureRef.Arsenal's field (Values: his style's arsenal; Range: its reach variant)
+    private const string ArsenalPath = "EnemyArsenalReference.arsenal";
+
+    /// <summary>The fields of his enemy brain this owner holds for <paramref name="order"/> with <paramref name="options"/>:
+    /// what <see cref="Values"/> and <see cref="Range"/> wrote (kept until Stand) and, while he fights
+    /// (<paramref name="fighting"/>), what <see cref="Escort"/> or <see cref="Post"/> wrote (<see cref="StopOrders"/> drops
+    /// those when he calms down or goes down). Bare paths of Enemy01BehaviorState, or a component's qualified one.</summary>
+    internal static IReadOnlyList<string> Holds(VillagerFightOrder order, VillagerFightOptions options, bool fighting, double? leash = null)
+    {
+        var held = new List<string> { ArsenalPath };
+        if (options.HealthFactor != 1) held.Add(HealthScale);
+        if (options.Range != null) held.AddRange(VillagerRanged.Paths);
+        if (!fighting) return held;
+        switch (order)
+        {
+            case VillagerFightOrder.Escort:
+                held.Add(GuardTarget);
+                held.Add(GuardStart);
+                break;
+            case VillagerFightOrder.Hold or VillagerFightOrder.Watch:
+                held.Add(HomeRadius);
+                held.Add(Aggro);
+                if (VillagerFights.Limits(leash ?? (order as VillagerFightOrder.Hold)?.Leash ?? double.PositiveInfinity)) held.Add(LeashPath);
+                break;
+        }
+        return held;
+    }
 
     // enemy01's ReturnHome (server 41bef0566 0x13b912 / client 598f0973 0x37e2e2) copies his template's homeZoneSetup.radius
     // into DynamicPathWalker.maxArriveTargetDistance every update: the walk home ends that far from the end of its path. Its
-    // only other reader is the IsTargetInHomeZoneConstraint (0x11ffff), which no arsenal of the game uses; the chase
-    // leash is EnemySettings.maxTargetDistanceToHomeZone (0x13536c), a component villager bodies do not have. Before
-    // 0.2.0-dev.33 the post's radius was the order's Leash, so a walk back stopped Leash m short of the post.
+    // only other reader is the IsTargetInHomeZoneConstraint (0x11ffff), which no arsenal of the game uses. The chase
+    // leash is another field (GameVillagerCombat.Leash.cs). Before 0.2.0-dev.33 the post's radius was the order's Leash, so a
+    // walk back stopped Leash m short of the post.
     // kiln-game-value: not a game value: Kiln sets this arrival radius for its own posts, inside the return retry tolerance.
     internal const double PostArriveRadius = 1.5;
 
@@ -145,7 +174,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
     public void Values(EntityId v, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal)
     {
         var c = Ref(v);
-        c.Arsenal = arsenal;  // his style's moves (VillagerMoves): never his body's own arsenal
+        c.Arsenal = arsenal;  // his style's moves (VillagerMoves): never his body's own arsenal (ArsenalPath)
         c.DamageFactor = (float)damageFactor;
         c.Ai.Reset(HealthScale);  // his body's own factor, then this fight's
         if (healthFactor != 1)
@@ -177,6 +206,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
         c.Home = post;  // his enemy brain's home zone (never his villager home: enemy01 never writes ActiveNpcStateSaved)
         c.Ai.Set(HomeRadius, PostArriveRadius);
         c.Ai.Set(Aggro, radius);
+        if (VillagerFights.Limits(leash)) Leash(c, leash);
     }
 
     public void ReturnToPost(EntityId v, WorldPosition post) => VillagerPostNative.ReturnToPost(Owner.Native, v, post);
@@ -199,6 +229,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
         if (Guarding.Orders.TryGetValue(v, out var g) && g.Owner == Owner) c.Command.StopGuarding(g.Target);
         c.ReleaseTarget();
         c.ResetField(CreaturesNative.Home, 0);
+        c.ResetField(CreaturesNative.Leash, 0);
         foreach (var path in new[] { GuardTarget, GuardStart, HomeRadius, Aggro }) c.Ai.Reset(path);
     }
 

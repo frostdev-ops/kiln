@@ -2,6 +2,27 @@
   "format": 1,
   "area": "time",
   "capabilities": {
+    "kiln.internal.client_reads.time": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.time",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.time"
+        ]
+      },
+      "evidence": [
+        "native/services/time/time.cpp#demand_reads",
+        "native/services/time/time.cpp#kiln_plugin_main",
+        "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.Host tells kiln.time before the main menu that an installed mod reads the client's weather, so it is sampled. It only sets a flag."
+    },
     "kiln.time": {
       "kind": "service",
       "sides": [
@@ -82,10 +103,10 @@
             "time/weather.layer_phenomenon"
           ],
           "literals": [
-            "native/services/time/time.cpp#reset_weather layer +0 = nextPhenomenonTime (i64)",
+            "native/services/time/time.cpp#reset_weather_by layer +0 = nextPhenomenonTime (i64)",
             "native/services/time/time.cpp#weather_layout_ok weather table layout: phenomenon 0xb0 B, layer 0xc8 B, nothing at +0x18"
           ],
-          "at": "native/services/time/time.cpp#reset_weather"
+          "at": "native/services/time/time.cpp#reset_weather_by"
         }
       ],
       "api": [
@@ -139,6 +160,44 @@
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.12: the game client's own clock, the client world's g38_daytime::Daytime singleton, copied under SEH at the end of each client-world step (kiln.time v4 client_get); reads only. Pending on a game client without a client world or before its clock has a day phase; unavailable on a dedicated server (wrong side) and with a kiln.time older than v4. Static evidence: tools/sigport/tests/test_client_reads.py; not run in a client. Requires the installed world.lifecycle destroy hook; otherwise no clock is published and client_get drops any old copy. ClientTime.Available is a current-clock guard, not installed-service support."
+    },
+    "time.client_weather": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "Kiln.Time",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.time",
+          "kiln.client",
+          "time.weather",
+          "weather.sample",
+          "world.lifecycle"
+        ],
+        "symbols": [
+          "GetEntityTransform"
+        ],
+        "constants": [
+          "time/weather.mode"
+        ]
+      },
+      "api": [
+        "ClientWeather.State",
+        "ClientWeather.TryGetState",
+        "ClientWeather.WhyNot",
+        "ClientWeather.Available",
+        "kiln.time.client_weather"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Time/ClientWeather.cs#ClientWeather.Report",
+        "native/services/time/time.cpp#sample_client_weather",
+        "native/services/time/time.cpp#note_client_player",
+        "docs/re/time.md#the-weather-at-a-place"
+      ],
+      "confidence": "checked",
+      "note": "since 1.0: the game's own weather sample at the local player, taken a few times a second inside the client WeatherSystem's update once an installed mod uses it; calls the game's read only function by address, writes nothing. Pending on a game client without a sample; unavailable on a dedicated server and with a kiln.time older than v6. Static evidence; not run in a client."
     },
     "time.read": {
       "kind": "sigdb-feature",
@@ -354,7 +413,7 @@
         ],
         "literals": [
           "native/services/time/time.cpp#on_weather_update_before the server WeatherSystem is the one with mode 0",
-          "native/services/time/time.cpp#reset_weather at most 64 layers"
+          "native/services/time/time.cpp#reset_weather_by at most 64 layers"
         ]
       },
       "hooks": [
@@ -379,9 +438,9 @@
             "time/weather.layer_cur"
           ],
           "literals": [
-            "native/services/time/time.cpp#reset_weather layer +0 = nextPhenomenonTime (i64)"
+            "native/services/time/time.cpp#reset_weather_by layer +0 = nextPhenomenonTime (i64)"
           ],
-          "at": "native/services/time/time.cpp#reset_weather"
+          "at": "native/services/time/time.cpp#reset_weather_by"
         }
       ],
       "api": [
@@ -389,8 +448,8 @@
         "Time.Weather"
       ],
       "evidence": [
-        "native/services/time/time.cpp#on_weather_update_after",
-        "native/services/time/time.cpp#reset_weather",
+        "native/services/time/time.cpp",
+        "native/services/time/time.cpp#reset_weather_by",
         "native/services/time/time.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",

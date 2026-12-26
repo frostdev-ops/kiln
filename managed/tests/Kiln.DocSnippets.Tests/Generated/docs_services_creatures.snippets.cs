@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_creatures_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 125 "docs/kiln/services/creatures.md"
+#line 129 "docs/kiln/services/creatures.md"
 void GiveSize(EntityId entity)
 {
     if (!Capabilities.Is("kiln.creatures") || !Capabilities.Is("kiln.saves")) return;
@@ -17,5 +17,47 @@ void GiveSize(EntityId entity)
 
 public sealed class HorseSize { public float Scale { get; set; } }
 #line default
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_3
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 164 "docs/kiln/services/creatures.md"
+[ServerOnly]
+public static void Urge(CreatureRef horse, float wanted)
+{
+    if (!Capabilities.Is("kiln.creatures")) return;
+    horse.TopSpeed = wanted;   // its sprint is now this; null takes it back
+}
+
+[ServerOnly]
+public static bool MayRear(CreatureRef horse) => horse.Footing == BodyFooting.Standing;
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_5
+{
+    public sealed partial class Snippet : Mod
+    {
+#pragma warning disable KILN121
+#line 437 "docs/kiln/services/creatures.md"
+CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
+    Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
+
+CircleResult Hunt(EntityId dragon, EntityId player) =>                    // the circle follows the player, and it attacks
+    Creatures.Of(dragon).Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
+
+CircleResult PerchAt(EntityId dragon, WorldPosition perch) =>             // there, hovering, without attacks
+    Creatures.Of(dragon).FlyTo(perch);
+
+bool LetItBe(EntityId dragon) => Creatures.Of(dragon).StopCircling();     // back to its own ways
+
+string Report(EntityId dragon) =>
+    Creatures.Of(dragon).Circling is { } c ? $"{c.DisplayName}. {c.Detail}" : "no enemy AI";
+#line default
+#pragma warning restore KILN121
     }
 }

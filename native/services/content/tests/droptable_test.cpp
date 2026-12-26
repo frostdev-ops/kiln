@@ -218,6 +218,7 @@ bool store_drop(KilnOwner, uintptr_t) { return false; }
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>&) {}
 uint64_t store_generation() { return 0; }
 uint64_t store_flush_count() { return 0; }  // EMBER #3: t_apply_json's line
+bool store_packs_stale(bool) { return false; }  // no field edits here
 bool store_txn_begin(KilnOwner, uint64_t*) { return false; }
 bool store_txn_commit(uint64_t) { return false; }
 TxnOutcome store_txn_rollback(uint64_t, const std::function<void()>&, KilnOwner*, uint32_t*, std::string*) { return TxnOutcome::Cancelled; }
@@ -242,6 +243,8 @@ KilnResult KILN_CALL nc_offer_texts_api(KilnStr) { return KILN_ERR_UNAVAILABLE; 
 KilnResult KILN_CALL nc_game_item_text_api(uint32_t, uint32_t, KilnStr, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_export_game_texts_api(char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t, KilnStr) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL nc_item_definition_version_api(uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }  // since 1.0
+KilnResult KILN_CALL nc_item_definitions_api(uint32_t, uint64_t, char*, size_t, size_t*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace kc
 
 // ============================================================================================= the cases =========

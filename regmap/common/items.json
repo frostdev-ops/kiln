@@ -1067,6 +1067,53 @@
       "read": "now",
       "backend": "none",
       "evidence": "docs/re/content.md section 14 (EMBER #10): ItemInfo.ammunitionType (+0xcd, keen::AmmunitionType Invalid/Arrow/Spell/FishingBait) is the kind an ammunition item is and the kind a weapon or rod shoots (Weapon_T1_2H_Bow_02 Arrow, Weapon_T2_2H_Staff_01 Spell, Ammo_T1_Arrow_Flare_lvl10 Arrow, Material_T1_Fire_Fly_FishingBait FishingBait); read-only here"
+    },
+    "fishingRod.shoeWeightFactor": {
+      "paths": [
+        "fishingRodItemSetup.shoeWeightFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 1 and 3: SpawnTableRoll (server 0x159c85) reads ItemInfo.fishingRodItemSetup.shoeWeightFactor (+0x818) directly from the live ItemRegistry entry on every cast"
+    },
+    "fishingRod.trashWeightFactor": {
+      "paths": [
+        "fishingRodItemSetup.trashWeightFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 1 and 3: SpawnTableRoll reads ItemInfo.fishingRodItemSetup.trashWeightFactor (+0x81c) directly from the live ItemRegistry entry on every cast"
+    },
+    "fishingBait.boosts": {
+      "paths": [
+        "baitItemSetup.fishBooster"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "resize": true,
+      "sortBy": "item",
+      "evidence": "docs/re/fishing.md 1 and 3: SpawnTableRoll merges FishSpawnTableResource.fishEntries and BaitItemSetup.fishBooster (+0x80c) in a single two-pointer scan requiring ascending item id order"
+    },
+    "fishingBait.boosts[].item": {
+      "paths": [
+        "item"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: FishItemBooster.item (uint32 ItemId at +0x00)"
+    },
+    "fishingBait.boosts[].weightFactor": {
+      "paths": [
+        "weightFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: FishItemBooster.weightFactor (float at +0x04)"
     }
   }
 }

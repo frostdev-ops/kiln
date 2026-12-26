@@ -52,7 +52,7 @@ public sealed class AppearanceTests : IDisposable
             _held.Clear();
         }
 
-        public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => (Keys.GetValueOrDefault(entity.Value), 0);
         public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
 
         public void SaveOverlay(CharacterKey character, LookOverlayValue? value)
@@ -559,6 +559,23 @@ public sealed class AppearanceTests : IDisposable
         AppearanceRuntime.Pump(1);
         Assert.NotEqual(modColor, Appearance.Of(P)!.HairColor.Value);
         Assert.Equal(new LookItemRef(ModBeard), Appearance.Of(P)!.Beard);
+    }
+
+    [Fact]
+    public void A_preset_picked_at_the_barber_while_a_canceled_arrival_stays_saved_replaces_its_preset_and_parts()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        _host.Store[Key] = new LookOverlayValue { Hair = ModHair, Parts = new() { ["Chest"] = 7 } };
+        _handler = e => e.Cancel();
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Preset = Preset(1).Look.Preset });
+        AppearanceRuntime.Pump(1);
+        Assert.Null(_host.Store[Key].Parts);                          // another body
+        Assert.Equal(ModHair, _host.Store[Key].Hair);                 // not picked: it stays
     }
 
     [Fact]
@@ -1112,7 +1129,11 @@ public sealed class AppearanceTests : IDisposable
     /// <summary>The host's own player opens the barber (CharacterEditor on this host, with the editor's test host).</summary>
     private static CharacterEditorTests.FakeEditorHost OpenHostedBarber(CharacterLook look)
     {
-        var editor = new CharacterEditorTests.FakeEditorHost { IsHosting = true, LocalPlayer = P };
+        // 1.0: the host applies a queued draft only for its own player, connection, character and world (as PresetPartsTests' hosts)
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, ApplyOnHost = true,
+        };
         CharacterEditorRuntime.ResetForTests(editor);
         editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", look);
         CharacterEditorRuntime.Pump();
@@ -1138,8 +1159,9 @@ public sealed class AppearanceTests : IDisposable
     /// then CharacterEditorRuntime's service tick).</summary>
     private static bool HandOver(CharacterEditorTests.FakeEditorHost editor)
     {
-        var (overlay, game, opened) = Assert.Single(editor.AppliedBarberOverlays);
-        return AppearanceRuntime.ApplyBarberDraft(P, overlay, game, opened);
+        CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over (and applied) on the service tick
+        Assert.Single(editor.AppliedBarberOverlays);
+        return editor.LastBarberApply == true;
     }
 
     [Fact]
@@ -1163,8 +1185,8 @@ public sealed class AppearanceTests : IDisposable
     }
 
     /// <summary>The ways a tile the player picked reaches the host in a mod's draft: copied from CurrentLook (alone, with a
-    /// part, through a second copy), or picked in the game's list after the mod drafted. The game's half comes first (as
-    /// on 33.x) or after the draft is decided.</summary>
+    /// part, through a second copy), or picked in the game's list after the mod drafted. The game's half comes before the
+    /// hand-over or after the draft is decided. (1.0's own cases are PresetPartsTests' draft-without-a-preset tests.)</summary>
     public static TheoryData<string, bool, bool, bool> PickedTiles()
     {
         var data = new TheoryData<string, bool, bool, bool>();
@@ -1220,9 +1242,10 @@ public sealed class AppearanceTests : IDisposable
             Assert.Equal(new LookItemRef(Locked), Current().Part(slot));
             // A mod that sets the style itself gives it: that is the mod's choice, not the player's pick.
             if (grant) CharacterEditor.SetDraft(Current().WithPart(slot, new(Locked)));
+            // 1.0: the game's half and the draft are one decision, made when both are in: one Barber change in all.
+            _changing.Clear();
             Finish(editor);
             if (gameFirst) GameHalf(editor);
-            _changing.Clear();
             Assert.True(HandOver(editor));
 
             var allowed = grant ? new LookItemRef(Locked) : original.Part(slot)!.Value;
@@ -1237,14 +1260,13 @@ public sealed class AppearanceTests : IDisposable
             Assert.Equal(allowed, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look.Part(slot));
             if (gameFirst) return;
 
-            // 33.x has no late draft: the game's half after the draft is the player's next barber pick. It never grants the
-            // refused style. A copied tile left its game style in the editor's bytes, and that style then replaces the
-            // put-back.
+            // 1.0 (LateDraft): the game's half after the draft is the late half of the same decision, not a new barber pick.
+            // It never grants the refused style, and a copied tile's game style doesn't replace the put-back. (On 33.x it does.)
             GameHalf(editor);
-            var late = grant ? new LookItemRef(Locked) : way == "picked after the draft" ? original.Part(slot)!.Value : basis;
-            Assert.Equal(want.WithPart(slot, late), Appearance.Of(P));
+            Assert.Equal(want.WithPart(slot, allowed), Appearance.Of(P));
             Assert.Equal(grant ? Locked : 0u, beard ? _host.Store[Key].Beard : _host.Store[Key].Hair);
             Assert.Equal(ModLooksTests.Ember, _host.Store[Key].Skin);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
         }
         finally { CharacterEditorRuntime.ResetForTests(); }
     }
@@ -1270,8 +1292,10 @@ public sealed class AppearanceTests : IDisposable
             Finish(editor);
             if (gameFirst)
             {
+                // 1.0 (StagedBarberGame): the game's half waits for the draft, so Braid stays on until the one decision.
+                // (On 33.x the game's half is its own change and shows the locked style's game style first.)
                 GameHalf(editor);
-                Assert.Equal(basis, Appearance.Of(P)!.Hair);
+                Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
             }
             Assert.True(HandOver(editor));
 
@@ -1336,5 +1360,17 @@ public sealed class AppearanceTests : IDisposable
             Assert.DoesNotContain(_host.Logs, l => l.Contains("put back", StringComparison.Ordinal));
         }
         finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Fact]
+    public void A_look_this_game_cannot_read_is_unknown_never_a_made_up_one()
+    {
+        var look = Preset().Look;
+        Assert.Equal(look, Appearance.Seen(true, Component(look)));
+        Assert.Equal(look.Voice, Appearance.Seen(true, Component(look))!.Voice);
+        Assert.Null(Appearance.Seen(false, Component(look)));                       // not here, or not read
+        Assert.Null(Appearance.Seen(true, new byte[CharacterLook.ComponentSize]));  // not set up yet
+        Assert.Null(Appearance.Seen(true, new byte[8]));
+        Assert.Null(Appearance.ClientOf(default));
     }
 }

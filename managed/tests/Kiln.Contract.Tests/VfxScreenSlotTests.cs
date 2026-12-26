@@ -3,6 +3,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -134,6 +135,20 @@ public sealed unsafe class VfxScreenSlotTests : FakeTableTest
         Assert.Equal(ScreenSlotState.NotOnScreen, state);
         Assert.Equal(0u, _body);
         Assert.Throws<ArgumentException>(() => Vfx.ScreenSlotOf(new EntityId(7), Slot.Head, out _, new Vector3(float.NaN, 0, 0)));
+    }
+
+    // 1.0's late calls: a gone mod's timer would keep a body watched, in the place of one another mod asks about
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_asks_about_no_body()
+    {
+        Reflect(("Head", 1));
+        Slots();
+        LateCalls.LateCall(Mod, () =>
+        {
+            Assert.Null(Vfx.ScreenSlotOf(new EntityId(7), Slot.Head, out var state));
+            Assert.Equal(ScreenSlotState.Unavailable, state);
+        }, () => (_body, _slot));
+        Assert.Equal((0u, 0u), (_body, _slot));
     }
 
     [Fact]

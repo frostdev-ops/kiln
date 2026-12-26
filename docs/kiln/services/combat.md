@@ -302,7 +302,7 @@ using Kiln;
 
 MaxHealthResult r = Combat.RaiseMaxHealth(wolf, 400);   // at least 400; never lowers a stronger creature
 // r.Max 400, r.Natural 92 (what the game makes of it), r.Bonus 308 (Kiln's share), r.Current (keeps its share)
-if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
+if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded
 MaxHealthResult now = Combat.GetMaxHealth(wolf);        // Max, Natural, Bonus, Target (highest), OwnTarget (yours)
 Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back to the next raise or its own maximum
 ```
@@ -328,6 +328,8 @@ Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back
   refused (`NoIdentity`; try again later), and while a raised creature's identity cannot be checked Kiln writes nothing.
 - **Not for players** (`MaxHealthRefusal.Player`): their health is saved and recomputed by the game's player programs.
   `GetMaxHealth` reads a player's numbers.
+- **Not for a mod that has unloaded** (`MaxHealthRefusal.ModUnloaded`, since 1.0): a raise or a release by code that
+  outlived its mod (a thread, a timer, an await) changes nothing.
 - Server only, tick thread, never from inside a world program's step (`InvalidOperationException` elsewhere). Capability
   `combat.max_health`: off on an older Kiln runtime, on a game build whose attribute data has no `Health_Max_Adder` that
   adds straight to the maximum (then kiln.log says `max health: off: <why>`), or when neither kiln.world's entity reads nor
@@ -395,8 +397,12 @@ Fields of the hit events (`PendingHitEvent`): `Target` (the creature, not its we
 `Attacker` or resolved summon owner via internal hook; `EntityId.None` otherwise), `Flags` (`HitFlags`: Blocked, Crit,
 Weakspot, Backstab, KillingBlow, Healing, ...), `DamageTypes`, `Reaction`, `Origin`, `IsPlayer`, `ImpactId`,
 `ProgramId` (hit program hash when `kiln.combat.damage` is active; 0 for Kiln true damage or when unavailable),
-`Position`, `Step`, `HealthBefore`, `HealthMax`, `AttackCategory`, (since 0.2.0-dev.32.37) `Attacks` and (since
-0.2.0-dev.33.28) `TargetMaterial` and `SourceMaterial`.
+`Position`, `Step`, `HealthBefore`, `HealthMax`, `AttackCategory`, (since 0.2.0-dev.32.37) `Attacks`, (since
+0.2.0-dev.33.28) `TargetMaterial` and `SourceMaterial`, and (since 1.0) `HitShapeName` and `HitShapeDamageFactor` (the
+name and damage multiplier of a custom joint-attached hit shape from `BodyBlock.HitShapes`, applied after
+`DamageSusceptibility` and armour and before `EntityHurtEvent` runs; also carried on `EntityKnockbackEvent` and
+`EntityDamagedEvent`; `null` and `1` when none; `EntityHurtEvent` handlers can still change `Amount` or cancel,
+including when `HitShapeDamageFactor` is `0`).
 
 **Attack kinds (since 0.2.0-dev.32.37).** `Attacks` is the hit's `AttackCategory` byte typed as the `[Flags]` enum
 `AttackCategories`: the game's AttackCategoryMask, a bit per kind (`Melee` 1, `Ranged` 2, `Magic` 4, `Tool` 8, `Other`
@@ -1081,6 +1087,49 @@ else ActionSpeed.Set(player, ActionKind.Melee, 1.12);
 ```
 Native: `combo_speed(item, nodes, count, KilnActionComboSpeed*)` in `kiln.combat.speed` (appended); every offset, size and
 number from kiln.types by name, the resources through kiln.assets (`combo_core.h`, host-tested on the real data).
+
+### Combo hand-over (since Kiln 1.0)
+`ActionSpeed` scales the whole running swing (its sequence clock and animation graph). `Kiln.ComboHandover` scales only
+the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` when the game stores
+it into `FollowUp.localExecutionTime` inside `actor_basics`), leaving the running swing's animation and hit timing at
+the game's own speed. This is the same mechanism the game's own speed skills (Heavy Hitter, Swift Blades) use, exposed
+dynamically per player, weapon category, item and trigger bucket.
+
+```csharp
+var greatsword = new WeaponCategory("GreatSword");
+ComboHandover.Set(player, 0.75);                                  // 25% earlier Primary & Heavy combo hand-overs
+ComboHandover.SetCategory(player, greatsword, 0.85, ComboHandoverTrigger.Primary);
+double effective = ComboHandover.GetEffective(player, greatsword, ComboHandoverTrigger.Primary);
+ComboHandover.Clear(player);                                      // restores this mod's values for that player
+```
+
+- **Direction and range (no balance floor or cap):** `1.0` keeps the game's hand-over time. Values below `1.0` open the
+  next swing earlier (`0.7` hands over at 70 % of the game's wait; `0.0` hands over as soon as the opportunity
+  registers); values above `1.0` delay it. Any finite number `>= 0.0` is accepted; Kiln imposes no floor or cap
+  (negative values, NaN and infinity throw `ArgumentOutOfRangeException`). Values above `10.0` are beyond what was tried
+  and log one warning while still applying as requested.
+- **Hand-over before the hit window:** a small factor can place `FollowUp.localExecutionTime` before the running swing's
+  `SpawnImpact` damage window. Kiln allows this: if the player queues the follow-up swing early, the engine hands over to
+  the next swing at that earlier time and the remainder of the cut swing (including any later hit window) does not run.
+- **Triggers (`ComboHandoverTrigger`):** `Primary` (1: `Primary`, `Primary_Tap`, `Primary_Hold`), `Heavy` (2: `Heavy`),
+  `Special` (4: `SpecialAbility`), `Other` (8: any other trigger such as `Secondary`, `Tool`, `Evade` or `Block`),
+  `Attacks` (`Primary | Heavy`, default for writes), `All` (15, default for clears). Read methods (`Get`, `GetDefault`,
+  `GetCategory`, `GetCategoryDefault`, `GetItem`, `GetEffective`, `GetEffectiveForItem`) take one trigger bit.
+- **Layers and mods:** `player (or default) x weapon category (or default) x item`. Across mods, values multiply at each
+  layer; a mod's per-player `Set` overrides that mod's own `SetDefault` (including setting `1.0` to opt a player back out
+  of a default). Every mod's values and `Changed` handlers end on unload; per-player values end when the player leaves.
+- **Relation to `ActionSpeed.GameComboSpeedOf` and `WeaponMoves`:** `ComboHandover` scales live hand-overs at run time
+  and does not change `ActionSpeed.GameComboSpeedOf` (which reads static weapon sequence data). When a weapon's chain is
+  retimed by `WeaponMoves` ([item-blocks.md](../modding/item-blocks.md#moves)), `ComboHandover` multiplies the retimed
+  `followUpTime` values.
+- **Authority and multiplayer:** writes are server or host only on the tick thread (`InvalidOperationException` on a
+  joined client). Effective factors sync on `kiln:speed` v1 as message 7 (`ComboHandover`) and apply in both the server
+  world (authority) and joined Kiln clients' prediction (`actor_basics` in `KILN_WORLD_SERVER` and `KILN_WORLD_PREDICTION`).
+  Older 33.x clients drop message 7 and predict the game's hand-over timing while the server stays authoritative.
+- **Capability and native table:** capability `combat.combo_handover` (`ComboHandover.Available`, `ComboHandover.Status`,
+  sigdb site `speed/FollowUpTime` in `combat-speed.json`). Appended to `kiln.combat.speed` v1 (`set_combo_handover`,
+  `combo_handover_status`; `KILN_SPEED_COMBO_HANDOVER` bit `1 << 10`). With every factor at `1.0`, the hook is not
+  installed. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-kiln-10).
 
 ### What Kiln scales
 For a classified action of a player, together:

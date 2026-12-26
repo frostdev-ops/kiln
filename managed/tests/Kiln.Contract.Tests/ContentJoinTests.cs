@@ -429,6 +429,34 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.Equal((2, 1), (ContentSync.Status.Applied, ContentSync.Status.Reset));
     }
 
+    /// <summary>1.0: a field that goes back to the game's whatever the server sent (a door whose animation differs from the server's,
+    /// ContentSync.OnServerState) goes with the server's values, over this game's own edits, and is no put-back of matchServer.</summary>
+    [Fact]
+    public void A_field_the_server_may_not_decide_goes_back_with_the_servers_values()
+    {
+        Content.T->ApplyJson = &FakeDocumentApply;
+        _reserved = 0; _ready = 1;
+        var door = Guid.Parse("0a0b0c0d-0102-0304-0506-0708090a0b0c");
+        ContentSync.OnServerState(() => [("templates", door, "a-mod.door.prop", "model")]);
+        try
+        {
+            Join();
+            _documents.Clear();
+            _registryExport = $"{{\"format\":1,\"@fields\":1,\"templates\":{{\"{door}\":{{\"@name\":\"a-mod.door.prop\",\"model\":7}}}}}}";
+            typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [25UL]);
+            _registryExport = $"{{\"format\":1,\"@fields\":2,\"templates\":{{\"{door}\":{{\"@name\":\"a-mod.door.prop\",\"model\":9,\"hp\":3}}}}}}";
+            typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+            _loop.Pump();
+        }
+        finally { ContentSync.OnServerState(() => []); }
+        Assert.Equal(["server sync: put back", "server sync"], _documents.Select(d => d.Source));
+        var putBack = JsonNode.Parse(_documents[0].Document)!["templates"]![door.ToString()]!.AsObject();
+        Assert.True(putBack.ContainsKey("hp"));
+        Assert.False(putBack.ContainsKey("model"));
+        var sent = JsonNode.Parse(_documents[1].Document)!["templates"]![door.ToString()]!.AsObject();
+        Assert.Equal(1, sent["model"]!["mul"]!.GetValue<int>());
+    }
+
     private static JsonObject _clientStage = new();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

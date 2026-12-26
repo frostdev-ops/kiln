@@ -32,6 +32,7 @@
 #include "gamedata_beside.h"
 #include "refs.h"
 #include "registry_entries.h"
+#include "template_flags.h"
 #include "../players/progression_internal.h"
 #include "../items/items_internal.h"
 #include "resource_read.h"
@@ -114,6 +115,7 @@ void note_added_bytes(uintptr_t at, size_t n, uintptr_t header) {
     g_added_bytes[at] = AddedBlock{n, header};
     g_any_added_bytes.store(true, std::memory_order_release);  // before the header that points at the block is written
 }
+[[maybe_unused]] const bool g_moved_lists_noted = (moved_list_note = &note_added_bytes, true);  // every other list Kiln moves
 
 // sub-sequences whose event times were changed: events header -> (entry id)
 std::map<uintptr_t, uint32_t> g_touched;
@@ -389,6 +391,16 @@ bool remove_config(KilnOwner owner, uintptr_t header, uint32_t id) {
     it->second.erase(a);
     return true;
 }
+// This owner's value of one field `at` of config `id` in the list at `header` came off: when the owner sets nothing else of the config,
+// its add of it comes off too, so the config does not stay in the list for an owner that sets none of it. true: the add came off.
+bool forget_field(KilnOwner owner, uintptr_t header, uint32_t id, uintptr_t at) {
+    const auto it = g_added.find({owner, header});
+    if (it == g_added.end()) return false;
+    const auto a = std::find_if(it->second.begin(), it->second.end(), [&](const Added& x) { return x.id == id; });
+    if (a == it->second.end()) return false;
+    std::erase(a->leaves, at);
+    return a->leaves.empty() && remove_config(owner, header, id);
+}
 // Every add of this owner to the list at `header` comes off, its values and its layer on the list ("match the server" too).
 bool drop_adds(KilnOwner owner, uintptr_t header) {
     bool any = false;
@@ -400,6 +412,53 @@ bool drop_adds(KilnOwner owner, uintptr_t header) {
     g_added_exact.erase({owner, header});
     return store_drop(owner, header) || any;
 }
+
+// Conflicts on a configs list (content.h gd_list_add_lost): the elements of the list `hb` (its 8-byte header, at `header`), each as
+// (its data, its config id; 0 where the reflection gives none). false: not readable.
+bool list_elements(uintptr_t header, const uint8_t* hb, std::vector<std::pair<uintptr_t, uint32_t>>* out) {
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, hb, 4), std::memcpy(&n, hb + 4, 4);
+    if (!rel) n = 0;
+    if (n > 100000) return false;
+    const uintptr_t data = n ? header + static_cast<intptr_t>(rel) : 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t h = 0, size = 0;
+        uintptr_t d = 0;
+        if (!blob_variant(data + static_cast<uintptr_t>(i) * 12, &h, &d, &size)) return false;
+        const TType* vt = d ? type_hash(h) : nullptr;
+        vt = vt ? vt->resolved() : nullptr;
+        const TField* idf = vt ? vt->field("configId") : nullptr;
+        uint32_t id = 0;
+        if (!idf || !rdv(d + idf->offset, id)) id = 0;
+        out->emplace_back(d, id);
+    }
+    return true;
+}
+// A config `owner`'s layer `mine` adds over `below` that the game does not bind in `top`: gone from it (a list put back above, the content
+// sync's "match the server"), or another element of its config id after it (the registry's copy of an item's staminaCost: the game binds
+// the last copy of an id). Its adds: the elements `below` lacks, and the configs this owner adds (g_added) that its list holds, also one
+// `below` has already (another owner's add of the same config: one element, in the earlier owner's place). Two owners' adds of different
+// configs both apply: none. Unreadable: listed.
+bool list_add_lost(uintptr_t header, KilnOwner owner, const uint8_t* below, const uint8_t* mine, const uint8_t* top) {
+    std::vector<std::pair<uintptr_t, uint32_t>> b, m, t;
+    if (!list_elements(header, below, &b) || !list_elements(header, mine, &m) || !list_elements(header, top, &t)) return true;
+    std::unordered_set<uintptr_t> under, read, own;
+    for (const auto& x : b) under.insert(x.first);
+    if (const auto it = g_added.find({owner, header}); it != g_added.end())
+        for (const Added& a : it->second) own.insert(a.data);
+    std::unordered_map<uint32_t, uintptr_t> bound;  // config id -> the element the game binds for it (the last one)
+    for (const auto& [d, id] : t) {
+        read.insert(d);
+        if (id) bound[id] = d;
+    }
+    for (const auto& [d, id] : m) {
+        if (!d || (under.count(d) && !own.count(d))) continue;  // the list below's own (the game's, another layer's add)
+        if (!read.count(d) || (id && bound[id] != d)) return true;
+    }
+    return false;
+}
+[[maybe_unused]] const bool g_list_conflicts_hooked = (gd_list_add_lost = &list_add_lost, true);
 
 // parse_leaf as a rule's or a code write's value takes it: a reference whose target Kiln cannot confirm is taken, and kiln.log
 // says so once a rule, or once a mod for code (`where`: the first entry and path it is on). *keep: not this one, a joined server's
@@ -450,6 +509,8 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
         return false;
     }
     const uintptr_t header = r.add_configs + af->offset;
+    // {"reset": true} (as parse_leaf reads it) on a config no owner added to this list: nothing comes off, and no element is made for it
+    if (value.is_object() && value.value("reset", false) == true && !g_shared.count({header, r.add_id})) return true;
     const SharedConfig* sc = shared_config(header, r.add_id, ex, vt, err);
     if (!sc) return false;
     // the field this entry sets, in the config (its value unless the path names another)
@@ -476,11 +537,16 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
     if (!ppath.empty() && ppath.back() == '.') ppath.pop_back();
     const std::string hpath = ppath + (ppath.empty() ? "" : ".") + array;
     // {"reset": true} on a config the list does not hold yet (before a flush), as after a flush (apply_value): on the config, this owner's
-    // add of it comes off with its values, its other adds to the list stay; on a field of it, that value alone. Never added: nothing
+    // add of it comes off with its values, its other adds to the list stay; on a field of it, that value, and the add when the owner sets
+    // nothing else of the config. Never added: nothing
     if (reset) {
-        if (sub != "value") return store_drop(owner, at), true;
-        if (remove_config(owner, header, r.add_id)) return put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, err);
-        return true;
+        if (sub != "value") {
+            store_drop(owner, at);
+            if (!forget_field(owner, header, r.add_id, at)) return true;
+        } else if (!remove_config(owner, header, r.add_id)) {
+            return true;
+        }
+        return put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, err);
     }
     auto& mine = g_added[{owner, header}];
     auto a = std::find_if(mine.begin(), mine.end(), [&](const Added& x) { return x.id == r.add_id; });
@@ -568,6 +634,7 @@ bool rewrite_ui_values(KilnOwner owner, uint64_t seq, uint32_t section, const GE
             *err = "no memory near the entry";
             return false;
         }
+        note_added_bytes(reinterpret_cast<uintptr_t>(mem), static_cast<size_t>(n) * ui_t->size, header);
         list.data = reinterpret_cast<uintptr_t>(mem);
         list.capacity = n;
     }
@@ -705,6 +772,7 @@ void reorder(uintptr_t header, uint32_t id) {
     auto* arr = static_cast<uint8_t*>(near_alloc_between(header, lo, hi, n * 12));
     if (!arr) return fail("no memory near the sequence for the list");
     const uintptr_t abase = reinterpret_cast<uintptr_t>(arr);
+    note_added_bytes(abase, static_cast<size_t>(n) * 12, header);
     for (uint32_t i = 0; i < n; ++i) {
         const int64_t rel = static_cast<int64_t>(sorted[i].data) - static_cast<int64_t>(abase + i * 12 + 4);
         if (rel < INT32_MIN || rel > INT32_MAX) return fail("the list is out of reach of its events");
@@ -928,7 +996,8 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         }
         if (!reset && beside::names_an_id(r.path)) g_named_ids[{owner, at}] = {seq, source};
         // a config packs or code added (another owner, or this one in an earlier document): a value of it adds it for this owner too,
-        // so it stays while any owner that sets it does; a reset of its value takes this owner's add off
+        // so it stays while any owner that sets it does; a reset of its value takes this owner's add off, as does a reset of another
+        // field of it when the owner sets nothing else of the config
         if (const auto sh = r.config ? g_shared_of.find(r.config) : g_shared_of.end(); sh != g_shared_of.end()) {
             const uintptr_t h = sh->second.first;
             const uint32_t id = sh->second.second;
@@ -940,7 +1009,7 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
                     if (x.id == id) a = &x;
             bool relist = false;
             if (reset) {
-                relist = whole && remove_config(owner, h, id);
+                relist = whole ? remove_config(owner, h, id) : forget_field(owner, h, id, at);
             } else if (!a) {
                 const auto el = g_shared.find({h, id});
                 if (el != g_shared.end()) {
@@ -1189,10 +1258,14 @@ using namespace gd;
 
 void gd_packs_begin() {
     clones_packs_begin();
-    // apply_all_packs drops every pack owner's layers: their config adds go with them
-    for (auto it = g_added.begin(); it != g_added.end();)
-        it = owner_label(it->first.first).rfind("pack ", 0) == 0 ? g_added.erase(it) : std::next(it);
-    std::erase_if(g_added_exact, [](const auto& k) { return owner_label(k.first).rfind("pack ", 0) == 0; });
+    // apply_all_packs drops every pack owner's layers: their config adds go with them. Under the store's lock, as every other change of
+    // these notes: Conflicts read them (gd_list_add_lost, store_conflicts) from any thread
+    {
+        std::lock_guard store_lock(store_mutex());
+        for (auto it = g_added.begin(); it != g_added.end();)
+            it = owner_label(it->first.first).rfind("pack ", 0) == 0 ? g_added.erase(it) : std::next(it);
+        std::erase_if(g_added_exact, [](const auto& k) { return owner_label(k.first).rfind("pack ", 0) == 0; });
+    }
     std::lock_guard lock(g_ext_mu);
     g_in_packs = true;
     g_ext_cur.clear();
@@ -1828,6 +1901,7 @@ bool gd_item_config_add(const Entry& e, const std::string& path, uint32_t row, G
     if (!el) {
         auto* p = static_cast<uint8_t*>(near_alloc(header, ex.size));
         if (!p) return *why = "no memory near the item's configs", false;
+        note_added_bytes(reinterpret_cast<uintptr_t>(p), ex.size, header);  // the registry's list (registry_live.cpp) points at it
         std::memcpy(p, ex.bytes.data(), ex.size);
         std::memset(p + value_at, 0, f.bytes);  // the item's own value: it has none (the registry's layer gives the value)
         if (const TField* cf = vt->field("configId"); cf && cf->offset + 4 <= ex.size) std::memcpy(p + cf->offset, &id, 4);
@@ -2472,11 +2546,41 @@ void changes_tick() {
     store_flush(&err);
 }
 
+namespace {
+void on_template_flag_writes(const StoreTemplateFlagWrite* writes, size_t count) {
+    if (!writes || !count || !template_flags::active()) return;
+    std::vector<template_flags::Change> changes;
+    changes.reserve(count);
+    const GRegistry& T = greg(KILN_GD_TEMPLATES);
+    for (size_t i = 0; i < count; ++i) {
+        const std::string path = lower(slot_path(writes[i].field));
+        uint8_t mask = 0;
+        if (path == "farculling") mask = template_flags::kFlagFarCulling;
+        else if (path == "omittransformreplication") mask = template_flags::kFlagOmitTransform;
+        else continue;
+        const GEntry* e = T.get(writes[i].template_id);
+        if (!e) continue;
+        template_flags::Change ch{};
+        std::memcpy(ch.guid.data(), e->guid, 16);
+        ch.mask = mask;
+        if (mask == template_flags::kFlagFarCulling) ch.far_culling = writes[i].value ? 1u : 0u;
+        else ch.omit_transform = writes[i].value ? 1u : 0u;
+        changes.push_back(ch);
+    }
+    if (changes.empty()) return;
+    if (const uintptr_t w = active_world()) {
+        template_flags::sync_world(w, changes.data(), changes.size());
+        if (active_kind() == KILN_WORLD_SERVER) template_flags::queue_client(changes.data(), changes.size());
+    }
+}
+}  // namespace
+
 void changes_boot() {
     if (!g_internal) {
         g_internal = g_api->owner_create(KilnStr{"gamedata:internal", 17});
         set_owner_label(g_internal, "gamedata (event order)");
     }
+    store_set_template_flag_hook(&on_template_flag_writes);
 }
 
 }  // namespace gd

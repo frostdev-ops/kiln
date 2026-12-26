@@ -26,20 +26,35 @@ int main() {
     s.shape = 4;
     CHECK(kmk::validate_spec(s.base, &rec, &key));
     s.shape = 2;
-    s.reserved = 1;
+    s.scale = 1.0f;  // non-zero without KILN_MARKER_APPEAR_SCALE must be refused
     CHECK(kmk::validate_spec(s.base, &rec, &key));
-    s.reserved = 0;
+    s.scale = 0.0f;
     CHECK(!kmk::validate_spec(s.base, &rec, &key));
-    s.appearance = KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_SHAPE;
+    s.appearance = KILN_MARKER_APPEAR_SCALE;
+    s.scale = 0.0f;
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.scale == 1.0f);
+    s.scale = -1.0f;
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.scale == 1.0f);
+    s.scale = std::nanf("");
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.scale == 1.0f);
+    s.scale = 1e38f;
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.scale == 8.0f);
+    s.scale = 1e-30f;
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.scale == 0.1f);
+    s.scale = 1.5f;
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.appearance == KILN_MARKER_APPEAR_SCALE && rec.scale == 1.5f);
+    s.appearance = KILN_MARKER_APPEAR_BAR | KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_SHAPE | KILN_MARKER_APPEAR_SCALE;
     s.image = 42;
-    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.appearance == 7 && rec.bar == .75f && rec.shape == 2 && rec.image == 42);
+    CHECK(!kmk::validate_spec(s.base, &rec, &key) && rec.appearance == (7u | KILN_MARKER_APPEAR_SCALE) &&
+          rec.bar == .75f && rec.shape == 2 && rec.image == 42 && rec.scale == 1.5f);
     auto other = rec; other.bar = .5f; CHECK(!rec.same(other));
     other = rec; other.image = 43; CHECK(!rec.same(other));
+    other = rec; other.scale = 2.0f; CHECK(!rec.same(other));
     // A v1 reader must not touch memory beyond the original prefix.
     s.base.size = sizeof(KilnMarkerSpec);
-    s.reserved = 1;
+    s.scale = 1.5f;
     CHECK(!kmk::validate_spec(s.base, &rec, &key));
-    CHECK(rec.appearance == 0 && rec.image == 0 && rec.shape == 0);
+    CHECK(rec.appearance == 0 && rec.image == 0 && rec.shape == 0 && rec.scale == 0.0f);
     std::printf("appearance_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

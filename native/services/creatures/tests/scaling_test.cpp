@@ -44,15 +44,15 @@ Layout L;
 Fns fn;
 Features F;
 
-std::vector<std::string> g_log;
-void logf(int level, const char* format, ...) {
-    if (level != KILN_LOG_WARN) return;
-    char line[512];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof line, format, args);
-    va_end(args);
-    g_log.emplace_back(line);
+std::vector<std::string> g_logs, g_log;  // every line; the warnings alone
+void logf(int level, const char* fmt, ...) {
+    char buf[512];
+    va_list a;
+    va_start(a, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, a);
+    va_end(a);
+    g_logs.emplace_back(buf);
+    if (level == KILN_LOG_WARN) g_log.emplace_back(buf);
 }
 bool parse_guid(std::string_view, uint8_t*) { return false; }
 std::string guid_text(const uint8_t*) { return {}; }
@@ -60,6 +60,19 @@ void ai_release_owner(KilnOwner) {}
 void rules_release_owner(KilnOwner) {}
 void brains_release_owner(KilnOwner) {}
 void anim_state_release_owner(KilnOwner) {}
+void hit_shapes_release_owner(KilnOwner) {}
+void circling_release_owner(KilnOwner) {}
+// an order that holds fire has the Combat bit of one creature: what layers.cpp writes is kept for the order's end
+KilnEntity g_held_entity = 0;
+uint32_t g_held_bit = 0, g_held_on = 0, g_held_off = 0;  // the bits the creature has without the order
+uint32_t circling_mask_own(KilnEntity e, bool enabled, uint32_t mask) {
+    return e != g_held_entity ? mask : (mask & ~g_held_bit) | (enabled ? g_held_on : g_held_off);
+}
+uint32_t circling_mask_put(KilnEntity e, bool enabled, uint32_t mask) {
+    if (e != g_held_entity) return mask;
+    (enabled ? g_held_on : g_held_off) = mask & g_held_bit;
+    return (mask & ~g_held_bit) | (enabled ? 0 : g_held_bit);
+}
 int64_t rules_ai_switch_offset() { return -1; }
 
 namespace test {
@@ -100,9 +113,10 @@ struct Entity {
     bool alive = true;
     // Level attribute component: header(8) + Level(u32 +8) + Level_Max(u32 +12)
     uint8_t level_comp[16] = {};
-    // DamageMod attribute component: header(8) + DamageMod(+8) + Base(+12) + Mult(+16) + Adder(+20)
-    uint8_t damage_comp[24] = {};
-    uint8_t health_comp[16] = {};
+    // Scale component: float(+0)
+    uint8_t scale_comp[4] = {};
+    // Resist component: header(8) + 19 * float(+8)
+    uint8_t resist_comp[8 + 4 * 19] = {};
     // Movement attribute component: header(8) + 18 speeds (dataStorage; 3 = walk, 4 = run)
     uint8_t movement_comp[80] = {};
     float run_speed() const {
@@ -110,6 +124,11 @@ struct Entity {
         std::memcpy(&v, movement_comp + 8 + 4 * 4, 4);
         return v;
     }
+    // DamageMod attribute component: header(8) + DamageMod(+8) + Base(+12) + Mult(+16) + Adder(+20)
+    uint8_t damage_comp[24] = {};
+    uint8_t health_comp[16] = {};
+    // keen::ecs::Actor: the current state flags at +8
+    uint8_t actor_comp[16] = {};
     // DynamicEnemyScaling component (resizable for shifted-offset tests)
     std::vector<uint8_t> scaling_comp;
     // Health and stamina state updated by enemy_scaling
@@ -123,6 +142,9 @@ struct Entity {
     // Per-entity template slots
     void* scaling_slot = nullptr;
     void* behavior_slot = nullptr;
+    // enemy01's own state and the optional EnemySettings a spawner (or a villager's combat body) gives it: empty = absent
+    std::vector<uint8_t> dyn_comp;
+    std::vector<uint8_t> settings_comp;
 
     uint32_t level() const {
         uint32_t v = 0;
@@ -147,8 +169,17 @@ struct Entity {
     }
 };
 
+// keen::ecs::DynamicEnemy01BehaviorState and EnemySettings as the tests lay them out (not the game's offsets: layers.cpp
+// reads them from the reflection)
+struct BrainOffsets {
+    uint32_t state = 4, home = 12, enabled = 32, disabled = 36, dyn_size = 48;
+    uint32_t set_enabled = 8, set_disabled = 12, leash = 20, set_size = 28;
+    bool has_leash = true;  // false: a build whose EnemySettings lacks maxTargetDistanceToHomeZone
+};
+
 struct World {
     std::map<KilnEntity, Entity> ents;
+    BrainOffsets brain;
     std::unordered_map<uint32_t, uintptr_t> types;
     std::deque<std::string> names;
     std::deque<std::vector<uint8_t>> records;
@@ -235,6 +266,61 @@ struct World {
         });
         reg_type("keen::ecs::Health", 0x12, 16, {{"Health", t_s32, 8}});           // per entity only
         reg_type("keen::ecs::EnemyPhases", 0x12, 16, {{"phaseCount", t_u32, 0}});  // a template part, not this creature's
+        const uintptr_t t_f3 = reg_type("keen::float3", 0x12, 12, {{"x", t_f32, 0}, {"y", t_f32, 4}, {"z", t_f32, 8}});
+        reg_type("keen::ecs::DynamicEnemy01BehaviorState", 0x12, brain.dyn_size, {
+            {"state", t_u8, brain.state},
+            {"homeZonePosition", t_f3, brain.home},
+            {"enabledFeatures", t_u32, brain.enabled},
+            {"disabledFeatures", t_u32, brain.disabled},
+        });
+        std::vector<FieldSpec> set = {{"enabledFeatures", t_u32, brain.set_enabled}, {"disabledFeatures", t_u32, brain.set_disabled}};
+        if (brain.has_leash) set.push_back({"maxTargetDistanceToHomeZone", t_f32, brain.leash});
+        reg_type("keen::ecs::EnemySettings", 0x12, brain.set_size, set);
+        L.dyn_enabled = brain.enabled;
+        L.dyn_disabled = brain.disabled;
+    }
+
+    template <class T>
+    static T rd(const std::vector<uint8_t>& c, uint32_t off) {
+        T v{};
+        std::memcpy(&v, c.data() + off, sizeof v);
+        return v;
+    }
+    template <class T>
+    static void wr(std::vector<uint8_t>& c, uint32_t off, T v) {
+        std::memcpy(c.data() + off, &v, sizeof v);
+    }
+
+    // A creature with enemy01, its brain in `state`; settings: it has an EnemySettings (zeroed)
+    Entity& add_brain(KilnEntity id, uint8_t state, bool settings) {
+        Entity& e = add_entity(id);
+        e.dyn_comp.assign(brain.dyn_size, 0);
+        wr<uint8_t>(e.dyn_comp, brain.state, state);
+        if (settings) e.settings_comp.assign(brain.set_size, 0);
+        return e;
+    }
+
+    // enemy01's first update (server 27410843): entering Start (1) copies EnemySettings' two masks over its own
+    // (0x1258d6-0x1258e2, only with the component), and entering Spawning (4) makes where it stands its home
+    // (0x13c781-0x13c78f).
+    void enter_start(KilnEntity id) {
+        Entity& e = ents.at(id);
+        if (!e.settings_comp.empty()) {
+            wr(e.dyn_comp, brain.enabled, rd<uint32_t>(e.settings_comp, brain.set_enabled));
+            wr(e.dyn_comp, brain.disabled, rd<uint32_t>(e.settings_comp, brain.set_disabled));
+        }
+        wr<uint8_t>(e.dyn_comp, brain.state, 1);
+    }
+    void enter_spawning(KilnEntity id, float x, float y, float z) {
+        Entity& e = ents.at(id);
+        wr(e.dyn_comp, brain.home, x);
+        wr(e.dyn_comp, brain.home + 4, y);
+        wr(e.dyn_comp, brain.home + 8, z);
+        wr<uint8_t>(e.dyn_comp, brain.state, 4);
+    }
+    void first_step(KilnEntity id, float x, float y, float z) {
+        enter_start(id);
+        enter_spawning(id, x, y, z);
     }
 
     Entity& add_entity(KilnEntity id, uint32_t level = 1, uint32_t level_max = 105) {
@@ -242,6 +328,13 @@ struct World {
         e = Entity{};
         e.template_info = 0x1000 + id;
         e.set_level_raw(level, level_max);
+        float one = 1.0f;
+        std::memcpy(e.scale_comp, &one, 4);
+        for (int i = 0; i < 19; ++i) std::memcpy(e.resist_comp + 8 + 4 * i, &one, 4);
+        for (int i = 0; i < 16; ++i) {
+            float spd = 5.0f;
+            std::memcpy(e.movement_comp + 8 + 4 * i, &spd, 4);
+        }
         e.set_damage_raw(1.0f, 1.0f, 0.0f);
         e.scaling_comp.assign(offsets.total_size, 0);
         e.scaling_slot = &shared_scaling;
@@ -349,14 +442,19 @@ void free_all_copies() {
     g_free.clear();
 }
 
-void reset_state(ScalingOffsets off = {}) {
+void reset_state(ScalingOffsets off = {}, BrainOffsets brain = {}) {
     free_all_copies();
     marks_clear();
     g_scaling = ScalingLayout{};
     g_scaling_pending.clear();
+    g_field_warned.clear();
+    g_logs.clear();
     g_dyn_resolved = false;
+    g_settings_resolved = false;
+    g_off_home = g_off_guard = g_off_enabled = g_off_state = g_off_leash = g_off_set_on = g_off_set_off = -1;
     g_step = 1;
     g_w = World{};
+    g_w.brain = brain;
     g_w.build_reflection(off);
     F = Features{};
     F.components = true;
@@ -376,17 +474,34 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
         if (size) *size = sizeof(it->second.level_comp);
         return it->second.level_comp;
     }
-    if (hash == H::Damage) {
-        if (size) *size = sizeof(it->second.damage_comp);
-        return it->second.damage_comp;
+    if (hash == H::Scale) {
+        if (size) *size = sizeof(it->second.scale_comp);
+        return it->second.scale_comp;
+    }
+    if (hash == H::Resist) {
+        if (size) *size = sizeof(it->second.resist_comp);
+        return it->second.resist_comp;
     }
     if (hash == H::Movement) {
         if (size) *size = sizeof(it->second.movement_comp);
         return it->second.movement_comp;
     }
+    if (hash == H::Damage) {
+        if (size) *size = sizeof(it->second.damage_comp);
+        return it->second.damage_comp;
+    }
     if (hash == H::Scaling) {
         if (size) *size = static_cast<uint32_t>(it->second.scaling_comp.size());
         return it->second.scaling_comp.data();
+    }
+    for (auto [h, c] : {std::pair{H::Dyn, &it->second.dyn_comp}, std::pair{ecs_hash("EnemySettings"), &it->second.settings_comp}})
+        if (hash == h && !c->empty()) {
+            if (size) *size = static_cast<uint32_t>(c->size());
+            return c->data();
+        }
+    if (hash == H::Actor) {
+        if (size) *size = sizeof it->second.actor_comp;
+        return it->second.actor_comp;
     }
     if (hash == ecs_hash("Health")) {
         if (size) *size = sizeof it->second.health_comp;
@@ -821,6 +936,243 @@ void test_noop_changes_keep_a_raised_max_health() {
     CHECK(ent.health_cur == ent.health_max);
 }
 
+// ---- the chase leash (EnemySettings.maxTargetDistanceToHomeZone), and what enemy01's first step writes over
+
+constexpr uint32_t kCombat = 1u << 12, kPatrol = 1u << 7, kRun = 1u << 16;  // keen::ecs::EnemyFeature bits
+
+KilnResult set_number(KilnOwner o, KilnEntity e, uint32_t field, double v) {
+    KilnCreatureValue c{};
+    c.number = v;
+    return kcr::layer_set(o, e, field, 0, &c);
+}
+float leash_of(const kcr::test::Entity& e) { return kcr::test::World::rd<float>(e.settings_comp, kcr::test::g_w.brain.leash); }
+uint32_t mask_of(const kcr::test::Entity& e) { return kcr::test::World::rd<uint32_t>(e.dyn_comp, kcr::test::g_w.brain.enabled); }
+float home_x(const kcr::test::Entity& e) { return kcr::test::World::rd<float>(e.dyn_comp, kcr::test::g_w.brain.home); }
+
+void test_leash_layers() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(50, 2, true);
+    kcr::test::World::wr(ent.settings_comp, kcr::test::g_w.brain.leash, 60.0f);  // a spawner's own limit
+    CHECK(set_number(kModOwner, 50, KILN_CF_LEASH, 40) == KILN_OK);
+    CHECK(leash_of(ent) == 40.0f);
+    CHECK(set_number(kVillagerOwner, 50, KILN_CF_LEASH, 12.5) == KILN_OK);
+    CHECK(leash_of(ent) == 12.5f);  // the last one to set it wins
+    KilnCreatureValue v{};
+    CHECK(kcr::layer_get(50, KILN_CF_LEASH, 0, &v) == KILN_OK && v.number == 12.5);
+    CHECK(kcr::layer_reset(kVillagerOwner, 50, KILN_CF_LEASH, 0, nullptr) == KILN_OK);
+    CHECK(leash_of(ent) == 40.0f);
+    CHECK(!kcr::marks_pending());  // never marked: a layer's value must not reach the save
+    CHECK(kcr::release_owner_now(kModOwner) == 1);
+    CHECK(leash_of(ent) == 60.0f);  // the spawner's own again
+    CHECK(set_number(kModOwner, 50, KILN_CF_LEASH, 0) == KILN_OK && leash_of(ent) == 0.0f);  // 0: no limit
+    for (double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1e300}) {
+        CHECK(set_number(kModOwner, 50, KILN_CF_LEASH, bad) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(leash_of(ent) == 0.0f || leash_of(ent) == 60.0f);
+    }
+}
+
+void test_leash_refusals_change_nothing_else() {
+    kcr::test::reset_state();
+    auto& bare = kcr::test::g_w.add_brain(51, 2, false);  // a creature no spawner gave an EnemySettings
+    KilnCreatureValue v{};
+    CHECK(set_number(kModOwner, 51, KILN_CF_LEASH, 40) == KILN_ERR_UNAVAILABLE);
+    CHECK(kcr::layer_get(51, KILN_CF_LEASH, 0, &v) == KILN_ERR_UNAVAILABLE);
+    CHECK(set_number(kModOwner, 99, KILN_CF_LEASH, 40) == KILN_ERR_NOT_FOUND);
+    CHECK(set_number(kModOwner, 51, KILN_CF_COUNT, 40) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 51, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(bare) == kCombat);
+
+    // a build without the field: the leash is refused, the rest of the body still works
+    kcr::test::BrainOffsets old;
+    old.has_leash = false;
+    kcr::test::reset_state({}, old);
+    auto& ent = kcr::test::g_w.add_brain(52, 2, true);
+    const auto before = ent.settings_comp;
+    CHECK(set_number(kModOwner, 52, KILN_CF_LEASH, 40) == KILN_ERR_UNAVAILABLE);
+    CHECK(ent.settings_comp == before);
+    CHECK(set_number(kModOwner, 52, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(ent) == kCombat);
+
+    // other offsets than the usual ones
+    kcr::test::BrainOffsets moved;
+    moved.leash = 24;
+    moved.state = 0;
+    moved.home = 20;
+    kcr::test::reset_state({}, moved);
+    auto& far = kcr::test::g_w.add_brain(53, 2, true);
+    CHECK(set_number(kModOwner, 53, KILN_CF_LEASH, 33) == KILN_OK && leash_of(far) == 33.0f);
+}
+
+// The trap of giving a body an EnemySettings: enemy01's first step copies its (zero) masks over the features an order set.
+void test_combat_stays_on_after_the_first_step() {
+    for (const uint8_t state : {uint8_t{0}, uint8_t{1}}) {
+        kcr::test::reset_state();
+        auto& ent = kcr::test::g_w.add_brain(60, state, true);
+        CHECK(set_number(kVillagerOwner, 60, KILN_CF_FEATURES_ON, kCombat) == KILN_OK);
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == kCombat);
+        kcr::test::g_w.first_step(60, 1, 2, 3);
+        CHECK(mask_of(ent) == 0);  // what the game did
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == kCombat);
+        kcr::test::World::wr<uint8_t>(ent.dyn_comp, kcr::test::g_w.brain.state, 6);
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == kCombat);
+        CHECK(kcr::layer_reset(kVillagerOwner, 60, KILN_CF_FEATURES_ON, 0, nullptr) == KILN_OK);
+        CHECK(mask_of(ent) == 0);
+    }
+}
+
+void test_a_spawners_own_features_stay_its_own() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(61, 0, true);
+    kcr::test::World::wr(ent.settings_comp, kcr::test::g_w.brain.set_enabled, kPatrol | kRun);
+    CHECK(set_number(kModOwner, 61, KILN_CF_FEATURES_ON, kRun | kCombat) == KILN_OK);
+    CHECK(set_number(kModOwner, 61, KILN_CF_FEATURES_OFF, kPatrol) == KILN_OK);
+    kcr::test::g_w.first_step(61, 0, 0, 0);
+    kcr::layers_pre();
+    CHECK(mask_of(ent) == (kPatrol | kRun | kCombat));
+    CHECK(kcr::test::World::rd<uint32_t>(ent.dyn_comp, kcr::test::g_w.brain.disabled) == kPatrol);
+    // the mod lets go: the spawner's two bits are the creature's, Run too (the mod had asked for it before the step)
+    CHECK(kcr::release_owner_now(kModOwner) == 2);
+    CHECK(mask_of(ent) == (kPatrol | kRun));
+    CHECK(kcr::test::World::rd<uint32_t>(ent.dyn_comp, kcr::test::g_w.brain.disabled) == 0);
+}
+
+// A layer set between the two: the copy is done, so the bits it adds are Kiln's and go with it.
+void test_features_set_between_start_and_spawning_go_again() {
+    for (const bool settings : {true, false}) {
+        kcr::test::reset_state();
+        auto& ent = kcr::test::g_w.add_brain(65, 0, settings);
+        if (settings) kcr::test::World::wr(ent.settings_comp, kcr::test::g_w.brain.set_enabled, kPatrol);
+        const uint32_t own = settings ? kPatrol : 0;
+        kcr::test::g_w.enter_start(65);
+        CHECK(set_number(kModOwner, 65, KILN_CF_FEATURES_ON, kPatrol | kCombat) == KILN_OK);
+        kcr::layers_pre();
+        kcr::test::g_w.enter_spawning(65, 0, 0, 0);
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == (kPatrol | kCombat));
+        CHECK(kcr::release_owner_now(kModOwner) == 1);
+        CHECK(mask_of(ent) == own);
+    }
+}
+
+// A circle order holds fire (circling.cpp has the creature's Combat bit off): Features.Disable(Combat) set meanwhile is
+// there when the order ends, and an Enable(Combat) taken back meanwhile is not.
+void test_feature_layers_under_hold_fire() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(66, 2, false);
+    const auto& b = kcr::test::g_w.brain;
+    auto disabled_of = [&] { return kcr::test::World::rd<uint32_t>(ent.dyn_comp, b.disabled); };
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol);
+    CHECK(set_number(kModOwner, 66, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(ent) == (kPatrol | kCombat));
+    // the order comes: the bit is held off in both masks
+    kcr::g_held_entity = 66;
+    kcr::g_held_bit = kCombat;
+    kcr::g_held_on = kCombat;
+    kcr::g_held_off = 0;
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol);
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.disabled, kCombat);
+    CHECK(kcr::layer_reset(kModOwner, 66, KILN_CF_FEATURES_ON, 0, nullptr) == KILN_OK);
+    CHECK(mask_of(ent) == kPatrol && kcr::g_held_on == 0);
+    CHECK(set_number(kModOwner, 66, KILN_CF_FEATURES_OFF, kCombat | kRun) == KILN_OK);
+    CHECK(disabled_of() == (kCombat | kRun) && kcr::g_held_off == kCombat);
+    // the order ends: its bits come back
+    kcr::g_held_entity = 0;
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol | kcr::g_held_on);
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.disabled, kRun | kcr::g_held_off);
+    CHECK(kcr::layer_reset(kModOwner, 66, KILN_CF_FEATURES_OFF, 0, nullptr) == KILN_OK);
+    CHECK(mask_of(ent) == kPatrol && disabled_of() == 0);
+}
+
+void test_a_home_set_before_the_first_step_stays() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(62, 0, true);
+    KilnCreatureValue post{};
+    post.vec = KilnVec3{100, 20, 300};
+    CHECK(kcr::layer_set(kVillagerOwner, 62, KILN_CF_HOME, 0, &post) == KILN_OK);
+    kcr::layers_pre();
+    kcr::test::g_w.first_step(62, 7, 8, 9);
+    CHECK(home_x(ent) == 7.0f);
+    kcr::layers_pre();
+    CHECK(home_x(ent) == 100.0f);
+    // from here on the game and other code may move it: Kiln wrote it once, it does not hold it
+    kcr::test::World::wr(ent.dyn_comp, kcr::test::g_w.brain.home, 55.0f);
+    kcr::layers_pre();
+    CHECK(home_x(ent) == 55.0f);
+    CHECK(kcr::layer_reset(kVillagerOwner, 62, KILN_CF_HOME, 0, nullptr) == KILN_OK);
+    CHECK(home_x(ent) == 7.0f);  // where the game put it
+
+    // no layer at the step: nothing is written
+    auto& plain = kcr::test::g_w.add_brain(63, 0, true);
+    kcr::test::g_w.first_step(63, 7, 8, 9);
+    const auto bytes = plain.dyn_comp;
+    kcr::layers_pre();
+    CHECK(plain.dyn_comp == bytes);
+
+    // a brain already past its first step: the original is the one read when the layer was set
+    auto& late = kcr::test::g_w.add_brain(64, 2, true);
+    kcr::test::World::wr(late.dyn_comp, kcr::test::g_w.brain.home, 5.0f);
+    CHECK(kcr::layer_set(kVillagerOwner, 64, KILN_CF_HOME, 0, &post) == KILN_OK);
+    kcr::test::World::wr(late.dyn_comp, kcr::test::g_w.brain.home, 6.0f);
+    kcr::layers_pre();
+    CHECK(home_x(late) == 6.0f);
+    CHECK(kcr::layer_reset(kVillagerOwner, 64, KILN_CF_HOME, 0, nullptr) == KILN_OK && home_x(late) == 5.0f);
+}
+
+void test_soft_limits_and_level_max_warning() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_entity(70, 5, 35);
+    const auto has_log = [](const char* needle) {
+        for (const auto& line : kcr::g_logs)
+            if (line.find(needle) != std::string::npos) return true;
+        return false;
+    };
+
+    // W19: level above levelMax stays clamped (the game pulls Level back to Level_Max), warns once naming creatures.levelMax.
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 50) == KILN_OK);
+    CHECK(ent.level() == 35);
+    CHECK(has_log("creatures.levelMax"));
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 0) == KILN_OK);   // below 1 counts as 1, as in 33.x
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, -5) == KILN_OK);
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, std::numeric_limits<double>::quiet_NaN()) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W20: scale outside (0.01, 100) succeeds with warning; <= 0 / NaN refused.
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, 0.005) == KILN_OK);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, 200.0) == KILN_OK);
+    float sc = 0;
+    std::memcpy(&sc, ent.scale_comp, 4);
+    CHECK(sc == 200.0f);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, 0.0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, -1.0) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W21: resist outside [0, 100] succeeds with warning; NaN / index >= 19 refused.
+    KilnCreatureValue rv{};
+    rv.number = -1.5;
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 0, &rv) == KILN_OK);
+    rv.number = 200.0;
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 0, &rv) == KILN_OK);
+    float res = 0;
+    std::memcpy(&res, ent.resist_comp + 8, 4);
+    CHECK(res == 200.0f);
+    rv.number = std::numeric_limits<double>::quiet_NaN();
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 0, &rv) == KILN_ERR_INVALID_ARGUMENT);
+    rv.number = 1.0;
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 19, &rv) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W22: speed factor > 20 succeeds with warning; negative / NaN / float32 overflow refused.
+    CHECK(set_number(kModOwner, 70, KILN_CF_SPEED, 50.0) == KILN_OK);
+    float spd = 0;
+    std::memcpy(&spd, ent.movement_comp + 8 + 4 * 4, 4);
+    CHECK(spd == 250.0f);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SPEED, -1.0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SPEED, 1e38) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W23: damage multiplier > 1000 succeeds with warning; negative / NaN / float32 overflow refused.
+    CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, 5000.0) == KILN_OK);
+    CHECK(ent.damage_mult() == 5000.0f);
+    CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, -1.0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, 1e39) == KILN_ERR_INVALID_ARGUMENT);
+}
+
 // A copy that was given up is freed after 10 s of play, at 25 steps a second as at 60 (kiln::play_clock).
 uint64_t g_fake_ms = 1000;
 void test_a_copy_waits_ten_seconds_at_any_step_rate() {
@@ -858,6 +1210,171 @@ void test_a_component_without_template_settings_is_said_once() {
     CHECK(kcr::g_log.size() == 1);
 }
 
+// ---- a top speed (since 1.0): beside the speed factor, from the same original speeds ----
+
+constexpr int kSlots[] = {2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15};
+// sneak, walk, run, sprint, combat, custom, patrol, flee, then the swim and dive speeds
+constexpr float kOwn[] = {.5f, 2.f, 7.f, 10.f, 5.f, 3.f, 1.5f, 8.f, 1.f, 2.f, 1.5f, 3.f};
+
+float speed_slot(const kcr::test::Entity& e, int slot) {
+    float v = 0;
+    std::memcpy(&v, e.movement_comp + 8 + 4 * slot, 4);
+    return v;
+}
+void give_speeds(kcr::test::Entity& e) {
+    for (int i = 0; i < 16; ++i) {
+        const float other = 100.f + static_cast<float>(i);  // a slot that is no speed
+        std::memcpy(e.movement_comp + 8 + 4 * i, &other, 4);
+    }
+    for (size_t i = 0; i < std::size(kSlots); ++i) std::memcpy(e.movement_comp + 8 + 4 * kSlots[i], &kOwn[i], 4);
+}
+// Every speed against its own: none above the top, the sprint at it, the factor on top, the other slots untouched.
+bool speeds_are(const kcr::test::Entity& e, double top, double factor = 1) {
+    for (size_t i = 0; i < std::size(kSlots); ++i) {
+        double want = kOwn[i];
+        if (top >= 0) want = kSlots[i] == 5 ? top : std::min<double>(want, top);
+        if (std::abs(speed_slot(e, kSlots[i]) - want * factor) > 1e-4) return false;
+    }
+    for (const int other : {0, 1, 10, 11})
+        if (speed_slot(e, other) != 100.f + static_cast<float>(other)) return false;
+    return true;
+}
+double read_number(KilnEntity e, uint32_t field) {
+    KilnCreatureValue v{};
+    v.number = -99;
+    CHECK(kcr::layer_get(e, field, 0, &v) == KILN_OK);
+    return v.number;
+}
+double speed_info(KilnEntity e) {
+    KilnCreatureInfo i{};
+    i.speed_factor = 1;
+    kcr::layers_info(e, &i);
+    return i.speed_factor;
+}
+
+void test_a_top_speed_beside_the_speed_factor() {
+    constexpr KilnOwner kA = 301, kB = 302;
+    for (const bool factor_first : {false, true}) {
+        kcr::test::reset_state();
+        auto& e = kcr::test::g_w.add_entity(80);
+        give_speeds(e);
+        CHECK(read_number(80, KILN_CF_TOP_SPEED) < 0);  // none
+        if (factor_first) CHECK(set_number(kB, 80, KILN_CF_SPEED, 0.5) == KILN_OK);
+        CHECK(set_number(kA, 80, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+        if (!factor_first) CHECK(set_number(kB, 80, KILN_CF_SPEED, 0.5) == KILN_OK);
+        CHECK(speeds_are(e, 4, 0.5));
+        CHECK(read_number(80, KILN_CF_TOP_SPEED) == 4 && read_number(80, KILN_CF_SPEED) == 0.5 && speed_info(80) == 0.5);
+        CHECK(set_number(kA, 80, KILN_CF_TOP_SPEED, 14) == KILN_OK);  // faster than its own sprint
+        CHECK(speeds_are(e, 14, 0.5));
+        CHECK(set_number(kB, 80, KILN_CF_TOP_SPEED, 3) == KILN_OK);  // two mods: the newest counts
+        CHECK(speeds_are(e, 3, 0.5) && read_number(80, KILN_CF_TOP_SPEED) == 3);
+        CHECK(kcr::layer_reset(kB, 80, KILN_CF_TOP_SPEED, 0, nullptr) == KILN_OK);  // then the one before
+        CHECK(speeds_are(e, 14, 0.5) && read_number(80, KILN_CF_TOP_SPEED) == 14);
+        CHECK(set_number(kB, 80, KILN_CF_TOP_SPEED, 2) == KILN_OK);
+        CHECK(set_number(kA, 80, KILN_CF_TOP_SPEED, 9) == KILN_OK);  // set again: newest again
+        CHECK(speeds_are(e, 9, 0.5));
+        CHECK(kcr::release_owner_now(kB) == 2);  // a mod's unload: its top speed and its factor
+        CHECK(speeds_are(e, 9) && read_number(80, KILN_CF_SPEED) == 1);
+        CHECK(kcr::release_owner_now(kA) == 1);
+        CHECK(speeds_are(e, -1) && read_number(80, KILN_CF_TOP_SPEED) < 0);
+    }
+    // the factor goes while the top speed stays
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(81);
+    give_speeds(e);
+    CHECK(set_number(kA, 81, KILN_CF_SPEED, 2) == KILN_OK);
+    CHECK(set_number(kA, 81, KILN_CF_TOP_SPEED, 6) == KILN_OK);
+    CHECK(kcr::layer_reset(kA, 81, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, 6) && read_number(81, KILN_CF_SPEED) == 1);
+    CHECK(kcr::layer_reset(kA, 81, 0, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, -1));
+    // 0 holds it in place
+    CHECK(set_number(kA, 81, KILN_CF_TOP_SPEED, 0) == KILN_OK);
+    CHECK(speeds_are(e, 0) && read_number(81, KILN_CF_TOP_SPEED) == 0);
+    CHECK(kcr::layer_reset(kA, 81, KILN_CF_TOP_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, -1));
+    // what each body with a top speed goes at, for the jump: the top speed times the factor
+    std::vector<kcr::TopSpeed> tops;
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.empty());
+    CHECK(set_number(kA, 81, KILN_CF_TOP_SPEED, 6) == KILN_OK && set_number(kB, 81, KILN_CF_SPEED, 0.5) == KILN_OK);
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.size() == 1 && tops[0].entity == 81 && tops[0].cap == 3.f);
+}
+
+void test_a_top_speed_that_is_refused_changes_nothing() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(82);
+    give_speeds(e);
+    for (const double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1e39})
+        CHECK(set_number(kModOwner, 82, KILN_CF_TOP_SPEED, bad) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(0, 82, KILN_CF_TOP_SPEED, 5) == KILN_ERR_INVALID_ARGUMENT);  // a top speed is somebody's
+    CHECK(speeds_are(e, -1) && read_number(82, KILN_CF_TOP_SPEED) < 0);
+    // beyond what was tried: said once, used
+    kcr::g_log.clear();
+    CHECK(set_number(kModOwner, 82, KILN_CF_TOP_SPEED, 80) == KILN_OK);
+    CHECK(set_number(kModOwner, 82, KILN_CF_TOP_SPEED, 90) == KILN_OK);
+    CHECK(speeds_are(e, 90) && kcr::g_log.size() == 1);
+    // a factor the two can't be worked out with is refused and the top speed stays
+    CHECK(set_number(kModOwner, 82, KILN_CF_SPEED, 1e38) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, 90));
+    CHECK(set_number(kModOwner, 999, KILN_CF_TOP_SPEED, 5) == KILN_ERR_NOT_FOUND);
+}
+
+// The Gate's factor stays above every mod's: a mod's own value is still looked at, warned about and kept beneath it.
+void test_a_speed_set_beneath_the_gates_is_checked_too() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(85);
+    give_speeds(e);
+    KilnCreatureValue gate{};
+    gate.number = 2;
+    CHECK(kcr::layer_gate_set(85, KILN_CF_SPEED, 0, &gate) == KILN_OK && speeds_are(e, -1, 2));
+    for (const double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(), 1e39})
+        CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, bad) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, -1, 2));
+    kcr::g_log.clear();
+    CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, 30) == KILN_OK);
+    CHECK(speeds_are(e, -1, 2) && kcr::g_log.size() == 1);
+    // a top speed beside a factor somebody else was warned about says nothing about the factor
+    CHECK(set_number(kVillagerOwner, 85, KILN_CF_TOP_SPEED, 4) == KILN_OK && kcr::g_log.size() == 1);
+    CHECK(speeds_are(e, 4, 2));
+    CHECK(kcr::layer_gate_set(85, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, 4, 30));
+    CHECK(set_number(kVillagerOwner, 85, KILN_CF_TOP_SPEED, 5) == KILN_OK && kcr::g_log.size() == 1);
+    // a refused value leaves what the same mod had set
+    CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, -1) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, 5, 30));
+}
+
+void test_a_top_speed_ends_with_the_creature() {
+    kcr::test::reset_state();
+    kcr::L.actor_state = 8;
+    auto& e = kcr::test::g_w.add_entity(83);
+    give_speeds(e);
+    CHECK(set_number(kModOwner, 83, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+    CHECK(set_number(kVillagerOwner, 83, KILN_CF_TOP_SPEED, 6) == KILN_OK);
+    CHECK(set_number(kModOwner, 83, KILN_CF_SPEED, 2) == KILN_OK);
+    kcr::layers_pre();
+    CHECK(speeds_are(e, 6, 2));
+    const uint64_t dead = 1ull << 7;
+    std::memcpy(e.actor_comp + 8, &dead, 8);
+    kcr::layers_pre();  // gone at death, for every mod; the factor is not a top speed and stays
+    CHECK(speeds_are(e, -1, 2) && read_number(83, KILN_CF_TOP_SPEED) < 0 && read_number(83, KILN_CF_SPEED) == 2);
+    std::vector<kcr::TopSpeed> tops;
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.empty());
+    // the creature goes: nothing is left of it, nothing is written into what is there now
+    auto& other = kcr::test::g_w.add_entity(84);
+    give_speeds(other);
+    CHECK(set_number(kModOwner, 84, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+    other.template_info = 0x2000;  // the id names another creature now
+    kcr::layers_pre();
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.empty());
+    CHECK(speed_slot(other, 5) == 4.f);
+    kcr::L.actor_state = -1;
+}
+
 // kiln.creature_control's flight limits: the run speed from before Kiln's first speed change, whatever the changes say.
 void test_the_run_speed_from_before_a_speed_change() {
     kcr::test::reset_state();
@@ -889,7 +1406,19 @@ int main() {
     test_direct_enemy_scaling_edits_same_level_write_and_edge_cases();
     test_shifted_reflection_offsets_and_fallback();
     test_noop_changes_keep_a_raised_max_health();
+    test_leash_layers();
+    test_leash_refusals_change_nothing_else();
+    test_combat_stays_on_after_the_first_step();
+    test_a_spawners_own_features_stay_its_own();
+    test_features_set_between_start_and_spawning_go_again();
+    test_feature_layers_under_hold_fire();
+    test_a_home_set_before_the_first_step_stays();
+    test_soft_limits_and_level_max_warning();
     test_a_component_without_template_settings_is_said_once();
+    test_a_top_speed_beside_the_speed_factor();
+    test_a_top_speed_that_is_refused_changes_nothing();
+    test_a_speed_set_beneath_the_gates_is_checked_too();
+    test_a_top_speed_ends_with_the_creature();
     test_the_run_speed_from_before_a_speed_change();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);

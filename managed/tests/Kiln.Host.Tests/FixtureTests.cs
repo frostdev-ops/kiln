@@ -230,6 +230,37 @@ public sealed class FixtureTests
                     c["satisfies"] = Compare(c["satisfies"], VersionRange.AtLeastSameMajor(SemVersion.Parse(api)).Satisfies(SemVersion.Parse(current)), file, $"{api} on {current}");
                 }
                 break;
+            case "api-requirement.json":
+                // the one recorded cutoff: this file, ApiRequirement.FinalZeroApi and semver.rs FINAL_ZERO_API (parity.rs)
+                Assert.Equal(doc["finalZeroApi"]?.GetValue<string>(), ApiRequirement.FinalZeroApi);
+                foreach (var c in doc["cutoffs"]!.AsArray().Select(n => n!.AsObject()))
+                {
+                    var final = c["finalZero"]?.GetValue<string>();
+                    var stamp = c["stamp"]!.GetValue<string>();
+                    Assert.True(c["lastZero"]?.GetValue<string>() == ApiRequirement.Cutoff(final, stamp)?.ToString(),
+                        $"semver/{file} cutoff of {final ?? "null"} and {stamp}: expected {c["lastZero"]?.GetValue<string>() ?? "null"}");
+                }
+                foreach (var c in doc["cases"]!.AsArray().Select(n => n!.AsObject()))
+                {
+                    var api = c["api"]!.GetValue<string>();
+                    var current = c["current"]!.GetValue<string>();
+                    var lastZero = c["lastZero"]?.GetValue<string>() is { } z ? SemVersion.Parse(z) : (SemVersion?)null;
+                    // the manifest reader's range, then the loader's decision
+                    var m = Manifest.Parse(new JsonObject { ["id"] = "probe", ["version"] = "1.0.0", ["apiVersion"] = api }.ToJsonString());
+                    c["admits"] = Compare(c["admits"], ApiRequirement.Admits(m, SemVersion.Parse(current), lastZero), file,
+                        $"{api} on {current} (last 0.x {c["lastZero"]?.GetValue<string>() ?? "none"})");
+                }
+                foreach (var c in doc["advice"]!.AsArray().Select(n => n!.AsObject()))
+                {
+                    var api = c["api"]!.GetValue<string>();
+                    var current = c["current"]!.GetValue<string>();
+                    var lastZero = c["lastZero"]?.GetValue<string>() is { } z ? SemVersion.Parse(z) : (SemVersion?)null;
+                    var own = c["own"]?.GetValue<string>() is { } o ? SemVersion.Parse(o) : (SemVersion?)null;
+                    var m = Manifest.Parse(new JsonObject { ["id"] = "probe", ["version"] = "1.0.0", ["apiVersion"] = api }.ToJsonString());
+                    c["advice"] = Compare(c["advice"], ApiRequirement.Advice(m, SemVersion.Parse(current), lastZero, own), file,
+                        $"advice {api} on {current} (last 0.x {c["lastZero"]?.GetValue<string>() ?? "none"}, own {c["own"]?.GetValue<string>() ?? "none"})");
+                }
+                break;
             default:
                 Assert.Fail($"semver/{file}: no runner for this file");
                 break;

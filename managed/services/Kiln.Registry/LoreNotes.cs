@@ -12,7 +12,6 @@ namespace Kiln.Registry;
 
 /// <summary>One lore note of the game: what it shows now, what the game's own says, and which mod changed it. A copy taken when it
 /// was read; read it again to see a later change. Since 0.2.0-dev.33.30.</summary>
-[Experimental("KILNX031")]
 public sealed record LoreNote
 {
     internal LoreNote() { }
@@ -32,6 +31,11 @@ public sealed record LoreNote
 
     /// <summary>The title of the journal collection the page is in; empty for a note only an object in the world holds.</summary>
     public string Collection { get; internal init; } = "";
+
+    /// <summary>The journal category the page is listed under, a tile of the Lore tab: what <c>GuideCategoryDefinition.FromGame</c>
+    /// (Kiln.Quests) takes to put a mod's own lore guide beside this note. 0 for a note only an object in the world holds.
+    /// Since 1.0.</summary>
+    public uint CategoryId { get; internal init; }
 
     /// <summary>The title the note shows now, with the game's markup. Empty while the game's texts are not read
     /// (<see cref="LoreNotes.LoadAsync"/>) and no mod changed it.</summary>
@@ -64,7 +68,6 @@ public sealed record LoreNote
 /// holds no page for. This reads them; <c>stage.Lore.SetTexts</c> changes them. The first read of a session reads the game's data
 /// (the journal and the objects), and the first read of a language reads the game's texts in the background: await
 /// <see cref="LoadAsync"/> to have titles and texts at once. Any thread. Since 0.2.0-dev.33.30.</summary>
-[Experimental("KILNX031")]
 public static unsafe class LoreNotes
 {
     private const string Service = "kiln.registry";
@@ -216,6 +219,7 @@ public static unsafe class LoreNotes
                 Id = id,
                 InJournal = r["journal"]?.GetValue<bool>() == true,
                 Collection = GameTextData.Plain(Own(Num(r, "collectionTag"))),
+                CategoryId = Num(r, "categoryId"),
                 Title = shownTitle,
                 Text = text ?? ownText,
                 OriginalTitle = ownTitle,
@@ -278,7 +282,6 @@ public static unsafe class LoreNotes
 }
 
 /// <summary>The lore registry's entry names (Kiln.Api's DisplayNames table, registry "lore").</summary>
-[Experimental("KILNX031")]
 internal static class LoreNames
 {
     internal static void Register() => DisplayNames.RegisterEntries("lore", LoreNotes.NameOf);

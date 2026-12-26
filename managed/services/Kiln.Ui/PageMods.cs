@@ -174,7 +174,7 @@ internal sealed partial class PageMods : IKilnPage
     internal void Invalidate()
     {
         _menuFrame = 0;
-        _settingsId = null;
+        _hasSettings.Clear();
         _facts.Invalidate();
     }
 
@@ -300,7 +300,7 @@ internal sealed partial class PageMods : IKilnPage
         var snap = Source();
         if (ReferenceEquals(snap, CatalogSnapshot.Empty) && ModCatalog.Loading) return true;
         if (snap.Version == 0 && snap.Mods.Count == 0) return true;  // no catalog loaded yet (e.g. unit test without catalog)
-        return snap.Mods.Any(m => m.Id == mod && (engine is null || m.Engine == engine));
+        return snap.Mods.Any(m => m.Is(engine, mod));
     }
 
     public void RestoreDetail(string? detail, ShellPageContext ctx)
@@ -309,7 +309,7 @@ internal sealed partial class PageMods : IKilnPage
         for (var i = 0; i < _lib.Rows.Count; i++)
         {
             var m = _lib.Rows[i].Mod;
-            if (m.Id == mod && (engine is null || m.Engine == engine))
+            if (m.Is(engine, mod))
             {
                 _lib.SelectIndex(i);
                 _focusRow = true;
@@ -361,23 +361,27 @@ internal sealed partial class PageMods : IKilnPage
         if (ctx.Letter('S') || ui.KeyPressed(UiKey.GamepadX)) OpenSettings(ctx, owner);
     }
 
-    // The Settings page's owner of a row's mod (a Kiln mod with a settings form, or an EMF mod with a setting of its own), or null.
-    internal string? SettingsOf(ModsRow? row) =>
-        row is { Mod: { Engine: "kiln" or "emf" } m } && SafeHasSettings(m.Id) ? SettingsOwners.IdOf(m.Id) : null;
+    // The Settings page's owner of a row's mod (a Kiln mod with a settings form, or an EMF mod with a setting of its own), or
+    // null. A pair's is its Kiln part's form; a mod whose Kiln part has none keeps its own.
+    internal string? SettingsOf(ModsRow? row)
+    {
+        if (row is null) return null;
+        if (row.Mod.Companion is { } part && SafeHasSettings(part.Id)) return SettingsOwners.IdOf(part.Id);
+        var m = row.Mod;
+        return m.Engine is "kiln" or "emf" && SafeHasSettings(m.Id) ? SettingsOwners.IdOf(m.Id) : null;
+    }
 
-    private string? _settingsId;
-    private bool _settingsAnswer;
-    private ulong _settingsFrame;
+    private readonly Dictionary<string, (bool Has, ulong Frame)> _hasSettings = new(StringComparer.Ordinal);
 
     // UiEngine.HasSettingsFor walks the registered configs and pages: asked again every 30 frames, not every call
     private bool SafeHasSettings(string id)
     {
         var frame = _facts.Frame;
-        if (_settingsId == id && frame - _settingsFrame < 30 && frame >= _settingsFrame) return _settingsAnswer;
+        if (_hasSettings.TryGetValue(id, out var last) && frame >= last.Frame && frame - last.Frame < 30) return last.Has;
         bool has;
         try { has = HasSettings(id); }
         catch (Exception) { has = false; }
-        (_settingsId, _settingsAnswer, _settingsFrame) = (id, has, frame);
+        _hasSettings[id] = (has, frame);
         return has;
     }
 
@@ -813,22 +817,32 @@ internal sealed partial class PageMods : IKilnPage
         foreach (var para in text.Split('\n'))
         {
             var line = "";
-            foreach (var word in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var each in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
-                var next = line.Length == 0 ? word : line + " " + word;
-                // (a pixel of slack: the browser that drew the plates fits a line its own width)
-                if (Measure(ui, next, style, size).W <= width + MathF.Max(1, U(1.5f)) || width <= 0)
+                for (string? rest = each; rest is not null;)
                 {
-                    line = next;
-                    continue;
-                }
-                if (line.Length > 0) lines.Add(line);
-                line = word;
-                while (line.Length > 1 && Measure(ui, line, style, size).W > width)
-                {
-                    var cut = FitCount(ui, line, style, size, width);
-                    lines.Add(line[..cut]);
-                    line = line[cut..];
+                    if (rest.Length < each.Length)  // what followed a piece wider than the line
+                    {
+                        lines.Add(line);
+                        line = "";
+                    }
+                    var word = rest;
+                    rest = LineBreaks.Flow(lines, ref line, ref word, width, t => Measure(ui, t, style, size).W);  // Japanese and Chinese
+                    var next = line.Length == 0 ? word : line + " " + word;
+                    // (a pixel of slack: the browser that drew the plates fits a line its own width)
+                    if (Measure(ui, next, style, size).W <= width + MathF.Max(1, U(1.5f)) || width <= 0)
+                    {
+                        line = next;
+                        continue;
+                    }
+                    if (line.Length > 0) lines.Add(line);
+                    line = word;
+                    while (line.Length > 1 && Measure(ui, line, style, size).W > width)
+                    {
+                        var cut = FitCount(ui, line, style, size, width);
+                        lines.Add(line[..cut]);
+                        line = line[cut..];
+                    }
                 }
             }
             lines.Add(line);
@@ -921,7 +935,12 @@ internal sealed partial class PageMods : IKilnPage
             if (changed) Stamp++;
         }
 
-        public bool NeedsRestart(CatalogMod m) => m.Engine == "kiln" && _restart.Contains(m.Id);
+        public bool NeedsRestart(CatalogMod m)
+        {
+            foreach (var part in m.Parts())
+                if (part.Engine == "kiln" && _restart.Contains(part.Id)) return true;
+            return false;
+        }
 
         public ModAbout? About(CatalogMod m) => page.AboutCache.Get(m);
 

@@ -200,6 +200,123 @@ internal static unsafe class PlatesSettings
         Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
 
+    // ---- settings that hold items (the shell scenes settings-items*; mod API 1.0) ----
+
+    public sealed class LootSettings
+    {
+        [Comment("Pick up what lies on the ground around you.")]
+        public bool PickUp { get; set; } = true;
+
+        [Comment("Items that are never picked up."), ItemPicker]
+        public List<string> NeverPickUp { get; set; } =
+            ["Material_T1_Resin", "Material_T2_Amber", "Material_T1_Flame_Essence_Spark", "Material_T1_Fog_Core01_ShroudCore", "OtherMod_Lantern"];
+
+        [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+        public string Bait { get; set; } = "Material_T1_Resin";
+
+        [Comment("Always sold."), ItemPicker]
+        public List<uint> AlwaysSold { get; set; } = [];
+
+        [Comment("How far loot is picked up from.")]
+        [Range(2, 40, 1, Unit = "m")]
+        public int Radius { get; set; } = 20;
+    }
+
+    /// <summary>A form with settings that hold items; with <paramref name="open"/> (such a setting) its item page, searched for
+    /// <paramref name="search"/> or in the view <paramref name="view"/>.</summary>
+    internal static void ItemsScene(PlateRun r, string? open = null, string search = "", int view = 0)
+    {
+        Fixture(r);
+        Register<LootSettings>("loot-rules", "Loot Rules", Path.Combine(r.Work, "session"));
+        // the game's own list is read from the game: here every item Kiln ships a name for
+        GameItemCatalog.TextsInOverride = () => true;
+        GameItemCatalog.IdsOverride = () => ([.. ItemCatalog.ShippedDebugNames().Select(x => x.Id)], []);
+        GameItemCatalog.Synchronous = true;
+        _ = GameItemCatalog.Ready;
+        Scene(r, "loot-rules", "loot-rules/" + (open ?? "neverPickUp"), fixture: false);
+        if (open is null || KilnShell.Provided(ShellSection.Settings) is not PageSettings page) return;
+        var f = SettingsOwners.Source("loot-rules")!.Owner().Fields.Single(x => x.Key == "loot-rules/" + open);
+        page.OpenItems(f, f.Value);
+        page.ItemRows.SetSearch(f.Items!, search);
+        if (view > 0) page.ItemRows.View = view;
+        r.Settle(4);
+        page.Back(new ShellPageContext(KilnShell.Nav));  // the next scene starts on the form
+    }
+
+    // ---- a mod's settings in the player's language (the shell scenes settings-translated*; since 1.0.0) ----
+
+    public enum LeftBehind { StaysThere, GoesToTheChest, IsSold }
+
+    public sealed class PickupSettings
+    {
+        [Comment("Pick up what lies on the ground around you.")]
+        public bool PickUp { get; set; } = true;
+
+        [Comment("How far loot is picked up from.")]
+        [Range(2, 40, 1, Unit = "m")]
+        public int Radius { get; set; } = 20;
+    }
+
+    public sealed class KeepSettings
+    {
+        [Comment("How many of each item you keep, in your backpack and all your bases together.")]
+        [Range(0, 5000, 50, SoftMax = true)]
+        public int MostOfEach { get; set; } = 1000;
+
+        [Comment("What happens to the rest.")]
+        public LeftBehind TheRest { get; set; } = LeftBehind.StaysThere;
+
+        [Comment("Say what was sold in the chat.")]
+        public bool TellMe { get; set; }
+    }
+
+    public sealed class TranslatedConfig
+    {
+        public PickupSettings Pickup { get; set; } = new();
+        public KeepSettings Keep { get; set; } = new();
+    }
+
+    // locales/de.json of the scene's mod; "keep.tellMe" has no text, so it stays as the code names it
+    private const string GermanSettings = """
+        { "config": {
+            "pickup": {
+              "name": "Aufheben",
+              "pickUp": { "name": "Automatisch aufheben", "description": "Hebt auf, was um dich herum am Boden liegt." },
+              "radius": { "name": "Reichweite", "description": "Aus welcher Entfernung Beute aufgehoben wird." }
+            },
+            "keep": {
+              "name": "Behalten",
+              "mostOfEach": { "name": "Höchstmenge je Gegenstand",
+                "description": "So viele von jedem Gegenstand behältst du, im Rucksack und in allen deinen Basen zusammen." },
+              "theRest": { "name": "Was übrig bleibt", "description": "Was mit dem Rest geschieht.",
+                "options": { "StaysThere": "Bleibt liegen", "GoesToTheChest": "Kommt in die Truhe", "IsSold": "Wird verkauft" } }
+            }
+        } }
+        """;
+
+    /// <summary>A mod's Settings form with Kiln's menu in German and the mod's names and descriptions from its locale
+    /// file.</summary>
+    internal static void TranslatedScene(PlateRun r)
+    {
+        Fixture(r);
+        var root = Path.Combine(r.Work, "session");
+        Directory.CreateDirectory(Path.Combine(root, "locales"));
+        File.WriteAllText(Path.Combine(root, "locales", "de.json"), GermanSettings);
+        Register<TranslatedConfig>("tidy-pockets", "Tidy Pockets", root);
+        var folder = KilnText.Directory;
+        KilnText.Directory = RuntimeLocales();
+        PlayerLook.Use(PlayerLook.Current with { Language = "de" });
+        try { Scene(r, "tidy-pockets", "tidy-pockets/keep.mostOfEach", fixture: false); }
+        finally
+        {
+            KilnText.Directory = folder;
+            PlayerLook.Use(PlayerLook.Current with { Language = LookSettings.Default.Language });
+        }
+    }
+
+    internal static string RuntimeLocales([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", "..", "runtime", "locales"));
+
     // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,
     // "only around 4-6 mods showing before you have to scroll") ----
 

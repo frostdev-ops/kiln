@@ -6,13 +6,14 @@
 // kiln_gate_actions.h): the catalog, receipts, the action records. Docs: docs/kiln/services/gate.md "Actions".
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
 namespace Kiln;
 
 /// <summary>What one argument of an action holds (kiln_gate_actions.h KILN_GATE_ARG_*).</summary>
-[Experimental("KILNX032")]
 public enum GateArgType
 {
     /// <summary>A number.</summary>
@@ -43,7 +44,6 @@ public enum GateArgType
 /// <param name="Max">The largest number it takes; null for no upper bound.</param>
 /// <param name="Values">The values an <see cref="GateArgType.Enum"/> argument takes; empty for other types.</param>
 /// <param name="Doc">What the argument does, in its registry's words.</param>
-[Experimental("KILNX032")]
 public sealed record GateActionArg(string Name, GateArgType Type, bool Required, double? Min, double? Max, IReadOnlyList<string> Values, string Doc);
 
 /// <summary>One action of the catalog: <c>creatureState.damage</c>, its key, its arguments and its receipt's fields.</summary>
@@ -57,7 +57,6 @@ public sealed record GateActionArg(string Name, GateArgType Type, bool Required,
 /// <param name="Receipt">The receipt's fields as a JSON object (<c>{"entity": "key"}</c>); empty when it gives no receipt.</param>
 /// <param name="Arguments">The arguments it takes.</param>
 /// <param name="Doc">What the action does, in its registry's words.</param>
-[Experimental("KILNX032")]
 public sealed record GateActionInfo(string Name, string Registry, string Action, GateKeyKind Key, bool ClientOwned, bool Pending,
     string Receipt, IReadOnlyList<GateActionArg> Arguments, string Doc)
 {
@@ -77,7 +76,6 @@ public sealed record GateActionInfo(string Name, string Registry, string Action,
 
 /// <summary>An action's arguments, built as the one JSON object the Gate takes (invariant numbers, escaped strings). Names are
 /// the action's argument names (its registry's docs, or <see cref="GateActions.Find"/>); the binder checks them before it runs.</summary>
-[Experimental("KILNX032")]
 public sealed class GateArgs
 {
     private readonly List<KeyValuePair<string, string>> _members = [];
@@ -151,14 +149,13 @@ public sealed class GateArgs
 
 /// <summary>An action's outcome with its receipt: what the game did (<c>{"entity": "e:9120.1"}</c>, <c>{"given": 5}</c>).</summary>
 /// <param name="Result">The call's outcome, as for a write.</param>
-/// <param name="Receipt">The receipt as JSON; null when the call did not run or the action gives none.</param>
-[Experimental("KILNX032")]
+/// <param name="Receipt">The receipt as JSON, or null when none is available. A refused delivery can still report what the server stored.</param>
 public sealed record GateActionResult(GateResult Result, string? Receipt) : IKilnResult
 {
-    /// <summary>The action ran.</summary>
+    /// <summary>The action was applied.</summary>
     public bool Ok => Result.Ok;
 
-    /// <summary>Why it did not run (a stable <c>gate:</c> token first); null when it did.</summary>
+    /// <summary>Why the action did not succeed (a stable <c>gate:</c> token first), or null on success.</summary>
     public string? Reason => Ok ? null : Result.Reason;
 
     /// <summary>One member of the receipt as text (a string's value, a number or true/false as written); null when absent.</summary>
@@ -180,7 +177,6 @@ public sealed record GateActionResult(GateResult Result, string? Receipt) : IKil
 
 /// <summary>The Gate's actions: build, ask, look up, and read their receipts and records.</summary>
 /// <remarks>Generated registries give typed builders (<c>CreatureState.Damage(key, amount)</c>); these are the general form.</remarks>
-[Experimental("KILNX032")]
 public static class GateActions
 {
     /// <summary>An action of a registry for one key with its arguments.</summary>
@@ -193,8 +189,9 @@ public static class GateActions
     }
 
     /// <summary>Asks an action at the Gate's next turn (<see cref="Gate.Act"/>).</summary>
-    [AnyThread]
-    public static GateTicket Act(string registry, GateKey key, string action, GateArgs? args = null) => Gate.Act(Of(registry, key, action, args));
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateTicket Act(string registry, GateKey key, string action, GateArgs? args = null) =>
+        Gate.ActAs(Gate.OwnerFor("GateActions.Act", Assembly.GetCallingAssembly()), Of(registry, key, action, args));
 
     /// <summary>Every action Kiln's binders offer now (empty in a Kiln without the framework).</summary>
     [AnyThread]
@@ -215,7 +212,8 @@ public static class GateActions
         return null;
     }
 
-    /// <summary>An action's receipt as JSON, once it ran; null before, for a refusal, or for an action that gives none.</summary>
+    /// <summary>An action's receipt as JSON, or null when none is available. A refusal can have a receipt.
+    /// Receipts are kept separately from results for up to ten minutes, with room for the latest 16,384.</summary>
     [AnyThread]
     public static string? Receipt(GateTicket ticket)
     {
@@ -228,7 +226,8 @@ public static class GateActions
     public static async Task<GateActionResult> ResultWithReceipt(this GateTicket ticket)
     {
         var r = await ticket.Result.ConfigureAwait(false);
-        return new GateActionResult(r, r.Ok ? Receipt(ticket) : null);
+        // A queued action can report a partial effect even on refusal (playerMarkers.send stored the marker).
+        return new GateActionResult(r, Receipt(ticket));
     }
 
     /// <summary>The action records as JSON: per (action, mod) calls, refusals and old APIs' noted calls, and the recent calls

@@ -94,7 +94,11 @@ void kiln_test_map_layer_slots(KilnMapApi* api) {
 }
 
 /* kiln.map v5's tail (dev.33, lane atlas): map canvases and pan limits. The version stays 4; callers check header.size. */
-KILN_TEST_ASSERT(KILN_MAP_V5_SIZE == 216u && sizeof(KilnMapApi) == KILN_MAP_V5_SIZE, "kiln.map v5 table");
+KILN_TEST_ASSERT(KILN_MAP_V5_SIZE == 216u && offsetof(KilnMapApi, pan_limit_info) == KILN_MAP_V5_SIZE, "kiln.map v5 table");
+/* since 1.0: pan_limit_info after the v5 tail */
+KILN_TEST_ASSERT(KILN_MAP_V6_SIZE == 224u && sizeof(KilnMapApi) == KILN_MAP_V6_SIZE, "kiln.map with pan_limit_info");
+KILN_TEST_ASSERT(sizeof(KilnMapPanLimitInfo) == 48 && offsetof(KilnMapPanLimitInfo, flags) == 4 &&
+                 offsetof(KilnMapPanLimitInfo, owner) == 8 && offsetof(KilnMapPanLimitInfo, bounds) == 16, "KilnMapPanLimitInfo");
 KILN_TEST_ASSERT(offsetof(KilnMapApi, canvas_create) == 160 && offsetof(KilnMapApi, canvas_update) == 168 &&
                  offsetof(KilnMapApi, canvas_destroy) == 176 && offsetof(KilnMapApi, canvas_info) == 184 &&
                  offsetof(KilnMapApi, pan_limit) == 192 && offsetof(KilnMapApi, pan_limit_remove) == 200 &&
@@ -103,7 +107,8 @@ KILN_TEST_ASSERT(sizeof(KilnMapCanvasDesc) == 80 && KILN_TEST_ALIGNOF(KilnMapCan
                  offsetof(KilnMapCanvasDesc, flags) == 4 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
                  offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
                  offsetof(KilnMapCanvasDesc, clip_y) == 60 && offsetof(KilnMapCanvasDesc, clip_width) == 64 &&
-                 offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72,
+                 offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, rotation) == 72 &&
+                 offsetof(KilnMapCanvasDesc, reserved) == 76,  /* since 1.0: rotation in the first reserved word */
                  "KilnMapCanvasDesc");
 KILN_TEST_ASSERT(sizeof(KilnMapCanvasInfo) == 400 && offsetof(KilnMapCanvasInfo, why) == 8 &&
                  offsetof(KilnMapCanvasInfo, frame) == 16 && offsetof(KilnMapCanvasInfo, session) == 24 &&
@@ -116,4 +121,5 @@ KILN_TEST_ASSERT(sizeof(KilnMapPanInfo) == 224 && offsetof(KilnMapPanInfo, limit
                  offsetof(KilnMapPanInfo, bounds) == 16 && offsetof(KilnMapPanInfo, frames) == 48 &&
                  offsetof(KilnMapPanInfo, moves) == 56 && offsetof(KilnMapPanInfo, reason) == 64, "KilnMapPanInfo");
 KILN_TEST_ASSERT(KILN_MAP_CANVAS_HIDDEN == 1u && KILN_MAP_CANVAS_ALL_SCREENS == 2u && KILN_MAP_CANVAS_DRAWN == 2u &&
-                 KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS == 9u && KILN_MAP_PAN_ACTIVE == 2u, "kiln.map v5 values");
+                 KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS == 9u && KILN_MAP_CANVAS_WHY_DRAW_LIMIT == 10u &&
+                 KILN_MAP_PAN_ACTIVE == 2u, "kiln.map v5 values");

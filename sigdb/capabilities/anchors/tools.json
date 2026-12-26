@@ -101,7 +101,6 @@
       "report(\"ui.ammo.pick",
       "report(\"tools.material_lookup",
       "report(\"tools.material_picker",
-      "report(\"tools.material_snapshot",
       "report(\"tools.preview",
       "report(\"tools.identity"
     ],
@@ -184,6 +183,24 @@
     "native/services/tools/impact_entry.h": [
       "// not a fourth push"
     ],
+    "native/services/tools/material_runtime.inl#GameSources": [
+      "struct GameSources final"
+    ],
+    "native/services/tools/material_runtime.inl#GameSources::held": [
+      "return gf_api&&copy_held_component"
+    ],
+    "native/services/tools/material_runtime.inl#kiln_tools_material_read": [
+      "KilnResult kiln_tools_material_read"
+    ],
+    "native/services/tools/material_runtime.inl#kiln_tools_material_start": [
+      "void kiln_tools_material_start"
+    ],
+    "native/services/tools/material_runtime.inl#kiln_tools_material_world": [
+      "void kiln_tools_material_world"
+    ],
+    "native/services/tools/material_runtime.inl#report_material_row": [
+      "static void report_material_row"
+    ],
     "native/services/tools/presentation.h#SelectorGroup": [
       "struct SelectorGroup"
     ],
@@ -196,6 +213,9 @@
     ],
     "native/services/tools/tools.cpp#packages": [
       "const kt::ToolPackage"
+    ],
+    "native/services/tools/tools.cpp#pre": [
+      "world.store(w);kiln_tools_impact_world"
     ],
     "native/services/tools/tools.cpp#register_action": [
       "KilnResult KILN_CALL register_action"

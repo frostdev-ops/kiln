@@ -67,6 +67,9 @@ struct Env {
     bool (*no_world)() = nullptr;
     uintptr_t image_lo = 0, image_hi = 0;                 // the exe's range: jumps ending outside it are "foreign"
     std::string game_dir;                                 // the game folder (UTF-8): Dest::path is relative to it
+    // Who a Kiln patch over [a, a + n) belongs to ("a patch of orchard"), "" when none is. For the reason a wrapped call
+    // is refused. Asked before the registry mutex and outside code::registry()'s lock: the host takes its patch mutex.
+    std::string (*holder_at)(uintptr_t a, size_t n) = nullptr;
     void (*changed)() = nullptr;                          // links changed (mutex held: only arm a timer)
 };
 
@@ -92,6 +95,19 @@ const std::string& entry_refusal();
 
 KilnResult install_raw(KilnOwner owner, uintptr_t target, const Order& order, void* fn, void** original,
                        KilnHandle* out);
+
+// What raw_detour_ex brings (kiln_hooks.h): the mod's own instructions for the call-on path, and how many bytes of the
+// target they stand for. `prologue` is a copy, so the caller's memory is never read after the call started.
+struct Brought {
+    std::vector<uint8_t> prologue;
+    size_t replaced = 0;
+};
+// install_raw with the mod's own first instructions. The replaced bytes must be the exe file's, and the write is always a
+// checked one (KILN_HOOKS_ERR_UNCHECKED when a thread stands in them or cannot be checked). A target with a Kiln detour
+// already keeps it: nothing is compared or written and the brought bytes are not used. When the last link leaves a target
+// with brought bytes, the game's own go back over it. `why` (may be null) gets the reason of a refusal.
+KilnResult install_raw_ex(KilnOwner owner, uintptr_t target, const Order& order, void* fn, const Brought& brought,
+                          void** original, KilnHandle* out, std::string* why);
 KilnResult install_structured(KilnOwner owner, uintptr_t target, const Order& order, uint32_t arg_count,
                               KilnDetourFn2 fn, void* user, KilnHandle* out);
 KilnResult install_v1(KilnOwner owner, uintptr_t target, int32_t priority, KilnDetourFn fn, void* user,
@@ -127,6 +143,45 @@ uintptr_t continuation_of(KilnHandle link);
 // True when a live link's continuation reaches another live link before the original (its next cell is not the
 // target's trampoline). Lock-free; a link installed or revoked meanwhile may be seen either way.
 bool continuation_has_links(KilnHandle link);
+
+// ---- calls of the game wrapped by name (kiln.gate.functions wrap_call) ----
+// One `call rel32` of the exe is led to a chain of raw links that ends at the function the game's call goes to, entered
+// at its normal start: its hooks run, and the wrapper called last sees what the game would have got. The chain is
+// ordered and revoked as any raw chain is (revoke, revoke_owner, one live link per fn); *original is written before fn
+// can be called. The five bytes change once, with every other thread stopped, and come back when the last link
+// goes. No register and no stack change between the call and the first link, whose return address is site + 5.
+// A Kiln detour on the same five bytes (a tap) and a wrapped call both work, whichever comes first.
+//
+// KILN_ERR_UNAVAILABLE and `why`: the file has no such call, something else changed it, or it could not be written.
+KilnResult install_call(KilnOwner owner, uintptr_t site, uintptr_t callee, const Order& order, void* fn,
+                        void** original, KilnHandle* out, std::string* why);
+// Why install_call on this place would be refused now; "" when it would not. Changes nothing.
+std::string call_blocker(uintptr_t site, uintptr_t callee);
+// The live links of a wrapped call in chain order.
+std::vector<KilnHandle> call_chain_of(uintptr_t site);
+
+// ---- several places written together (patch groups; the groups themselves are hooks.cpp's) ----
+struct CodeSpan {
+    uintptr_t address = 0;
+    const uint8_t* bytes = nullptr;
+    size_t size = 0;
+};
+struct SpanWrite {
+    bool written = false;         // every span, or none
+    bool protect_failed = false;  // a span's page could not be made writable (nothing written)
+    uint32_t inside = 0;          // threads standing strictly inside a span
+    uint32_t unchecked = 0;       // threads that could not be stopped or read (a list that failed counts as one)
+    double stopped_ms = 0;
+};
+// Writes every span with all other threads stopped, or none: not while a thread stands strictly inside one (a span's
+// first byte is fine), nor while a thread cannot be checked (`even_unchecked`: written then). The caller holds its own
+// writer lock and code::registry()'s, merges spans that touch, and logs; nothing is logged here.
+SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unchecked);
+// Clears [address, address + size) of the detours no link uses any more: the exe file's bytes go back (one stop of the
+// other threads for each), and the next hook there writes its detour again. Returns the detour that stays, as
+// "rva 0x... (<owners of its links>)"; "" when none does. Takes the chain mutex and code::registry()'s lock: call it with
+// neither held, and before the patch mutex.
+std::string take_off_idle(uintptr_t address, size_t size);
 
 // True when `h` is a link handle (revoke() of a patch handle is the caller's business).
 bool is_link_handle(KilnHandle h);
@@ -183,7 +238,8 @@ private:
 // Follows a jump written over `at`: `bytes` are the 16 bytes found there. Pure analysis; reads memory it follows
 // through guarded copies.
 Dest analyze(uintptr_t at, const uint8_t* bytes);
-// Takes the links that faulted and were disabled out of their chains (they already forward; this saves the hop).
+// Takes the links that faulted and were disabled out of their chains (they already forward; this saves the hop), and gives
+// back the wrapped calls without a wrapper whose bytes could not go back when the last one left.
 void sweep();
 // The first-world check has run: hooks.json says so ("worldChecked").
 void note_world_checked();
@@ -206,6 +262,7 @@ struct TargetInfo {
         Kind kind = Kind::Raw;
         int32_t priority = 0;
         std::vector<std::string> aliases;  // add_alias (hooks.json "aliases")
+        std::string own_prologue;          // raw_detour_ex: "used" | "unused"; "" when it brought none
     };
     uintptr_t address = 0, rva = 0;   // rva: 0 for a target in another module
     std::string module;               // a target inside another module (open_module): its file name; "" in the exe
@@ -215,10 +272,25 @@ struct TargetInfo {
     std::string label;                // symbol, else the first link's label, else "rva 0x..."
     std::vector<LinkRow> links;       // live links in chain order (the first one runs first)
     bool has_before = false, has_over = false;
+    // the detour runs instructions a mod brought (raw_detour_ex): whose, how many, and how many bytes they stand for
+    std::string prologue_owner;
+    size_t prologue_len = 0, replaced_len = 0;
     Dest before;                      // a foreign hook was on the function when Kiln hooked it
     Dest over;                        // a foreign hook was found on top of Kiln's detour at the last check
 };
 std::vector<TargetInfo> targets();
+
+// The wrapped calls (install_call) that are wrapped now, or whose bytes are still changed.
+struct CallRow {
+    uintptr_t address = 0, rva = 0, callee_rva = 0;
+    std::string symbol;                     // sigdb name of the call's place ("" = none)
+    std::vector<TargetInfo::LinkRow> links; // live links in chain order
+    bool changed = false;                   // the call's bytes are Kiln's (under a later hook's jump, too)
+    bool through_hook = false;              // a Kiln detour sits on the call
+    bool has_over = false;
+    Dest over;                              // another module's change on top, found at the last check
+};
+std::vector<CallRow> wrapped_calls();
 
 // ---- the hook map ----
 // Extensions append sections to the document (WP-G1: "overlaps", "rules"). Called with the registry mutex NOT held,

@@ -1,6 +1,7 @@
 // Crucible's small pure helpers: pack codes, the targets a player pastes, the default cover of a pack, change counts,
 // the name an installed pack gets, what a share sends, and the check line of the preview. Tested in unit/crucible.test.ts.
 import type { CrucibleChecks, LibraryEntry, ModKind, Profile } from "../api/commands";
+import { pairsListed } from "../shell/pairs";
 import arcane from "../assets/crucible/cover-arcane.webp";
 import builder from "../assets/crucible/cover-builder.webp";
 import forge from "../assets/crucible/cover-forge.webp";
@@ -87,7 +88,7 @@ export function uniqueName(name: string, taken: Iterable<string>): string {
 export const PLAYER_LAYER_PREFIX = "local.";
 export interface ShareEstimate { mods: number; bytes: number }
 /** What the first share of a profile sends at most: every mod the pack lists (switched-off ones go as optional, off)
- *  and their Library files' size. The archives are compressed and Crucible keeps files it has, so the upload is this or
+ *  and their Library files' size. A mod and its settings part are one mod, as in the Mods list; both files count. The archives are compressed and Crucible keeps files it has, so the upload is this or
  *  less. Null until the profile and the Library are known. */
 export function shareEstimate(profile: Profile | null | undefined, library: LibraryEntry[] | null | undefined): ShareEstimate | null {
   if (!profile || !library) return null;
@@ -101,7 +102,7 @@ export function shareEstimate(profile: Profile | null | undefined, library: Libr
       bytes += v?.size ?? 0;
     }
   }
-  return { mods, bytes };
+  return { mods: mods - pairsListed(library, profile), bytes };
 }
 
 // ---------------------------------------------------------------- the preview's check line

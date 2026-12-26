@@ -66,6 +66,18 @@
     "native/services/creatures/anim_state.cpp#write_numbers": [
       "bool write_numbers(const"
     ],
+    "native/services/creatures/anim_time.cpp#read_build": [
+      "const char* read_build"
+    ],
+    "native/services/creatures/anim_time.cpp#read_time": [
+      "void read_time(uintptr_t"
+    ],
+    "native/services/creatures/anim_time.h#Walk::down": [
+      "// From `id` down to"
+    ],
+    "native/services/creatures/anim_time.h#time_of": [
+      "Answer time_of(const"
+    ],
     "native/services/creatures/arsenal.cpp#arsenal_init": [
       "void arsenal_init() {"
     ],
@@ -81,8 +93,17 @@
       "if (feat(\"creatures.arsenals",
       "if (feat(\"creatures.reflection"
     ],
+    "native/services/creatures/hit_shapes.cpp#ensure_export_hook": [
+      "auto sub = gf::creatures"
+    ],
+    "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each": [
+      "if (auto* cur_dst = static_cast"
+    ],
     "native/services/creatures/motion.cpp#npc_go_to_api": [
       "KilnResult KILN_CALL npc_go_to_api"
+    ],
+    "native/services/creatures/record_read.h#record_of": [
+      "uintptr_t record_of("
     ],
     "native/services/creatures/rules.cpp#rules_ensure_attack_hooks": [
       "s.select = gf::creatures",
@@ -102,8 +123,14 @@
     "native/services/creatures/stats_values.h#read_stats_values": [
       "// sym(const char* name"
     ],
+    "sigdb/symbols/server.d/anim-time.json#symbols": [
+      "\"@anim/NodeFind.head\":"
+    ],
     "sigdb/symbols/server.d/creature-stats.json": [
       "\"symbols\": {"
+    ],
+    "sigdb/symbols/server.d/hit-shapes.json#creatures.hit_shapes": [
+      "\"creatures.hit_shapes"
     ]
   }
 }

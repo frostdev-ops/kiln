@@ -17,6 +17,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_creatures.h"
+#include "services/kiln_world.h"
 
 namespace kcr {
 
@@ -104,6 +105,9 @@ bool seh_listener(KilnCreatureListenerFn f, const KilnCreatureEvent* ev, uint32_
 
 // Convenience on the tick thread (world() resolved).
 void* component(KilnEntity e, uint32_t hash, uint32_t* size = nullptr);
+// The entity's template value through kiln.world's checked template_component: its own template's, never another
+// component's slot; null when its template gives none. The pointer is the game's: read it with seh_read.
+const void* template_value(KilnEntity e, uint32_t hash);
 bool entity_exists(KilnEntity e);
 bool template_guid(KilnEntity e, uint8_t out[16]);
 
@@ -229,6 +233,16 @@ bool program_commands_active();
 bool program_marks_active();
 uint64_t program_commands_sent();
 uint64_t program_marks_written();
+// control_target (since 1.0): the target a creature holds through KILN_CREATURE_CMD_CONTROL, the game's
+// ControlCombatTarget.targetId, or a command program_command queued that the game has not read yet (tick).
+KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTarget* out);
+// make_noise & last_noise (since 1.0, kiln#425): emit keen::ecs::NoiseEvent and read enemy01's last heard noise (tick).
+KilnResult KILN_CALL program_make_noise(const KilnCreatureNoiseRequest* req);
+KilnResult KILN_CALL program_last_noise(KilnEntity e, KilnCreatureLastNoise* out);
+// A flyer's take-off (since 1.0, circle orders): keen::ecs::StartFlyingEvent, as enemy01 sends it when it enters Circling on
+// the ground. Tick. Off (active false) where this build has no such event as expected.
+bool program_take_off_active();
+void program_take_off(KilnEntity e);
 
 // ---------------------------------------------------------------------------------------------- arsenals ----
 uint32_t arsenal_count();
@@ -255,17 +269,23 @@ constexpr uint32_t kRuleConstraintHash = fnv1a("kiln::npc::Constraint"), kRuleAc
 struct RuleCond {
     uint8_t negated;
     uint8_t kind;   // KILN_RC_*
-    uint16_t slot;  // CONDITION: slot; JOB: the handler's argument
-    uint32_t id;    // BUFF: buff type id; PHASE: phase hash; JOB: handler id
+    uint16_t reserved;
+    uint32_t id;    // CONDITION: slot; BUFF: buff type id; PHASE: phase hash; JOB: handler id
     float a, b;     // TIME: from, to (hours)
+    uint32_t index; // CONDITION: rules_condition_index(id); JOB: rules_job_index(id)
+    uint32_t arg;   // JOB: the handler's argument
 };
 struct RuleAct {
     uint8_t kind;   // KILN_RA_*
-    uint8_t reserved;
-    uint16_t slot;  // JOB: the handler's argument
+    uint8_t reserved[3];
     uint32_t id;    // QUEUE: action id; PHASE: phase hash; JOB: handler id
     uint8_t guid[16];  // ATTACK: the attack's GUID
+    uint32_t index; // JOB: rules_job_index(id)
+    uint32_t arg;   // JOB: the handler's argument
 };
+// The entry of a condition slot's counters or of a job handler, made at its first use: what a job thread finds it by.
+uint32_t rules_condition_index(uint32_t slot);
+uint32_t rules_job_index(uint32_t id);
 
 // What Kiln's arsenals use, so that the tick reads only that.
 struct RuleUses {
@@ -313,6 +333,8 @@ KilnResult KILN_CALL rules_phase_set_api(KilnEntity e, uint32_t phase);
 KilnResult KILN_CALL rules_phase_get_api(KilnEntity e, uint32_t* out);
 KilnResult KILN_CALL rules_status_api(KilnRulesStatus* out);
 KilnResult KILN_CALL rules_job_handler_api(KilnOwner owner, uint32_t id, KilnRuleJobFn fn, void* user);
+KilnResult KILN_CALL rules_job_handler_get_api(uint32_t id, KilnRuleJobHandlerInfo* out);  // since 1.0, any thread
+KilnResult KILN_CALL rules_job_handlers_api(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count);  // since 1.0
 KilnResult KILN_CALL attack_override_api(KilnOwner owner, KilnEntity e, const KilnAttackOverride* o);
 KilnResult KILN_CALL attack_pick_arsenal_api(KilnOwner owner, const KilnGuid* arsenal, uint32_t enabled);
 KilnResult KILN_CALL ai_switch_api(KilnOwner owner, KilnEntity e, uint32_t enabled);
@@ -340,7 +362,21 @@ bool brains_switch_for(KilnEntity e);
 void brains_stop_walker(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
+int64_t world_now_ns();  // the server world's ECS time now (tick); 0: not known
 KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
+
+// ---------------------------------------------------------------------------------------------- circling.cpp ----
+// Circle orders (since 1.0; kiln_creatures.h "circle orders"): the game's own Circling values, written in Pre.
+void circling_pre();  // also without a server world: the orders of a stopped world go
+void circling_release_owner(KilnOwner owner);
+// A feature mask (`enabled`: enabledFeatures, else disabledFeatures) another writer of the service reads and writes while an
+// order holds fire: _own gives it back with the Combat bit the creature has without the order, _put keeps that bit of the new
+// mask for the order's end and returns the mask to write. Both give the mask back as it is without an order. Tick.
+uint32_t circling_mask_own(KilnEntity e, bool enabled, uint32_t mask);
+uint32_t circling_mask_put(KilnEntity e, bool enabled, uint32_t mask);
+KilnResult KILN_CALL circle_set_api(KilnOwner owner, KilnEntity e, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
+KilnResult KILN_CALL circle_stop_api(KilnOwner owner, KilnEntity e);
+KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out);
 
 // ---------------------------------------------------------------------------------------------- anim_state.cpp ----
 // Per-owner animation state holds applied in an After stage on locomotion_animation (ServerAnimationGraphInput).
@@ -361,6 +397,13 @@ KilnResult KILN_CALL graph_input_get_api(KilnEntity e, uint32_t input, float* ou
 KilnResult KILN_CALL graph_state_get_api(KilnEntity e, uint32_t* out_state_id);
 KilnResult KILN_CALL graph_of_api(KilnEntity e, KilnGuid* out);
 
+// ---------------------------------------------------------------------------------------------- anim_time.cpp ----
+// Where in its clip a creature is (since 1.0; kiln_creatures.h "where in its clip", anim_time.h): reads only, on the asked
+// world's own thread. Nothing is subscribed, hooked or kept: there is no init and no Pre.
+KilnResult KILN_CALL graph_time_get_api(KilnEntity e, KilnCreatureClipTime* out);
+KilnResult KILN_CALL graph_screen_time_get_api(KilnEntity e, KilnCreatureClipTime* out);
+void anim_time_reset_for_test();
+
 // ---------------------------------------------------------------------------------------------- anim_screen.cpp ----
 // This screen's own creature graphs: one Before stage on client_update_animation_graph_2 (a game client only).
 void anim_screen_init(const KilnApi* api);
@@ -379,6 +422,18 @@ void motion_pre();
 void motion_ready();
 void motion_emit(const std::function<bool(const KilnNpcCommand&)>&);
 
+// ---------------------------------------------------------------------------------------------- top_speed.cpp ----
+// A body with a top speed (KILN_CF_TOP_SPEED) keeps in a jump the speed over the ground it left it with: the game's jump
+// takes most of a run away. Nothing of the game is wrapped until a creature of a server world has a top speed.
+struct TopSpeed {
+    KilnEntity entity;
+    float cap;  // metres a second: the top speed times the speed factor
+};
+void layers_top_speeds(std::vector<TopSpeed>* out);  // layers.cpp: every creature that has one now
+void top_speed_init(const KilnWorldApi* world);
+void top_speed_pre();  // after layers_pre
+void top_speed_reset_for_test();
+
 // ---------------------------------------------------------------------------------------------- stats.cpp ----
 // creatures.stats (since 0.2.0-dev.32.17): the two numbers of the game's creature formulas that are in its code, read from
 // the running exe in on_ready (stats_values.h); stats_read gives both, or 0 and 0 when they were not read (any thread).
@@ -396,7 +451,9 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Targets = ecs_hash("SelectedTargets"), Actor = ecs_hash("Actor"), Health = ecs_hash("Health"),
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
-                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState");
+                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState"), Settings = ecs_hash("EnemySettings"),
+                   ControlTarget = ecs_hash("ControlCombatTarget"), EntityTagContainer = ecs_hash("EntityTagContainer"),
+                   Velocity = ecs_hash("Velocity");
 }  // namespace H
 
 }  // namespace kcr

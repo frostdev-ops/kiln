@@ -74,9 +74,9 @@ internal interface IRideBinding
 
 /// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
 internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<RiderWay>? show = null, Action<RiderOnSlot>? sit = null,
-    Action<RiderLead>? lead = null, RiderSizes? sizes = null, Action<RiderSeated>? seated = null)
+    Action<RiderLead>? lead = null, RiderSizes? sizes = null, Action<RiderSeated>? seated = null, Action<string>? warn = null)
 {
-    private const int Capacity = 256;
+    private const int TestedCapacity = 256;
     private const double BoardSeconds = 2;
     // A move that is not confirmed after this many steps is given up (the attachment service gives up after 8 tries).
     private const int MoveSteps = 30;
@@ -87,6 +87,10 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
     // Steps after a contact in which a flight doesn't lean ahead: the body bounces, slides or crashes as the server says.
     private const ulong HitSteps = 10;
     private readonly Dictionary<RideSessionId, Entry> _rides = [];
+    private readonly Dictionary<(ulong World, EntityId Body), Entry> _byBody = [];
+    private readonly Dictionary<(ulong World, EntityId Rider), Entry> _byRider = [];
+    private readonly Dictionary<EntityId, List<Entry>> _byRiderEntity = [];
+    private readonly Dictionary<ulong, int> _ownerCounts = [];
     private readonly Dictionary<RideSessionId, (ulong Owner, RideSnapshot Snapshot)> _ended = [];
     private readonly Queue<RideSessionId> _previous = [];
     // Native world and body-generation counters can repeat after a server restart.
@@ -94,21 +98,48 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
 
     internal bool Idle => _rides.Count == 0;
 
+    private void TrackEntry(Entry entry)
+    {
+        var key = entry.Binding.Candidate;
+        _rides.Add(entry.Id, entry);
+        _byBody[(key.World, key.Body)] = entry;
+        _byRider[(key.World, key.Rider)] = entry;
+        if (!_byRiderEntity.TryGetValue(key.Rider, out var list)) _byRiderEntity[key.Rider] = list = [];
+        list.Add(entry);
+        _ownerCounts.TryGetValue(key.Owner, out var count);
+        _ownerCounts[key.Owner] = count + 1;
+    }
+
+    private void UntrackEntry(Entry entry)
+    {
+        if (!_rides.Remove(entry.Id)) return;
+        var key = entry.Binding.Candidate;
+        if (_byBody.TryGetValue((key.World, key.Body), out var byBody) && ReferenceEquals(byBody, entry))
+            _byBody.Remove((key.World, key.Body));
+        if (_byRider.TryGetValue((key.World, key.Rider), out var byRider) && ReferenceEquals(byRider, entry))
+            _byRider.Remove((key.World, key.Rider));
+        if (_byRiderEntity.TryGetValue(key.Rider, out var list))
+        {
+            list.Remove(entry);
+            if (list.Count == 0) _byRiderEntity.Remove(key.Rider);
+        }
+        if (_ownerCounts.TryGetValue(key.Owner, out var count))
+        {
+            if (count <= 1) _ownerCounts.Remove(key.Owner);
+            else _ownerCounts[key.Owner] = count - 1;
+        }
+    }
+
     internal RideSnapshot Board(IRideBinding binding)
     {
         var key = binding.Candidate;
-        foreach (var current in _rides.Values)
-        {
-            if (current.Id.World != key.World) continue;
-            if (current.Id.Body == key.Body)
-                return current.Binding.Candidate.Owner == key.Owner && current.Binding.Candidate.Generation == key.Generation &&
-                       current.Binding.SameRider(binding) && current.Status != RideStatus.Exiting
-                    ? current.Snapshot
-                    : Refused(RideReason.SeatBusy);
-            if (current.Binding.Candidate.Rider == key.Rider) return Refused(RideReason.RiderBusy);
-        }
+        if (_byBody.TryGetValue((key.World, key.Body), out var current))
+            return current.Binding.Candidate.Owner == key.Owner && current.Binding.Candidate.Generation == key.Generation &&
+                   current.Binding.SameRider(binding) && current.Status != RideStatus.Exiting
+                ? current.Snapshot
+                : Refused(RideReason.SeatBusy);
+        if (_byRider.ContainsKey((key.World, key.Rider))) return Refused(RideReason.RiderBusy);
 
-        if (_rides.Count >= Capacity) return Refused(RideReason.Unavailable);
         var reason = binding.Validate(checkRange: true);
         if (reason != RideReason.None) return Refused(reason);
         var number = BodySlots.None;
@@ -119,7 +150,11 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         var owed = sizes?.Take(key.Rider);
         (entry.Size, entry.Owes) = (owed ?? binding.RiderSize, owed is not null);
         if (binding.Slot is not null) Seat(entry, binding.Slot, number, 0);
-        _rides.Add(id, entry);
+        TrackEntry(entry);
+        if (_rides.Count > TestedCapacity)
+            SoftLimits.WarnOnce("RideSeatCoordinator.ActiveRides",
+                () => $"kiln rides: {_rides.Count} active ride seats exceeds the tested {TestedCapacity}; client rider_view smoothing holds {TestedCapacity} rows, so riders past that fall back to server step positions",
+                scope: this, sink: warn ?? say);
         try
         {
             entry.Lease = binding.Lease();
@@ -508,13 +543,23 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
     /// <summary>The body a rider sits on in an active ride seat (kiln.pets: is an owner's mount in the air?), or null.</summary>
     internal EntityId? BodyOf(EntityId rider)
     {
-        foreach (var entry in _rides.Values)
-            if (entry.Status == RideStatus.Active && entry.Binding.Candidate.Rider == rider) return entry.Binding.Candidate.Body;
+        if (_byRiderEntity.TryGetValue(rider, out var list))
+            foreach (var entry in list)
+                if (entry.Status == RideStatus.Active) return entry.Binding.Candidate.Body;
         return null;
     }
 
+    /// <summary>True when a rider is currently boarding or seated on <paramref name="body"/>.</summary>
+    internal bool HasRider(EntityId body)
+    {
+        foreach (var entry in _rides.Values)
+            if (entry.Binding.Candidate.Body == body && entry.Status is RideStatus.Boarding or RideStatus.Active)
+                return true;
+        return false;
+    }
+
     internal RideSnapshot[] List() => [.. _rides.Values.Select(e => e.Snapshot).OrderBy(x => x.Id.Sequence)];
-    internal bool HasOwner(ulong owner) => _rides.Values.Any(e => e.Binding.Candidate.Owner == owner);
+    internal bool HasOwner(ulong owner) => _ownerCounts.TryGetValue(owner, out var count) && count > 0;
 
     internal void EndOwner(ulong owner, Action<Exception> log)
     {
@@ -757,14 +802,14 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
             // Nothing carries them now: their own size again. A ride that never held them changed none.
             if (entry.Size is { } size && (entry.Attachment is not null || entry.Owes))
                 sizes?.Give(entry.Binding.Candidate.Rider, size, () => entry.Binding.RiderStays);
-            _rides.Remove(entry.Id);
+            UntrackEntry(entry);
             entry.Status = RideStatus.Ended;
             if (recordHistory)
             {
                 PredictionHistory.AddForHost(HistoryKind.Ride, entry.Binding.Candidate.Rider, "ended");
                 _ended[entry.Id] = (entry.Binding.Candidate.Owner, entry.Snapshot);
                 _previous.Enqueue(entry.Id);
-                if (_previous.Count > Capacity) _ended.Remove(_previous.Dequeue());
+                if (_previous.Count > TestedCapacity) _ended.Remove(_previous.Dequeue());
             }
         }
         if (failure != null) throw failure;

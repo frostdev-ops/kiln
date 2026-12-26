@@ -446,6 +446,16 @@ public:
     }
     std::optional<Value> get(const FieldRef& f) const override {
         if (!exists(f.registry, f.id)) return std::nullopt;
+        if (!is_raw_field(f.field) && (f.field.find('[') != std::string::npos || f.field.find(']') != std::string::npos)) {  // a raw path's own
+            ElementRef elem;
+            std::string err;
+            if (!indexed_read_of(f.field, &elem, &err)) return std::nullopt;
+            const auto list_v = get({f.registry, f.id, elem.list});
+            if (!list_v) return std::nullopt;
+            Value out;
+            if (!extract_element(*list_v, elem, &out, &err)) return std::nullopt;
+            return out;
+        }
         if (const RegistrySpec* r = schema_ ? schema_->registry(f.registry) : nullptr)
             if (const auto it = r->fields.find(f.field); it != r->fields.end() && it->second.type == FieldType::Map) {
                 const Value base = s_.base_of(f);
@@ -1250,7 +1260,9 @@ bool value_fits(const Value& v, const FieldSpec& f, std::string* why, bool eleme
         case FieldType::Bool:
             return v.kind == Value::Bool || (*why = f.name + ": true or false is expected", false);
         case FieldType::Enum:
-            if (v.kind == Value::Text && std::find(f.enum_values.begin(), f.enum_values.end(), v.t) != f.enum_values.end()) return true;
+            if (v.kind == Value::Text && ((f.enum_values.empty() && f.open_enum && !v.t.empty()) ||
+                                          std::find(f.enum_values.begin(), f.enum_values.end(), v.t) != f.enum_values.end()))
+                return true;
             return *why = f.name + ": one of the schema's names is expected", false;
         case FieldType::Id:
             if (v.kind == Value::None && f.optional) return true;  // an optional reference left empty
@@ -1289,7 +1301,8 @@ std::string edit_field(const Edit& e) { return e.raw.empty() ? e.field : raw_fie
 // game entry's texts are the game's loca tags, shared with whatever else names them, and an entry an older front-end defined (a
 // block, NewContent.Register, kiln.gamedata define) has the texts its definition gives. All or nothing over the selection (an entry
 // point's per-entry edit refuses that entry alone). A later edit's languages replace those languages of the slot; the others stay.
-// A lore note's later text for every language ("*") replaces them all: a language an earlier mod named is picked before "*".
+// A later text for every language ("*") replaces them all (both added entries and game entries): a language an earlier mod named
+// is picked before "*".
 void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<std::string>* resolved) {
     const RegistrySpec* reg = c.schema.registry(e.registry);
     for (const auto& [slot, t] : e.texts)
@@ -1327,6 +1340,7 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
     for (const std::string& id : take) {
         EntryState* x = s.entry(e.registry, id);
         for (const auto& [slot, t] : e.texts) {
+            if (t.count("*")) x->texts[slot].clear();
             for (const auto& [lang, text] : t) x->texts[slot][lang] = text;
             x->texts_by[slot].push_back(w.mod);
         }
@@ -1343,7 +1357,7 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
                                            "'s; " + w.mod + "'s shows (the later in load order)", Certainty::Certain, {}});
         };
         for (const auto& [slot, t] : e.texts) {
-            if (e.registry == "lore" && t.count("*")) {
+            if (t.count("*")) {
                 std::erase_if(g.by[slot], [&](const auto& earlier) {
                     if (t.count(earlier.first)) return false;  // replaced below, language by language
                     overridden(slot, earlier.first, earlier.second);

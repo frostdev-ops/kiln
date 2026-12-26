@@ -52,6 +52,31 @@ bot.stay(300)                                 # it stays where it is (its info e
 bot.leave()                                   # logout: final save, the game removes it; leave(drop=True) = lost connection
 ```
 
+**A saved character's rejoin** (since 1.0.0). `lab.spawn(name)` is always a new character from the player template.
+`lab.spawn(name, keep=True)` (`LabBots.JoinKeepingSaves`) keeps that bot's character saves in the server process's
+memory only; after its logout (`bot.leave()`, not a drop), `lab.spawn(name, saved=True)` logs the same bot in with the
+character its final save holds, as a client with a character file rejoins. Without such a save the join fails at once
+and `wait_ready` raises the reason (`saved character refused (missing | incomplete | stale | refused): ...`); it never
+becomes a new character. Kept characters go when the world stops and are never written anywhere. Needs the
+server-characters symbols on a verified build (`docs/re/labbot.md`, "Saved rejoins"); CLI: `labbot.py --port P spawn
+NAME --keep`, then `--saved`. A lab that needs it: `tools/labbot/verify_carried_rejoin.py` (kiln.items' carried pairs).
+
+For this scenario use a new disposable dedicated lab with server-held characters off and no other players or bots.
+Stage the private archive build with both test mods in an isolated `v1-carry-...` lab. Keep the instrumented
+files out of shared caches. Use the driver from that archive with `--server-dir ABSOLUTE_LAB_DIRECTORY`,
+`--port LAB_PORT`, `--commit FULL_SHA`, `--archive-sha256 SHA256`, `--patch-sha256 SHA256` and
+`--stamp-sha256 SHA256` from the build record. Use `--check-deployment` before starting the lab with
+`labstart`. Run the scenario with `--out NEW_ABSOLUTE_DIRECTORY` through `tools/run exec` with
+`--need lab-local`. The driver verifies the shared assemblies, native services, both probes, scripts and
+server profiles before joining. Use a fresh build and plan together. Earlier plans are inconclusive.
+
+One fresh visit seeds the character. A give can equip its item automatically. The probe checks the selected
+cell before asking to equip. If the crafted sword lands in the main inventory, the probe uses
+`Items.MoveWithin` with the stamped sword and an empty backpack slot from the same read. A sword already
+in the backpack must stay in that cell. Three saved visits exercise capture, restoration,
+removal and restoration again. The same bot also tries missing, stale and incomplete saves. Use `--judge DIR` to
+evaluate the filtered lines and plan offline. A missing observation leaves the result inconclusive.
+
 kiln.net forgets a lab peer that sent it nothing for 60 s, and its requests then reach no channel. So `bot.stay`
 asks for the bot's info every 5 s (and raises `LabBotError` when the bot left or failed meanwhile), and a `Lab` call after
 45 s without a frame from it (a script's own `time.sleep`) says HELLO again first: a long stay or pause needs nothing

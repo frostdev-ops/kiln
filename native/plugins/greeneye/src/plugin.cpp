@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hosted (kiln-greeneye: Greeneye mods as Gate sub-owners greeneye:<id>; their hook-site jumps as raw entries; their own code best effort, D13)
 // kiln-greeneye.dll: a Kiln plugin (<game>/kiln/plugins/) that loads unmodified Greeneye Loader mods (GreeneyeHost
-// API 2, Greeneye Loader 1.2.2) without Greeneye's own dbgcore.dll. In on_ready, after every service is up and before
+// API 3, Greeneye Loader 1.2.4) without Greeneye's own dbgcore.dll. In on_ready, after every service is up and before
 // the game's entry point (the moment Greeneye Loader starts its mods):
 //   1. step aside when Greeneye's own loader runs in this process (it holds its per-process claim), otherwise take
 //      that claim, so a copy of the loader that arrives later stays idle, as two copies of Greeneye Loader do;
@@ -25,6 +25,7 @@
 #include "../../compat/compat.h"
 #include "../../compat/game_functions_compat.h"
 #include "../../compat/gate_owner.h"
+#include "../../compat/start_guard.h"
 #include "kiln_hook.hpp"
 #include "bridge.h"
 #include "chain_place.h"
@@ -44,9 +45,13 @@ kcompat::Host H{nullptr, 0, "greeneye"};
 uint32_t g_side = KILN_SIDE_SERVER;
 std::mutex g_file_mu;
 FILE* g_file = nullptr;  // logs/greeneye-loader.log: the loader.log Greeneye's mod authors ask for, in Kiln's logs
+fs::path g_log_file;     // its path; empty = it could not be rolled over and grows until the next start
 std::mutex g_mod_ids_mu;
 std::vector<std::string> g_mod_ids;  // ModLog index -> id
 std::string g_stepped_aside;
+bool g_hosted_by_native = false;
+std::string g_host_id;
+std::string g_host_name;
 bool g_hot = false;
 
 // G5b: each Greeneye mod's Gate sub-owner "greeneye:<id>" (kiln.gate bind_foreign under kiln-greeneye's owner), and the hook
@@ -131,6 +136,19 @@ struct Entry {
 };
 std::vector<Entry> g_entries;
 
+// A long session keeps its last 10 to 20 MB: the full file becomes greeneye-loader.old.log (in place of the one before)
+// and a fresh one takes over (Greeneye Loader 1.2.3's limit). Under g_file_mu.
+void roll_log() {
+    constexpr long long kFull = 10ll * 1024 * 1024;
+    if (g_log_file.empty() || _ftelli64(g_file) <= kFull) return;
+    const fs::path old = g_log_file.parent_path() / L"greeneye-loader.old.log";
+    std::fclose(g_file);
+    const bool moved = MoveFileExW(g_log_file.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    g_file = _wfsopen(g_log_file.c_str(), moved ? L"w" : L"a", _SH_DENYWR);
+    if (g_file && moved) std::fputs("[log continued: the earlier part is in greeneye-loader.old.log]\n", g_file);
+    if (!moved) g_log_file.clear();
+}
+
 void file_line(const std::string& text) {
     std::lock_guard lock(g_file_mu);
     if (!g_file) return;
@@ -138,6 +156,7 @@ void file_line(const std::string& text) {
     GetLocalTime(&t);
     std::fprintf(g_file, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, text.c_str());
     std::fflush(g_file);
+    roll_log();
 }
 
 // mod.json: greeneye_json.h (FindKey, JsonString, JsonBool, JsonInt, the reader Greeneye Loader uses).
@@ -310,6 +329,9 @@ void write_status() {
                 {"hotReload", g_hot},
                 {"updatedUnixMs", kcompat::unix_ms()},
                 {"mods", mods}};
+    if (g_hosted_by_native) {
+        doc["hostedBy"] = {{"id", g_host_id}, {"name", g_host_name}};
+    }
     const auto file = g_state / L"greeneye.json";
     if (!kcompat::write_file_atomic(file, doc.dump(2) + "\n")) Log("cannot write %s", path_utf8(file).c_str());
 }
@@ -328,6 +350,55 @@ bool (*kiln_code_reader())(uintptr_t, void*, size_t) {
     return &kiln_code;
 }
 
+// g_entries: the profile's Greeneye mods, then the folders of <game>/greeneye the profile does not list.
+void find_mods(const kcompat::EnginePlan& plan, const fs::path& folder) {
+    std::set<std::string> seen;
+    for (const auto& r : plan.listed) {
+        Entry e = read_mod(r.path, r.id, r.enabled, "profile");
+        if (!seen.insert(kcompat::lower(e.id)).second) continue;
+        g_entries.push_back(std::move(e));
+    }
+    if (!plan.read_folder || !kcompat::exists(folder)) return;
+    std::vector<fs::path> dirs;
+    std::error_code ec;
+    for (const auto& d : fs::directory_iterator(folder, ec))
+        if (d.is_directory(ec) && d.path().filename().wstring()[0] != L'.' &&
+            kcompat::contained_path(folder, d.path())) dirs.push_back(d.path());
+    std::sort(dirs.begin(), dirs.end());  // Greeneye Loader takes FindFirstFile order: by name on NTFS
+    const auto ids = kcompat::listed_ids(plan);
+    for (const auto& d : dirs) {
+        if (!kcompat::exists(d / L"mod.json")) continue;
+        // Kiln's copy of a profile entry (for Greeneye Loader's own use): the profile entry is that mod.
+        if (const auto id = kcompat::library_copy_of(d, "greeneye", ids); !id.empty()) {
+            Log("%s: Kiln's copy of profile mod %s; the profile entry is used", path_utf8(d).c_str(), id.c_str());
+            continue;
+        }
+        Entry e = read_mod(d, {}, true, "folder");
+        if (!seen.insert(kcompat::lower(e.id)).second) {
+            Log("%s: also in the profile, the profile's copy is used (%s skipped)", e.id.c_str(), path_utf8(d).c_str());
+            continue;
+        }
+        g_entries.push_back(std::move(e));
+    }
+}
+
+// Every mod that would have started says who has it now; a mod that would not have keeps its own reason.
+void step_aside_for_host(const fs::path& folder, const KilnEngineHostInfo& host) {
+    g_hosted_by_native = true;
+    g_host_id = std::string(kcompat::sv(host.id));
+    g_host_name = std::string(kcompat::sv(host.name));
+    if (g_host_name.empty()) g_host_name = g_host_id;
+    g_stepped_aside = g_host_name + " hosts the Greeneye mods";
+    Log("kiln-greeneye steps aside: %s", g_stepped_aside.c_str());
+    find_mods(kcompat::plan_engine(H, "greeneye"), folder);
+    for (auto& e : g_entries) {
+        if (e.status != "candidate") continue;
+        e.status = "stepped aside";
+        e.reason = "stepped aside: " + g_stepped_aside;
+    }
+    write_status();
+}
+
 void KILN_CALL on_ready(void*) {
     const fs::path game = H.path(KILN_PATH_GAME);
     const fs::path folder = game / L"greeneye";
@@ -335,6 +406,18 @@ void KILN_CALL on_ready(void*) {
     {
         std::error_code ec;
         fs::create_directories(H.path(KILN_PATH_LOGS), ec);
+    }
+
+    // 0. A native mod hosts the Greeneye mods (native.json "hosts": ["greeneye"], KilnApi.engine_host since 1.0.0):
+    // no claim, nothing starts, no hot reload. The state written here is what stays if the host dies before writing
+    // its own; on_unload writes nothing after it.
+    if (H.api && H.api->size >= offsetof(KilnApi, engine_host) + sizeof(H.api->engine_host) && H.api->engine_host) {
+        KilnEngineHostInfo host{};
+        host.size = sizeof(host);
+        if (H.api->engine_host(kcompat::kstr("greeneye"), &host) == KILN_OK) {
+            step_aside_for_host(folder, host);
+            return;
+        }
     }
 
     // 1. one loader per process
@@ -383,35 +466,7 @@ void KILN_CALL on_ready(void*) {
 
     // 2. find
     const kcompat::EnginePlan plan = kcompat::plan_engine(H, "greeneye");
-    std::set<std::string> seen;
-    for (const auto& r : plan.listed) {
-        Entry e = read_mod(r.path, r.id, r.enabled, "profile");
-        if (!seen.insert(kcompat::lower(e.id)).second) continue;
-        g_entries.push_back(std::move(e));
-    }
-    if (plan.read_folder && kcompat::exists(folder)) {
-        std::vector<fs::path> dirs;
-        std::error_code ec;
-        for (const auto& d : fs::directory_iterator(folder, ec))
-            if (d.is_directory(ec) && d.path().filename().wstring()[0] != L'.' &&
-                kcompat::contained_path(folder, d.path())) dirs.push_back(d.path());
-        std::sort(dirs.begin(), dirs.end());  // Greeneye Loader takes FindFirstFile order: by name on NTFS
-        const auto ids = kcompat::listed_ids(plan);
-        for (const auto& d : dirs) {
-            if (!kcompat::exists(d / L"mod.json")) continue;
-            // Kiln's copy of a profile entry (for Greeneye Loader's own use): the profile entry is that mod.
-            if (const auto id = kcompat::library_copy_of(d, "greeneye", ids); !id.empty()) {
-                Log("%s: Kiln's copy of profile mod %s; the profile entry is used", path_utf8(d).c_str(), id.c_str());
-                continue;
-            }
-            Entry e = read_mod(d, {}, true, "folder");
-            if (!seen.insert(kcompat::lower(e.id)).second) {
-                Log("%s: also in the profile, the profile's copy is used (%s skipped)", e.id.c_str(), path_utf8(d).c_str());
-                continue;
-            }
-            g_entries.push_back(std::move(e));
-        }
-    }
+    find_mods(plan, folder);
 
     if (g_entries.empty()) {
         Log("kiln-greeneye %s: no Greeneye mods (%s)", kPluginVersion, plan.note.c_str());
@@ -422,8 +477,11 @@ void KILN_CALL on_ready(void*) {
     // 3. start
     {
         std::lock_guard lock(g_file_mu);
-        g_file = _wfsopen((H.path(KILN_PATH_LOGS) / L"greeneye-loader.log").c_str(), L"w", _SH_DENYWR);
+        g_log_file = H.path(KILN_PATH_LOGS) / L"greeneye-loader.log";
+        g_file = _wfsopen(g_log_file.c_str(), L"w", _SH_DENYWR);
     }
+    // what a later copy of Greeneye Loader (1.2.4 and newer) says it leaves the mods to
+    SetEnvironmentVariableA("GREENEYE_LOADER", (std::string(kUpstreamVersion) + " as kiln-greeneye").c_str());
     g_hot = kcompat::exists(folder / L"hotreload.enable");
     Log("kiln-greeneye %s (GreeneyeHost API %u, as Greeneye Loader %s) on %s: %s; %zu mod(s)%s", kPluginVersion,
         kGreeneyeApiVersion, kUpstreamVersion, g_side == KILN_SIDE_SERVER ? "the server" : "the client",
@@ -439,6 +497,14 @@ void KILN_CALL on_ready(void*) {
     size_t started = 0;
     for (auto& e : g_entries) {
         if (e.status != "candidate") {
+            Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
+            continue;
+        }
+        // Kiln's crash guard: written down until this mod's GreeneyeModStart returns; a mod it skips is not started
+        const kcompat::StartGuard guard(H, "greeneye", e.id, e.name, {e.dll});
+        if (guard.skip()) {
+            e.status = "skipped";
+            e.reason = guard.reason();
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
             continue;
         }
@@ -465,6 +531,7 @@ void KILN_CALL on_ready(void*) {
     // frame commits there. A kiln.gate.functions subscriber runs inside Kiln's link, after the mods' links (they hold
     // their leases while it runs): Poll() would wait and RetireDue() would skip, so it is not used here.
     hot::InstallSafePoint();
+    hot::WriteHookList();
     hot::StartWatcher();
     if (g_hot && g_side == KILN_SIDE_CLIENT) {
         KilnHandle h = 0;
@@ -476,6 +543,7 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    if (g_hosted_by_native) return;  // never overwrite the host native mod's kiln/state/greeneye.json
     hot::Stop();
     write_status();
     std::lock_guard lock(g_file_mu);

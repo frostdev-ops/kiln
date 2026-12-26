@@ -83,20 +83,34 @@ public sealed class BootDefinitions
         [typeof(TalentBlock)] = "talents",
         // not a block Kiln.Blocks compiles: the staged record is the document kiln.content's patches collector reads
         [typeof(ResourcePatchBlock)] = ResourcePatches,
+        // not compiled either: kiln.content copies the game resource under a new GUID before the game reads it (since 1.0)
+        [typeof(ResourceCopyBlock)] = ResourceCopies,
         // not compiled either: kiln.content composes every mod's base rules into one change of the balancing table (since 0.2.0-dev.31)
         [typeof(BaseRulesBlock)] = BaseRules,
         // not compiled either: kiln.content gives the villagers it names a combat body (since 0.2.0-dev.31.33)
         [typeof(VillagerCombatBlock)] = VillagerCombat,
+        // not compiled either: kiln.skills reads nodes/edits/labels from the skills collector alongside skills/*.json (since 1.0, kiln#389)
+        [typeof(GameTreeBlock)] = GameTree,
     };
 
     /// <summary>The kind of <see cref="ResourcePatchBlock"/>: fields of a game resource, set before the game reads it.</summary>
     internal const string ResourcePatches = "resourcePatches";
+
+    /// <summary>The kind of <see cref="ResourceCopyBlock"/>: a mod's own changed copy of a game resource under a new GUID (since 1.0).</summary>
+    internal const string ResourceCopies = "resourceCopies";
+
+    /// <summary>A staged resource copy's document key in the patches collector: <c>resourceCopies@&lt;name&gt;</c> (a blocks
+    /// file's copy gets the same key from kiln.content, so a name both have stays the file's).</summary>
+    internal static string ResourceCopyKey(string name) => ResourceCopies + "@" + name;
 
     /// <summary>The kind of <see cref="BaseRulesBlock"/>: Kiln's base rules, composed by kiln.content (since 0.2.0-dev.31).</summary>
     internal const string BaseRules = "baseRules";
 
     /// <summary>The kind of <see cref="VillagerCombatBlock"/>: villagers with a combat body, made by kiln.content (since 0.2.0-dev.31.33).</summary>
     internal const string VillagerCombat = "villagerCombat";
+
+    /// <summary>The kind of <see cref="GameTreeBlock"/>: game-tree nodes, edits and labels read by kiln.skills (since 1.0, kiln#389).</summary>
+    internal const string GameTree = "gameTree";
 
     /// <summary>A staged villager combat block's document key in the patches collector: <c>villagerCombat@&lt;name&gt;</c> (a blocks
     /// file's gets the same key from kiln.content, so a name both have stays the file's).</summary>
@@ -111,7 +125,7 @@ public sealed class BootDefinitions
     internal static readonly HashSet<string> NotYet =
     [
         "talentTrees", "npcs", "creatures", "materialTweaks", "buildingMaterials", "terrainMaterials", "blueprints", "props", "stations", "vfx",
-        "materials", "quests", "dialogues", "bodies", "animations", "ais", "behaviours", "perks", "abilities", "looks", "strengths", "surfaces",
+        "materials", "quests", "dialogues", "guides", "bodies", "animations", "ais", "behaviours", "perks", "abilities", "looks", "strengths", "surfaces",
     ];
 
     private readonly BootContext _boot;
@@ -143,16 +157,21 @@ public sealed class BootDefinitions
         PlainData(definition, definition.GetType().Name, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
         if (definition is ResourcePatchBlock { } patch && patch.Problem() is { } problem)
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(definition));
+        if (definition is ResourceCopyBlock { } copy && copy.Problem() is { } copyProblem)
+            throw new ArgumentException($"{kind}/{name}: {copyProblem}", nameof(definition));
         if (definition is BaseRulesBlock { } rules && rules.Problem() is { } rulesProblem)
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(definition));
         if (definition is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
             throw new ArgumentException($"{kind}/{name}: {combatProblem}", nameof(definition));
+        if (definition is GameTreeBlock { } gameTree && gameTree.Problem() is { } gameTreeProblem)
+            throw new ArgumentException($"{kind}/{name}: {gameTreeProblem}", nameof(definition));
         var json = Canonical(JsonSerializer.SerializeToNode(definition, definition.GetType(), BlockJson.SharedOptions));
         var (ok, reason) = Stage(kind, name, json);
         return new BootDefinitionResult<T>(ok, reason, ok ? new BootBlockId<T>(_boot.ModId, kind, name) : null);
     }
 
-    /// <summary>Stages one block given as JSON (the value of <c>blocks/*.json</c>'s <c>&lt;kind&gt;.&lt;name&gt;</c>).</summary>
+    /// <summary>Stages one block given as JSON (the value of <c>blocks/*.json</c>'s <c>&lt;kind&gt;.&lt;name&gt;</c>, or
+    /// for <c>"gameTree"</c> a <c>skills/*.json</c> <c>"gameTree"</c> object).</summary>
     /// <exception cref="ArgumentException">A kind that is not a boot kind, a bad name, or JSON that is not that kind's block.</exception>
     [BootThreadOnly, RequiresCapability("mods.boot")]
     public BootJsonDefinitionResult DefineJson(string kind, string name, string json)
@@ -168,15 +187,25 @@ public sealed class BootDefinitions
             throw new ArgumentException($"\"{kind}\" is not a boot kind ({string.Join(", ", Kinds.Values)})", nameof(kind));
         }
         object? block;
-        try { block = JsonSerializer.Deserialize(json, type, BlockJson.SharedOptions); }
-        catch (JsonException e) { throw new ArgumentException($"{kind}/{name}: not a {type.Name}: {e.Message}", nameof(json), e); }
+        try
+        {
+            block = kind == GameTree ? GameTreeBlock.FromJson(json) : JsonSerializer.Deserialize(json, type, BlockJson.SharedOptions);
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException)
+        {
+            throw new ArgumentException($"{kind}/{name}: not a {type.Name}: {e.Message}", nameof(json), e);
+        }
         if (block == null) throw new ArgumentException($"{kind}/{name}: null is not a {type.Name}", nameof(json));
         if (block is ResourcePatchBlock { } patch && patch.Problem() is { } problem)
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(json));
+        if (block is ResourceCopyBlock { } copy && copy.Problem() is { } copyProblem)
+            throw new ArgumentException($"{kind}/{name}: {copyProblem}", nameof(json));
         if (block is BaseRulesBlock { } rules && rules.Problem() is { } rulesProblem)
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(json));
         if (block is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
             throw new ArgumentException($"{kind}/{name}: {combatProblem}", nameof(json));
+        if (block is GameTreeBlock { } gameTree && gameTree.Problem() is { } gameTreeProblem)
+            throw new ArgumentException($"{kind}/{name}: {gameTreeProblem}", nameof(json));
         var canonical = Canonical(JsonSerializer.SerializeToNode(block, type, BlockJson.SharedOptions));
         var (ok, reason) = Stage(kind, name, canonical);
         return new BootJsonDefinitionResult(ok, reason, kind, name);

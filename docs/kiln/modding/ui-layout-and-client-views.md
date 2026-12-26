@@ -32,8 +32,8 @@ A placement saved by an older version of your mod (the centre) is converted to t
 the size Kiln saved with it. The file still holds the centre too, so going back to an older Kiln keeps the window where it
 was. `MoveTo` and `Resize` still win over everything.
 
-Inside `UiKit.BeginBody` (a scrolling inspector body), `ui.WindowRect` measures the body, not the window: read it before
-`BeginBody` when you size or place things by the window.
+Inside `UiKit.BeginBody` (a scrolling inspector body) or any child region, `ui.WindowRect` measures that region, not the
+window. `ui.OuterWindowRect` (since 1.0) is the window around it.
 
 ## Cleanup
 

@@ -801,12 +801,12 @@
         {
           "symbol": "visuals/SelectEquipmentModel",
           "mode": "steer",
-          "at": "native/services/visuals/body_masks.cpp"
+          "at": "native/services/visuals/body_masks.cpp#body_masks_sync"
         },
         {
           "symbol": "visuals/GetSlotBlendShapeMask",
           "mode": "steer",
-          "at": "native/services/visuals/body_masks.cpp#body_masks_ready"
+          "at": "native/services/visuals/body_masks.cpp#body_masks_sync"
         }
       ],
       "writes": [
@@ -816,7 +816,6 @@
             "visuals/SelectEquipmentModel",
             "visuals/GetSlotBlendShapeMask"
           ],
-          "at": "native/services/visuals/body_masks.cpp#guarded_copy_in",
           "constants": [
             "body/slot.body_last",
             "body/slot.hair",
@@ -831,7 +830,8 @@
           ],
           "layouts": [
             "keen::ItemInfo.equipment"
-          ]
+          ],
+          "at": "native/services/visuals/body_masks.cpp#guarded_select_post"
         }
       ],
       "api": [
@@ -841,11 +841,11 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/visuals-body-masks.json",
-        "native/services/visuals/body_masks.cpp#guarded_select_post",
+        "native/services/visuals/body_masks.cpp#body_masks_ready",
         "native/services/visuals/body_masks_core.h#select_jaw_variant"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.34: client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask armed lazily while an entity has a custom hair or body-part item override in kiln.visuals (uninstalled without a user, revoked when none remain), allowing Jaw01..Jaw16 morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body slots (0..body_last, excluding Beard which already has them in vanilla) for both world rendering and in-game previews; vanilla items without Jaw variants stay untouched. Static proof on six client builds and host tests only; not yet run in a live client."
+      "note": "Since 1.0: client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask armed lazily while an entity has a custom hair or body-part item override in kiln.visuals (uninstalled without a user, revoked when none remain), allowing Jaw01..Jaw16 morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body slots (0..body_last, excluding Beard which already has them in vanilla) for both world rendering and in-game previews; vanilla items without Jaw variants stay untouched. Static proof on six client builds and host tests only; not yet run in a live client."
     },
     "kiln.internal.body_physics": {
       "kind": "service",
@@ -1589,6 +1589,55 @@
       "confidence": "checked",
       "note": "Server-authoritative held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): available on dedicated servers so server mods can set/replicate glows to Kiln clients while vanilla clients join safely; on clients reflects kiln.render's ui.mesh_glow status."
     },
+    "visuals.overlay": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.model_overlay",
+          "kiln.net"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Server-authoritative whole-character overlay layers kept in Kiln and replicated over kiln:visuals_overlay v1 (required: false) to ready Kiln clients; no game ECS or save memory is written",
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.Set"
+        },
+        {
+          "what": "On the viewing client, the layers and their images handed to kiln.render overlay_set / overlay_image_create (ui.model_overlay)",
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.PushEntityLocked"
+        }
+      ],
+      "api": [
+        "Visuals.OverlayCapability",
+        "Visuals.OverlayAvailable",
+        "Visuals.SetOverlay",
+        "Visuals.ClearOverlay",
+        "Visuals.ClearOverlays",
+        "Visuals.OverlayOf",
+        "Visuals.OverlaysOf",
+        "Visuals.OverlaysChanged",
+        "Visuals.SetLocalOverlayPreview",
+        "Visuals.ClearLocalOverlayPreview",
+        "Visuals.LocalOverlayPreview",
+        "OverlayLayer",
+        "OverlayGrowth",
+        "OverlayState"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.Overlay",
+        "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs#VisualsOverlayRuntime.Set",
+        "managed/services/Kiln.Visuals/VisualsOverlayWire.cs",
+        "managed/services/Kiln.Visuals/Visuals.cs#Visuals.SetOverlay"
+      ],
+      "confidence": "checked",
+      "note": "Whole-character overlays (1.0): available on dedicated servers, which keep and send them; on a client it is also kiln.render's ui.model_overlay status, off unless an installed mod uses overlays."
+    },
     "visuals.model_colors": {
       "kind": "managed-row",
       "sides": [
@@ -1621,7 +1670,7 @@
         "ShownModelColors"
       ],
       "evidence": [
-        "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.ModelColors",
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs#VisualsCaps.Overlay",
         "managed/services/Kiln.Visuals/ModelColorsRuntime.cs",
         "managed/services/Kiln.Visuals/ModelColorsWire.cs",
         "managed/services/Kiln.Visuals/ModelColors.cs#Visuals.SetModelColors"

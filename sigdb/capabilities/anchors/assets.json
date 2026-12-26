@@ -67,10 +67,10 @@
       "int64_t g_kfc_header"
     ],
     "native/services/assets/hooks.cpp#hk_CloseHandle": [
-      "BOOL WINAPI hk_CloseHandle(HANDLE h)"
+      "BOOL WINAPI hk_CloseHandle"
     ],
     "native/services/assets/hooks.cpp#hk_CreateFileW": [
-      "same_path(name, g_disk_path)"
+      "if (g_disk_on.load(std"
     ],
     "native/services/assets/hooks.cpp#install_content_hooks": [
       "bool install_content_hooks",
@@ -102,7 +102,7 @@
     "native/services/assets/hooks.cpp#on_io_create_override": [
       "void on_io_create_override",
       "const std::string& disk_utf8 = ioring_disk_path();",
-      "std::vector<IoPath> paths"
+      "const std::string& kiln_path"
     ],
     "native/services/assets/hooks.cpp#on_key_of_before": [
       "if (const Key* k = v"

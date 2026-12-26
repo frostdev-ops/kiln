@@ -183,6 +183,45 @@ enum: Game, Kiln, Other
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
 - `Revives { get; init; } -> bool` `0.2.71` — The game's revives are read on this build: `PlayerRevivedEvent` and `PlayerGaveUpEvent` are posted (since...
 
+## ComboHandover `1.0.0` — Per-player multiplier on the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` written into...
+- `static Available { get; } -> bool` — Combo hand-over scaling works in this game (server, host or joined client).
+- `static Changed -> Action<ComboHandoverChanged>?` — An effective player-layer combo hand-over factor changed (any side).
+- `static Clear(EntityId player, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's values for one player and `triggers` (player, category and defaults restored).
+- `static ClearCategory(EntityId player, WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's factor for one player and one weapon category.
+- `static ClearCategoryDefault(WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's default factor for one weapon category.
+- `static ClearDefault(ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's default factor for `triggers`.
+- `static ClearItem(ItemId item, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's factor for one item.
+- `static Get(EntityId player, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective player-layer factor for one player and single trigger bucket (every mod's value multiplied; `1.0` when...
+- `static GetCategory(EntityId player, WeaponCategory category, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective weapon-category factor for one player and single trigger bucket (`1.0` when none).
+- `static GetCategoryDefault(WeaponCategory category, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective default factor of one weapon category for a single trigger bucket (`1.0` when none).
+- `static GetDefault(ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective default factor for a single trigger bucket (every mod's default multiplied; `1.0` when none).
+- `static GetEffective(EntityId player, WeaponCategory category, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective factor applied to a combo hand-over of `trigger` with a weapon of `category`: player factor times...
+- `static GetEffectiveForItem(EntityId player, ItemId item, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective factor applied to a combo hand-over of `trigger` with `item`: player factor times the item's...
+- `static GetItem(ItemId item, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective item-layer factor for one item and single trigger bucket (`1.0` when none).
+- `static Set(EntityId player, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one player; overrides this mod's default for that player.
+- `static SetCategory(EntityId player, WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one player and one weapon category.
+- `static SetCategoryDefault(WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's default factor for one weapon category for every player.
+- `static SetDefault(double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's default factor for every player, now and later joins.
+- `static SetItem(ItemId item, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one item for every player.
+- `static Status { get; } -> ComboHandoverStatus` — Which parts work here, with the reason for any that don't.
+
+## ComboHandoverChanged `1.0.0` — An effective combo hand-over factor changed (`ComboHandover.Changed`).
+- `ComboHandoverChanged()`
+- `ComboHandoverChanged(EntityId Player, ComboHandoverTrigger Trigger, double Factor)`
+- `Factor { get; init; } -> double` — The new effective player-layer factor (every mod's value multiplied).
+- `Player { get; init; } -> EntityId` — The player whose factor changed.
+- `Trigger { get; init; } -> ComboHandoverTrigger` — The single trigger bucket whose factor changed.
+
+## ComboHandoverStatus `1.0.0` — Which parts of `ComboHandover` work in this game (capability `combat.combo_handover`).
+- `ComboHandoverStatus(bool Authority, bool Prediction, bool WeaponCategories, string? Reason)`
+- `Authority { get; init; } -> bool` — The server world (dedicated server or host) scales `FollowUp.localExecutionTime`.
+- `Prediction { get; init; } -> bool` — A joined client applies the server's factors to its own player's prediction.
+- `Reason { get; init; } -> string?` — Why a part is off, or null.
+- `WeaponCategories { get; init; } -> bool` — The game's weapon categories are known here, so category layers apply.
+
+## ComboHandoverTrigger `1.0.0` — Which follow-up triggers of a combo (`keen::actor::SetActionOportunity.triggeredBy`) a `ComboHandover` factor applies to.
+enum: None, Primary, Heavy, Special, Other, All, Attacks
+
 ## CostEvent `0.2.56` — One usage cost as the game reads it (`Combat.OnCost`): who pays, from which pool, the game's amount, and the `CostEvent.Amount` the game pays or checks.
 - `Amount { get; set; } -> int` — What the game pays or checks: starts at `CostEvent.GameAmount`, or at what the handler before this one left.
 - `ConfigId { get; } -> uint` — The game's config id of the cost (the impactValues entry: ManaCost 0xaf236ece, StaminaCost 0x727d7f78, ...): what...
@@ -210,7 +249,7 @@ Extension members (C# 14): call them on the receiver (`CostResource.X`), not on 
 - `static Clear(EntityRef creature) -> void` — Removes this mod's multiplier for the creature (the other mods' stay).
 - `static DisplayName { get; } -> string` — A readable name for this feature (logs, menus).
 - `static Get(EntityRef creature) -> double` — The creature's effective multiplier now: every mod's value for its current body multiplied (1.0 when there is none...
-- `static PresentationAvailable { get; } -> bool` — Whether the host supports local playback of a matching live attack (`combat.creature_speed.client`).
+- `static PresentationAvailable { get; } -> bool` — Whether this game client plays scaled creature attacks at their rate (`combat.creature_speed.client`): a host its...
 - `static Reason { get; } -> string?` — Why `CreatureAttackSpeed.Available` or `CreatureAttackSpeed.PresentationAvailable` is false, or null when both parts...
 - `static Set(EntityRef creature, double multiplier) -> void` — Sets this mod's multiplier for the creature's attacks; it replaces this mod's earlier value for the same creature.
 
@@ -313,6 +352,8 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `HealthAfter { get; } -> int` — The target's health after the hit.
 - `HealthBefore { get; } -> int` — The target's health before the hit.
 - `HealthMax { get; } -> int` — The target's maximum health.
+- `HitShapeDamageFactor { get; } -> float` `1.0.0` — Damage factor configured on the custom hit shape that received the hit, or `1` when none.
+- `HitShapeName { get; } -> string?` `1.0.0` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
 - `ImpactId { get; } -> uint` `0.2.51` — The engine's impact instance id (one swing or projectile); 0 when none.
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the target, the attacker or the source.
 - `IsPlayer { get; } -> bool` — True when the target is a player.
@@ -395,6 +436,8 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `Attacker { get; } -> EntityId` — The root attacker (the player for player hits, the creature for creature hits); None if unknown.
 - `Direction { get; set; } -> Vector3` — The hit direction the push follows (attacker -> target).
 - `Flags { get; } -> HitFlags` — The engine's hit flags of the hit.
+- `HitShapeDamageFactor { get; } -> float` `1.0.0` — Damage factor configured on the custom hit shape that received the hit, or `1` when none.
+- `HitShapeName { get; } -> string?` `1.0.0` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
 - `ImpactId { get; } -> uint` — The engine's impact instance id (one swing or projectile).
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the target, the part hit, the attacker or the source.
 - `IsPlayer { get; } -> bool` — True when the target is a player.
@@ -477,7 +520,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 enum: Pending, Applied, Dropped
 
 ## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.
-enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
+enum: None, NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded `1.0.0`
 
 ## MaxHealthResult `0.2.39` — An entity's maximum health and Kiln's share of it (`Combat.RaiseMaxHealth`, `Combat.SetMaxHealth`, `Combat.ReleaseMaxHealth`, `Combat.GetMaxHealth`).
 - `MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus, int Target, int OwnTarget)`
@@ -569,6 +612,8 @@ enum: Value, Base, Multiplier, Adder
 - `Flags { get; } -> HitFlags` — The engine's hit flags: what kind of hit this is (blocked, critical, backstab and so on).
 - `HealthBefore { get; } -> int` — The target's health when the event was built (-1 unknown, e.g. a destructible prop without Health yet).
 - `HealthMax { get; } -> int` — The target's maximum health when the event was built (-1 when unknown).
+- `HitShapeDamageFactor { get; } -> float` `1.0.0` — Damage factor configured on the custom hit shape that received the hit (already applied to...
+- `HitShapeName { get; } -> string?` `1.0.0` — Name of the custom hit shape that received the hit, or `null` when the hit did not land on a named custom hit shape.
 - `ImpactId { get; } -> uint` — The engine's impact instance id (one swing or projectile).
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the target, the part hit, the attacker or the source, the four entities...
 - `IsPlayer { get; } -> bool` — True when the target is a player.

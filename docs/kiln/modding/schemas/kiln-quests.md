@@ -15,6 +15,7 @@ A mod's quests, dialogue and quest NPCs, read by Kiln.Quests (managed/services/K
 | `$schema` | string |  |  |
 | `dialogues` | object |  |  |
 | `format` | `1` | yes |  |
+| `guides` | object |  | Tutorial-style and lore-style journal guides built into JournalRegistryResource.collections at boot (since 1.0). Needs "clients": "mod". |
 | `knowledge` | object |  | New knowledge objects of this mod: added to the game's GameKnowledgeResource at boot on the server and on clients with the mod (docs/kiln/services/npcs.md). Name them "<mod>:<name>" elsewhere, or by name inside this mod's native lines. |
 | `npcs` | object |  |  |
 | `quests` | object |  |  |
@@ -114,6 +115,37 @@ Type: number or array
 a GUID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 Type: string
+
+## guide
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `category` | [guideCategory](#guidecategory) |  |  |
+| `kind` | `"tutorial"` \| `"lore"` |  | Tutorial tab (default) or Lore tab. |
+| `knowledge` | string |  | Knowledge name, "0x...", or "query:0x..." when unlock is knowledge. min length 1 |
+| `pages` | array of [guidePage](#guidepage) | yes | min items 1 |
+| `priority` | integer |  | Sort order in the journal (descending: higher appears first; default 50). min 0 |
+| `scope` | `"player"` \| `"world"` |  | Who owns code-unlock state: player (default) or world. |
+| `title` | [text](#text) | yes | Localized guide title. |
+| `unlock` | `"start"` \| `"code"` \| `"knowledge"` |  | Visibility mode: start (default), code (Guides.Unlock/Lock), or knowledge. |
+
+## guideCategory
+
+Lore category for a lore guide: a vanilla category tag id ("0x..."), a GUID, a custom category id (local or "mod:id"), or a new custom category object {"id", "title", ...}. An object without a title names a category, like the string.
+
+Type: string or object
+
+## guidePage
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | [id](#id) | yes |  |
+| `itemIcon` | string |  | Optional item thumbnail in the Document Reader's item box ("0x..." item id, GUID, "item:<block>" for an item block of this mod, or "<mod>:<block>" for another's). min length 1 |
+| `knowledge` | string |  | Knowledge name, "0x...", or "query:0x..." when unlock is knowledge. min length 1 |
+| `text` | [text](#text) | yes | Localized page body text. |
+| `title` | [text](#text) |  | Localized page header; defaults to the guide's title. |
+| `unlock` | `"inherit"` \| `"start"` \| `"code"` \| `"knowledge"` |  | Page visibility mode (default inherit). |
+| `voice` | string |  | Optional voice-over line (cooked audio name or GUID). min length 1 |
 
 ## id
 

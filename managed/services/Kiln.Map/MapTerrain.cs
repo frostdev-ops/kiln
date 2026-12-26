@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The terrain heights the game's world map is drawn from (kiln#330, 0.2.0-dev.33.17, experimental KILNX002). Read-only,
+// The terrain heights the game's world map is drawn from (kiln#330, 0.2.0-dev.33.17). Read-only,
 // from the client's own data through kiln.assets: the UI texture parts `_map_shader_parameters_baseHeight` (R16, 1280 x
 // 1280 coarse nodes 8 m apart, value / 65535 * 4096 m) and `DetailHeight(x,y)` (BC4, 10 x 10 tiles of 1024 x 1024: one
 // 8-bit offset a metre, byte - 127.5 m; tile x west to east, y south to north). The recipe is the launcher's
@@ -13,14 +13,14 @@ namespace Kiln;
 
 /// <summary>The terrain heights the game's world map is drawn from, in metres, on a game client: the world's own ground
 /// as the game ships it (one height a metre), not caves, overhangs, player building or terraforming. Read-only. Since
-/// 0.2.0-dev.33.17 (kiln#330), experimental (<c>KILNX002</c>): read with the launcher's recipe from the game's map data,
-/// checked in Kiln's tests, not yet compared with the ground in a player's game.</summary>
+/// 0.2.0-dev.33.17 (kiln#330): read with the launcher's recipe from the game's map data.
+/// Compared with the ground in the game on 0.2.0-dev.33.24: half of 1,050 points within 0.55 m, 90 % within 2 m; flat
+/// ground is about half a metre above these heights (<see cref="HeightAt"/>).</summary>
 /// <remarks>The first call looks the map's textures up among the game's UI textures and loads the coarse heights (about
 /// 3 MB); each 1024 m tile of fine heights is decoded when a read first needs it (1 MB each; the 32 used last are kept).
 /// Both take a moment, so make the first calls from a task, not the game's frame. Every member works on any thread and
 /// never waits for another thread's first load (it answers "not available" meanwhile); a grid is read row by row, so
 /// other threads' reads wait at most for one row.</remarks>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapTerrain
 {
     /// <summary>The world the heights cover: x (east) and z (north) from 0 to 10,240 m.</summary>
@@ -42,9 +42,10 @@ public static class MapTerrain
     public static string UnavailableReason => MapTerrainRuntime.Model(out var why) != null ? "" : why;
 
     /// <summary>The terrain height at world position (<paramref name="x"/>, <paramref name="z"/>) in metres, the scale of
-    /// <see cref="WorldPosition.Y"/> (the launcher's admin map reads the same data for its teleport heights; not yet
-    /// compared with the ground in a running game), bilinear between the four nearest one-metre samples. Null outside
-    /// <see cref="World"/> (or a coordinate that is not finite), while the heights cannot be read
+    /// <see cref="WorldPosition.Y"/> (the launcher's admin map reads the same data for its teleport heights), bilinear
+    /// between the four nearest one-metre samples. The ground a player stands on is a median 0.48 m higher where it is
+    /// flat; at a cliff edge the two can differ by metres (<c>Queries.GroundBelow</c> measures the ground itself on the
+    /// server). Null outside <see cref="World"/> (or a coordinate that is not finite), while the heights cannot be read
     /// (<see cref="UnavailableReason"/>) and while the game cannot give the spot's 1024 m tile yet.</summary>
     /// <param name="x">Metres east.</param>
     /// <param name="z">Metres north.</param>

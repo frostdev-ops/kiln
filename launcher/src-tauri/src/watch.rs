@@ -361,6 +361,7 @@ pub fn start(app: AppHandle) {
                     }
                     match (before.pid, now.pid) {
                         (None, Some(p)) => {
+                            crate::usage_counts::seen(&g.id, p);
                             if !crate::commands::launch::is_vanilla_start(&g.id) {
                                 let boot_current = kiln_manage::state::read_boot(&g.path).ok().flatten()
                                     .is_some_and(|b| kiln_manage::launch::boot_is_current(g, &b));
@@ -373,15 +374,22 @@ pub fn start(app: AppHandle) {
                             }
                             emit_game(&app, &g.id, GameEventKind::Started, Some(p));
                         }
-                        (Some(_), None) => {
+                        (Some(last), None) => {
                             copy_back(g);
+                            // the game is over: what its mods name of Kiln's, in its own thread
+                            crate::usage_counts::ended(g, last);
                             emit_game(&app, &g.id, GameEventKind::Stopped, None);
+                            // mod updates that waited for the game to close
+                            #[cfg(feature = "mod-updates")]
+                            crate::commands::mod_updates::after_close(app.clone());
                             // what waited for this game to end: its own mods, and a mod folder another game shares
                             crate::commands::cook_ahead::forget_all();
                             for other in &games {
                                 cook(&other.id);
                             }
                         }
+                        // ended and started again between two looks
+                        (Some(last), Some(p)) if last != p => crate::usage_counts::replaced(&g.id),
                         _ => {}
                     }
                     if before.boot != now.boot && now.boot.is_some() {

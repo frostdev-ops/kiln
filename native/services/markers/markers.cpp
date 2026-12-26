@@ -7,23 +7,27 @@
 // at each step (and on the stopping thread when a world stops).
 //
 // The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of three kinds (client_gate.h):
-//  - localMarkers (client-owned, the client world): the local store's records as a view, remove and clear as actions for
-//    Kiln.Gate under the calling mod's owner at the client turn (set stays Kiln.Markers': a spec is more than a JSON line);
+//  - localMarkers (client-owned, the client world): the local store's records as a view, set, remove and clear as actions
+//    for Kiln.Gate under the calling mod's owner at the client turn (set: a marker from its arguments, gate_spec.h);
 //  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player;
-//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers');
+//    send, unsend, clear and suppress as actions under the calling mod's owner at the server turn (send: gate_spec.h);
 //  - personalPins (client-owned, the client world; EMBER #15 step 4, pins_gate.h): the player's own map pins through
 //    kiln.pins' table: count as a view, remove queued under the calling mod's owner (create stays Kiln.Markers' Pins).
 // The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "game_functions/common.g.h"
@@ -31,17 +35,22 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_markers.h"
+#include "services/kiln_world.h"
 
+#include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
 #include "arena.h"
 #include "catalog.h"
+#include "compass_control.h"
 #include "events.h"
+#include "gate_spec.h"
 #include "glue.h"
 #include "map_hits.h"
 #include "pins_gate.h"
 #include "pins_watch.h"
 #include "store.h"
+#include "text.h"
 #include "../owner_retire.h"
 
 namespace {
@@ -153,13 +162,14 @@ KilnResult off(KilnMarkerResult* r, const char* capability) {
 
 // ---- delivery -----------------------------------------------------------------------------------------------------------
 
-// The role's queued notes, then `extra` (the surfaces' visibility notes), as one batch.
-void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr) {
-    g_subs.dispatch([role, extra] {
-        auto batch = g_store.take(role);
-        if (extra) batch.insert(batch.end(), extra->begin(), extra->end());
-        return batch;
-    });
+// The role's queued notes, then `extra` (the surfaces' visibility notes), as one batch. Pushing `extra` into the store
+// first keeps visibility notes in exact order even when a regular step defers delivery because a callback of another
+// world's delivery hangs (Subscribers::try_dispatch); world stop waits longer (2 s) before giving up with a log line.
+void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr, bool wait = false) {
+    if (extra && !extra->empty()) g_store.push_notes(role, std::move(*extra));
+    auto take = [role] { return g_store.take(role); };
+    if (wait) (void)g_subs.dispatch_for(take, std::chrono::milliseconds(2000));
+    else (void)g_subs.try_dispatch(take);
 }
 
 void end_marker_world(const KilnWorldEvent& stop) {
@@ -170,7 +180,7 @@ void end_marker_world(const KilnWorldEvent& stop) {
     std::vector<kmk::Note> notes;
     kmk::surfaces_world(stop, &notes);
     g_store.world_stopping(stop.kind);
-    dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes);
+    dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes, /*wait=*/true);
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
@@ -286,10 +296,17 @@ void KILN_CALL on_server_post(const KilnTickInfo*, void*) {
 
 // ---- kiln.markers v1 ----------------------------------------------------------------------------------------------------
 
+void warn_scale_once(KilnOwner owner, uint32_t kind, const char* what, double given, double applied) {
+    if (!kmk::compass_control().note_scale_warn(owner, kind)) return;
+    logf(KILN_LOG_WARN, "markers: %s %.6g is outside the supported range [%.2f, %.2f]; using %.2f (further warnings for this owner suppressed)",
+         what, given, static_cast<double>(kmk::kMinMarkerScale), static_cast<double>(kmk::kMaxMarkerScale), applied);
+}
+
 KilnResult KILN_CALL t_bind_owner(KilnOwner owner, KilnStr ns) { return g_store.bind(owner, ns); }
 KilnResult KILN_CALL t_release_owner(KilnOwner owner) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     g_subs.remove_owner(owner);  // its callbacks first: what follows is for the others
+    kmk::compass_control().drop_owner(owner, false);
     const KilnResult rc = kmk::link_release_owner(owner, false);
     kmk::anchors_release_owner(owner);  // after the store dropped the records' references
     return rc;
@@ -303,6 +320,7 @@ KilnResult KILN_CALL t_release_owner(KilnOwner owner) {
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     g_subs.close_owner(owner);  // its callbacks first: what follows is for the others
+    kmk::compass_control().drop_owner(owner, true);
     kmk::link_release_owner(owner, true);
     kmk::anchors_release_owner(owner);  // after the store dropped the records' references
 }
@@ -373,8 +391,24 @@ KilnResult KILN_CALL t_release_anchor(KilnOwner owner, KilnMarkerAnchor anchor) 
 namespace cg = kiln::clientgate;
 namespace gs = kiln::gate::schema;
 
-std::mutex g_sent_mu;  // a leaf
-std::unordered_map<KilnEntity, uint32_t> g_sent;  // accepted sends per recipient this session (bounded by the players)
+// As in playerState's entity claim, a generation names one entity and a Players
+// stamp names one session even when the slot and its generation are reused.
+kiln::entitystamp::Source g_stamps;
+bool player_stamp(uint64_t stamp) { return kiln::entitystamp::place_of(stamp) == kiln::entitystamp::kPlayers; }
+int32_t player_alive(void*, const KilnGateKey& key) {
+    if (key.kind != KILN_GATE_KEY_ENTITY || !key.a || key.a > UINT32_MAX) return KILN_GATE_KEY_GONE;
+    if (!key.b) return KILN_GATE_KEY_ALIVE;  // the current recipient, resolved by the link
+    const auto id = static_cast<KilnEntity>(key.a);
+    if (key.b > UINT32_MAX) {
+        uint64_t now = 0;
+        return player_stamp(key.b) && g_stamps.now(id, kiln::entitystamp::kPlayers, &now) && key.b == now;
+    }
+    const auto* world = static_cast<const KilnWorldApi*>(g.api->service(KM_STR(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    return world && world->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(world->entity_open) && world->entity_open &&
+           world->entity_open(g.owner, 1, KILN_WORLD_SERVER, 0, id, &ref) == KILN_OK && ref.generation == key.b;
+}
 
 KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnContentValue* out) {
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
@@ -383,9 +417,7 @@ KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnC
 }
 KilnResult KILN_CALL player_read(void*, uint32_t field, const KilnGateKey& key, KilnContentValue* out) {
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
-    std::lock_guard l(g_sent_mu);
-    auto it = g_sent.find(static_cast<KilnEntity>(key.a));
-    *out = cg::vint(it == g_sent.end() ? 0 : it->second);  // sent
+    *out = cg::vint(kmk::link_sent_count(static_cast<KilnEntity>(key.a)));
     return KILN_OK;
 }
 cg::Kind& local_kind() {
@@ -402,6 +434,8 @@ cg::Kind& player_kind() {
     static cg::Kind k = [] {
         cg::Callbacks cb;
         cb.read = &player_read;
+        cb.alive = &player_alive;
+        cb.valid_stamp = &player_stamp;
         return cg::Kind(gs::kPlayerMarkersRegistry, gs::kPlayerMarkersFields, gs::kPlayerMarkersFieldCount, gs::kPlayerMarkersActions,
                         gs::kPlayerMarkersActionCount, gs::kPlayerMarkersKey, KILN_WORLD_SERVER, gs::kPlayerMarkersSide, cb,
                         KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
@@ -449,13 +483,110 @@ void gate_suppress(void*, kiln::gate::actions::Call& c) {
     if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse("gate:refused: " + text_of(r, rc));
     c.applied(cg::receipt("suppressed", true));
 }
+// localMarkers.set and playerMarkers.send (v1-gate-media): what Markers.Set and Markers.Send do (the store's set_local, the
+// link's send, with the appearance tail as their _ex entries take it) under the calling mod's owner at its side's turn,
+// with gate_spec.h's marker. The store's and the link's functions, not the table's t_* entries: Table::dispatch records
+// this call once, and t_* would note it a second time. A caller's markers are named by its mod id, bound on its first
+// marker as Kiln.Markers binds it (Markers.cs Bind), so a mod's Gate requests and its old calls are one publisher.
+const KilnGateInternalApi* g_gate = nullptr;  // attach_gate: the caller's mod id (owner_info)
+
+// a refusal in the service's words, under the Gate's token for what its answer means
+std::string refusal_of(KilnResult rc, const KilnMarkerResult& r, const char* capability) {
+    switch (rc) {
+        case KILN_ERR_UNAVAILABLE: return std::string("gate:unavailable: ") + (r.reason[0] ? r.reason : capability) + " is off on this build (kiln/state caps)";
+        case KILN_ERR_WRONG_THREAD: return "gate:wrong_thread: " + text_of(r, rc);
+        case KILN_ERR_REVOKED: return "gate:revoked: " + text_of(r, rc);
+        default: return "gate:refused: " + text_of(r, rc);
+    }
+}
+bool bind_caller(KilnOwner owner, uint64_t* generation, std::string* why) {
+    if (g_store.publisher(owner, nullptr, generation)) return true;
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    const KilnResult got = g_gate && g_gate->owner_info ? g_gate->owner_info(owner, &info) : KILN_ERR_UNAVAILABLE;
+    if (got == KILN_ERR_REVOKED) return *why = "gate:revoked: the calling mod is unloading (kiln.markers takes no marker from it)", false;
+    const std::string mod(info.mod, strnlen(info.mod, sizeof info.mod));
+    if (got != KILN_OK || mod.empty())
+        return *why = "gate:refused: kiln.markers names a caller's markers by its mod id, and the caller is no mod's owner", false;
+    switch (g_store.bind(owner, KilnStr{mod.data(), mod.size()}, generation)) {
+        case KILN_OK: return true;
+        case KILN_ERR_REVOKED:
+            return *why = "gate:revoked: kiln.markers no longer takes markers from '" + mod + "' (its owner was revoked: the mod is unloading)", false;
+        case KILN_ERR_BUFFER_TOO_SMALL:
+            return *why = "gate:refused: Full: 64 mods have used markers in this game; '" + mod + "' cannot be bound until the game restarts", false;
+        default: return *why = "gate:refused: NamespaceInUse: kiln.markers refused the namespace '" + mod + "' (another publisher holds it)", false;
+    }
+}
+// the request's icon through the icon catalog (Markers.Icons.Resolve, as marker JSON names one); none: 0
+bool resolve_icon(kmk::gate::SpecRequest* q, std::string* why) {
+    if (!q->has_icon) return true;
+    KilnMarkerIcon icon{};
+    icon.size = sizeof icon;
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = t_catalog_resolve(KilnStr{q->icon.data(), q->icon.size()}, &icon, &r);
+    if (rc == KILN_OK && r.status == KILN_MARKER_ACCEPTED) return q->spec.base.icon_type = icon.id, true;
+    return *why = rc == KILN_ERR_UNAVAILABLE ? refusal_of(rc, r, kCatalog) : "gate:refused: icon: " + text_of(r, rc), false;
+}
+// a send's status by name (the receipt's delivery): the link's answer for its recipients, or why nothing was stored
+const char* delivery_of(uint32_t status) {
+    switch (status) {
+        case KILN_MARKER_ACCEPTED: return "accepted";
+        case KILN_MARKER_NOT_FOUND: return "notFound";
+        case KILN_MARKER_FULL: return "full";
+        case KILN_MARKER_REQUIRES_CLIENT: return "requiresClient";
+        case KILN_MARKER_NOT_READY: return "notReady";
+        case KILN_MARKER_PARTIAL: return "partial";
+        case KILN_MARKER_INVALID_ANCHOR: return "invalidAnchor";
+        case KILN_MARKER_CATALOG_NOT_READY: return "catalogNotReady";
+        default: return "other";
+    }
+}
+void gate_set(void*, kiln::gate::actions::Call& c) {
+    kmk::gate::SpecRequest q;
+    std::string why;
+    uint64_t generation = 0;
+    if (!kmk::gate::spec_from_args("set", c.args, &q, &why) || !bind_caller(c.w.owner, &generation, &why) || !resolve_icon(&q, &why))
+        return c.refuse(why);
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = g_store.set_local(c.w.owner, q.base(), &r, generation);
+    if (rc != KILN_OK || r.status != KILN_MARKER_ACCEPTED) return c.refuse(refusal_of(rc, r, "markers.local"));
+    c.applied(cg::receipt("affected", static_cast<int64_t>(r.affected)));
+}
+void gate_send(void*, kiln::gate::actions::Call& c) {
+    kmk::gate::SpecRequest q;
+    std::string why;
+    uint64_t generation = 0;
+    if (!kmk::gate::spec_from_args("send", c.args, &q, &why) || !bind_caller(c.w.owner, &generation, &why) || !resolve_icon(&q, &why))
+        return c.refuse(why);
+    const auto to = static_cast<KilnEntity>(c.key.a);
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    const KilnResult rc = kmk::link_send(c.w.owner, to, q.base(), &r, generation);
+    if (rc != KILN_OK) return c.refuse(refusal_of(rc, r, "markers.send"));
+    // applied as Markers.Send's Ok and the old call's record: the link took it for the recipient. The server may have
+    // stored it without delivering it (Server::finish): that refusal says so, and its receipt keeps committed.
+    std::string receipt = std::string("{\"committed\":") + (r.committed ? "true" : "false") + ",\"affected\":" + std::to_string(r.affected) +
+                          ",\"queued\":" + std::to_string(r.queued) + ",\"refused\":" + std::to_string(r.refused) +
+                          ",\"delivery\":\"" + delivery_of(r.status) + "\"}";
+    if (r.status == KILN_MARKER_ACCEPTED) return c.applied(std::move(receipt));
+    c.receipt = std::move(receipt);  // Table::dispatch records it with the refusal
+    // the stored fact first: a KilnGateResult's reason holds 159 bytes (the record keeps the whole text)
+    if (r.committed) return c.refuse("gate:refused: stored, not delivered (unsend or clear removes it); " + text_of(r, rc));
+    c.refuse("gate:refused: " + text_of(r, rc));
+}
 void attach_gate() {
+    g_stamps.init(g.api);
     local_kind().table().on(gs::kLocalMarkersActRemove, &gate_remove, nullptr);
     local_kind().table().on(gs::kLocalMarkersActClear, &gate_clear, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActUnsend, &gate_remove, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActClear, &gate_clear, nullptr);
     player_kind().table().on(gs::kPlayerMarkersActSuppress, &gate_suppress, nullptr);
+    local_kind().table().on(gs::kLocalMarkersActSet, &gate_set, nullptr);
+    player_kind().table().on(gs::kPlayerMarkersActSend, &gate_send, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
+    g_gate = gate && gate->header.size >= offsetof(KilnGateInternalApi, owner_info) + sizeof(gate->owner_info) ? gate : nullptr;
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
     std::string a, b, c;
@@ -487,10 +618,6 @@ KilnResult KILN_CALL t_clear_local(KilnOwner owner, KilnMarkerResult* r) {
 }
 KilnResult KILN_CALL t_send(KilnOwner owner, KilnEntity to, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
     const KilnResult rc = kmk::link_send(owner, to, spec, r);
-    if (rc == KILN_OK && r && r->status == KILN_MARKER_ACCEPTED) {
-        std::lock_guard l(g_sent_mu);
-        if (g_sent.size() < 65536) ++g_sent[to];
-    }
     record(player_kind(), owner, gs::kPlayerMarkersActSend, cg::entity(to), "kiln.markers send", rc, r);
     return rc;
 }
@@ -515,20 +642,169 @@ KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnMarkerChangedFn changed, K
 }
 KilnResult KILN_CALL t_unsubscribe(KilnHandle handle) { return g_subs.unsubscribe(handle); }
 
+// MapScale (kiln#330): a value that is no size is drawn at the game's, any other as given. Said once per owner and in its
+// name, here for every way in (Kiln.Markers leaves the untried sizes to this line).
+void check_map_scale(KilnOwner owner, const KilnMarkerSpecEx& spec) {
+    if (!(spec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) || spec.base.size < sizeof spec) return;
+    const float v = spec.map_scale;
+    const bool size = std::isfinite(v) && v > 0.0f;
+    if (size && v >= kmk::kMinMarkerScale && v <= kmk::kMaxMarkerScale) return;
+    if (!kmk::compass_control().note_scale_warn(owner, kmk::kWarnMapScale)) return;
+    char text[192];
+    std::snprintf(text, sizeof text, "markers: map scale %.6g %s (further ones of this mod are not reported)", static_cast<double>(v),
+                  size ? "is far from the game's sizes and has not been tried: drawn as asked" : "is no size: the game's size is used");
+    if (g.api) g.api->log(owner, KILN_LOG_WARN, KilnStr{text, std::strlen(text)});
+}
+// The appearance tail is 128 bytes up to scale and 136 with map_scale.
+constexpr size_t kSpecExMin = offsetof(KilnMarkerSpecEx, scale) + sizeof(float);
 KilnResult KILN_CALL t_set_local_ex(KilnOwner owner, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
-    if (!spec || spec->base.size < sizeof *spec) return KILN_ERR_INVALID_ARGUMENT;
+    if (!spec || spec->base.size < kSpecExMin) return KILN_ERR_INVALID_ARGUMENT;
+    check_map_scale(owner, *spec);
+    if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
+        bool adjusted = false;
+        const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
+        if (adjusted) warn_scale_once(owner, kmk::kWarnMarkerScale, "marker scale", spec->scale, applied);
+    }
     return t_set_local(owner, &spec->base, r);
 }
 KilnResult KILN_CALL t_send_ex(KilnOwner owner, KilnEntity to, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
-    if (!spec || spec->base.size < sizeof *spec || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    if (!spec || spec->base.size < kSpecExMin || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    check_map_scale(owner, *spec);
+    if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
+        bool adjusted = false;
+        const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
+        if (adjusted) warn_scale_once(owner, kmk::kWarnSentScale, "sent marker scale", spec->scale, applied);
+    }
     return t_send(owner, to, &spec->base, r);
+}
+
+// ---- since 1.0: the records read back (kiln_markers.h get_local, list_client, list_sent) --------------------------------
+// Any thread: the store's or the link's lock, then the anchors' leaf lock for a followed record's entity; no game call, no
+// callback. A revoked owner reads as having nothing from the moment its revoke began (kiln::retire::gone), before the
+// release it starts has finished.
+
+template <size_t N>
+void copy_text(char (&to)[N], const std::string& from) {
+    std::memcpy(to, from.data(), std::min(from.size(), N - 1));  // the record was zeroed: NUL-terminated
+}
+
+// The record before map_scale (kiln#330): still taken, and gets the fields up to there.
+constexpr uint32_t kRecordMin = offsetof(KilnMarkerRecord, map_scale);
+
+// One read row as the caller's record, copied to `to` (size: what the caller set, at least kRecordMin; the caller's tail
+// past sizeof(KilnMarkerRecord) stays; `to` may be any address of a list at the caller's stride).
+void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
+    KilnMarkerRecord r{};
+    r.size = size;
+    r.source = row.source;
+    r.recipient = row.recipient;
+    r.flags = row.flags;
+    r.owner = row.owner;
+    r.publisher_generation = row.generation;
+    if (row.rec.follow) {  // a local or sent record that follows: its incarnation on this process's side, and its entity
+        r.flags |= KILN_MARKER_RECORD_FOLLOWS;
+        r.follow = row.rec.follow;
+        uint32_t entity = 0;
+        if (kmk::anchors_entity(row.rec.follow, &entity)) r.follow_entity = entity;
+    }
+    r.surfaces = row.rec.surfaces;
+    r.position = KilnVec3{row.rec.x, row.rec.y, row.rec.z};
+    r.height = row.rec.height;
+    r.max_distance = row.rec.max_distance;
+    r.icon_type = row.rec.icon;
+    r.rgba = row.rec.rgba;
+    r.priority = row.rec.priority;
+    r.map_label_mode = row.rec.label_mode;
+    r.text_style = row.rec.text_style;
+    r.show_icon = row.rec.show_icon;
+    r.appearance = row.rec.appearance;
+    r.bar = row.rec.bar;
+    r.image = row.rec.image;
+    r.shape = row.rec.shape;
+    r.scale = row.rec.scale;
+    r.map_scale = row.rec.map_scale;
+    copy_text(r.ns, row.ns);
+    copy_text(r.key, row.key);
+    copy_text(r.text, row.text);
+    std::memcpy(to, &r, std::min<size_t>(size, sizeof r));
+}
+
+bool list_args_ok(const KilnMarkerRecord* out, uint32_t capacity, const uint32_t* count) {
+    return count && (!capacity || (out && out[0].size >= kRecordMin));
+}
+
+// The rows of owners that are not being revoked, at the caller's stride: *count all of them, min(capacity, *count) written.
+KilnResult copy_rows(std::vector<kmk::ReadRow>& rows, KilnMarkerRecord* out, uint32_t capacity, uint32_t* count) {
+    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const kmk::ReadRow& r) { return r.owner && kiln::retire::gone(r.owner); }),
+               rows.end());
+    *count = static_cast<uint32_t>(rows.size());
+    if (!capacity) return KILN_OK;
+    const uint32_t stride = out[0].size;
+    auto* base = reinterpret_cast<uint8_t*>(out);
+    const uint32_t n = std::min<uint32_t>(capacity, *count);
+    for (uint32_t i = 0; i < n; ++i) fill_record(rows[i], stride, base + static_cast<size_t>(i) * stride);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_get_local(KilnOwner owner, KilnStr key, KilnMarkerRecord* out) {
+    if (!owner || !out || out->size < kRecordMin || !kmk::valid_identifier(key.ptr, key.len)) return KILN_ERR_INVALID_ARGUMENT;
+    kmk::ReadRow row;
+    if (kiln::retire::gone(owner) || !g_store.read_local(owner, std::string_view(key.ptr, key.len), &row)) return KILN_ERR_NOT_FOUND;
+    fill_record(row, out->size, out);
+    return KILN_OK;
+}
+KilnResult KILN_CALL t_list_client(KilnMarkerRecord* out, uint32_t capacity, uint32_t* count) {
+    if (!list_args_ok(out, capacity, count)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<kmk::ReadRow> rows;
+    g_store.read_client(&rows);
+    return copy_rows(rows, out, capacity, count);
+}
+KilnResult KILN_CALL t_list_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerRecord* out, uint32_t capacity, uint32_t* count) {
+    if (!owner || !list_args_ok(out, capacity, count)) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<kmk::ReadRow> rows;
+    if (!kiln::retire::gone(owner)) kmk::link_read_sent(owner, recipient, &rows);
+    return copy_rows(rows, out, capacity, count);
+}
+
+// ---- since 1.0 (kiln#427): compass strip scale and limit ----
+
+KilnResult KILN_CALL t_set_compass_scale(KilnOwner owner, double scale) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (g.side != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;
+    if (scale != 0.0 && !g_switches.compass.load(std::memory_order_relaxed)) return KILN_ERR_UNAVAILABLE;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    bool adjusted = false;
+    double applied = 0.0;
+    const KilnResult rc = kmk::compass_control().set_scale(owner, scale, &adjusted, &applied);
+    if (rc == KILN_OK && adjusted) warn_scale_once(owner, kmk::kWarnStripScale, "compass strip scale", scale, applied);
+    return rc;
+}
+
+KilnResult KILN_CALL t_get_compass_scale(double* scale, KilnOwner* holder) {
+    if (!scale) return KILN_ERR_INVALID_ARGUMENT;
+    kmk::compass_control().get_scale(scale, holder);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_set_compass_limit(KilnOwner owner, const KilnMarkerCompassLimit* limit) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (g.side != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;
+    if (limit && !g_switches.compass.load(std::memory_order_relaxed)) return KILN_ERR_UNAVAILABLE;
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    return kmk::compass_control().set_limit(owner, limit);
+}
+
+KilnResult KILN_CALL t_get_compass_limit(KilnMarkerCompassLimit* out, KilnOwner* holder, uint32_t* hidden_count) {
+    return kmk::compass_control().get_limit(out, holder, hidden_count);
 }
 
 const KilnMarkersApi kTable = {{sizeof(KilnMarkersApi), KILN_MARKERS_VERSION},
                                &t_bind_owner, &t_release_owner, &t_catalog_count, &t_catalog_at, &t_catalog_resolve,
                                &t_world_epoch, &t_capture_anchor, &t_release_anchor, &t_set_local, &t_remove_local,
                                &t_clear_local, &t_send, &t_unsend, &t_clear_sent, &t_suppress_sent, &t_subscribe,
-                               &t_unsubscribe, &t_set_local_ex, &t_send_ex};
+                               &t_unsubscribe, &t_set_local_ex, &t_send_ex,
+                               &t_get_local, &t_list_client, &t_list_sent,
+                               &t_set_compass_scale, &t_get_compass_scale, &t_set_compass_limit, &t_get_compass_limit};
 
 
 void KILN_CALL on_ready(void*) {
@@ -615,8 +891,17 @@ KilnResult KILN_CALL t_game_rows_detail(KilnMarkerGameRowDetail* rows, uint32_t 
     try { return kmk::game_rows_detail_copy(rows, capacity, count, step); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }
+// v4 (pin_size.cpp): the size of the player's own map pins
+KilnResult KILN_CALL t_set_pin_scale(KilnOwner owner, double scale) {
+    try {
+        return kmk::pin_scale_set(owner, scale);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_pin_scale(double* scale) { return kmk::pin_scale_get(scale); }
 const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows, &t_set_game_rules,
-                                     &t_game_rows, &t_game_rows_detail};
+                                     &t_game_rows, &t_game_rows_detail, &t_set_pin_scale, &t_pin_scale};
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

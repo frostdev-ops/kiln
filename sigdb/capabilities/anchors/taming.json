@@ -16,8 +16,10 @@
       "public const string BaitCapability"
     ],
     "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime": [
-      "private static readonly ReflectedShape ActorShape",
-      "private static Dictionary"
+      "private static readonly ReflectedShape ActorShape"
+    ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Observe": [
+      "// the animal's petter"
     ],
     "managed/services/Kiln.Taming/Taming.cs#Taming.ServiceCapability": [
       "/// <summary>The capability of Kiln."
@@ -27,7 +29,8 @@
       "if (server && net) ServiceCaps",
       "if (net) ServiceCaps",
       "// who made a step: the",
-      "ServiceCaps.Report(AnimalProduce"
+      "ServiceCaps.Report(AnimalProduce",
+      "var waitingFor = server ? NativeBaitRuntime.Needs"
     ],
     "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.RequireFor": [
       "if (d.Pet is not null"

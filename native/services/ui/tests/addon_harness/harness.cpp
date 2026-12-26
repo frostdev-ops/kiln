@@ -83,6 +83,9 @@ KilnHandle next_handle() {
     static std::atomic<KilnHandle> h{1};
     return h++;
 }
+// game.cpp (not linked here): no game screen, so no kiln.ui.input share can be taken
+KilnResult game_screen(KilnUiScreen*) { return KILN_ERR_UNAVAILABLE; }
+int64_t game_ingame_hud() { return -1; }
 }  // namespace kui
 
 // Only paths/clock/logging and the synthetic image backing sigdb are adapters. Production foreign_scan.cpp and

@@ -58,6 +58,8 @@ For managed mods both commands produce:
 
 `KilnPackageOutputPath` chooses the output directory; a relative value is relative to the project, not the shell's
 current directory. `kiln pack --json` returns `package` for the `.kiln` and keeps `zip` for the release ZIP.
+Since 1.0 it also returns `warnings` when a player's cook would change the package's own lists, which the launcher
+refuses at install ([KL512](lint.md#kl512-cook-unlisted)); the package is made all the same.
 Native projects still produce their existing folder-layout ZIP, not a `.kiln`.
 
 KilnPack includes the output of the build-time bake, such as `blocks/generated/<id>.json`, after the build finishes.
@@ -123,7 +125,7 @@ from the profile or server leaves its separate settings and saved data alone.
 To let players install your `.kiln` with one click, put an install link to its https address, such as a GitHub
 release, on your own web pages: `kiln://mod?url=<encoded address>`. The launcher shows the player the site and the
 package's manifest and installs nothing until they agree; the install is the same as dropping the file. GitHub and
-Discord do not make `kiln:` links clickable; an https install page for them comes when the site opens. Format and
+Discord do not make `kiln:` links clickable; an https install page for them is planned. Format and
 checksums: [Install links](../launcher/install-links.md).
 
 ## Read files through `Context.Files`

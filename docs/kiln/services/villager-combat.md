@@ -15,7 +15,8 @@ and how Kiln keeps a fighting villager alive (he goes down at 1 health instead o
 | Worker skip | kiln.routines: a hold with `KILN_ROUTINES_HOLD_SKIP_WORKER` (`kiln_routines.h`), Kiln.Creatures' `VillagerHolds.ForFight` |
 | Enemy brain gate | kiln.creatures: `villager_brain`, `villager_brains_status` (`kiln_creatures.h`, "villager brains"; `native/services/creatures/brains.cpp`) |
 | Moves | `VillagerMoves` (Kiln.Creatures, internal; lane vc-anim): VillagerCombat's internal style hooks (StyleWhyNot, StyleArsenal) are its `WhyNot` and `Arsenal` ([villager-moves.md](villager-moves.md#the-internal-contract-for-villagercombat)) |
-| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there; since 0.2.0-dev.33.2 `ClearTarget` and `VillagerTargetChangedEvent` there, `managed/tests/Kiln.Contract.Tests/CreatureForgetTargetTests.cs` for `ForgetTarget` and `native/services/creatures/tests/prefer_test.cpp` for `target_forget`); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`) |
+| His own arsenal | Since 1.0, `VillagerArsenals` (Kiln.Creatures, internal, `VillagerArsenals.cs`): an NPC block's own attacks and rules on his order's arsenal ([Styles](#styles)); the NPC side is Kiln.Blocks' `VillagerMinds` |
+| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there; since 0.2.0-dev.33.2 `ClearTarget` and `VillagerTargetChangedEvent` there, `managed/tests/Kiln.Contract.Tests/CreatureForgetTargetTests.cs` for `ForgetTarget` and `native/services/creatures/tests/prefer_test.cpp` for `target_forget`); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`); since 1.0 a villager's own arsenal (`managed/tests/Kiln.Blocks.Tests/VillagerArsenalTests.cs`) |
 
 ## What a mod writes
 
@@ -53,8 +54,8 @@ Tick thread, server side (a dedicated server, or a game that hosts its world).
 | Order | He | Ends |
 |---|---|---|
 | `Escort(Player, Distance = 4, CatchUp = 40)` | follows the player (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits; beyond `CatchUp` m (0: never) he is teleported next to the player with Kiln's teleport (since 0.2.0-dev.31.34 not while the player glides, falls or flies, Kiln's character flight included: once they have landed) | the player leaves the world: he stands down (`PlayerLeft`) |
-| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: the post is his enemy brain's home zone. Away from it with no target, he walks there with the game's own walk home and stays there ([Walking to the post](#walking-to-the-post)); his worker stays skipped, so the game never takes him home to his bed. He takes on hostiles within `Radius` m, on his way there too, and walks back to the post once the fight ends. `Leash` is accepted and checked but is not a limit his enemy brain has: he follows a fight as far as it goes | `Stand`, another order |
-| `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
+| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: the post is his enemy brain's home zone. Away from it with no target, he walks there with the game's own walk home and stays there ([Walking to the post](#walking-to-the-post)); his worker stays skipped, so the game never takes him home to his bed. He takes on hostiles within `Radius` m, on his way there too, and walks back to the post once the fight ends. He goes no farther than `Leash` m from the post after an enemy ([The leash](#the-leash)) | `Stand`, another order |
+| `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it without a leash (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
 | `Attack(Target)` | goes for the target (the game's threat, held as his target and held again every 4 s) | the target is gone or dead: he stands down (`TargetGone`) |
 
 A Watch is the mod's order, not Kiln's: Kiln never makes a villager fight by itself. Its check runs once a second
@@ -90,15 +91,44 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
   walks him back.
 - **Another order ends the walk.** A new order, `Stand`, a calm `Watch` or a downing ends a walk to the post at once
   (his brain back in `Idle`), so an `Escort` does not first finish the walk to the old post.
+
+#### The leash
+
+Since 1.0, a `Hold`'s `Leash` is how far from the post a guard goes after an enemy: 30 m unless the order says otherwise.
+Before 1.0 the number was checked and then limited nothing, so he followed any fight as far as it went.
+
 - **Senses and hits from behind.** The game spots an unspotted hostile only inside a 90° forward view cone (`Radius` keeps an
   alarmed target in range once seen; it does not spot behind him). A hit from outside that cone sends him to investigate the
   attacker's position (`Investigate` on, with `Awareness`, `investigateSetup.useSuspiciousSequence` and
   `awarenessSetup.checkFriendHitDistance` off so neither noises nor nearby friend hits pull him off post), turning him around
-  to engage, however far away the hit came from. An `Escort` keeps `GuardOptions.Focus` (`Awareness` and `Investigate` off
-  while following a player).
-- **`Leash` holds no one.** The game's chase leash is a template setting (`EnemySettings.maxTargetDistanceToHomeZone`)
-  that villager bodies do not have, and the post's radius only ends the walk home. So `Leash` (checked: at least
-  `Radius`, at most 200) limits nothing.
+  to engage. Hits from beyond his `Leash` do not start an investigation outside it. An `Escort` keeps `GuardOptions.Focus`
+  (`Awareness` and `Investigate` off while following a player).
+- **An enemy that leaves the leash is let go.** Once it stands farther than `Leash` m from the post, he attacks it no more.
+  Within about a quarter of a second Kiln makes him forget it and ignore it. He walks back to the post and takes on others.
+  The distance is the game's own: from the post to where the enemy stands, in a straight line, up and down included.
+- **He does not answer from a distance either.** While its target is outside, the game lets no attack of his start, from
+  where he stands too, also with a bow or a spell. **So an enemy that shoots at him from beyond the leash can hit him
+  without an answer.** There are two ways out: a longer `Leash`, or `Leash: double.PositiveInfinity`, which is no limit (what
+  every Hold did before 1.0).
+- **Each hit can turn him toward it for a moment.** The game makes an attacker his target even when he ignores it. Kiln calls
+  him back at its next look, up to a quarter of a second later, so under steady fire he may step toward the shooter again and
+  again. He does not leave the leash for it.
+- **It is his again when it comes back:** at once within 80 % of the leash, or after it has stayed inside the leash for
+  10 seconds. An enemy that walks to and fro across the edge therefore does not turn him round each time.
+- **On his way to a far post** the leash counts from the post as well: he passes by enemies that stand beyond it.
+- `Leash` is at least `Radius` and has no upper limit. `Watch`, `Escort` and `Attack` have none of their own. A villager whose
+  NPC block sets [`ai.leash`](../modding/npc-blocks.md#with-combat) has that one besides: in every `Hold` (the shorter of the two
+  counts), in a `Watch`'s fight from its post, and in an `Escort` from the player.
+- **What a mod set for the two stays.** He ignores the enemy through a mark of Kiln's on top of `Factions.RelatePair`, for this
+  guard and this enemy alone. The mod's own value is kept under it, can be set or cleared meanwhile, and counts again
+  afterwards. The mark goes with the order (another order, `Stand`, a downing, the mod's unload), with either of the two,
+  and with the world. The same `Hold` sent again goes on as it was.
+- A target that a mod's `CreatureRef.PreferTarget` holds on him stays his target; beyond the leash he does not attack it.
+- **Where a part is missing** (a game build Kiln does not know yet), the order still stands and kiln.log says what is missing,
+  once: without the game's own field Kiln still calls him back; without the mark he does not chase the enemy, but looks at no
+  one else while it is his target.
+
+Not yet seen in a running game.
 
 ### Options
 
@@ -107,15 +137,14 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 | Option | Default | |
 |---|---|---|
 | `Style` | `SwordAndShield` | the moves he fights with ([Styles](#styles)) |
-| `Level` | null | 1 to 60; null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
-| `HealthFactor` | 1 | 0.1 to 10, on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
-| `DamageFactor` | 1 | 0 to 10, on the damage he deals |
+| `Level` | null | tested 1 to 60 (higher positive values warn once); null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
+| `HealthFactor` | 1 | tested 0.1 to 10 (other positive finite values warn once), on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
+| `DamageFactor` | 1 | tested 0 to 10 (higher finite values warn once), on the damage he deals |
 | `Targetable` | true | enemies may hit him while he fights; false: no hit lands on him and no enemy targets him |
 | `Downed` | `VillagerDownedPolicy.Default` | what a lethal hit does ([villager-bodies.md](villager-bodies.md#downed)): down 20 s at 1 health, then up at a quarter of his health, a civilian walking home |
 | `Range` | null | since 0.2.0-dev.33.3: the game's Ranger or Mage behaviour and the distance he keeps ([Ranged and caster villagers](#ranged-and-caster-villagers)); null: his brain's own (melee) |
 
-A bad distance, radius, factor, level, style or policy throws (`ArgumentOutOfRangeException`, `ArgumentException`); a
-refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
+An impossible distance, radius, factor, level, style or policy (zero/negative where positive is required, non-finite, `Leash < Radius`) throws (`ArgumentOutOfRangeException`, `ArgumentException`); values outside the tested ranges warn once and proceed ([limits](../modding/limits.md#known-to-work-and-above-it)). A refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
 
 ### Styles
 
@@ -136,6 +165,14 @@ fighter keeps his fight). Since 0.2.0-dev.33.33 the graph judged is the one that
 rule can point its template at another), and the reason names the state it does not enter. Where Kiln cannot tell which graph
 that is, or cannot read it, the order is taken and kiln.log says once what to look at. The villager graph holds every style whenever a body was made, so this build does not check a
 style against the `Styles` of the villager's own block.
+
+Since 1.0, a villager whose `NpcBlock` has `combat` and a `behaviour` with attacks or rules
+([npc-blocks.md](../modding/npc-blocks.md#ai-and-behaviour-for-a-villager)) gets an arsenal of his own on top of the style's
+(`VillagerArsenals`). His order's arsenal is then a Kiln arsenal that starts from the style's moves (or their reach variant)
+and adds his attacks and rules after them: one per base arsenal, written under his NPC's own owner the first time an order
+of his needs it. Every other villager with that style keeps the shared arsenal. If the writer refuses his additions, the
+server logs it once and he fights with the style's moves alone; the order stands. When his NPC's mind finds him or lets go
+of him, his order's arsenal is set again at once (`VillagerFights.Rearm`), and his own arsenal is removed only after that.
 
 `VillagerCombat` styles supply attack moves only and do not spawn a weapon mesh of their own. To draw a held weapon or
 shield in a fighting (or civilian) villager's hand, set a visual override via [`Kiln.Visuals`](visuals.md#villagers-and-npcs)
@@ -174,8 +211,9 @@ preferred distance); `FromTemplate(name)` copies a game enemy's class and bands 
 A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom` above `AttackTo`) throws `ArgumentOutOfRangeException` before anything changes; Kiln sets no other limit. `Stand` and a new order without a
 range give his brain its own values back.
 
-The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
-pose of its own in this build (docs/re/villager-ranged.md §4). Since 0.2.0-dev.33.33 a mod can add a state of its own for
+Since 1.0, Kiln adds bow, staff and wand poses to the villager graph. A ranged sequence can fire at his selected
+combat target using the items you give him ([ranged villagers](../modding/ranged-villagers.md)).
+Since 0.2.0-dev.33.33 a mod can add a state of its own for
 villagers ([animations.md](../modding/animations.md#for-villagers-too)).
 
 ### Choosing each attack
@@ -211,12 +249,16 @@ var choosing = VillagerAttacks.Choose(ask =>
   not here) skips that attack: nothing half-started, the brain asks again half a second later.
 - **Order:** the choosers of the mod that gave him his order first, then every other in the order they were added; the
   first answer other than `Default` wins and the rest are not asked. A chooser that throws counts as `Default` (logged once).
+- **One order per ask:** an ask belongs to the order he had when it was made. A chooser, or a `SequenceCostEvent` or
+  `AbilityCastEvent` handler of its choice, that changes his order (`Fight` or `Order`, even with the same order object,
+  or `Stand`) ends that ask: the rest are not asked, a choice that did not start is dropped with no wait, and his brain's
+  next attack asks again under the order he has then. A sequence or ability that did start runs on, held as usual.
 - **Cost:** one call per attack; nothing at all while no chooser is registered. Kiln looks at which arsenals fighting
   villagers use twice a second, so the first attack of a new fight can be the brain's own.
 - **Where:** the server, or the host of a hosted world, on the tick thread between steps; never a joined client. Dispose
   the result to take the chooser off; it also goes when the mod unloads.
-- **Limit:** kiln.creatures' attack pick holds 32 arsenals across every mod; a villager arsenal it refuses keeps those
-  villagers on their own attacks (logged once).
+- **Refused:** where the attack hooks are missing on a build, villagers keep their own attacks (logged once per arsenal). Any
+  number of arsenals can wait for a chooser.
 
 ### Health
 
@@ -483,4 +525,6 @@ game. Since 0.2.0-dev.33.2, not seen either: [Dropping a target](#dropping-a-tar
 binder is a host test over a fake binder (`native/services/creatures/tests/prefer_test.cpp`) and the wrapper's a managed test
 over a fake table; the forget itself is kiln.world's binder (its host tests, `native/services/world/tests/gate_ai_target_test.cpp`),
 which no lab has run for a villager's own threat memory yet. Whether a fleeing animal is picked again after the pair is set is
-the game's.
+the game's. Since 1.0, not seen either: a villager's own arsenal ([Styles](#styles)) built on a style arsenal or a reach
+variant in the game, the game's selection of his own attacks, and his rules and phases running on his enemy brain. These
+are host tests over the writer, the fight rules and the NPC compiler.

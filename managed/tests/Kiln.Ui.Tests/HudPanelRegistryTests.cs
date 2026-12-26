@@ -74,6 +74,24 @@ public sealed class HudPanelRegistryTests : IDisposable
     }
 
     [Fact]
+    public void A_retired_mods_own_call_keeps_its_throw_and_registers_nothing()
+    {
+        // Kiln running code for a mod that retired (its instance on the thread): the refusal it had before 1.0. Only a late call
+        // with no mod on its thread (the mod's own thread, a timer, an await) gets the inert handle or null (UiLateCallTests).
+        var gone = Owner("gone");
+        gone.Retire();
+        static string Answer(Func<object?> call)
+        {
+            try { return $"answered {call() ?? "null"}"; }
+            catch (InvalidOperationException e) { return e.Message; }
+        }
+        const string Refused = "Register HUD panels and editors from live mod code.";
+        Assert.Equal((Refused, Refused), (Answer(() => Hud.Panel("late", Options)), Answer(() => Hud.BeginArrangement())));
+        Assert.DoesNotContain(Hud.Panels, p => p.ModId == "gone");
+        Assert.False(HudPanels.Arranging);
+    }
+
+    [Fact]
     public void Ids_are_local_handles_are_stable_and_removed_snapshots_cannot_target_replacements()
     {
         Assert.Throws<InvalidOperationException>(() => Hud.Panel("panel", Options));
@@ -98,6 +116,36 @@ public sealed class HudPanelRegistryTests : IDisposable
         Assert.True(lease.Apply());
         Assert.False(Panel("first").Layout.Hidden);
         Assert.Null(HudLayouts.Read(new("first", "same")));
+    }
+
+    [Fact]
+    public void OccupiedRect_overrides_avoidance_bounds_without_changing_saved_layout()
+    {
+        Owner("drawer");
+        using var panel = Hud.Panel("drawer", new HudPanelOptions { Width = 200, Height = 300, Anchor = HudAnchor.BottomRight });
+        Plan();
+        Assert.Null(panel.OccupiedRect);
+        Assert.Equal([panel.Rect], HudPanels.Boxes(includeLines: false));
+
+        // Closed header occupies only the bottom 40 px; line boxes and toasts see that immediately
+        var closed = new UiRect(panel.Rect.X, panel.Rect.Y + panel.Rect.Height - 40, panel.Rect.Width, 40);
+        panel.OccupiedRect = closed;
+        Assert.Equal(closed, panel.OccupiedRect);
+        Assert.Equal([closed], HudPanels.Boxes(includeLines: false));
+
+        // Zero-height collapsed state removes the obstacle without changing panel.Rect or allocating an obstacle list
+        panel.OccupiedRect = new UiRect(closed.X, closed.Y, closed.Width, 0);
+        Assert.Same(Array.Empty<UiRect>(), HudPanels.Boxes(includeLines: false));
+        Assert.True(panel.Rect.Height > 0);
+
+        // Null returns to panel.Rect
+        panel.OccupiedRect = null;
+        Assert.Equal([panel.Rect], HudPanels.Boxes(includeLines: false));
+
+        // Invalid values throw
+        Assert.Throws<ArgumentException>(() => panel.OccupiedRect = new UiRect(float.NaN, 0, 10, 10));
+        Assert.Throws<ArgumentException>(() => panel.OccupiedRect = new UiRect(0, 0, -1, 10));
+        Assert.Throws<ArgumentException>(() => panel.OccupiedRect = new UiRect(0, 0, 10, -1));
     }
 
     [Fact]

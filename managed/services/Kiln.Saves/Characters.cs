@@ -58,6 +58,11 @@ public readonly record struct CharacterKey(ulong Account, Guid Id)
 /// objects, serialized at every world save, as with <see cref="WorldData"/>. Keys belong to the calling mod. The character
 /// need not be online when you pass a <see cref="CharacterKey"/>.</para>
 /// <para>The native analogue is the world's quest and base state: world knowledge and <c>known_users</c>.</para>
+/// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
+/// writes, moves and deletes nothing and does not throw, here and in <see cref="Carried"/>: each member says what it
+/// answers. Code Kiln still runs for the mod while it unloads saves, removes and reads, here and in <see cref="Carried"/>, as
+/// with <see cref="WorldData"/>; it moves nothing (<see cref="MigrateFromPlayerData"/>: the value stays where the mod's next
+/// load can move it). Since 1.0.</para>
 /// </remarks>
 public static class CharacterData
 {
@@ -68,7 +73,8 @@ public static class CharacterData
     /// without the game's character id it is an account-only key: see <see cref="CharacterKey.IsAccountOnly"/>. Any thread.</summary>
     public static CharacterKey KeyOf(EntityId player) => CharacterStore.KeyOf(player);
 
-    /// <summary>The object stored under <paramref name="key"/> for the character, created with <c>new T()</c> if there is none.</summary>
+    /// <summary>The object stored under <paramref name="key"/> for the character, created with <c>new T()</c> if there is none.
+    /// A late call (the calling mod has unloaded: its thread, timer or await; since 1.0) returns a new <c>new T()</c> that is not stored.</summary>
     /// <exception cref="InvalidDataException">The stored JSON does not read as <typeparamref name="T"/> (it is kept).</exception>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
@@ -82,14 +88,16 @@ public static class CharacterData
     public static T Get<T>(EntityId player, string key) where T : class, new() => Get<T>(CharacterStore.Need(player), key);
 
     /// <summary>Reads the object stored under <paramref name="key"/> for the character without creating one.</summary>
-    /// <returns>True when the key holds a value; <paramref name="value"/> is then the live object. False when there is none.</returns>
+    /// <returns>True when the key holds a value; <paramref name="value"/> is then the live object. False when there is none,
+    /// and for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</returns>
     /// <exception cref="ArgumentException">The character is <see cref="CharacterKey.None"/>, or the key is empty or longer than 200 characters.</exception>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static bool TryGet<T>(CharacterKey character, string key, [NotNullWhen(true)] out T? value) where T : class =>
         CharacterStore.TryGet(WorldPrefix, character, key, "CharacterData.TryGet", out value);
 
-    /// <summary>Stores <paramref name="value"/> for the character under <paramref name="key"/> (replacing what was there).</summary>
+    /// <summary>Stores <paramref name="value"/> for the character under <paramref name="key"/> (replacing what was there). A
+    /// late call (the calling mod has unloaded: its thread, timer or await; since 1.0) stores nothing.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
     /// <exception cref="ArgumentException">The character is <see cref="CharacterKey.None"/>, or the key is empty or longer than 200 characters.</exception>
     [RequiresCapability("kiln.saves")]
@@ -98,22 +106,22 @@ public static class CharacterData
         CharacterStore.Set(WorldPrefix, character, key, value, "CharacterData.Set");
 
     /// <summary>Removes the character's key (from the next save on).</summary>
-    /// <returns>True when the key existed.</returns>
+    /// <returns>True when the key existed. False for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0), which removes nothing.</returns>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static bool Remove(CharacterKey character, string key) => CharacterStore.Remove(WorldPrefix, character, key, "CharacterData.Remove");
 
-    /// <summary>Whether the character has a value under <paramref name="key"/>.</summary>
+    /// <summary>Whether the character has a value under <paramref name="key"/>. False for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static bool Contains(CharacterKey character, string key) => CharacterStore.Contains(WorldPrefix, character, key, "CharacterData.Contains");
 
-    /// <summary>The calling mod's keys for the character, a snapshot.</summary>
+    /// <summary>The calling mod's keys for the character, a snapshot. Empty for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static IReadOnlyList<string> Keys(CharacterKey character) => CharacterStore.KeysOf(WorldPrefix, character, "CharacterData.Keys");
 
-    /// <summary>Characters the calling mod has data for in this world.</summary>
+    /// <summary>Characters the calling mod has data for in this world. Empty for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static IReadOnlyList<CharacterKey> Characters => CharacterStore.Characters(WorldPrefix, "CharacterData.Characters");
@@ -121,7 +129,8 @@ public static class CharacterData
     /// <summary>Moves the calling mod's <see cref="PlayerData"/> entry to this character, once: only when the character has
     /// no such key yet. The first character that asks gets the old account-wide data; nothing is copied, so the data can't
     /// end up on two characters. <paramref name="playerIds"/>: the ids it may be filed under (a Steam id, an account id).
-    /// Returns true when something moved.</summary>
+    /// Returns true when something moved. A late call (the calling mod has unloaded: its thread, timer or await; since 1.0) moves nothing and returns
+    /// false.</summary>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static bool MigrateFromPlayerData(CharacterKey character, string key, params ulong[] playerIds) =>
@@ -140,7 +149,8 @@ public static class CharacterData
     /// <see cref="CharacterData"/>.</remarks>
     public static class Carried
     {
-        /// <summary>The object carried by the character under <paramref name="key"/>, created with <c>new T()</c> if there is none.</summary>
+        /// <summary>The object carried by the character under <paramref name="key"/>, created with <c>new T()</c> if there is
+        /// none. A late call (the calling mod has unloaded: its thread, timer or await; since 1.0) returns a new <c>new T()</c> that is not stored.</summary>
         /// <exception cref="InvalidDataException">The stored JSON does not read as <typeparamref name="T"/> (it is kept).</exception>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
@@ -154,13 +164,15 @@ public static class CharacterData
         public static T Get<T>(EntityId player, string key) where T : class, new() => Get<T>(CharacterStore.Need(player), key);
 
         /// <summary>Reads the object carried by the character under <paramref name="key"/> without creating one.</summary>
-        /// <returns>True when the key holds a value; <paramref name="value"/> is then the live object. False when there is none.</returns>
+        /// <returns>True when the key holds a value; <paramref name="value"/> is then the live object. False when there is none,
+        /// and for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</returns>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
         public static bool TryGet<T>(CharacterKey character, string key, [NotNullWhen(true)] out T? value) where T : class =>
             CharacterStore.TryGet(CarriedPrefix, character, key, "CharacterData.Carried.TryGet", out value);
 
-        /// <summary>Stores <paramref name="value"/> for the character to carry under <paramref name="key"/> (replacing what was there).</summary>
+        /// <summary>Stores <paramref name="value"/> for the character to carry under <paramref name="key"/> (replacing what was
+        /// there). A late call (the calling mod has unloaded: its thread, timer or await; since 1.0) stores nothing.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
@@ -168,22 +180,22 @@ public static class CharacterData
             CharacterStore.Set(CarriedPrefix, character, key, value, "CharacterData.Carried.Set");
 
         /// <summary>Removes the carried key (from the next save on).</summary>
-        /// <returns>True when the key existed.</returns>
+        /// <returns>True when the key existed. False for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0), which removes nothing.</returns>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
         public static bool Remove(CharacterKey character, string key) => CharacterStore.Remove(CarriedPrefix, character, key, "CharacterData.Carried.Remove");
 
-        /// <summary>Whether the character carries a value under <paramref name="key"/>.</summary>
+        /// <summary>Whether the character carries a value under <paramref name="key"/>. False for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
         public static bool Contains(CharacterKey character, string key) => CharacterStore.Contains(CarriedPrefix, character, key, "CharacterData.Carried.Contains");
 
-        /// <summary>The calling mod's carried keys for the character, a snapshot.</summary>
+        /// <summary>The calling mod's carried keys for the character, a snapshot. Empty for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
         public static IReadOnlyList<string> Keys(CharacterKey character) => CharacterStore.KeysOf(CarriedPrefix, character, "CharacterData.Carried.Keys");
 
-        /// <summary>Characters the calling mod has carried data for in this world.</summary>
+        /// <summary>Characters the calling mod has carried data for in this world. Empty for a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.saves")]
         public static IReadOnlyList<CharacterKey> Characters => CharacterStore.Characters(CarriedPrefix, "CharacterData.Carried.Characters");
@@ -382,27 +394,28 @@ internal static class CharacterStore
         if (c.IsNone) throw new ArgumentException("no character", nameof(c));
     }
 
-    private static (WorldStore store, ModContext mod, WorldStore.Bundle b) Bundle(string prefix, CharacterKey c, string api)
+    /// <summary>The calling mod's bundle for the character; null for a late call (<see cref="WorldStore.IsLate"/>, checked
+    /// first: nothing starts, nothing is made) or a mod gone meanwhile.</summary>
+    private static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(string prefix, CharacterKey c, string api, bool writes = false)
     {
+        if (WorldStore.IsLate(api, out var caller)) return null;
         var store = Store(api);
-        var mod = WorldStore.CallerMod(api);
+        var mod = WorldStore.CallerMod(api, caller);
         CheckCharacter(c);
         if (prefix == CharacterData.CarriedPrefix) CharacterSync.EnsureStarted();  // a mod's carried data travels, whichever service started first
-        return (store, mod, store.GetBundle(Scope(prefix, c, mod.Info.Id), mod));
+        return store.DataBundle(Scope(prefix, c, mod.Info.Id), mod, writes) is { } b ? (store, mod, b) : null;
     }
 
     internal static T Get<T>(string prefix, CharacterKey c, string key, string api) where T : class, new()
     {
-        var (store, mod, b) = Bundle(prefix, c, api);
-        CheckModKey(key);
-        if (!b.Keys.TryGetValue(key, out var s)) b.Keys[key] = s = new WorldStore.Slot();
-        return store.GetOrCreate<T>(s, mod, b.Scope, key, create: true);
+        if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return new T();
+        return store.GetValue<T>(b.Keys, mod, b.Scope, CheckModKey(key));
     }
 
     internal static bool TryGet<T>(string prefix, CharacterKey c, string key, string api, [NotNullWhen(true)] out T? value) where T : class
     {
-        var (store, mod, b) = Bundle(prefix, c, api);
         value = null;
+        if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return false;
         if (!b.Keys.TryGetValue(CheckModKey(key), out var s) || (s.Value == null && s.Json is null or "null")) return false;
         value = store.GetOrCreate<T>(s, mod, b.Scope, key, create: false);
         return true;
@@ -411,21 +424,28 @@ internal static class CharacterStore
     internal static void Set<T>(string prefix, CharacterKey c, string key, T value, string api) where T : class
     {
         ArgumentNullException.ThrowIfNull(value);
-        var (_, _, b) = Bundle(prefix, c, api);
-        b.Keys[CheckModKey(key)] = new WorldStore.Slot { Value = value, Type = typeof(T) };
+        if (Bundle(prefix, c, api, writes: true) is not (var store, var mod, var b)) return;
+        store.Put(b.Keys, mod, b.Scope, CheckModKey(key), value, typeof(T), api);
     }
 
-    internal static bool Remove(string prefix, CharacterKey c, string key, string api) => Bundle(prefix, c, api).b.Keys.Remove(CheckModKey(key));
+    internal static bool Remove(string prefix, CharacterKey c, string key, string api)
+    {
+        if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return false;
+        CheckModKey(key);
+        return store.Drop(b.Keys, mod, key, api);
+    }
 
-    internal static bool Contains(string prefix, CharacterKey c, string key, string api) => Bundle(prefix, c, api).b.Keys.ContainsKey(CheckModKey(key));
+    internal static bool Contains(string prefix, CharacterKey c, string key, string api) =>
+        Bundle(prefix, c, api) is (_, _, var b) && b.Keys.ContainsKey(CheckModKey(key));
 
     internal static IReadOnlyList<string> KeysOf(string prefix, CharacterKey c, string api) =>
-        Bundle(prefix, c, api).b.Keys.Keys.Where(k => Array.IndexOf(ReservedKeys, k) < 0).ToList();
+        Bundle(prefix, c, api) is (_, _, var b) ? b.Keys.Keys.Where(k => Array.IndexOf(ReservedKeys, k) < 0).ToList() : [];
 
     internal static IReadOnlyList<CharacterKey> Characters(string prefix, string api)
     {
+        if (WorldStore.IsLate(api, out var caller)) return [];
         var store = Store(api);
-        var mod = WorldStore.CallerMod(api);
+        var mod = WorldStore.CallerMod(api, caller);
         store.EnsureOpen();
         var suffix = "/" + mod.Info.Id;
         var list = new List<CharacterKey>();
@@ -436,8 +456,10 @@ internal static class CharacterStore
 
     internal static bool Migrate(string prefix, CharacterKey c, string key, IReadOnlyList<ulong> ids, string api)
     {
-        var (store, mod, b) = Bundle(prefix, c, api);
+        if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return false;
         CheckModKey(key);
+        // the retired instance gets the checks, then nothing: the legacy value stays where the next load can move it
+        if (ModContext.LateCall(api, mod)) return false;
         // A first visit with a server character must not claim a personal character's legacy values.
         if (ServerCharacters.Enabled) return false;
         if (b.Keys.TryGetValue(key, out var have) && (have.Value != null || have.Json != null)) return false;

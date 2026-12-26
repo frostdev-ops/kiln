@@ -108,10 +108,12 @@ void read_params(const uint8_t* resource, const ResLayout& l, VfxParamLayout* ou
 // Writes one value into a start block that already holds the defaults, when the layout has a slot of that name, type and size.
 bool put_start_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, FxParams* block);
 // The same rule on any 16-word block (Kiln's copy of a live effect's block), and its read: the value of the slot of that
-// name, type and size. The game's VfxSetParameter takes the last description of
-// a name and then checks the type; the two agree because no VFX names a parameter twice (the shipped catalog has none). The game
-// does not check the size: it copies the caller's bytes as given, so a value of another size than the parameter's (only the C ABI
-// can send one; the managed setters send each type's own size) is left out of Kiln's copy.
+// name, type and size. The game's VfxSetParameter takes the last description of a name and then checks the type; the two agree
+// because no VFX names a parameter twice (the shipped catalog has none). The game does not check the size: it copies the caller's
+// bytes as given, so a value of another size than the parameter's (only the C ABI can send one; the managed setters send each
+// type's own size) would write past the parameter: since 1.0 core_set_param refuses it once the layout is known (mis_sized), and
+// start_params drops one queued before the start.
+bool mis_sized(const VfxParamLayout& l, uint32_t hash, uint32_t type, size_t size);  // the layout has that name and type, not that size
 bool put_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, uint32_t block[16]);
 bool get_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, void* out, size_t size, const uint32_t block[16]);
 // The larger of the kill time and duration + lifetime; 10 s if the resource says nothing; 1 to 60 s.
@@ -125,11 +127,14 @@ void guid_text(const uint8_t g[16], char out[40]);  // .NET Guid text form of th
 void guard_refused(const uint8_t guid[16], const char* where);
 
 // The VFX builder (boot.cpp) plugs in here. `update` runs at the top of every FxController update. `refuses` says a registered VFX must not
-// play after all: its GUID then counts as unknown, in the queue and in the guard. `one_shot_ns` is how long a built one-shot runs, which the
-// builder knows exactly; 0 for anything else, which keeps one_shot_ns(VfxLengths)'s rule. Any of them may be null.
-// `name` is what a built VFX is called (<mod>:<block>), empty for any other.
-void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot_ns)(const uint8_t guid[16]),
-                          std::string (*name)(const uint8_t guid[16]) = nullptr);
+// play after all: its GUID then counts as unknown, in the queue and in the guard. `one_shot_ns` is how long a built one-shot runs when it is
+// played at that `speed` (Kiln's parameter at the start, 1 without it), which the builder knows exactly; 0 for anything else, which keeps
+// one_shot_ns(VfxLengths)'s rule. `has_decals` says a built VFX draws ground decals
+// (since 1.0): the game is given no end time for it, because past the cull distance it destroys an instance that has one and only parks one
+// that has none, so the queue ends the effect itself. `name` is what a built VFX is called
+// (<mod>:<block>), empty for any other. Any of them may be null.
+void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot_ns)(const uint8_t guid[16], float speed),
+                          bool (*has_decals)(const uint8_t guid[16]) = nullptr, std::string (*name)(const uint8_t guid[16]) = nullptr);
 bool core_build_refuses(const uint8_t guid[16]);
 
 // ---- what the resource budget reads of the VFX system (package 17a S2; ledger.h, docs/re/vfx.md 4.3) ----
@@ -206,6 +211,9 @@ public:
     // How full the effect pools are (since 0.2.0-dev.33.28, feature vfx.usage). false: not known on this build, or a read failed.
     // FxController update thread only, not inside the queue's lock. Not pure, as can_move.
     virtual bool usage(void* /*fxc*/, PoolUse* /*out*/) { return false; }
+    virtual bool enable_culling() { return false; }
+    virtual uintptr_t culling_slot(void*, const uint8_t*, KilnVfxDistance*) { return 0; }
+    virtual bool write_culling(uintptr_t, const KilnVfxDistance&) { return false; }
     // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
     // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
     virtual bool can_move() const { return false; }
@@ -236,6 +244,11 @@ KilnResult core_preload(const uint8_t guid[16]);
 KilnResult core_bind_guid(KilnVfx vfx, const uint8_t guid[16]);
 KilnResult core_status_json(char* buf, size_t cap, size_t* out_len);
 KilnResult core_usage(KilnVfxUsage* out);
+KilnResult core_get_culling(KilnOwner, const uint8_t*, KilnVfxCullingInfo*);
+KilnResult core_set_culling(KilnOwner, const uint8_t*, float, float);
+KilnResult core_clear_culling(KilnOwner, const uint8_t*);
+void core_culling_frame(void* renderer);
+void core_culling_retire(KilnOwner);
 
 // Supplied by the embedder (vfx.cpp, tests).
 void vlog(int level, const char* fmt, ...);

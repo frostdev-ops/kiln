@@ -138,13 +138,17 @@ public static partial class Ui
         /// the player's saved game HUD setting). Tracked per mod: bars remain hidden while any loaded mod sets this to
         /// <c>true</c>, and revert automatically when that mod sets it back to <c>false</c> or unloads. Live anchor
         /// tracking via <see cref="Live"/>, <see cref="CopyLive"/>, and <see cref="TryGetAnchor"/> keeps running while
-        /// hidden. Any thread.</summary>
+        /// hidden. A late set (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) changes nothing
+        /// (since 1.0). Any thread.</summary>
         /// <exception cref="KilnUnavailableException">Thrown when setting <c>true</c> while <see cref="Available"/> is false.</exception>
         [ClientOnly, AnyThread]
         public static bool Hidden
         {
             get => EnemyBarsRuntime.GetHidden();
-            set => EnemyBarsRuntime.SetHidden(UiModCalls.Caller, value);
+            set
+            {
+                if (UiModCalls.TryCaller("Ui.EnemyBars.Hidden", out var mod)) EnemyBarsRuntime.SetHidden(mod, value);
+            }
         }
 
         /// <summary>Hides the game's overhead bar and level badge for <paramref name="entity"/> across gated overhead widget
@@ -152,24 +156,37 @@ public static partial class Ui
         /// <see cref="EnemyBarKind.Friendly"/>, <see cref="EnemyBarKind.Pacified"/>, <see cref="EnemyBarKind.Tamed"/>) on
         /// behalf of your mod without changing the player's saved settings. Refcounted across mods and cleared automatically
         /// on mod unload or world unload/disconnect; <see cref="EnemyBarKind.Boss"/> widgets bypass the overhead gate and are
-        /// unaffected. Live anchor tracking still captures gated <paramref name="entity"/> bars while hidden. Any thread.</summary>
+        /// unaffected. Live anchor tracking still captures gated <paramref name="entity"/> bars while hidden. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) hides nothing (since 1.0). Any
+        /// thread.</summary>
         /// <param name="entity">Target entity id; must not be <see cref="EntityId.None"/>.</param>
         /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
         /// <exception cref="KilnUnavailableException"><see cref="Available"/> is false.</exception>
         [ClientOnly, AnyThread, RequiresCapability(Capability)]
-        public static void Hide(EntityId entity) => EnemyBarsRuntime.Hide(UiModCalls.Caller, entity);
+        public static void Hide(EntityId entity)
+        {
+            if (UiModCalls.TryCaller("Ui.EnemyBars.Hide", out var mod)) EnemyBarsRuntime.Hide(mod, entity);
+        }
 
         /// <summary>Releases your mod's per-entity hide hold on <paramref name="entity"/> (other mods' holds and global
-        /// <see cref="Hidden"/> stays in effect). Any thread.</summary>
+        /// <see cref="Hidden"/> stays in effect). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// releases nothing (since 1.0). Any thread.</summary>
         /// <param name="entity">Target entity id; must not be <see cref="EntityId.None"/>.</param>
         /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
         [ClientOnly, AnyThread]
-        public static void Show(EntityId entity) => EnemyBarsRuntime.Show(UiModCalls.Caller, entity);
+        public static void Show(EntityId entity)
+        {
+            if (UiModCalls.TryCaller("Ui.EnemyBars.Show", out var mod)) EnemyBarsRuntime.Show(mod, entity);
+        }
 
         /// <summary>Releases every per-entity hide hold registered by your mod (does not change <see cref="Hidden"/>).
-        /// Any thread.</summary>
+        /// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) releases nothing (since
+        /// 1.0). Any thread.</summary>
         [ClientOnly, AnyThread]
-        public static void ClearHidden() => EnemyBarsRuntime.ClearHidden(UiModCalls.Caller);
+        public static void ClearHidden()
+        {
+            if (UiModCalls.TryCaller("Ui.EnemyBars.ClearHidden", out var mod)) EnemyBarsRuntime.ClearHidden(mod);
+        }
 
         /// <summary>True when <paramref name="entity"/> currently has an active per-entity hide hold from any mod. Any thread.</summary>
         [ClientOnly, AnyThread]
@@ -401,7 +418,7 @@ internal static unsafe class EnemyBarsRuntime
         }
         var rc = t->SetHidden(UiValueBridge.OwnerOf(mod), hidden ? 1u : 0u);
         if (rc == EnemyBarsNative.Ok) return;
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         if (hidden)
         {
             EnsurePrepared(t, out var detail);
@@ -424,7 +441,7 @@ internal static unsafe class EnemyBarsRuntime
         }
         var rc = t->HideEntity(UiValueBridge.OwnerOf(mod), entity.Value);
         if (rc == EnemyBarsNative.Ok) return;
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         EnsurePrepared(t, out var detail);
         throw new KilnUnavailableException(Ui.EnemyBars.Capability,
             detail.Length > 0 ? detail : Capabilities.Why(Ui.EnemyBars.Capability));
@@ -437,7 +454,7 @@ internal static unsafe class EnemyBarsRuntime
         var t = EnemyBarsNative.T;
         if (t == null) return;
         var rc = t->ShowEntity(UiValueBridge.OwnerOf(mod), entity.Value);
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
     }
 
     internal static void ClearHidden(ModContext? mod)
@@ -446,7 +463,7 @@ internal static unsafe class EnemyBarsRuntime
         var t = EnemyBarsNative.T;
         if (t == null) return;
         var rc = t->ClearHidden(UiValueBridge.OwnerOf(mod));
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
     }
 
     internal static bool IsEntityHidden(EntityId entity)

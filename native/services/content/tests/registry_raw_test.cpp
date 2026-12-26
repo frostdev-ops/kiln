@@ -86,6 +86,11 @@ static BaseModel base() {
             m.value = Value::integer(id == kLogs ? 10 : 1);
             return m;
         }
+        if (key == "modes[0].weight") {  // a member inside a list: the path has brackets of its own
+            m.spec = spec("modes[0].weight", FieldType::Float);
+            m.value = Value::number(2.0);
+            return m;
+        }
         if (key == "tier") {
             m.spec = spec("tier", FieldType::Int);
             m.spec.min = 0, m.spec.max = 255;
@@ -102,6 +107,17 @@ static BaseModel base() {
             m.spec = spec("rarityOverride", FieldType::Enum);
             m.spec.enum_values = {"None", "Common", "Legendary"};
             m.value = Value::text("None");
+            return m;
+        }
+        if (key == "openenum") {  // decoded tree without reflection enum table: enum_values stays empty until write time
+            m.spec = spec("openEnum", FieldType::Enum);
+            m.spec.open_enum = true;
+            m.value = Value::text("Default");
+            return m;
+        }
+        if (key == "closedenum") {  // empty enum_values without open_enum (e.g. a non-raw schema enum): never accepts strings
+            m.spec = spec("closedEnum", FieldType::Enum);
+            m.value = Value::text("Default");
             return m;
         }
         if (key == "damagesetup.power") {  // the member behind Kiln's power (converted through gear's formula)
@@ -253,6 +269,22 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ---- a callback reads a changed raw member by its path, also one with an index in it (no element of a Kiln list) ----
+    {
+        std::optional<Value> plain, inside;
+        ModInput reader;
+        reader.id = "z";
+        reader.code = [&](Stage st, const View& v, Batch*) {
+            if (st != Stage::Final) return;
+            plain = v.get({"items", kSword, dmg});
+            inside = v.get({"items", kSword, raw_field("modes[0].weight")});
+        };
+        const Result r = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", alter_raw(kSword, R"({"damageSetup.dmgMod": 1.5, "modes[0].weight": {"mul": 2}})"))}), reader});
+        CHECK(r.refused.empty() && result(r, "items", kSword, raw_field("modes[0].weight")).as_double() == 4, "a raw path through a list composes as any other");
+        CHECK(plain && plain->as_double() == 1.5, "Final reads the raw member another mod changed");
+        CHECK(inside && inside->as_double() == 4, "and one whose path goes through a list");
+    }
+
     // ---- the IR's checks for raw edits ----
     {
         std::vector<Refusal> r;
@@ -291,7 +323,8 @@ int main(int argc, char** argv) {
             return false;
         };
         CHECK(r.size() == 14, "IR raw: fourteen edits refused, each on its own");
-        CHECK(has(1, "not allowed"), "IR raw: a registry whose schema does not allow raw paths refuses them");
+        CHECK(has(1, "not allowed") && has(1, "balance[game:balance]") && has(1, "\"levelCap\"") && has(1, "use its Kiln fields"),
+              "IR raw: a registry whose schema does not allow raw paths refuses them by registry, entry and path");
         CHECK(has(2, "one or the other"), "IR raw: raw together with field/op is refused");
         CHECK(has(3, "at least one"), "IR raw: an empty raw object is refused");
         CHECK(has(4, "\"raw\" is"), "IR raw: raw must be an object of paths");
@@ -317,6 +350,16 @@ int main(int argc, char** argv) {
         std::vector<Refusal> r4;
         batch(schema(false), "a", "alter", R"([{"registry": "items", "select": {"id": "x"}, "raw": {"a": 1}}])", &r4);
         CHECK(r4.size() == 1 && r4[0].reason.find("Advanced") != std::string::npos, "IR raw: the refusal names the Advanced tier");
+        const std::string huge_id(4096, 'x'), huge_path(4096, 'a');
+        std::vector<Refusal> r5;
+        batch(s, "a", "alter",
+              json::array({{{"registry", "balance"}, {"select", huge_id}, {"raw", {{huge_path, 1}}}},
+                           {{"registry", "items"}, {"select", "game:weapon_t1_sword"}, {"raw", {{huge_path, 1}}}}})
+                  .dump(),
+              &r5);
+        CHECK(r5.size() == 2 && r5[0].reason.size() < 512 && r5[0].field.size() <= 260 && r5[0].id.size() <= 260 &&
+                  r5[1].reason.size() < 512 && r5[1].field.size() <= 260,
+              "IR raw: oversized select and raw path stay bounded in refusal reason and field");
     }
 
     // ---- composition: a raw path resolved per entry, typed by the member, composed like a field ----
@@ -355,6 +398,15 @@ int main(int argc, char** argv) {
         CHECK(result(types, "items", kSword, raw_field("rarityoverride")).t == "Legendary", "an enum member takes a name in any case, kept in the game's spelling");
         CHECK(result(types, "items", kSword, raw_field("tier")).kind == Value::None, "an edit with one path that does not resolve writes none of its paths");
         CHECK(types.refused.size() == 6, "six of the seven raw edits refused");
+        const Result open_enum = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", R"([
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": "Hard"}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": ""}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": 2}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": {"mul": 2}}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"closedEnum": "Hard"}}
+        ])")})});
+        CHECK(result(open_enum, "items", kSword, raw_field("openenum")).t == "Hard" && open_enum.refused.size() == 4,
+              "an unreflected raw enum accepts another non-empty name (checked on write) while refusing empty, numeric, relative, or non-open empty-enum ops");
     }
 
     // ---- a raw path that is a Kiln field's member: one place, one chain ----

@@ -74,7 +74,8 @@ if it is still unknown the taming is not defined and `Begin` answers `Definition
 
 Every action carries a **`TamingRequest`**: **your request id** and **the token of the last answer** (`TamingRequest.New(progress.Token)`;
 the same request shape as Kiln.Pets' `PetRequest`). A new request for each intended action; the same request when you resend
-after a hiccup (it can never pay twice).
+after a hiccup (it can never pay twice). Capturing the target again for the resend is fine: since 1.0 a ref without a
+serial (kiln.world had no answer then) and one with the creature's incarnation are the same target there.
 
 ```csharp
 if (!Capabilities.Is(Taming.Capability)) return;                         // "taming.steps": a server world runs
@@ -143,16 +144,26 @@ Kiln changes none of that.
 
 - `NativeTaming.Read(entity)` says where an animal is (`NativeTamingState`: `Phase`, `Progress`, `Required`, `Bait`,
   `BaitTemplate` (the favourite bait's template Guid), `EatDuration`); `NativeTamedEvent`, `NativeTamingProgressEvent`, `NativeBaitEatenEvent`
-  report it. Ask `NativeTaming.Available` (`taming.native`).
+  report it. Ask `NativeTaming.Available` (`taming.native`). `NativeBaitEatenEvent` (a hook's `BaitEaten`) comes only for a meal
+  the game finished (eaten to the end, or a step took it): a bait picked up or removed mid-meal gives none (the pickup is an
+  `ItemsReceivedEvent` with the bait as `Source`), except on a build where Kiln cannot read the game's mark (then as in 33.22).
 - A `NativeStep` in a definition follows the game's count, so a taming can be the game's, Kiln's, or both. The game keeps no owner,
   but Kiln names who made each step it watched (`taming.native_observe`, on where the sigdb feature `taming.native_flow`
   resolves): `NativeTamingProgressEvent.By`, `NativeTamedEvent.TamedBy` and `StepsBy`, `NativeTamingState.TamedBy` and
   `LastStepBy`; null (or empty) when Kiln did not see the step, and then your mod decides who gets credit.
+- Since 1.0 the watch tells animals apart by their entity serial (`world.entity_incarnation`), not the id alone: an animal
+  that takes a gone animal's id is new (no event from the old one's state; `TamedBy`, `LastStepBy` and `StepsBy` start
+  empty; a farm animal first seen tamed gets no `NativeTamedEvent`, so a hook's `Tamed` never removes it). The same
+  animal keeps `TamedBy` while nobody listens. Without a readable serial it goes by id, as before. `TamedBy` is the
+  session's memory, never saved, and an animal whose area the server unloads and loads again comes back as a new one.
 - `NativeTaming.PetStep(creature, player)` makes one step of the game's taming for a player in game (lab-proven on the
-  server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
+  server; a player who is not there is `OwnerOffline`); `PetStep(creature)` names nobody.
   `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your
-  creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait` is
-  refused (`taming.native_bait` off): today the player places the game's own bait item.
+  creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait(creature, at, distance)`
+  (experimental, KILNX002) places the animal's favourite bait and answers it only when the animal chose it (else none). It
+  takes no item. On wherever a server world runs (`taming.native_bait`: a dedicated server or a hosted world); it throws in
+  the main menu and in a joined game. Lab-proven with a dog on a dedicated server; hosted worlds, other animals, several
+  players and many baits are not tried live yet.
 - The registry can edit it: `creatures.tamingSteps` (and `Tameable`, `FavoriteBait` read only) per creature
   ([api-registry.md](api-registry.md)).
 

@@ -148,6 +148,10 @@ struct Env {
     // resources-ready run, after kiln.content's on_ready armed it), never when the Env is made (kiln_plugin_main, before
     // on_ready). Unset or false: the warning stays (overflow held, unavailable on this build, or not armed).
     std::function<bool()> template_span_overflow;
+    // 1.0 start view: optional RAII guard around the startup base decode (read_base_cache + Model::fill in Runner::run)
+    // that observes base_progress::decode_progress() and reports slow (> 2 s) decodes to kiln.progress and kiln.log.
+    // Unset in unit tests that do not test progress observation.
+    std::function<std::shared_ptr<void>()> observe_decode;
 };
 
 // The boot back-end's part of one resource: the registry rows of each boot-routed field, evaluated over the value the old
@@ -169,6 +173,9 @@ struct BootField {
     bool family = false;  // an expanded balance reward family: atomic as a group, before per-entry overrides
     FieldRef target;  // a family's actual knowledge entry, also reported for resolved readback
     std::optional<uint32_t> reward_id;  // verify a knowledge entry still occupies its planned slot
+    std::shared_ptr<const map::Row> own_row;  // a raw path's: the row the stage made for it (row points at it)
+    // a list whose elements name items (a spawn table's fish): every item's 32-bit number by its id, for the writer
+    std::shared_ptr<const std::map<std::string, uint32_t>> item_nums;
 };
 struct BootResource {
     KilnAssetKey key{};
@@ -350,6 +357,8 @@ class Runner {
     void set_hook_lines(std::vector<Line> lines);
     // The writer that decided a field's result in the stage (registry.json "winner"); empty: none (the base). Any thread.
     std::string winner_of(const FieldRef& ref) const;
+    // Ensures a deferred live base is ready for reads (world thread: posts warm() and returns false without blocking).
+    bool ensure_live_for_read(std::string* why);
 
    private:
     void prune_plans();  // at the end of a successful start (finish): the plans no start needs any more (registry-fixes item 6)

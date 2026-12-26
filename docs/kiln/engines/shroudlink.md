@@ -14,7 +14,7 @@ Kiln's sigdb, kiln.types or a Kiln service:
 
 - attributes (`kiln_attributes.rs`): read through kiln.attributes, written with the game's own setters (sigdb
   `shroudlink/attr_set_u32`, `shroudlink/attr_set_f32`) and, for s32 groups, `combat/AttrAdd` at its sigdb
-  address (kiln.gate.functions lets plugins call only advanced-tier functions); they need kiln-combat with
+  address; they need kiln-combat with
   `combat.health` on and answer only on the server world's tick thread;
 - loot boosts (`kiln_loot.rs`): upstream's two hooks at sigdb addresses, the offsets captured by sigdb per build;
 - extra updrafts (`kiln_movement.rs`): a kiln.world Before stage on the game program `player_control_action_sequence`,

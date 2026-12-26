@@ -44,7 +44,9 @@ public static unsafe partial class ActorAnimations
     /// (<see cref="HoldGraphInput"/>), this screen shows yours, and the server's again once you hide it. It also wins over a
     /// <c>Systems.Wrap</c> of a mod on the client's graph program that writes the same number. Among mods that show one
     /// number on one creature, the one that began last wins. A creature's graph holds 16 numbers at once, the game's
-    /// included: with no place left it is not shown (<see cref="ScreenGraphOf"/> tells). Since 0.2.0-dev.33.28.</summary>
+    /// included: with no place left it is not shown (<see cref="ScreenGraphOf"/> tells). A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) shows nothing and returns false. Since
+    /// 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature, by the id this client knows it by.</param>
     /// <param name="input">The number's id (<see cref="GraphInputId"/>).</param>
     /// <param name="value">A finite number.</param>
@@ -53,10 +55,10 @@ public static unsafe partial class ActorAnimations
     /// <exception cref="InvalidOperationException">Called by code no loaded mod owns.</exception>
     [ClientOnly]
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool ShowGraphInput(EntityId actor, uint input, float value)
     {
-        var owner = ScreenCaller(Assembly.GetCallingAssembly());
+        if (ScreenCaller("ActorAnimations.ShowGraphInput", Assembly.GetCallingAssembly()) is not { } owner) return false;
         var table = GraphNumbersNative.Get();
         if (owner.Unloading || input == 0 || !float.IsFinite(value) || table == null || table->Show == null) return false;
         NativeStr why;
@@ -64,17 +66,18 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Takes back what the calling mod shows on a creature with <see cref="ShowGraphInput"/>: from the next frame
-    /// on the graph has the game's or the server's number again. Since 0.2.0-dev.33.28.</summary>
+    /// on the graph has the game's or the server's number again. A late call (code of a mod that already unloaded) returns
+    /// false: what the mod showed went with it. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     /// <param name="input">The number's id; 0 takes back every number the mod shows on it.</param>
     /// <returns>False when the mod showed no such number there.</returns>
     /// <exception cref="InvalidOperationException">Called by code no loaded mod owns.</exception>
     [ClientOnly]
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool HideGraphInput(EntityId actor, uint input = 0)
     {
-        var owner = ScreenCaller(Assembly.GetCallingAssembly());
+        if (ScreenCaller("ActorAnimations.HideGraphInput", Assembly.GetCallingAssembly()) is not { } owner) return false;
         var table = GraphNumbersNative.Get();
         return table != null && table->Hide != null && table->Hide(owner.Owner, actor.Value, input) == 0;
     }
@@ -84,8 +87,8 @@ public static unsafe partial class ActorAnimations
     /// watches a creature from the first call for it on: that call answers with <see cref="ActorScreenGraph.Waiting"/>, the
     /// next frame's has the rest. So call it once when you first know of the creature (its rider gets on, it comes near),
     /// not only when you need the answer; <see cref="ActorScreenGraph.Seconds"/> too counts only what began after that.
-    /// A creature nobody asked about for 256 frames is no longer watched, and begins with <c>Waiting</c> again. Since
-    /// 0.2.0-dev.33.28.</summary>
+    /// A creature nobody asked about for 256 frames is no longer watched, and begins with <c>Waiting</c> again. A late call
+    /// (code of a mod that already unloaded) reads null and watches nothing. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature, by the id this client knows it by.</param>
     /// <param name="input">A number's id (<see cref="GraphInputId"/>) to read as well, or 0 for none.</param>
     /// <returns>Null when this screen has no such creature, or here is no game client.</returns>
@@ -93,6 +96,7 @@ public static unsafe partial class ActorAnimations
     [AnyThread]
     public static ActorScreenGraph? ScreenGraphOf(EntityId actor, uint input = 0)
     {
+        if (!ModContext.TryCaller("ActorAnimations.ScreenGraphOf", out _)) return null;
         var table = GraphNumbersNative.Get();
         if (table == null || table->ScreenGet == null) return null;
         GraphNumbersNative.Screen s = new() { Size = (uint)sizeof(GraphNumbersNative.Screen) };
@@ -107,8 +111,9 @@ public static unsafe partial class ActorAnimations
         };
     }
 
-    // The mod whose code asks; else the one whose callback or started work this is. Client work has no server tick to go by.
-    private static ModContext ScreenCaller(Assembly calling) =>
-        ModContext.OwnerOfAssembly(calling) ?? ModContext.CurrentMod ?? ModAttribution.FlowedMod
-            ?? throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
+    // The mod whose callback or work this is, else the one whose code asks; null: a late call, logged once. Client work has no
+    // server tick to go by.
+    private static ModContext? ScreenCaller(string api, Assembly calling) =>
+        !ModContext.TryCaller(api, calling, out var mod) ? null
+            : mod ?? throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
 }

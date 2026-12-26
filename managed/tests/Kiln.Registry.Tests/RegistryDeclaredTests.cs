@@ -75,11 +75,10 @@ public sealed class RegistryDeclaredTests : IDisposable
     }
 
     [Fact]
-    public void ANamedEditIsAvailableToAnOrdinaryExperimentalRegistryMod()
+    public void ANamedEditIsNormalApi()
     {
         var method = typeof(DataRegistry).GetMethod(nameof(DataRegistry.SetDeclaredNumber))!;
-        var marker = Assert.Single(method.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));
-        Assert.Equal("KILNX031", ((System.Diagnostics.CodeAnalysis.ExperimentalAttribute)marker).DiagnosticId);
+        Assert.Empty(method.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));
     }
 
     [Fact]
@@ -270,5 +269,92 @@ public sealed class RegistryDeclaredTests : IDisposable
             DeclaredNative.TestBackend = _fake;
             NativeMemory.Free(table);
         }
+    }
+
+    // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a
+    // boot-time author's code after its OnBoot) declares, sets, watches, changes and reverts nothing and reaches no back-end,
+    // and throws nothing: Declare and SetDeclaredEntries answer not Ok, ChangeDeclared and SetDeclaredNumber a change with
+    // handle 0, RevertDeclared false, WatchDeclared a watch that never calls ("the mod has unloaded"). The retired instance's
+    // own call (Kiln running the mod's code as it unloads) keeps its 33.23 answer: RegistryContextException, the mod retired
+    // (DECISIONS 1.0, 12-21 1:53 PM).
+    private static int Watchers() => ((System.Collections.ICollection)typeof(DataRegistry).Assembly.GetType("Kiln.Registry.DeclaredWatchers")!
+        .GetField("Handlers", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!).Count;
+
+    private static readonly DeclaredNumberField Slots = new("busy-hands:workshops", "busy-hands:sawmill", "slots", "0.1.0", 1, 9, 3, false, RegistryApplies.WorldLoad);
+    private static readonly JsonObject Doubled = new() { ["registry"] = "busy-hands:workshops", ["select"] = new JsonObject { ["id"] = "*" }, ["field"] = "speed", ["op"] = new JsonObject { ["mul"] = 2 } };
+
+    private static IEnumerable<(string Name, Func<string> Call)> DeclaredCalls(Action<DeclaredRegistryValues> watched) =>
+    [
+        ("declare", () => DataRegistry.Declare("""{"registrySchema": 1, "registry": "faster-saws:x"}""").ToString()),
+        ("entries", () => DataRegistry.SetDeclaredEntries("busy-hands:workshops", new JsonObject()).ToString()),
+        ("watch", () => { DataRegistry.WatchDeclared("busy-hands:workshops", watched).Dispose(); return "watched"; }),
+        ("change", () => { var c = DataRegistry.ChangeDeclared([Doubled.DeepClone()]); return $"{c.Handle} {c.Accepted} {string.Join(";", c.Refused)}"; }),
+        ("number", () => { var c = DataRegistry.SetDeclaredNumber("extra", Slots, 4); return $"{c.Handle} {c.Accepted} {string.Join(";", c.Refused)}"; }),
+        ("revert", () => DataRegistry.RevertDeclared(9).ToString()),
+    ];
+
+    private static readonly Dictionary<string, string> LateAnswers = new()
+    {
+        ["declare"] = "the mod has unloaded", ["entries"] = "the mod has unloaded", ["watch"] = "watched",
+        ["change"] = "0 0 the mod has unloaded", ["number"] = "0 0 the mod has unloaded", ["revert"] = "False",
+    };
+
+    [Fact]
+    public void ALateCallDeclaresWatchesChangesAndRevertsNothing()
+    {
+        var old = Mod();
+        var seen = 0;
+        var watchers = Watchers();
+        const string Retired = "RegistryContextException: the mod retired";
+        // T and Tw (the retired instance on the tick and on a worker), W and Wt (no mod on a worker and on the tick, its flow)
+        foreach (var (name, call) in DeclaredCalls(_ => Interlocked.Increment(ref seen)))
+            Assert.Equal([Retired, Retired, LateAnswers[name], LateAnswers[name]],
+                LateShapes.Retired(old, call, () => (_fake.Calls.Count, Watchers(), Volatile.Read(ref seen))));
+        Assert.Empty(_fake.Calls);
+        Assert.Equal(watchers, Watchers());
+        Assert.Equal(0, seen);
+    }
+
+    [Fact]
+    public void ABootAuthorsCallAfterItsOnBootDeclaresWatchesChangesAndRevertsNothing()
+    {
+        var previous = Backend.Current;
+        Backend.Current = new Server();
+        var boot = Mod();
+        boot.EndBoot();
+        var seen = 0;
+        var watchers = Watchers();
+        try
+        {
+            As(boot, () =>
+            {
+                foreach (var (name, call) in DeclaredCalls(_ => seen++)) Assert.Equal(LateAnswers[name], call());
+            });
+            // the same on a worker (Bw)
+            foreach (var (name, call) in DeclaredCalls(_ => Interlocked.Increment(ref seen))) Assert.Equal(LateAnswers[name], LateShapes.OnWorker(boot, call));
+            Assert.Empty(_fake.Calls);
+            Assert.Equal(watchers, Watchers());
+            Assert.Equal(0, seen);
+            Assert.Equal(0, boot.RetiringHandlers);
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    // a live mod's watch: called with the current values, stopped by Dispose and by its unload (TryRegister's cleanup)
+    [Fact]
+    public void ALiveWatchIsRemovedByItsModsUnload()
+    {
+        var mod = Mod();
+        var watchers = Watchers();
+        IDisposable? watch = null;
+        As(mod, () => watch = DataRegistry.WatchDeclared("busy-hands:workshops", _ => { }));
+        Assert.Equal(watchers + 1, Watchers());
+        Assert.Equal(1, mod.RetiringHandlers);
+        As(mod, () => DataRegistry.WatchDeclared("busy-hands:workshops", _ => { }).Dispose());
+        Assert.Equal(watchers + 1, Watchers());
+        mod.Retire();
+        Assert.Equal(watchers, Watchers());
+        watch!.Dispose();
+        Assert.Equal(watchers, Watchers());
     }
 }

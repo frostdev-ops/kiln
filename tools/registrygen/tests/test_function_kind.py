@@ -407,10 +407,19 @@ class FunctionKindTests(unittest.TestCase):
             "id": "items.equipDup", "side": "server", "thread": "jobWorker", "symbol": "items/EquipItem",
             "callingConvention": "win64", "stability": "internal", "modes": ["observe"], "params": [], "returns": "void",
         }), "items/EquipItem")
-        # Tap sharing parent symbol disallowed when parent has non-empty modes
-        bad(lambda s: s["entries"][0]["taps"].append({
-            "name": "badEntryTap", "symbol": "ui/GameUiFrame", "mode": "observe", "reads": [],
-        }), "ui/GameUiFrame")
+        # A tap on its function's own symbol, with entry modes: refused until an order says which of the two runs first
+        def entry_tap(s, entry_order=None, **tap):
+            s["entries"][0]["taps"].append({
+                "name": "entryTap", "symbol": "ui/GameUiFrame", "mode": "observe", "reads": [], **tap})
+            if entry_order:
+                s["entries"][0]["order"] = entry_order
+        bad(entry_tap, "which of the two runs first")
+        bad(lambda s: entry_tap(s, {"priority": 1}, order={"priority": 1}), "which of the two runs first")
+        bad(lambda s: entry_tap(s, {"before": "kiln.chat"}), "which of the two runs first")
+        for good in ({"entry_order": {"priority": 1}}, {"order": {"priority": -1}}):
+            s = copy.deepcopy(SAMPLE)
+            entry_tap(s, **good)
+            self.assertEqual(self.errors_of(s), [])
         # Duplicate tap name within function
         bad(lambda s: s["entries"][0]["taps"].append({
             "name": "slotLoaded", "symbol": "client/AddedInOverlay", "mode": "observe", "reads": [],
@@ -629,6 +638,27 @@ class FunctionKindTests(unittest.TestCase):
             refused(lambda s: s["entries"][3]["taps"][1]["writes"].pop(), "tapMasks")
             refused(lambda s: s["entries"][3]["taps"][0]["reads"][0].update(reg="ecx"), "tapMasks")
             refused(lambda s: s["entries"][3]["taps"][0].update(checked=False), "tapMasks")
+
+            # A function without a mode can be neither called nor hooked, so its first modes may put the signature right;
+            # its thread, symbol and taps stay as strict as ever, and so does the signature from then on.
+            whole = dict(SAMPLE["entries"][3], modes=["observe"])
+            bare = {k: v for k, v in whole.items() if k not in ("returnSize", "stackArgs")}
+            bare.update(modes=[], params=[], returns="void")
+            empty, full = (rg.contract(rg.Row("gameFunctions", "f", "function", "now", "none", True, e)) for e in (bare, whole))
+            for change in (rg.contract_change, rg._freeze().field_change):
+                add, brk = change(empty, full)
+                self.assertEqual(brk, [])
+                self.assertTrue(any(a.startswith("params ") and "first modes" in a for a in add), add)
+                self.assertTrue(any(a.startswith("returns ") for a in add), add)
+                self.assertTrue(any("thread" in b for b in change(empty, dict(full, thread="any"))[1]))
+                self.assertTrue(any("symbol" in b for b in change(empty, dict(full, symbol="x/Y"))[1]))
+                self.assertTrue(any("tapMasks" in b for b in change(empty, dict(full, tapMasks=[]))[1]))
+                self.assertTrue(any("params" in b for b in change(full, dict(full, params=[]))[1]))
+                # still without a mode: nothing is new, so the signature stays
+                self.assertTrue(any("params" in b for b in change(empty, dict(full, modes=[]))[1]))
+            ordered = dict(full, order={"priority": 1})
+            self.assertEqual(rg._freeze().field_change(empty, ordered)[1], [])
+            self.assertTrue(rg._freeze().field_change(full, ordered)[1])
 
             # The same signature with only text changed is no contract change.
             s = copy.deepcopy(SAMPLE)

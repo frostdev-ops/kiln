@@ -1,9 +1,9 @@
 {
   "companions": {
-    "off": "Obsługa GreenEye jest wyłączona w środowisku uruchomieniowym",
+    "off": "Obsługa GreenEye jest wyłączona w Środowisku",
     "missing": "Brakuje pliku kiln-greeneye.dll",
     "modified": "Plik kiln-greeneye.dll został zmieniony",
-    "unverified": "Sprawdź wersję Kiln w środowisku uruchomieniowym",
+    "unverified": "Sprawdź wersję Kiln w Środowisku",
     "install": "Zainstaluj obsługę GreenEye",
     "repair": "Napraw obsługę GreenEye",
     "affected": "Te mody wymagają obsługi GreenEye. {mods}",
@@ -49,22 +49,32 @@
     "switchedOffTitle": "Wyłączono {name}",
     "switchedOffDetail": {
       "one": "{settings} pozostaje włączony tylko dla ustawień i bez {gameplay} nie zapewni działania w grze.",
+      "few": "{settings} pozostają włączone tylko dla ustawień i bez {gameplay} nie zapewnią działania w grze.",
+      "many": "{settings} pozostają włączone tylko dla ustawień i bez {gameplay} nie zapewnią działania w grze.",
       "other": "{settings} pozostają włączone tylko dla ustawień i bez {gameplay} nie zapewnią działania w grze."
     },
     "removeLeavesOn": {
       "one": "Po usunięciu {gameplay} pakiet {settings} pozostanie włączony tylko dla ustawień i nie zapewni działania w grze.",
+      "few": "Po usunięciu {gameplay} pakiety {settings} pozostaną włączone tylko dla ustawień i nie zapewnią działania w grze.",
+      "many": "Po usunięciu {gameplay} pakiety {settings} pozostaną włączone tylko dla ustawień i nie zapewnią działania w grze.",
       "other": "Po usunięciu {gameplay} pakiety {settings} pozostaną włączone tylko dla ustawień i nie zapewnią działania w grze."
     },
     "removeLeavesOff": {
       "one": "Po usunięciu {gameplay} pakiet {settings} pozostanie na liście tylko dla ustawień, bez moda rozgrywki.",
+      "few": "Po usunięciu {gameplay} pakiety {settings} pozostaną na liście tylko dla ustawień, bez moda rozgrywki.",
+      "many": "Po usunięciu {gameplay} pakiety {settings} pozostaną na liście tylko dla ustawień, bez moda rozgrywki.",
       "other": "Po usunięciu {gameplay} pakiety {settings} pozostaną na liście tylko dla ustawień, bez moda rozgrywki."
     },
     "removeSameName": {
       "one": "Inny mod o tej samej nazwie używa innego silnika i pozostanie na liście: {others}. Usunięty zostanie tylko {target}.",
+      "few": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięty zostanie tylko {target}.",
+      "many": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięty zostanie tylko {target}.",
       "other": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięty zostanie tylko {target}."
     },
     "removeSameNameMany": {
       "one": "Inny mod o tej samej nazwie używa innego silnika i pozostanie na liście: {others}. Usunięte zostaną tylko wymienione mody.",
+      "few": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody.",
+      "many": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody.",
       "other": "Inne mody o tej samej nazwie używają innego silnika i pozostaną na liście: {others}. Usunięte zostaną tylko wymienione mody."
     }
   },
@@ -174,7 +184,7 @@
       "templates": "Szablony",
       "creatures": "Stwory",
       "buffs": "Wzmocnienia",
-      "perks": "Atuty",
+      "perks": "Ulepszenia",
       "skills": "Umiejętności",
       "sequences": "Sekwencje",
       "arsenals": "Arsenały",
@@ -407,7 +417,7 @@
       "alive": "Żywe",
       "active": "Gracz w pobliżu",
       "asleep": "Czeka na gracza",
-      "nextRespawn": "Następne odrodzenie",
+      "nextRespawn": "Odrodzenie",
       "soon": "lada chwila",
       "inDur": "za {dur}",
       "edit": "Edytuj",
@@ -688,7 +698,7 @@
         "craft": "wytwarzanie na stanowiskach w środku",
         "spawn": "wrogowie pojawiający się w środku",
         "transfer": "wkładanie przedmiotów do pojemników i wyjmowanie ich, sortowanie, ulepszanie",
-        "altar": "menu Ołtarza Płomienia: porzucenie, odzyskanie, usunięcie wody, ustawienie jako punkt odrodzenia"
+        "altar": "menu Ołtarza Płomienia: porzucenie, odzyskanie, usunięcie wody, ustawienie jako preferowany ołtarz odrodzenia"
       },
       "nameRange": "Nazwa strefy: od 1 do 64 znaków.",
       "needCentre": "Podaj środek (x, y i z) albo weź go od gracza lub z mapy.",
@@ -696,7 +706,7 @@
       "radiusRange": "Promień: od 1 do 2000 m.",
       "pickDeny": "Wybierz, czego strefa zabrania: {actions}.",
       "ownersMax": "Najwyżej 64 właścicieli.",
-      "healRange": "Leczenie: od {min} do {max} % zdrowia gracza co 2 s.",
+      "healRange": "Leczenie: od {min} do {max} % zdrowia gracza co 2 s.",
       "centreFromMap": "Środek wzięty z mapy",
       "centreFromMapDetail": "Nazwij strefę i wybierz, czego zabrania.",
       "saved": "Zapisano {name}",
@@ -729,7 +739,7 @@
       "removeTitle": "Usunąć {name}?",
       "removeBody": "Jej ochrona kończy się od razu.",
       "removed": "Usunięto {name}",
-      "empty": "Brak stref ochrony. Dodaj jedną tutaj albo kliknij prawym przyciskiem na mapie i wybierz Chroń obszar.",
+      "empty": "Brak stref ochrony. Dodaj jedną tutaj albo kliknij prawym przyciskiem na mapie i wybierz „Nowa strefa tutaj…”.",
       "changeName": "Zmień {name}",
       "addZoneTitle": "Dodaj strefę",
       "formHint": "Kiln blokuje te akcje we własnym kodzie gry. Nie każda akcja została już wypróbowana w prawdziwej grze.",
@@ -777,14 +787,14 @@
       "fx": {
         "title": "Dla graczy w środku",
         "heal": "Lecz graczy w środku",
-        "healHint": "{n} % ich zdrowia co 2 s",
+        "healHint": "{n} % ich zdrowia co 2 s",
         "healRate": "Zdrowie odzyskiwane co 2 s",
         "calm": "Wrogowie zostawiają graczy w spokoju",
         "calmHint": "Bossowie też. Wrogowie nadal się pojawiają.",
         "calmOff": "Wrogowie nie są tu teraz powstrzymywani.",
         "calmOffWhy": "Wrogowie nie są tu teraz powstrzymywani: {reason}",
         "heals": "leczy",
-        "healsRate": "leczy {n} %",
+        "healsRate": "leczy {n} %",
         "calms": "spokojna",
         "calmIdle": "spokojna (nie działa)",
         "followsBase": "podąża za bazą",
@@ -879,7 +889,7 @@
       "noItemSearch": "item_search jest niedostępne",
       "enterXyz": "Wpisz x, y i z.",
       "coordsRange": "Współrzędne poza zakresem.",
-      "yHeight": "y (wysokość)",
+      "yHeight": "y (wys.)",
       "steamIdFormat": "SteamID64 ma 17 cyfr (7656119…).",
       "nodeNoMinus": "Podaj węzeł bez '-'; zamiast tego wybierz Odmów.",
       "nodeFormat": "Węzły uprawnień to słowa z a-z 0-9 _ - : oddzielone kropkami (końcowe .* pasuje do wszystkiego poniżej)."
@@ -893,22 +903,21 @@
       "playerBodyHeatFactorHint": "Jak długo wytrzymujesz w zimnie",
       "playerDivingTimeFactor": "Czas nurkowania",
       "shroudTimeFactor": "Czas we Mgle",
-      "enableDurability": "Trwałość przedmiotów",
-      "enableStarvingDebuff": "Osłabienie z głodu",
+      "enableDurability": "Trwałość wyposażenia",
+      "enableStarvingDebuff": "Tryb śmierci głodowej",
       "foodBuffDurationFactor": "Czas działania wzmocnień z pożywienia",
       "fromHungerToStarving": "Czas do śmierci głodowej",
-      "tombstoneMode": "Po śmierci",
+      "tombstoneMode": "Utrata łupów przy śmierci",
       "tombstoneModeHint": "Co trafia do twojego nagrobka",
       "enableGliderTurbulences": "Turbulencje szybowca",
-      "weatherFrequency": "Pogoda",
+      "weatherFrequency": "Surowe warunki pogodowe",
       "randomSpawnerAmount": "Ilość wrogów",
       "flameLevelFogRemoval": "Wymagany poziom Płomienia do zniszczenia Mgły",
-      "flameLevelFogRemovalHint": "Poziom Płomienia, przy którym znika Mgła",
       "dayTimeDuration": "Czas trwania dnia",
       "nightTimeDuration": "Czas trwania nocy",
       "miningDamageFactor": "Obrażenia przy wydobywaniu",
       "plantGrowthSpeedFactor": "Prędkość wzrostu roślin",
-      "resourceDropStackAmountFactor": "Zdobywane surowce",
+      "resourceDropStackAmountFactor": "Ilość łupu",
       "factoryProductionSpeedFactor": "Prędkość produkcji warsztatu",
       "perkUpgradeRecyclingFactor": "Zysk przy rozmontowaniu ulepszeń wyposażenia",
       "perkCostFactor": "Koszt ulepszenia broni",
@@ -922,10 +931,10 @@
       "enemyPerceptionRangeFactor": "Zasięg percepcji wrogów",
       "bossDamageFactor": "Obrażenia bossów",
       "bossHealthFactor": "Zdrowie bossów",
-      "threatBonus": "Premia zagrożenia",
+      "threatBonus": "Częstotliwość ataków wrogów",
       "pacifyAllEnemies": "Uspokój wrogów",
       "pacifyAllEnemiesHint": "Wrogowie tylko się bronią",
-      "curseModifier": "Siła klątwy",
+      "curseModifier": "Szansa na klątwę",
       "tamingStartleRepercussion": "Skutki wystraszenia",
       "fishingDifficulty": "Poziom trudności łowienia ryb",
       "group": {
@@ -1379,9 +1388,9 @@
         "modded": "dodany przez moda",
         "kind": {
           "enemy": "Wrogowie",
-          "wildlife": "Dzika zwierzyna",
+          "wildlife": "Dzikie zwierzęta",
           "animal": "Zwierzęta",
-          "villager": "Mieszkańcy",
+          "villager": "Wieśniacy",
           "misc": "Inne stwory"
         },
         "emptyHint": "Ten serwer nie podał żadnych stworów. Nazwa szablonu działa z przyciskiem #."
@@ -1420,20 +1429,20 @@
         "blueprint": "schemat",
         "category": {
           "Customization": "Personalizacja",
-          "Equipment": "Zbroja",
+          "Equipment": "Pancerz",
           "Weapons": "Broń",
           "Tools": "Narzędzia",
           "Instrument": "Instrumenty",
           "FishingRod": "Wędki",
           "BuildTools": "Narzędzia budowlane",
-          "Consumables": "Przedmioty jednorazowe",
+          "Consumables": "Przedmioty jednorazowego użytku",
           "Ammunition": "Amunicja",
           "Materials": "Materiały",
           "Blueprints": "Schematy",
           "Currency": "Waluta",
           "Collectibles": "Przedmioty kolekcjonerskie",
           "AnimalFood": "Karma dla zwierząt",
-          "WeaponGem": "Klejnoty do broni",
+          "WeaponGem": "Klejnoty broni",
           "ColorPalette": "Barwniki"
         }
       },
@@ -1546,7 +1555,7 @@
       "searchLabel": "Szukaj przedmiotów",
       "colItem": "Przedmiot",
       "colKind": "Rodzaj",
-      "gear": "wyposażenie",
+      "gear": "sprzęt",
       "stacks": "stosy",
       "colId": "Id",
       "searchingDot": "Szukam.",
@@ -1574,7 +1583,7 @@
       "title": "Dane gry",
       "section": "{section} {count}",
       "sectionChanged": "{section} {count} (zmienione: {changed})",
-      "sub": "Szablony, arsenały, sekwencje, wzmocnienia, atuty, umiejętności i dane przedmiotów",
+      "sub": "Szablony, arsenały, sekwencje, wzmocnienia, ulepszenia, umiejętności i dane przedmiotów",
       "search": "Szukaj",
       "searchSub": "Po nazwie, id 0x lub GUID",
       "sectionLabel": "Sekcja",
@@ -1785,6 +1794,71 @@
       "pendingNote": "Zapisane wartości oznaczone jako „oczekuje” zachowują bieżącą wartość, dopóki mod nie wczyta się ponownie (przeładuj go na stronie Mody).",
       "pick": "Wybierz konfigurację",
       "pickHint": "Zmiany sprawdza Kiln (typy, zakresy, opcje), zapisuje je do pliku z jego komentarzami i stosuje od razu."
+    },
+    "locks": {
+      "view": "Ustawienia lub blokady dla graczy",
+      "tabSettings": "Ustawienia",
+      "tabLocks": "Zablokowane dla graczy",
+      "sub": "Zablokuj ustawienia modów, które gracze muszą przejąć z tego serwera. Zablokowane ustawienie ma u każdego połączonego gracza z Kiln wartość z serwera.",
+      "subStopped": "Serwer jest zatrzymany: zmiany trafią do jego pliku zablokowanych ustawień i zadziałają od następnego uruchomienia.",
+      "lockAll": "Zablokuj wszystkie ustawienia modów",
+      "lockAllSub": "Gracze na tym serwerze używają jego wartości, dopóki są połączeni. Po wyjściu wracają ich własne.",
+      "errorTitle": "Plik blokad zawiera błąd",
+      "errorBody": "{error}",
+      "skippedTitle": "Za duże do wysłania",
+      "skippedBody": "Te konfiguracje przekraczają rozmiar jednej wiadomości, więc gracze zachowują własne: {ids}",
+      "filterLabel": "Filtruj mody i ustawienia",
+      "filterPlaceholder": "Filtruj…",
+      "summary": "Zablokowane ustawienia: {locked} z {total}",
+      "serving": {
+        "one": "{count} konfiguracja wysyłana teraz graczom",
+        "few": "{count} konfiguracje wysyłane teraz graczom",
+        "many": "{count} konfiguracji wysyłanych teraz graczom",
+        "other": "{count} konfiguracji wysyłanej teraz graczom"
+      },
+      "none": "Brak ustawień modów do zablokowania",
+      "noneHint": "Tu pojawiają się mody, które rejestrują konfigurację.",
+      "noMatch": "Nic nie pasuje.",
+      "noSettings": "Brak ustawień",
+      "showMod": "Pokaż konfiguracje: {name}",
+      "showConfig": "Pokaż ustawienia: {name}",
+      "count": "Zablokowane: {locked} z {total}",
+      "lockThing": "Zablokuj: {name}",
+      "kindCommon": "Wspólna",
+      "kindServer": "Serwerowa",
+      "kindClient": "U każdego własna",
+      "kindCommonTip": "Konfiguracja, którą czyta serwer i każdy gracz",
+      "kindServerTip": "Konfiguracja, którą czyta tylko serwer",
+      "kindClientTip": "Konfiguracja, którą każdy gracz trzyma na swoim PC; zwykle ma w niej własne wartości",
+      "perWorld": "Osobna dla świata",
+      "perWorldTip": "Ta konfiguracja ma osobne wartości dla każdego świata",
+      "srcFile": "Z pliku serwera",
+      "srcDefaults": "Domyślne: na serwerze nie ma jeszcze pliku",
+      "cfgError": "Nie da się odczytać",
+      "notOnServer": "Brak na serwerze: gracze zachowują własne",
+      "useMine": "Użyj moich ustawień",
+      "copied": "Skopiowano {id} na serwer",
+      "copiedLater": "Pojawi się tu za kilka sekund.",
+      "hintPersonal": "Według autora moda: wybór należy do gracza",
+      "hintPersonalWhy": "Według autora moda: wybór należy do gracza ({why})",
+      "hintSynced": "Synchronizowane przez moda",
+      "by": {
+        "lockAll": "Zablokowane, bo włączono „Zablokuj wszystkie ustawienia modów”",
+        "mod": "Ustalone dla całego moda",
+        "config": "Ustalone dla całej konfiguracji",
+        "entry": "Ustalone dla tego ustawienia",
+        "synced": "Zablokowane, bo mod to synchronizuje",
+        "never": "Kiln nigdy tego nie blokuje",
+        "none": "Bez blokady: gracz ma własne"
+      },
+      "said": {
+        "locked": "{name}: zablokowano",
+        "unlocked": "{name}: odblokowano",
+        "allOn": "Zablokowano wszystkie ustawienia modów",
+        "allOff": "Wyłączono „Zablokuj wszystkie ustawienia modów”"
+      },
+      "fileNote": "Reguły są zapisane w {file}.",
+      "cantRead": "Nie można odczytać konfiguracji serwera"
     },
     "content": {
       "kindItems": "Przedmioty",
@@ -2213,7 +2287,7 @@
       "noFall": "Bez obrażeń od upadku",
       "noFallHint": "Upadki z dowolnej wysokości nic nie robią.",
       "aura": "Aura leczenia",
-      "auraHint": "Gracze w promieniu 12 m odzyskują 4 % zdrowia co 2 s.",
+      "auraHint": "Gracze w promieniu 12 m odzyskują 4 % zdrowia co 2 s.",
       "healNow": "Ulecz teraz",
       "healed": "Uleczono: {name}"
     },
@@ -2611,13 +2685,14 @@
       "needed": "Potrzebne w tej grze",
       "alreadySet": "Już ustawione",
       "notNeeded": "Niepotrzebne z twoim Protonem",
+      "loadedWithout": "Przy ostatnim uruchomieniu Kiln wczytał się bez tego ustawienia.",
       "screenAction": "Akcja ekranu",
       "scroll": "Przewijanie",
       "asiNeeds": "Ultimate ASI Loader i jego wtyczki .asi mogą nie ruszyć pod Protonem od Valve bez ustawienia xinput9_1_0 na native, builtin. Dodaj pełną opcję poniżej; GE-Proton wczytuje loader i bez niej.",
-      "ifNotLoading": "Jeśli Kiln nie wczytuje się z twoją wersją Protona, dodaj to do opcji uruchamiania Enshrouded. GE-Proton 11-11 i nowsze oraz niektóre nowe wersje od Valve wczytują go bez tego ustawienia.",
+      "ifNotLoading": "Jeśli Kiln nie wczytuje się z twoją wersją Protona, dodaj to do opcji uruchamiania Enshrouded. GE-Proton 11-11 i nowsze oraz Proton 11 od Valve wczytują go bez tego ustawienia.",
       "steamStep1": "Naciśnij przycisk {steam}, otwórz {library}.",
       "library": "Biblioteka",
-      "steamStep2": "Wybierz {game}, naciśnij {gear} (lub {glyph}), potem {properties}.",
+      "steamStep2": "Wybierz {game}, naciśnij {gear} (lub przycisk Menu {glyph}), potem {properties}.",
       "gear": "koło zębate",
       "properties": "Właściwości",
       "steamStep3": "W sekcji {general} wybierz {launchOptions}.",
@@ -2634,6 +2709,9 @@
       "gameModeStep1": "Naciśnij {steam}, {power}, {toDesktop}.",
       "power": "Zasilanie",
       "switchToDesktop": "Przełącz na pulpit",
+      "gameModeStep2": "Otwórz Steam. W sekcji {library} wybierz {addGame} (na dole po lewej), a potem {addNonSteam}.",
+      "addGame": "Dodaj grę",
+      "addNonSteam": "Dodaj grę spoza Steam",
       "gameModeStep3": "{browse} do AppImage Kiln Launcher, zaznacz go, {addSelected}.",
       "browse": "Przeglądaj",
       "addSelected": "Dodaj wybrane programy",
@@ -3056,6 +3134,70 @@
       "foldersLabel": "Foldery",
       "noDescription": "Ten mod nie zawiera opisu.",
       "foundEmpty": "Ten mod znajduje się bezpośrednio w folderze gry. Dodaj go do swoich modów, aby zobaczyć szczegóły manifestu.",
+      "declaredLibraries": "Zadeklarowane integracje",
+      "libraryPreview": "To zaimportowane wymagania. Dostępność może potwierdzić tylko pasujący host. Po zmianie wymaganego pakietu uruchom grę ponownie.",
+      "libraryNeeds": "Wymaga {owner} {range}",
+      "libraryOptional": "Opcjonalne · {owner} {range}",
+      "libraryUnspecified": "Sprawdź zależność od {owner}",
+      "libraryProfile": "Kopia w profilu · {id} {version}",
+      "libraryCopy": "Kopia w bibliotece · {id} {version}",
+      "libraryDeclaredVersion": "Deklaruje {member} {version}",
+      "libraryConsumer": "Używane przez {id} {version}",
+      "libraryMissing": "Brak lokalnej kopii",
+      "libraryMissingMember": "Brak pasującej deklaracji składowej",
+      "libraryLostPin": "Brakuje przypiętej kopii. Przywróć wybraną wersję i hash.",
+      "libraryOff": "Wyłączony w tym profilu",
+      "libraryUnselected": "Poza tym profilem",
+      "libraryChanged": "Pliki zmieniły się po imporcie. Przed startem sprawdź kopię.",
+      "libraryBlocked": "Zablokowany w podglądzie uruchomienia",
+      "libraryWithWorld": "Startuje z twoim światem",
+      "libraryDropin": "Kopia w folderze gry. Sprawdź wybraną składową w raporcie hosta.",
+      "libraryAmbiguous": "Kilka lokalnych źródeł. Przed startem sprawdź wybraną kopię.",
+      "libraryModpack": "Modpack",
+      "libraryFile": "Zaimportowany plik",
+      "libraryFolder": "Zaimportowany folder",
+      "libraryDataPack": "Paczka danych · {id} {range}",
+      "libraryColdPack": "Uruchom ponownie, aby zastosować zmiany w {id}.",
+      "libraryClient": "Wymagane u każdego klienta · {id} {range}",
+      "libraryWire": "{protocol} · wire {wire}",
+      "librarySupported": "Protokół klienta · {protocol} · wire {wire}",
+      "libraryClientProof": "Każdy dołączający klient musi potwierdzić własną kopię.",
+      "libraryProvides": "Udostępnia {member} {version}",
+      "libraryUses": "Używa {member} {version}",
+      "libraryObservation": "Oparte na obserwacji {member}",
+      "libraryStart": "Ostatnie uruchomienie · {side} · Kiln {build}",
+      "libraryLive": "Trwająca sesja · {side} · Kiln {build}",
+      "libraryStaleMeta": "Poprzednie uruchomienie (już nie działa) · {version} · API {api} · gen. {generation}",
+      "libraryLiveMeta": "Działa teraz · {version} · API {api} · gen. {generation}",
+      "libraryCounts": "Wywołania: {calls} · Odmowy: {refusals} · {result}",
+      "libraryOwners": "wywołujący: {caller} · działa jako {owner}",
+      "libraryNoCaller": "brak",
+      "librarySharedSite": "Wspólne miejsce · {aliases}",
+      "libraryViaMember": "przez {member}",
+      "libraryListenerCalls.one": "{count} wywołanie",
+      "libraryListenerCalls.few": "{count} wywołania",
+      "libraryListenerCalls.many": "{count} wywołań",
+      "libraryListenerCalls.other": "{count} wywołania",
+      "libraryNeverCalled": "Brak zapisanych wywołań",
+      "libraryRefusal": "{reason} (wywołujący: {caller})",
+      "libraryEarlier.one": "Pominięto {count} wcześniejsze wywołanie",
+      "libraryEarlier.few": "Pominięto {count} wcześniejsze wywołania",
+      "libraryEarlier.many": "Pominięto {count} wcześniejszych wywołań",
+      "libraryEarlier.other": "Pominięto {count} wcześniejszego wywołania",
+      "libraryReentryAdvice": "Zakończ trwające wywołanie, zanim znów wywołasz tę samą składową.",
+      "libraryDepthAdvice": "Skróć łańcuch wywołań. Naraz mogą trwać najwyżej 32 wywołania.",
+      "libraryPriority": "priorytet {value}",
+      "libraryBefore": "przed: {owners}",
+      "libraryAfter": "po: {owners}",
+      "libraryUnmatchedBefore.one": "{count} niedopasowane żądanie „przed”",
+      "libraryUnmatchedBefore.few": "{count} niedopasowane żądania „przed”",
+      "libraryUnmatchedBefore.many": "{count} niedopasowanych żądań „przed”",
+      "libraryUnmatchedBefore.other": "{count} niedopasowanego żądania „przed”",
+      "libraryUnmatchedAfter.one": "{count} niedopasowane żądanie „po”",
+      "libraryUnmatchedAfter.few": "{count} niedopasowane żądania „po”",
+      "libraryUnmatchedAfter.many": "{count} niedopasowanych żądań „po”",
+      "libraryUnmatchedAfter.other": "{count} niedopasowanego żądania „po”",
+      "libraryTruncated": "Część szczegółów pominięto.",
       "homepage": "Strona główna",
       "releasesGithub": "Pobierz / Wydania (GitHub)",
       "releasesNexus": "Pobierz / Pliki (Nexus Mods)",
@@ -3332,14 +3474,14 @@
       "serverName": "Nazwa serwera",
       "playerSlots": "Miejsca dla graczy",
       "queryPort": "Port zapytań (UDP)",
-      "preset": "Ustawienie trudności",
+      "preset": "Poziom trudności",
       "voiceMode": "Tryb czatu głosowego",
       "proximity": "Zasięg",
       "global": "Globalny",
       "chat": "Czat",
       "voice": "Głos",
       "text": "Tekst",
-      "playerSub": "Zmiana wartości przełącza ustawienie na Własne",
+      "playerSub": "Zmiana wartości przełącza poziom trudności na Własny",
       "groups": "Grupy użytkowników",
       "groupsSub": "Serwer wybiera grupę gracza na podstawie hasła, które wpisze; każda grupa potrzebuje własnego.",
       "addGroup": "Dodaj grupę",
@@ -3623,6 +3765,7 @@
       "overSsh": "{host} przez SSH",
       "since": "od {time}",
       "updateWord": "Aktualizuj",
+      "updateKiln": "Aktualizuj Kiln",
       "updateTitle": "Jest już Kiln {version}",
       "perSecond": "{rate}/s",
       "healthTitle": "Kroki na sekundę: {rate} w ostatniej minucie",
@@ -3837,10 +3980,14 @@
       "changesWorld": "Zmienia świat",
       "dragMany": {
         "one": "Mody: {count}",
+        "few": "Mody: {count}",
+        "many": "Mody: {count}",
         "other": "Mody: {count}"
       },
       "pickedCount": {
         "one": "Wybrane: {count}",
+        "few": "Wybrane: {count}",
+        "many": "Wybrane: {count}",
         "other": "Wybrane: {count}"
       },
       "clearPicked": "Wyczyść",
@@ -3866,6 +4013,8 @@
       "onServer": "Na {server}",
       "removePicked": {
         "one": "Usuń ({count})",
+        "few": "Usuń ({count})",
+        "many": "Usuń ({count})",
         "other": "Usuń ({count})"
       },
       "clientOnly": "Tylko klient",
@@ -3891,6 +4040,8 @@
         "picked": "Wybrane mody z biblioteki",
         "addPicked": {
           "one": "Dodaj ({count})",
+          "few": "Dodaj ({count})",
+          "many": "Dodaj ({count})",
           "other": "Dodaj ({count})"
         },
         "noMatch": "Żaden mod z biblioteki nie pasuje.",
@@ -3948,6 +4099,8 @@
         "back": "Wstecz",
         "apply": {
           "one": "Zastosuj zmiany: {count}",
+          "few": "Zastosuj zmiany: {count}",
+          "many": "Zastosuj zmiany: {count}",
           "other": "Zastosuj zmiany: {count}"
         },
         "intro": "Wybierz profil: {server} dostanie jego mody serwerowe i straci te, których profil nie ma. Każdą zmianę zobaczysz najpierw.",
@@ -3955,6 +4108,8 @@
         "profiles": "Profile",
         "modCount": {
           "one": "Mody: {count}",
+          "few": "Mody: {count}",
+          "many": "Mody: {count}",
           "other": "Mody: {count}"
         },
         "bound": "Zrobiony dla serwera",
@@ -3995,7 +4150,7 @@
         "keepThose": "Zostaw {names}, usuń resztę",
         "addOthers": "Dodaj tylko pozostałe",
         "costsTitle": "{name} zmienia koszty umiejętności",
-        "costsText": "Graczom, których drzewka talentów opierają się na tańszych umiejętnościach tego moda, gra zresetuje całe drzewko przy następnym dołączeniu.",
+        "costsText": "Gracze, których drzewka umiejętności opierają się na tańszych umiejętnościach tego moda, stracą przy następnym dołączeniu poziomy umiejętności, na które nie starcza im już punktów. Punkty do nich wrócą. Jeśli na serwerze działa Kiln starszy niż 1.0, gra zresetuje zamiast tego całe drzewko.",
         "charsTitle": "{name} zmienia postacie, gdy gracze dołączają",
         "charsText": "Robi to z postacią każdego gracza, gdy następnym razem dołączy do tego serwera.",
         "worldTitle": "{name} zmienia świat, gdy gracze dołączają",
@@ -4635,7 +4790,14 @@
         "downloaded": "Pobrano {name}",
         "deleteTitle": "Usunąć tę kopię?",
         "more": "Więcej dla {name}",
-        "failed": "Kopia nie została ukończona"
+        "failed": "Kopia nie została ukończona",
+        "reason": {
+          "scheduled": "według harmonogramu",
+          "startup": "przy starcie serwera",
+          "shutdown": "przy zatrzymaniu serwera",
+          "update": "przed aktualizacją",
+          "import": "zaimportowana"
+        }
       },
       "settings": {
         "title": "Ustawienia",
@@ -4648,11 +4810,11 @@
         "nextStart": "Zaczną działać przy następnym uruchomieniu.",
         "failed": "Nie udało się zapisać ustawień",
         "preset": {
-          "Default": "Domyślne",
-          "Relaxed": "Spokojne",
-          "Hard": "Trudne",
+          "Default": "Domyślny",
+          "Relaxed": "Relaks",
+          "Hard": "Trudny",
           "Survival": "Przetrwanie",
-          "Custom": "Własne"
+          "Custom": "Własny"
         }
       },
       "access": {
@@ -4836,6 +4998,131 @@
       "halfMadeRetry": "Launcher pokazuje teraz {id}, utworzony w połowie. „Spróbuj ponownie” dokończy go w tym samym folderze; albo usuń go z jego menu ··· (pliki zostaną) i zainstaluj ponownie."
     },
     "characters": {
+      "intro": "Postępy zostają na tym serwerze. Kiln oddaje postać, którą przesłała gra. Najpierw zrób kopię starszych zapisów. Gra może je zaktualizować przed przesłaniem.",
+      "enabled": "Używaj postaci serwerowych",
+      "fresh": "Profil „fresh” zachowuje wygląd, a każdy zaczyna od poziomu 1 z pustym osobistym dziennikiem, bez umiejętności i sprzętu. Nową postać trzeba przed dołączeniem raz zapisać lokalnie.",
+      "default": "Domyślny profil",
+      "mode": "Postępy",
+      "persist": "Zachowuj między wizytami",
+      "everyJoin": "Od nowa przy każdym dołączeniu",
+      "recreate": "Każde dołączenie zastępuje postać serwerową i jej postępy profilem startowym.",
+      "key": "Jeden zapis na",
+      "character": "Postać",
+      "account": "Konto",
+      "keyWarning": "Po zmianie sposobu grupowania zapisów gracze mogą zacząć na innej postaci serwerowej.",
+      "note": "Ustawienia zaczną działać od następnego uruchomienia serwera. Wspólne zadania należą do świata. Mapa i kwestie głosowe zostają u klienta.",
+      "applied": "Zapisano ustawienia postaci serwerowych na następne uruchomienie",
+      "save": "Zapisz ustawienia",
+      "discard": "Odrzuć zmiany",
+      "missingOverrides": "Rola lub gracz używa brakującego profilu. Zanim włączysz postacie serwerowe, przywróć go albo zmień nadpisanie. Brakujące profile: {names}.",
+      "notStopped": "Serwer nie jest już zatrzymany. Przed zapisem połącz się z nim albo go zatrzymaj.",
+      "invalidDefault": "Wybierz istniejący profil domyślny.",
+      "unsafeNumber": "Launcher nie potrafi zachować dużej liczby w części „{part}”. Wybierz dla niej „Zostaw” lub „Resetuj” albo edytuj profil bezpośrednio na serwerze.",
+      "profiles": "Profile startowe",
+      "profileHelp": "Nowe profile dostają kolejną wolną nazwę „Startowy”. Aby zapisany profil był domyślny, wybierz go powyżej.",
+      "create": "Dostosuj „fresh”",
+      "edit": "Edytuj profil",
+      "captureLocal": "Przechwyć lokalną postać",
+      "roster": "Zapisane postacie",
+      "lastSaved": "Ostatni zapis w tym świecie",
+      "refresh": "Odśwież",
+      "stopped": "Uruchom ten serwer, aby zobaczyć zapisane na nim postacie.",
+      "inactive": "Postacie serwerowe są nieaktywne. Sprawdź ustawienia i po każdej zmianie uruchom serwer ponownie.",
+      "noCharacters": "W tym świecie nie ma jeszcze zapisanych postaci.",
+      "levelN": "Poziom {level}",
+      "xpOffline": "PD na poziomie · {xp}. Zmiana poziomu je zeruje. Aby ustawić PD w obrębie poziomu, połącz się z serwerem.",
+      "zeroXp": "Zacznij ten poziom od 0 PD",
+      "badLevel": "Wybierz poziom i PD mieszczące się w limitach postępu tego serwera.",
+      "lastSeen": "Ostatnio na serwerze: {time}",
+      "capture": "Przechwyć profil",
+      "delete": "Usuń",
+      "deleteTitle": "Usunąć {name}?",
+      "deleteHelp": "To usunie postać serwerową i jej postępy. Przy następnym dołączeniu powstanie nowa postać. Lokalny zapis gracza pozostaje bez zmian.",
+      "deleteConfirm": "Usuń postać serwerową",
+      "deleted": "Usunięto postać serwerową",
+      "resetTitle": "Zresetować {name}?",
+      "resetHelp": "Przy następnym dołączeniu wybrane części wrócą do profilu startowego. Wspólne zadania świata zostają bez zmian.",
+      "resetConfirm": "Resetuj wybrane części",
+      "all": "Wszystkie części",
+      "queued": "Reset zaplanowany na następne dołączenie",
+      "didReset": "Zresetowano postać",
+      "file": "Lokalny plik postaci",
+      "choose": "Wybierz zapis",
+      "preview": "Pokaż podgląd",
+      "private": "Kiln czyta ten plik, ale go nie zmienia. W profilu zapiszą się tylko części, dla których wybierzesz „Ustaw”.",
+      "resolve": "Dołącz zadania i wiedzę",
+      "resolveHint": "Przy podglądzie wpisy wiedzy gracza trafiają na ten serwer, który odszukuje ich nazwy. Plik postaci zostaje na tym komputerze.",
+      "gameRunning": "Zamknij Enshrouded przed odczytaniem lokalnego zapisu.",
+      "unsupportedSave": "Edytor nie potrafi bezpiecznie odczytać tego formatu postaci ani danych jej modów.",
+      "unknownItem": "Jeden z przedmiotów nie ma znanej nazwy w grze. Wybierz „Zostaw” lub „Resetuj” albo zbuduj tę część, wybierając przedmioty.",
+      "unknownBuffs": "Zapisane atrybuty wykraczają poza zakres obsługiwany przez serwer.",
+      "unknownSkill": "Jedna z umiejętności nie ma znanej nazwy w grze. Wybierz „Zostaw” lub „Resetuj” albo zbuduj drzewko umiejętności.",
+      "noSpawn": "Punkty startowe należą do świata.",
+      "noMods": "Plik postaci nie zawiera reguł modów serwerowych.",
+      "noKnowledge": "Aby przechwycić tę część, połącz się z serwerem i przy podglądzie dołącz wiedzę.",
+      "invalidOptions": "Przed edycją sprawdź plik ustawień postaci serwerowych.",
+      "invalid": "Nie można odczytać {file}. Przed edycją sprawdź jego zawartość.",
+      "invalidName": "Wybierz prawidłową nazwę profilu.",
+      "stale": "Zapisano inną zmianę. Zanim znów zaczniesz edytować, odrzuć swoje zmiany i odśwież.",
+      "starter": "Startowy {n}",
+      "connect": "Aby zarządzać postaciami, połącz się z Kiln.Admin na działającym serwerze.",
+      "update": "Aby zarządzać postaciami serwerowymi, zaktualizuj Kiln i Kiln.Admin na tym serwerze.",
+      "loading": "Odczytywanie ustawień postaci serwerowych…",
+      "wait": "Oczekiwanie na stan serwera…",
+      "editTitle": "{name} · Rewizja {revision}",
+      "upload": "Wyślij profil",
+      "cancel": "Anuluj",
+      "saved": "Zapisano profil {profile}",
+      "capturedFrom": "Przechwycono z: {name}",
+      "unavailable": "Te części wymagają wyboru",
+      "reviewed": "Wybory dla tych części są sprawdzone",
+      "keep": "Zostaw",
+      "reset": "Resetuj",
+      "set": "Ustaw",
+      "keepHint": "Przy tworzeniu postaci serwerowej ta część jest kopiowana z postaci gracza. Gracz może w ten sposób wnieść tu lokalne zmiany.",
+      "resetHint": "Ta część zaczyna tak jak u nowej postaci.",
+      "needCapture": "Przechwyć postać z tą częścią, aby użyć jej dokładnego stanu, albo wybierz „Zostaw” lub „Resetuj”.",
+      "missing": "Przechwyć wartość albo wybierz inną regułę dla: {names}.",
+      "overflow": "Wybrany plecak nie pomieści zapisanych przedmiotów. Załóż większy plecak albo zmień regułę ekwipunku.",
+      "quests": "Zadania",
+      "knowledge": "Wiedza",
+      "level": "Poziom",
+      "skills": "Umiejętności",
+      "inventory": "Ekwipunek",
+      "equipment": "Wyposażenie",
+      "buffs": "Wzmocnienia",
+      "appearance": "Wygląd",
+      "spawn": "Pozycja",
+      "modData": "Dane modów",
+      "modsHint": "Wybierz, które mody mogą zachować dane gracza. Wszystkie inne zaczynają od zera. „Ustaw” zachowuje przechwyconą wartość.",
+      "points": "Serwer liczy dostępne punkty przy logowaniu na podstawie poziomu i wiedzy postaci.",
+      "atLogin": "Przy logowaniu",
+      "serverPoints": "Punkty umiejętności za każdy poziom powyżej 1 na tym serwerze: {n}.",
+      "vanillaPoints": "Punkty za każdy poziom powyżej 1 w czystej grze: {n}. Połącz się, aby poznać limity tego serwera.",
+      "badTree": "Sprawdź „Umiejętności”: niepołączone węzły, błędne poziomy lub za mało punktów.",
+      "unknownNodes": "To drzewko zawiera umiejętności spoza katalogu edytora. Zapisane wybory zostaną zachowane.",
+      "start": "Punkt startowy świata",
+      "savedSpot": "Przechwycone miejsce ({x}, {y}, {z})",
+      "capturedEntries": "Przechwycone wpisy · {n}",
+      "capturedPart": "Użyj dokładnego stanu przechwyconej postaci.",
+      "bag": "Pojemnik",
+      "main": "Główny ekwipunek",
+      "slot": "Miejsce",
+      "empty": "Puste",
+      "remove": "Usuń",
+      "count": "Ilość",
+      "gearLevel": "Poziom przedmiotu",
+      "upgrades": "Ulepszenia",
+      "category": "Kategoria przedmiotu",
+      "initial": "Pierwsza litera",
+      "anyLetter": "Wszystkie litery",
+      "prev": "Poprzednie przedmioty",
+      "next": "Następne przedmioty",
+      "references": "Założone przedmioty z ekwipunku",
+      "rangedWeapon": "Broń dystansowa",
+      "arrow": "Strzały",
+      "spell": "Zaklęcie",
+      "fishingBait": "Przynęta",
       "lookFromPreset": "Z szablonu",
       "lookCaptured": "Jak przechwycono",
       "lookOwn": "Własny gracza",
@@ -5255,6 +5542,62 @@
     "addBundle": "Dodaj pakiet środowiska",
     "readingBundle": "Odczytywanie pakietu…",
     "bundleFilter": "Środowisko Kiln",
+    "download": {
+      "pill": "Nie pobrano ({size})",
+      "size": "Do pobrania: {size}",
+      "left": "Do pobrania zostało {left} z {size}",
+      "again": "Plik na tym komputerze nie jest właściwy, więc zostanie pobrany ponownie.",
+      "byHand": "Brak internetu na tym komputerze? Pobierz {file} ({size}) na innym i dodaj tutaj.",
+      "error": {
+        "offline": "Nie udało się pobrać Kiln {kiln}: nie można połączyć się z serwerami pobierania. Nic nie zostało zainstalowane. Sprawdź połączenie tego komputera z internetem i spróbuj ponownie. Jeśli blokuje to antywirus lub zapora, na stronie Środowisko jest plik do ręcznego pobrania.",
+        "stopped": "Pobieranie Kiln {kiln} zatrzymało się, bo połączenie zostało przerwane. Spróbuj ponownie: ruszy od miejsca, w którym stanęło.",
+        "unavailable": "Kiln {kiln} nie można teraz pobrać. Nic nie zostało zainstalowane. Spróbuj później albo pobierz {file} samodzielnie i dodaj na stronie Środowisko.",
+        "full": "Za mało miejsca, żeby pobrać Kiln {kiln}: na dysku z folderem danych Kiln jest {free} wolnego, a potrzeba {need}. Zwolnij miejsce i spróbuj ponownie.",
+        "unwritable": "Kiln nie mógł zapisać pobranego pliku w {folder}. Sprawdź, czy na dysku jest miejsce i czy antywirus nie blokuje tego folderu, a potem spróbuj ponownie. Nic nie zostało zainstalowane.",
+        "gone": "Pobrany plik zniknął z {folder}. Mógł go usunąć antywirus: dodaj wyjątek dla tego folderu i spróbuj ponownie. Nic nie zostało zainstalowane.",
+        "inTheWay": "{path} przeszkadza w pobieraniu. Przenieś to w inne miejsce i spróbuj ponownie.",
+        "wrongFile": "{name} to nie jest Kiln {kiln} pasujący do tego launchera. Plik może być uszkodzony lub niepełny. Pobierz {file} jeszcze raz: {url}",
+        "changed": "Plik z Kiln {kiln} zmienił się w trakcie instalacji. Nic nie zostało zainstalowane. Spróbuj ponownie."
+      }
+    },
+    "old": {
+      "button": "Usuń stare środowiska",
+      "buttonSize": "Usuń stare środowiska ({size})",
+      "about": "Kiln nie potrafi odróżnić środowiska, które zostawił starszy launcher, od dodanego przez ciebie.",
+      "again": "Usunięte można pobrać lub dodać ponownie.",
+      "againNexus": "Usunięte można dodać ponownie.",
+      "unread": "Kiln nie może odczytać, którego środowiska używają: {names}. To, co mogłoby do nich należeć, nie jest proponowane.",
+      "list": "Środowiska, które można usunąć",
+      "recent": "Jedno z dwóch najnowszych, przydatne do przywrócenia poprzedniej wersji",
+      "setAside": "Stara kopia, której Kiln już nie używa",
+      "none": "Nie ma nic do usunięcia.",
+      "stay": "Te zostają",
+      "why": {
+        "launcher": "Należy do tego launchera",
+        "used": "Używane przez: {names}",
+        "installing": "Właśnie instalowane",
+        "unknown": "Może być używane przez: {names}"
+      },
+      "remove": {
+        "one": "Usuń {count} środowisko ({size})",
+        "few": "Usuń {count} środowiska ({size})",
+        "many": "Usuń {count} środowisk ({size})",
+        "other": "Usuń {count} środowiska ({size})"
+      },
+      "removeNone": "Usuń",
+      "removed": {
+        "one": "Usunięto {count} środowisko, zwolniono {size}",
+        "few": "Usunięto {count} środowiska, zwolniono {size}",
+        "many": "Usunięto {count} środowisk, zwolniono {size}",
+        "other": "Usunięto {count} środowiska, zwolniono {size}"
+      },
+      "notAll": "Nie wszystko zostało usunięte",
+      "freed": "Zwolniono {size}.",
+      "failed": "Nie udało się usunąć {file}. Możliwe, że antywirus lub inny program ma ten plik otwarty.",
+      "changed": "{file} to już nie ten plik, który był na liście.",
+      "gone": "Pliku {file} już nie było.",
+      "kept": "{file} zostaje. {reason}."
+    },
     "uninstallAsk": "Odinstalować Kiln?",
     "uninstallFiles": "Niezmienione pliki Kiln znikają z folderu gry, a pliki, które zastąpił, wracają, na przykład oryginalny dinput8.dll, chyba że od tamtej pory jego nazwę zajął plik innego loadera: ten zostaje, a wynik powie, gdzie jest oryginał. Niezmienione kopie modów, które umieścił poza kiln/, też znikają; zmienione zostają i są wymienione. kiln/ (konfiguracje, dane, logi) zostaje.",
     "uninstallEml": "Archiwa gry załatane przez EML zostają załatane. Aby to cofnąć, najpierw wyłącz mody EML i raz uruchom grę przez Kiln; to przywraca tylko archiwa, które zapisała wtyczka EML w Kiln i które od tamtej pory się nie zmieniły. Archiwa załatane przez inny loader zostają bez zmian.",
@@ -5266,12 +5609,13 @@
       "core": "proxy, rdzeń, host .NET",
       "sigdbClient": "sygnatury dla gry",
       "sigdbServer": "sygnatury dla serwerów",
-      "admin": "Kiln.Admin (serwery)",
+      "admin": "Kiln.Admin: narzędzia admina dla serwerów i światów, które hostujesz (wymaga go Kilnwarden)",
       "emf": "uruchamia mody EMF (kiln-emf)",
       "eml": "uruchamia mody EML (kiln-eml, GPL-3.0)",
       "shroudforge": "uruchamia mody ShroudForge (jego środowisko, GPL-3.0)",
       "enshwick": "uruchamia mody Enshwick (loader Enshwick)",
-      "samples": "przykładowe mody"
+      "samples": "przykładowe mody",
+      "greeneye": "uruchamia mody Greeneye (kiln-greeneye); Kiln działa bez tego"
     },
     "state": {
       "missing": "Brak",
@@ -5299,12 +5643,15 @@
     "changeDone": "{what}: gotowe",
     "isInGame": "Kiln {version} jest w folderze gry.",
     "starting": "Uruchamianie",
+    "versionsDiffer": "dinput8.dll i kiln-core.dll pochodzą z różnych wersji Kiln",
+    "versionsDifferText": "Proxy (dinput8.dll) to Kiln {proxy}, a rdzeń (kiln/kiln-core.dll) to Kiln {core}. Jednego z nich nie podmieniono albo przywrócono go ręcznie. „Napraw” wstawia pasującą parę.",
     "chain": {
       "build": "Wersja {build}",
       "buildVerified": "Wersja {build}, zweryfikowana",
       "buildNotVerified": "Wersja {build}, jeszcze niezweryfikowana",
       "game": "Gra",
       "kilnProxy": "Proxy Kiln {version}",
+      "coreLastStart": "Kiln {version} (przy ostatnim uruchomieniu działał {last})",
       "proxy": "Proxy {kind}",
       "system": "Systemowa DLL",
       "chained": "{class}, w łańcuchu",
@@ -5458,6 +5805,7 @@
         "frameCap": "Limit klatek i ustawienia DLSS z Kiln ustępują; odczyt nadal działa.",
         "frameCapUpscaler": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują; odczyt nadal działa.",
         "overlay": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują, podobnie nakładka Kiln: odczyt widać tylko wtedy, gdy włączone jest „Mimo to rysuj nakładkę Kiln”.",
+        "overlayFrameGen": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują, podobnie nakładka Kiln: obok generowania klatek OptiScalera nie może rysować, więc odczytu nie widać, niezależnie od tego, czy „Mimo to rysuj nakładkę Kiln” jest włączone.",
         "dlss": "Ustawienia DLSS z Kiln ustępują; limit klatek i odczyt nadal działają.",
         "upscaler": "Obok gry są pliki innego narzędzia do skalowania ({file})",
         "upscalerOnly": "Wybór skalowania z Kiln ustępuje; limit klatek, ustawienia DLSS i odczyt nadal działają."
@@ -5465,7 +5813,8 @@
       "overlayAnyway": {
         "label": "Mimo to rysuj nakładkę Kiln (z generowaniem klatek może to spowodować awarię przy starcie)",
         "hint": "Od następnego uruchomienia gry okna, HUD-y i strona modów Kiln pojawiają się obok {tools}. Jeśli gra zamknie się wtedy przy starcie, wyłącz to: dopóki jest włączone, Kiln próbuje ponownie przy każdym uruchomieniu.",
-        "hintNoTool": "Nakładka Kiln jest rysowana przy każdym uruchomieniu gry, także po takim, które zamknęło się podczas jej uruchamiania. Wyłącz to, aby Kiln znów decydował sam."
+        "hintNoTool": "Nakładka Kiln jest rysowana przy każdym uruchomieniu gry, także po takim, które zamknęło się podczas jej uruchamiania. Wyłącz to, aby Kiln znów decydował sam.",
+        "hintFrameGen": "Obok generowania klatek OptiScalera to ustawienie nie narysuje nakładki Kiln: klatki gry są wyświetlane z własnej kolejki OptiScalera i rysowanie wyłącza się przy pierwszej klatce. Aby mieć nakładkę Kiln, ustaw FGInput i FGOutput w sekcji [FrameGen] w OptiScaler.ini na auto (jego skalowanie zostaje)."
       },
       "labels": {
         "fpsCap": "Limit klatek",
@@ -5521,6 +5870,7 @@
         "changedNow": "Od startu tamtej gry wybrałeś {upscaler}: zadziała, gdy gra następnym razem przygotuje FSR, albo od jej następnego uruchomienia.",
         "restartNow": "Uruchom grę ponownie, aby używać {upscaler}. Do tego czasu działa własne FSR 3 gry.",
         "detail": "Szczegóły: {detail}",
+        "asideFiles": "Pliki obok gry, przez które Kiln ustępuje: {files}.",
         "plan": {
           "amd": "Gdy w ustawieniach grafiki gry wybrane jest FSR 3, Kiln uruchamia w jego miejsce AMD FSR 3.1. FSR 4 jest dostępne jako wybór eksperymentalny.",
           "amdFsr3": "Gdy w ustawieniach grafiki gry wybrany jest FSR 3, Kiln uruchamia w jego miejsce AMD FSR 3.1.",
@@ -5555,6 +5905,17 @@
           "upscaler": "inne narzędzie do skalowania (pliki skalowania AMD lub Intela obok gry albo zmieniony przebieg FSR 3)",
           "unknown": "inne narzędzie graficzne"
         }
+      },
+      "help": {
+        "fpsCap": "Gra rysuje najwyżej tyle klatek na sekundę (0: wyłączone; od 1 do 19 liczy się jako 20). Działa od razu. Gdy włączony jest też limit gry lub V-Sync, decyduje najniższy",
+        "dlssPreset": "Preset renderowania DLSS, gdy gra skaluje przez DLSS (nie DLAA). default zostawia go grze i DLSS; J i K to modele transformer z DLSS 4, L i M nowsze z DLSS 4.5. Działa, gdy gra następnym razem ustawi DLSS (wczytanie świata albo zmiana trybu DLSS lub rozdzielczości w ustawieniach gry). Wymuszenie DLSS z aplikacji NVIDIA ma pierwszeństwo. Ustawienie DLSS włączone po raz pierwszy w trakcie gry działa od następnego uruchomienia gry",
+        "dlssScale": "Rozmiar DLSS: game (własny DLSS dla trybu DLSS gry), perMode (cztery skale poniżej, po jednej na tryb DLSS) albo custom (skala renderowania poniżej dla wszystkich trybów). DLAA zawsze rysuje w pełnym rozmiarze. Działa, gdy gra następnym razem ustawi DLSS. Ustawienie DLSS włączone po raz pierwszy w trakcie gry działa od następnego uruchomienia gry",
+        "dlssRenderScale": "Przy DLSS „custom”: szerokość i wysokość renderu jako część wyjścia (0.67 = 67 %)",
+        "dlssQualityScale": "Przy DLSS „perMode”: skala DLSS Jakość (domyślnie własna DLSS)",
+        "dlssBalancedScale": "Przy DLSS „perMode”: skala DLSS Zrównoważony (domyślnie własna DLSS)",
+        "dlssPerformanceScale": "Przy DLSS „perMode”: skala DLSS Wydajność (domyślnie własna DLSS)",
+        "dlssUltraPerformanceScale": "Przy DLSS „perMode”: skala DLSS Ultrawydajność (domyślnie własna DLSS)",
+        "readout": "Mały odczyt w rogu gry: klatki renderowane i wyjściowe na sekundę, czas klatki, skalowanie, jego tryb, rozmiar renderowania i wyjścia oraz preset DLSS"
       }
     },
     "upscalers": {
@@ -5570,6 +5931,8 @@
       "failedTitle": "Nie pobrano {name}",
       "size": "{size} z {host}.",
       "partial": "Dotarło już {done}: pobieranie będzie kontynuowane od tego miejsca.",
+      "files": "Pliki skalowania {vendor} ({package} {version})",
+      "filesVersion": "Pliki skalowania {vendor} (wersja {version})",
       "installed": "Wersja {version}, {size} na dysku.",
       "update": "Pobrano wersję {installed}. Wyszła wersja {version}: {size} z {host}.",
       "state": {
@@ -5622,6 +5985,10 @@
         "unreadable": "Nie udało się odczytać tekstu licencji",
         "privacy": "Kiln prosi {host} o te pliki i nie wysyła nic więcej. {host} widzi twój adres IP i user agent z nazwą Kiln i jego wersją.",
         "agree": "Zgadzam się, pobierz"
+      },
+      "enables": {
+        "amd": "Skalowanie FSR od AMD (FSR 4 na nowszych kartach AMD, FSR 3.1 na innych) i generowanie klatek FSR, które Kiln uruchamia za opcją FSR 3 w grze.",
+        "intel": "Skalowanie XeSS od Intela (działa też na kartach AMD i NVIDIA), które Kiln uruchamia za opcją FSR 3 w grze."
       }
     },
     "art": {
@@ -5717,6 +6084,15 @@
       "nexusOut": "Nexus: nie zalogowano",
       "advanced": "Rysowanie, piaskownica, kiln.json"
     },
+    "usage": {
+      "send": "Wysyłaj, które funkcje Kiln są w kodzie moich modów",
+      "sendHint": "Po grze frostdev.io dostaje nazwy własnych funkcji Kiln znalezionych w kodzie twoich modów i twoją wersję Kiln.",
+      "sendMore": "Launcher tworzy podsumowanie na tym komputerze, po zamknięciu gry, z plików stanu Kiln i plików twoich modów. Mówi ono, które własne hooki, funkcje gry i rejestry Kiln są w kodzie twoich modów, ile twoich modów ma każdy z nich (3 oznacza trzy lub więcej), i podaje twoją wersję Kiln. Nie mówi, co działało w grze. Nie wymienia twoich modów i pomija każdą nazwę wymyśloną przez mod. Nie zawiera konta, żadnego ID twojego ani twojego komputera, ani nazwy gry, serwera, świata czy postaci. frostdev.io dodaje liczby do sum dziennych i nie przechowuje ani podsumowania, ani twojego adresu sieciowego. Nic nie jest wysyłane dla serwera dedykowanego ani gdy uruchamiasz grę bez launchera. Wyłączone: nic nie jest tworzone ani wysyłane, a ostatnie podsumowanie zapisane na tym komputerze jest usuwane.",
+      "last": "Co ostatnio wysłano",
+      "lastHint": "Tekst ostatniego podsumowania, zapisany na tym komputerze. Wyłączenie go usuwa.",
+      "lastNone": "Nic jeszcze nie wysłano.",
+      "lastFailed": "Nie udało się go odczytać."
+    },
     "rows": {
       "backUpSaves": "Wyłączone: Graj nie kopiuje twoich zapisów.",
       "backUpSavesMore": "Kiln kopiuje twoje zapisy przy graniu, gdy mody się zmieniły albo gra startuje bez swoich modów. Gdy to wyłączysz, rób własną kopię zapasową. Kopie, które robisz na stronie Zapisy, i ich przywracanie działają jak dotąd. Świat zapisany bez modów może stracić to, co dodały.",
@@ -5730,7 +6106,7 @@
       "desktop": "Z ikoną Kiln na pasku zadań i w doku.",
       "folderNotes": "Każda uwaga pojawia się raz, gdy jest nowa.",
       "folderNotesMore": "O folderach, które Kiln zostawił bez zmian, zachowanych plikach modów i twoich własnych folderach. Wyłączone: tylko folder, który może nadal uruchamiać wyłączony przez ciebie mod. Wszystkie znajdziesz w uwagach nad listą modów.",
-      "dailyUpdates": "Czyta strony twoich modów. Nigdy niczego nie instaluje.",
+      "dailyUpdates": "Czyta strony twoich modów i zagląda do paczek Crucible. Nigdy niczego nie instaluje.",
       "typeToConfirm": "Wyłączone: usunięcie moda to jedno kliknięcie.",
       "keepVersions": "Dla każdego moda, do „Wróć do” w jego menu. 0 nie trzyma żadnej.",
       "keepVersionsMore": "Przy aktualizacji Kiln zachowuje wcześniejszą wersję moda i jej ustawienia.",
@@ -5821,8 +6197,24 @@
         "chatLinks": "Linki w czacie",
         "chatClicks": "Klikalne linie czatu",
         "chatLog": "Log czatu",
+        "wheelRings": "Pierścienie koła",
         "outlines": "Obrysy modów",
         "kilnMenusAndNotices": "Pokaż Kiln w menu i powiadomieniach gry"
+      },
+      "help": {
+        "look": "Wygląd menu i okien Kiln w grze: jak w grze, jak w grze z przezroczystością, klasyczny żar Kiln albo motyw oferowany przez moda",
+        "theme": "Motyw dla wyglądu „theme” (<mod id>:<name>). Ustawienie stylu Kiln w grze wymienia motywy oferowane przez twoje mody",
+        "background": "Krycie tła okien w przezroczystym wyglądzie",
+        "scale": "Rozmiar interfejsu Kiln w grze, dodatkowo do skalowania ekranu",
+        "chatHistory": "↑/↓ przywołują wysłane linie. Ctrl+R je przeszukuje (Ctrl+Shift+R przechodzi do nowszych). Polecenia z / zostają po ponownym uruchomieniu",
+        "chatCompletion": "Tab podpowiada polecenia Kiln, których możesz użyć w HUD i na czacie społecznościowym (wymaga Kiln na serwerze). Domyślnie włączone; wyłącz, aby Tab działał jak w samej grze",
+        "offlineChat": "Czat gry w świecie, w który grasz offline (Enter go otwiera). Polecenia działają, inny tekst widzisz tylko ty i nic nie jest wysyłane. Domyślnie włączony; wyłącz, aby mieć świat offline bez czatu",
+        "chatLinks": "Linki w liniach czatu serwerów i modów, proponowane po kliknięciu linii. Każdy najpierw pyta (Otwórz/Kopiuj/Anuluj z pełną nazwą strony, tylko https). Domyślnie włączone; wyłącz, aby ich nigdy nie proponować",
+        "chatClicks": "Linie czatu Kiln, w które możesz kliknąć (strony /help serwera, przyciski modów). Przy otwartym czacie podpowiedź pod myszą mówi, co zrobi kliknięcie. Domyślnie włączone; wyłącz, aby każda linia była zwykłym tekstem",
+        "chatLog": "Ostatnie linie czatu gry dla logu czatu Kiln, tylko w pamięci (domyślnie 2000, ui.chatLogLines). Znikają po zamknięciu gry i nigdy nie trafiają do pliku. Domyślnie włączony; wyłącz, aby nie trzymać żadnych",
+        "wheelRings": "Koło moda pokazuje pozycje pod wpisem jako zewnętrzny pierścień. Domyślnie włączone; wyłącz, aby mieć jeden pierścień ze wszystkimi wyborami, każdy z nazwą grupy",
+        "outlines": "Obrysy modów na rzeczach w świecie (Ui.World.Outline) względem podświetlenia samej gry. game-first (podświetlenie kursora budowania widać nad obrysem moda), mods-first (obrysy modów widać nad nim; podświetlenie innego narzędzia, np. Quick Deposit od Greeneye, widać zawsze) albo off (bez obrysów modów). Działa od następnego uruchomienia gry",
+        "kilnMenusAndNotices": "Wyłącz, aby ukryć pozycję „Mody” dodaną przez Kiln, jego linię i okno „Co nowego”. Pozycja jest w menu głównym i w menu pauzy, linia na dole menu głównego. Twoje mody nadal działają, to, na co musisz zareagować, nadal się pokazuje (mod, który się nie uruchomił, zepsuta instalacja, ostrzeżenie o awarii lub nakładce), a menu Kiln nadal otwiera się swoim klawiszem (Insert, chyba że został zmieniony). Tutaj włączysz to ponownie"
       }
     },
     "kilnFile": {
@@ -5838,7 +6230,23 @@
         "faultWindow": "Okno błędów",
         "stopTimeout": "Czas na zatrzymanie moda",
         "testTimeout": "Czas na test moda",
-        "crashReports": "Raporty awarii"
+        "crashReports": "Raporty awarii",
+        "developerDebugging": "Debugowanie dla twórców modów"
+      },
+      "help": {
+        "opacity": "Krycie całego interfejsu Kiln w grze, z tekstem włącznie",
+        "overlay": "Nakładka Kiln: auto (decyduje Kiln; sama ustępuje przy NVIDIA Streamline, OptiScaler i po uruchomieniu, które zamknęło się podczas startu nakładki), off (to samo co KILN_UI_OVERLAY=0: skróty, pozycja „Mody” i wiersze menu modów działają dalej; okna Kiln, HUD, strona „Mody” i odczyt się nie pokazują) albo on (to samo co KILN_UI_OVERLAY=1: rysowana mimo to, także obok tych narzędzi i przy każdym starcie, również po takim, który zamknął się podczas startu nakładki; na własne ryzyko, z generowaniem klatek może ulec awarii przy starcie). Działa od następnego uruchomienia gry",
+        "policy": "Wybierz, co Kiln robi przy niezweryfikowanych wersjach gry",
+        "logLevel": "Poziom szczegółowości kiln.log",
+        "clr": "Uruchamiaj .NET i mody zarządzane",
+        "plugins": "Wczytuj wtyczki Kiln",
+        "nativePolicy": "Kiedy wczytują się mody natywne",
+        "faultLimit": "Błędy, po których mod jest wyłączany",
+        "faultWindow": "Okno błędów w sekundach (0 = bez limitu)",
+        "stopTimeout": "Czas, jaki mod dostaje na zatrzymanie",
+        "testTimeout": "Czas, jaki dostaje test moda",
+        "crashReports": "Zapisuj raporty awarii",
+        "developerDebugging": "Pozwala autorowi modów podłączyć debugger (kiln debug, VS Code) do tej gry lub serwera. Debugger może zatrzymać całą grę. Zostaw wyłączone, jeśli nie debugujesz modów. Działa od następnego uruchomienia"
       }
     },
     "groups": {
@@ -5906,6 +6314,7 @@
     "empty": "Brak konfiguracji",
     "emptyHint": "Mody zapisują swoją konfigurację i schemat przy pierwszym wczytaniu.",
     "files": "Pliki konfiguracji",
+    "openFolder": "Otwórz folder konfiguracji",
     "rawTip": "Brak zapisanego schematu: tylko surowa edycja",
     "raw": "surowy",
     "schemaSub": "{version} · schemat {ago}",
@@ -6019,6 +6428,7 @@
     "selfHostedGone": "Ostatnie uruchomienie: na własnym loaderze (loader już niewykryty)",
     "hostRecognized": "Rozpoznano hosta (niezweryfikowany)",
     "requiresXhl": "Wymaga XHL-Core",
+    "partOff": "Wyłączone w Środowisku",
     "unreadableShort": "Nieczytelny",
     "reportAvailable": "Dostępny raport środowiska",
     "notRun": "Jeszcze nie działał",
@@ -6285,6 +6695,8 @@
     "missingContentFirst": "Zainstaluj mody, z którymi zapisano ten świat, zanim go przywrócisz: uruchomienie bez nich znów usunie ich rzeczy.",
     "local": "lokalną",
     "restored": "Przywrócono",
+    "worldFilesOmitted": "Ta starsza kopia nie zawierała tymczasowych bloków ani list zespawnowanych obiektów, więc obecne pliki pozostały bez zmian.",
+    "worldFilesAside": "Poprzednie pliki świata zostały odłożone jako *.before-restore-* w {folder}.",
     "deleteAsk": "Usunąć tę kopię?",
     "backedUp": "Zrobiono kopię",
     "backUpTitle": "Kopia zapisów",
@@ -6522,6 +6934,7 @@
       "ask": "Jak poprosić o wersję na Kiln"
     },
     "serverNav": {
+      "serverCharacters": "Postacie serwerowe",
       "groupRun": "Praca",
       "overview": "Przegląd",
       "logs": "Logi",
@@ -6695,6 +7108,11 @@
       "switchBackDetail": "Ta gra miała Kiln {from} z bety; z tym launcherem idzie ten z wydania.",
       "profileNotReady": "Gra nie została uruchomiona. Sprawdź profil w ustawieniach i spróbuj ponownie. {reason}",
       "switchBackFailed": "Nie udało się zainstalować Kiln {to}: gra wystartuje z Kiln {from} z bety",
+      "halfInstalled": "Gra nie została uruchomiona: Kiln jest zainstalowany tylko częściowo. Napraw Kiln i uruchom grę ponownie",
+      "partsAdding": "Dodawanie części Kiln przed startem gry: {parts}",
+      "partsAdded": "Zakończono dodawanie części Kiln: {parts}",
+      "partsAddedDetail": "Wymaga tego włączony mod.",
+      "partsFailed": "Nie udało się dodać części Kiln: {parts}, więc gra nie wystartowała. Wyłącz mody, które tego potrzebują, albo usuń problem i ponownie naciśnij „Graj”",
       "directly": "Uruchomiono bezpośrednio."
     },
     "startProgress": {
@@ -6746,7 +7164,13 @@
       "sfStepMods": "uruchamianie modów",
       "sfStepVerify": "sprawdzanie przygotowanych danych gry",
       "sfStepWrite": "zapisywanie danych gry",
-      "sfStepSave": "zapisywanie wyniku"
+      "sfStepSave": "zapisywanie wyniku",
+      "sfPassMod": "Przygotowywanie plików gry: {mod}, {current} z {total}",
+      "sfPassCount": "Przygotowywanie plików gry: {current} z {total}",
+      "sfPassCommit": "Przygotowywanie plików gry: zapisywanie danych gry",
+      "sfPassPreparing": "Przygotowywanie plików gry",
+      "dataDecode": "Odczytywanie danych gry po aktualizacji: {pct} %",
+      "dataDecodeStep": "Odczytywanie danych gry po aktualizacji"
     },
     "appShell": {
       "thanksgiving": "Szczęśliwego Święta Dziękczynienia",
@@ -6787,6 +7211,7 @@
       "reasonModChanged": "mod zmienił się od ostatniego przygotowania",
       "reasonGameChanged": "gra została zaktualizowana od ostatniego przygotowania",
       "reasonLastFailed": "ostatnie przygotowanie nie powiodło się",
+      "reasonNewerKiln": "wymaga nowszego Kiln niż ten, którym został przygotowany",
       "reasonFilesGone": "jego przygotowane pliki zniknęły lub zostały zmienione",
       "reasonAsked": "na twoją prośbę",
       "notCookedText": "{name}:\n{error}",
@@ -6819,7 +7244,10 @@
       "taskPausedStarting": "Wstrzymano podczas uruchamiania gry",
       "taskPausedSteam": "Wstrzymano, gdy Steam aktualizuje grę",
       "taskDone": "Przygotowano: {count}",
-      "taskDoneFailed": "Przygotowano: {done}, błędy: {failed} ({names})"
+      "taskDoneFailed": "Przygotowano: {done}, błędy: {failed} ({names})",
+      "prepNextStartCount": "Przygotowywanie modów do następnego uruchomienia: {done} z {total}",
+      "prepNextStart": "Przygotowywanie modów do następnego uruchomienia",
+      "prepNextStartDone": "Mody przygotowane do następnego uruchomienia"
     },
     "catalogInstall": {
       "findGameFirst": "Najpierw znajdź Enshrouded na stronie Graj.",
@@ -7004,6 +7432,9 @@
       "notYetTip": "{why}. Zostaje na twojej liście.",
       "xhlWhy": "działa tylko z XHL-Core, instalowanym osobno",
       "needsXhl": "Wymaga XHL-Core",
+      "greeneyeOff": "Obsługa GreenEye jest wyłączona w Środowisku",
+      "greeneyeOffWhy": "Obsługa GreenEye jest wyłączona w Środowisku",
+      "greeneyeOffTip": "Bez obsługi GreenEye Kiln nie uruchamia modów Greeneye. Reszta działa. Aby ich używać, włącz część greeneye w Środowisku.",
       "xhlTip": "Towarzysze XHL działają tylko przez XHL-Core. Kiln nigdy nie wczytuje ich DLL.",
       "withWorld": "Startuje z twoim światem",
       "offHere": "Wyłączony w tej grze",
@@ -7012,6 +7443,10 @@
       "willNotRun": "Nie zadziała",
       "fromGameFolder": "Działa z folderu gry",
       "failedLast": "Zawiódł przy ostatnim uruchomieniu",
+      "optionalIntegration": "Brak opcjonalnej integracji przy ostatnim starcie",
+      "integrationIssue": "Problem z integracją przy ostatnim starcie",
+      "optionalIntegrationLive": "Brak opcjonalnej integracji",
+      "integrationIssueLive": "Problem z integracją",
       "leftInFolder": "Zostawiony w folderze gry",
       "partly": "Działa tylko częściowo",
       "addonFor": "Dodatek do {name}",
@@ -7020,6 +7455,9 @@
       "addonNeedsTip": "Dodatek do {name}: jego pliki trafiają do folderu tego moda, więc nic nie robi, dopóki {name} też nie jest włączony w tym profilu.",
       "changed": "Zmieniony na dysku",
       "changedTip": "Jego pliki zmieniły się w jego folderze od importu przez Kiln. Użyj zmienionych plików, aby je wczytać, z nazwą i informacjami, które teraz podają.",
+      "betaBuilt": "Zbudowany w {version} beta {n}; zbuduj go ponownie dla {target}",
+      "betaBuiltNewer": "Zbudowany w {version} beta {n}, nowszej niż ten Kiln (beta {game}): zaktualizuj Kiln",
+      "betaBuiltTip": "Powstał na testowym wydaniu Kiln. API modów może się zmieniać między wydaniami testowymi.",
       "olderGame": "Zbudowany przed aktualizacją gry",
       "olderGameLikely": "Prawdopodobnie zbudowany przed aktualizacją gry",
       "olderGameTip": "Zbudowany przed obecną aktualizacją gry. Może nie działać, dopóki autor go nie zaktualizuje.",
@@ -7032,6 +7470,8 @@
       "olderGameUpdateBuild": "Kompilacja gry: {date} (build {build}).",
       "folderWins": "Folder ma pierwszeństwo przed tym pakietem .kiln",
       "foundLoads": "Wczytuje się z folderu gry",
+      "partCopy": "Część Kiln „{part}”, skopiowana ręcznie",
+      "partCopyTip": "Kopia własnej części Kiln „{part}”, wrzucona do tego folderu gry ręcznie albo przez starszy Kiln. Aktualizacje Kiln i „Napraw” jej nie ruszają, więc może być nieaktualna. Dodaj część „{part}” w Środowisku („Graj” robi to samo, gdy włączony mod jej potrzebuje): Kiln wstawi wtedy w jej miejsce własną, a tę odłoży do kopii zapasowej.",
       "foundOff": "Nie wczytuje się",
       "duplicate": "Podwójna instalacja",
       "profileWins": "Przy następnym uruchomieniu profil wybiera kopię z biblioteki. Kopia w folderze gry jest pomijana.",
@@ -7224,11 +7664,19 @@
         "other": "{files} zniknęły z folderu launchera. Mógł je przenieść do kwarantanny antywirus. Przywróć je z kwarantanny i dodaj wyjątek albo zainstaluj launcher ponownie."
       }
     },
+    "runtimeHalf": "Kiln jest w tej grze zainstalowany tylko częściowo. Zainstaluj go lub napraw jeszcze raz, zanim zagrasz.",
     "runtimeBlocked": {
       "file": "Windows nie pozwolił Kiln zapisać {file}.",
       "why": "Może to blokować antywirus lub inny program.",
       "fix": "Dodaj w antywirusie wyjątek dla folderu gry i spróbuj ponownie.",
       "raw": "Szczegóły: {error}"
+    },
+    "runtimeWithout": {
+      "greeneye": "Antywirus zablokował obsługę GreenEye (kiln-greeneye.dll). Kiln działa bez niej; potrzebna jest tylko do modów Greeneye.",
+      "greeneyeMissing": "Antywirus mógł usunąć obsługę GreenEye (kiln-greeneye.dll). Kiln działa bez niej; potrzebna jest tylko do modów Greeneye.",
+      "greeneyeAction": "Zainstaluj bez obsługi GreenEye",
+      "text": "Antywirus zablokował plik części „{part}”. Kiln działa bez niej.",
+      "action": "Zainstaluj bez „{part}”"
     },
     "runtimeChange": {
       "alreadyRunning": "Zmiana środowiska już trwa",
@@ -7382,6 +7830,7 @@
       "applying": "Umieszczanie Kiln {version} w grze…",
       "afterGame": "Gra działa: Kiln {version} trafi do gry, gdy ją zamkniesz.",
       "afterSteam": "Steam aktualizuje grę: Kiln {version} trafi do niej, gdy skończy.",
+      "afterDownload": "Trwa pobieranie Kiln {version}. Potem trafi do gry.",
       "appliedLead": "Przyszedł z aktualizacją launchera do {build}."
     },
     "useMods": {
@@ -8317,7 +8766,7 @@
     },
     "privacy": {
       "title": "Co jest wysyłane i przechowywane",
-      "never": "Nic nie jest wysyłane, dopóki nie naciśniesz przycisku na ekranie, który pokazuje, co pójdzie.",
+      "never": "Strona Społeczność nic nie wysyła, dopóki nie naciśniesz przycisku na ekranie, który pokazuje, co pójdzie.",
       "signInTitle": "Gdy się logujesz",
       "signIn": "Kiln dostaje twoje ID użytkownika, nazwę i zdjęcie z Discorda. frostdev.io trzyma je, dopóki jesteś zalogowany. Nigdy nie dostaje twojego e-maila, hasła, wiadomości, znajomych ani serwerów.",
       "join": "Jeśli zaznaczysz Dołącz też, frostdev.io doda cię do Discorda Kiln jeden raz, od razu.",
@@ -8513,7 +8962,7 @@
     },
     "settings": {
       "show": "Pokazuj stronę Społeczność",
-      "showHint": "Discord Kiln w launcherze. Wyłączenie ukrywa stronę, jej kartę na Decku i każde Wyślij do wsparcia Kiln, a launcher przestaje robić cokolwiek z Discordem."
+      "showHint": "Discord Kiln w launcherze. Wyłączenie ukrywa stronę, jej kartę na Decku i każde „Wyślij do wsparcia Kiln”, a launcher przestaje robić cokolwiek z Discordem."
     },
     "reports": {
       "title": "Twoje raporty",
@@ -9493,7 +9942,10 @@
       "flowTitle": "Instalowanie paczki na {server}",
       "stepPack": "Instalowanie paczki na serwerze",
       "runningTitle": "Serwer działa",
-      "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy)."
+      "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy).",
+      "kilnHas": "Ten serwer ma Kiln {version}.",
+      "kilnNone": "Ten serwer nie ma jeszcze Kiln.",
+      "kilnUnknown": "Nie wiadomo, jaką wersję Kiln ma ten serwer."
     }
   },
   "editor": {
@@ -9572,7 +10024,7 @@
       "appearance": "Wygląd"
     },
     "look": {
-      "body": "Typ sylwetki",
+      "body": "Budowa ciała",
       "preset": "Szablon",
       "skin": "Kolor skóry",
       "hair": "Fryzura",
@@ -9595,7 +10047,7 @@
       "bodyN": "Sylwetka {n}",
       "none": "Brak",
       "noColour": "Bez koloru",
-      "npcPreset": "Szablon mieszkańca ({id})",
+      "npcPreset": "Szablon wieśniaka ({id})",
       "unknown": "Nieznane ({id})",
       "modValue": "Wygląd z moda ({id})",
       "presetN": "Szablon {n}",
@@ -9626,14 +10078,41 @@
         "modPart": "Niektórych wyglądów z modów nie da się jeszcze pokazać w 3D; zastępuje je wygląd z gry.",
         "restoring": "Przywracanie widoku 3D…",
         "noStatus": "Launcher nie mógł sprawdzić plików postaci 3D.",
-        "actions": {"prepare": "Utwórz teraz", "update": "Zaktualizuj", "retry": "Spróbuj ponownie", "cancel": "Anuluj", "games": "Otwórz Ustawienia", "render": "Otwórz Ustawienia", "again": "Spróbuj ponownie", "refresh": "Spróbuj ponownie"}
+        "actions": {
+          "prepare": "Utwórz teraz",
+          "update": "Zaktualizuj",
+          "retry": "Spróbuj ponownie",
+          "cancel": "Anuluj",
+          "games": "Otwórz Ustawienia",
+          "render": "Otwórz Ustawienia",
+          "again": "Spróbuj ponownie",
+          "refresh": "Spróbuj ponownie"
+        }
       },
-      "views": {"body": "Cała postać", "head": "Głowa", "eyes": "Oczy"},
-      "tabs": {"shape": "Rozmiar ciała", "parts": "Części ciała"},
+      "views": {
+        "body": "Cała postać",
+        "head": "Głowa",
+        "eyes": "Oczy"
+      },
+      "tabs": {
+        "shape": "Rozmiar ciała",
+        "parts": "Części ciała"
+      },
       "takeOff": "Zdejmij",
       "takeOffParts": "Zdejmij części ciała",
       "someMod": "Nieznany mod",
-      "modKinds": {"body": "Ciało z moda", "preset": "Szablon z moda", "voice": "Głos z moda", "hair": "Fryzura z moda", "beard": "Broda z moda", "hairColor": "Kolor włosów z moda", "beardColor": "Kolor brody z moda", "skin": "Kolor skóry z moda", "eyeBrows": "Kolor brwi z moda", "eyes": "Kolor oczu z moda"},
+      "modKinds": {
+        "body": "Ciało z moda",
+        "preset": "Szablon z moda",
+        "voice": "Głos z moda",
+        "hair": "Fryzura z moda",
+        "beard": "Broda z moda",
+        "hairColor": "Kolor włosów z moda",
+        "beardColor": "Kolor brody z moda",
+        "skin": "Kolor skóry z moda",
+        "eyeBrows": "Kolor brwi z moda",
+        "eyes": "Kolor oczu z moda"
+      },
       "modPart": "Część ciała z moda",
       "partHidden": "Ukryta",
       "placeNone": "Nic",
@@ -9648,7 +10127,23 @@
       "runtimeOld": "Kiln w tej grze jest za stary na ten wygląd; nakłada go Kiln {version} lub nowszy.",
       "runtimeNone": "Kiln nie jest zainstalowany w tej grze; ten wygląd nakłada Kiln {version} lub nowszy.",
       "lockedMod": "Kto może go nosić, decyduje jego mod",
-      "slots": {"head": "Głowa", "hair": "Włosy", "eyebrow": "Brwi", "beard": "Broda", "neck": "Szyja", "collar": "Barki", "chest": "Klatka piersiowa", "waist": "Talia", "crotch": "Biodra", "upperarms": "Ramiona", "lowerarms": "Przedramiona", "hands": "Dłonie", "upperlegs": "Uda", "lowerlegs": "Łydki", "feet": "Stopy"},
+      "slots": {
+        "head": "Głowa",
+        "hair": "Włosy",
+        "eyebrow": "Brwi",
+        "beard": "Broda",
+        "neck": "Szyja",
+        "collar": "Barki",
+        "chest": "Klatka piersiowa",
+        "waist": "Talia",
+        "crotch": "Biodra",
+        "upperarms": "Ramiona",
+        "lowerarms": "Przedramiona",
+        "hands": "Dłonie",
+        "upperlegs": "Uda",
+        "lowerlegs": "Łydki",
+        "feet": "Stopy"
+      },
       "partsNone": "Brak części ciała z modów.",
       "modsNone": "Brak wyglądu z modów.",
       "gameSize": "Zwykły rozmiar",
@@ -9711,7 +10206,7 @@
       "groups": {
         "armour": "Pancerz",
         "appearance": "Wygląd",
-        "accessories": "Akcesoria"
+        "accessories": "Dodatki"
       },
       "slots": {
         "headVanity": "Głowa (wygląd)",
@@ -9834,12 +10329,12 @@
         "armour": "Pancerz",
         "ammo": "Amunicja",
         "magic": "Zaklęcia i klejnoty",
-        "consumables": "Jednorazowe",
+        "consumables": "Przedmioty jednorazowego użytku",
         "materials": "Materiały",
         "tools": "Narzędzia",
         "building": "Budowanie",
         "dyes": "Barwniki",
-        "cosmetics": "Kosmetyczne i kolekcjonerskie"
+        "cosmetics": "Ozdobne i kolekcjonerskie"
       }
     },
     "knowledge": {
@@ -9958,13 +10453,13 @@
         "weapon": "Broń",
         "equipment": "Wyposażenie",
         "material": "Materiał",
-        "consumable": "Jednorazowy",
+        "consumable": "Przedmiot jednorazowego użytku",
         "ammunition": "Amunicja",
         "tool": "Narzędzie",
         "building": "Budowanie",
         "blueprint": "Schemat",
-        "collectible": "Kolekcjonerski",
-        "cosmetic": "Kosmetyczny",
+        "collectible": "Przedmiot kolekcjonerski",
+        "cosmetic": "Przedmiot ozdobny",
         "gem": "Klejnot"
       },
       "attribute": {
@@ -10017,6 +10512,18 @@
       "default": "Domyślny",
       "held": "Wstrzymany",
       "heldWhy": "Niedostępne w tej wersji Kiln: {reason}",
+      "reason": {
+        "noSetting": "Brak ustawienia w kiln.json: hosted, wartość domyślna",
+        "noFile": "Brak kiln.json albo nie da się go odczytać: hosted, wartość domyślna",
+        "notParsed": "Nie da się odczytać kiln.json: hosted, wartość domyślna",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (starsze ustawienie): installed"
+      },
+      "heldReason": {
+        "checks": "czeka na test w grze: {checks}",
+        "veto": "czeka na test w grze: zasada wydań (ta wersja Kiln nie ma zapisanego finalnego ShroudForge 1.8.x; \"preview\" w kiln.json tego nie znosi)",
+        "unlisted": "czeka na test w grze: zasada wydań (lista blokad tej wersji nie wstrzymuje go po obu stronach; \"preview\" w kiln.json tego nie znosi)",
+        "unreadable": "czeka na test w grze: zasada wydań (listy blokad tej wersji nie da się odczytać; \"preview\" w kiln.json tego nie znosi)"
+      },
       "set": {
         "default": "Nic nie ustawiono: wartość domyślna.",
         "explicit": "Wybrano: {name}.",
@@ -10361,6 +10868,8 @@
       "liveNone": "Żaden mod nie zapisuje ani nie blokuje wartości na żywo.",
       "liveRow": "Klucze: {keys} · zmiany wprowadzone przez grę: {changes}",
       "writer": "{kind} · {generation} · klucze: {keys} · po usunięciu: {removal}",
+      "writerRemoved": "mod usunięty, nie jest już aktywny",
+      "writerInPlace": "w kroku gry, własnym kodem · {generation}",
       "once": "zapis jednorazowy",
       "action": "akcja",
       "list": "zmiana listy",
@@ -10550,6 +11059,44 @@
     "enabledToast": "{name} korzysta teraz z własnych światów i postaci",
     "disabledToast": "{name} korzysta teraz ze wspólnych światów i postaci"
   },
+  "liveNotice": {
+    "regionLabel": "Aktualizacje i ogłoszenia na żywo",
+    "pillUpdateAvailable": "NOWA WERSJA",
+    "pillDownloading": "POBIERANIE",
+    "pillUpdateReady": "DO INSTALACJI",
+    "pillUpdated": "ZAKTUALIZOWANO",
+    "pillNexusUpdate": "NOWA WERSJA NA NEXUS",
+    "pillInfo": "OGŁOSZENIE",
+    "pillWarning": "UWAGA",
+    "pillCritical": "ALARM",
+    "updateAvailable": "Dostępny jest Kiln {version}",
+    "downloading": "Pobieranie Kiln {version}",
+    "downloadingProgress": "Pobieranie Kiln {version}: {progress}",
+    "updateReady": "Kiln {version} jest gotowy do instalacji",
+    "justUpdated": "Zaktualizowano do Kiln {version}",
+    "nexusAvailable": "Kiln {version} jest dostępny na Nexus Mods",
+    "updateNow": "Aktualizuj",
+    "downloadNow": "Pobierz",
+    "releaseNotes": "Lista zmian",
+    "restartNow": "Aktualizuj i restartuj",
+    "later": "Później",
+    "ackOk": "OK",
+    "openNexus": "Otwórz Nexus Mods",
+    "dismiss": "Ukryj",
+    "moreCount": {
+      "one": "+{count} ogłoszenie",
+      "few": "+{count} ogłoszenia",
+      "many": "+{count} ogłoszeń",
+      "other": "+{count} ogłoszenia"
+    },
+    "moreHeading": "Aktywne ogłoszenia",
+    "notesModalTitle": "Kiln {version}: lista zmian",
+    "notesEmpty": "Do tego wydania nie dodano podsumowania.",
+    "openFullNotes": "Otwórz pełną listę",
+    "close": "Zamknij",
+    "installFailed": "Nie udało się rozpocząć aktualizacji launchera.",
+    "restartFailed": "Nie udało się uruchomić ponownie z aktualizacją."
+  },
   "saveTransfer": {
     "title": "Przenośny eksport i import",
     "sub": "Przenoś dane modów Kiln lub pełne zapisy między Windows, Linuxem i Steam Deckiem.",
@@ -10733,7 +11280,7 @@
           "many": "{count} modów w folderze ShroudForge jest wyłączonych",
           "other": "{count} moda w folderze ShroudForge jest wyłączone"
         },
-        "shroudforgeOff": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Na stronie „Graj” nie ma dla nich przycisku Dodaj. Włącz je w grze (MODS > Mods > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj mod przez „Dodaj mody”.",
+        "shroudforgeOff": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Na stronie „Graj” nie ma dla nich przycisku Dodaj. Włącz je w grze (MODY > Mody > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj mod przez „Dodaj mody”.",
         "shroudforgeOffServerTitle": {
           "one": "{count} mod w folderze ShroudForge jest wyłączony",
           "few": "{count} mody w folderze ShroudForge są wyłączone",
@@ -10741,7 +11288,7 @@
           "other": "{count} moda w folderze ShroudForge jest wyłączone"
         },
         "shroudforgeOffServer": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Serwer nie ma menu w grze: usuń ręcznie umieszczony folder z mods/ i dodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię.",
-        "mixedShroudforgeOff": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (na stronie „Graj” nie ma dla nich przycisku Dodaj): włącz je w grze (MODS > Mods > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj przez „Dodaj mody”.",
+        "mixedShroudforgeOff": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (na stronie „Graj” nie ma dla nich przycisku Dodaj): włącz je w grze (MODY > Mody > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj przez „Dodaj mody”.",
         "mixedShroudforgeOffServer": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (serwer nie ma menu w grze): usuń folder z mods/ i dodaj przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię."
       },
       "kiln-update": {
@@ -10833,7 +11380,10 @@
         "placed": "Rzeczy do postawienia: {placed}.",
         "items": "Przedmioty, które mogły być w jego skrzyniach: {items}.",
         "copied": "Kiln skopiował świat sprzed tego do {folder}.",
-        "notCopied": "Kiln nie mógł wcześniej skopiować świata: {why}."
+        "notCopied": "Kiln nie mógł wcześniej skopiować świata: {why}.",
+        "keptTitle": "Brakuje moda: to, co postawił, stoi jako zwykłe przedmioty",
+        "keptText": "W tym uruchomieniu brakuje moda, którego rzeczy stoją w świecie. Nic z nich nie ginie: stoją tam jako zwykłe przedmioty z gry, z całą zawartością, dopóki mod nie wróci. W tym czasie własne zamki i zasady moda nie działają.",
+        "kept": "Zachowane jako zwykłe przedmioty: {kept}."
       },
       "voxel-store": {
         "title": "Świat przekracza standardową pamięć budowania",
@@ -10904,7 +11454,7 @@
         "unresolvedBinary": "Kiln pozostawił {files} bez zmian, ponieważ jego zawartość nie pasuje do żadnego rozpoznanego loadera.\nSprawdź przed usunięciem lub podmianą, który instalator go umieścił."
       },
       "unlisted-mods": {
-        "shroudforgeOff": "Uruchom grę i otwórz MODS > Mods > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
+        "shroudforgeOff": "Uruchom grę i otwórz MODY > Mody > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
@@ -10915,7 +11465,8 @@
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
         "notCopied": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",
-        "unknown": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln."
+        "unknown": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",
+        "kept": "Zainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nUruchom ponownie przez Kiln."
       },
       "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u).",
       "compat-layers": "Kliknij Napraw w sekcji Ustawienia Windows poniżej. Windows raz poprosi o zgodę administratora, a Cofnij wszystko przywraca.\nLub zmień to ręcznie ({programs}): kliknij program prawym przyciskiem, otwórz Właściwości > Zgodność, kliknij „Zmień ustawienia dla wszystkich użytkowników” i odznacz „Uruchom ten program jako administrator” oraz tryb zgodności.",
@@ -11188,7 +11739,7 @@
       "serverMods": "Usuwane: {names}",
       "backedUp": "Trafią do kopii zapasowych launchera: Cofnij na stronie Mody serwera je przywraca.",
       "byHand": "Także mody, które ktoś wgrał na serwer ręcznie.",
-      "skillCosts": "Graczom, których drzewka talentów opierają się na tańszych umiejętnościach usuniętego moda, gra zresetuje całe drzewko przy następnym dołączeniu.",
+      "skillCosts": "Gracze, których drzewka umiejętności opierają się na tańszych umiejętnościach usuniętego moda, stracą przy następnym dołączeniu poziomy umiejętności, na które nie starcza im już punktów. Punkty do nich wrócą. Jeśli na serwerze działa Kiln starszy niż 1.0, gra zresetuje zamiast tego całe drzewko.",
       "changesCharacters": "Dodaje mody, które zmieniają postacie, gdy gracze dołączają.",
       "replaceByHand": "Zastępuje mody, które ktoś wgrał na serwer ręcznie (trafią do kopii zapasowych launchera).",
       "doctorRestoreEml": "Kiln zachowa plik {file} w kopiach zapasowych narzędzia Doctor, przywróci go z pliku {backupFile} i ponownie porówna oba pliki gry z danymi Steam.",
@@ -11203,6 +11754,14 @@
       "doctorRegRemove": "Usuwa {name} ({value}) z HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers.",
       "doctorRegPutBack": "Przywraca {name} w HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers: {value}."
     }
+  },
+  "capabilityConflicts": {
+    "title": "Zablokowane funkcje",
+    "sub": "Inny moduł zmienił kod gry, którego potrzebują te funkcje. Jeśli rozpoznajesz tego moda, spróbuj go wyłączyć i uruchomić grę ponownie.",
+    "asOf": "Zgłoszono {time}",
+    "symbol": "Funkcja gry: {symbol}",
+    "changedBy": "Zmienione przez: {module}",
+    "path": "Plik: {path}"
   },
   "voxelGuard": {
     "incompleteTitle": "Nie udało się sprawdzić wszystkich światów",
@@ -11483,5 +12042,318 @@
     "sponsored": {
       "label": "Sponsorowane"
     }
+  },
+  "modInstall": {
+    "update": "Aktualizuj do {version}",
+    "newUpload": "Pobierz nowy plik",
+    "newUploadOf": "{version}, wgrana ponownie",
+    "updateButton": "Aktualizuj",
+    "updateCount": {
+      "one": "Aktualizuj {count} mod",
+      "few": "Aktualizuj {count} mody",
+      "many": "Aktualizuj {count} modów",
+      "other": "Aktualizuj {count} moda"
+    },
+    "updateAll": "Aktualizuj wszystko ({count})",
+    "whatsNew": "Co nowego",
+    "checking": "Sprawdzanie…",
+    "updating": "Aktualizowanie…",
+    "waiting": "Gotowe. Wejdzie, gdy zamkniesz grę.",
+    "openPage": "Otwórz stronę",
+    "checkAgain": "Sprawdź ponownie",
+    "tryAgain": "Spróbuj ponownie",
+    "updateKiln": "Aktualizuj Kiln",
+    "updateKilnThenMod": "Aktualizuj Kiln, potem mod",
+    "noKilnYet": "Nie wyszedł jeszcze Kiln, na którym działa.",
+    "updatesWith": "Aktualizuje się z {pack}",
+    "manageMyself": "Zarządzaj samodzielnie",
+    "letPack": "Niech zarządza nim {pack}",
+    "goBack": "Wróć do {version}",
+    "staysOn": "Zostaje na {version}",
+    "news": {
+      "one": "Zaktualizowano {count} mod.",
+      "few": "Zaktualizowano {count} mody.",
+      "many": "Zaktualizowano {count} modów.",
+      "other": "Zaktualizowano {count} moda."
+    },
+    "failedTitle": "Aktualizacja się nie udała",
+    "why": {
+      "notChecked": "Nie udało się sprawdzić moda {name}. Sprawdź ponownie.",
+      "sourceMoved": "Źródło aktualizacji moda {name} zostało przeniesione. Najpierw trzeba je potwierdzić.",
+      "notNewer": "{name} nie ma nowszej wersji.",
+      "noChecksum": "Kiln nie może sprawdzić pobranego pliku moda {name}. Pobierz go ze strony moda.",
+      "needsNewerKiln": "{name} {version} wymaga nowszego Kiln.",
+      "notPremium": "Do pobrania moda {name} tutaj Nexus Mods wymaga Premium. Pobierz go ze strony moda.",
+      "pinned": "{name} pochodzi z modpacka i aktualizuje się razem z nim.",
+      "stays": "Zgodnie z twoim wyborem mod {name} zostaje na tej wersji.",
+      "undone": "Cofnięto {name} {version}. Ta wersja nadal jest na liście wersji moda.",
+      "unavailable": "Moda {name} nie da się tu zaktualizować."
+    },
+    "short": {
+      "notChecked": "Nie udało się sprawdzić",
+      "notNewer": "Brak nowszej wersji",
+      "noChecksum": "Nie da się sprawdzić pliku",
+      "needsNewerKiln": "Wymaga nowszego Kiln",
+      "notPremium": "Nexus Mods wymaga do tego Premium",
+      "pinned": "Pochodzi z modpacka",
+      "stays": "Zostajesz na tej wersji",
+      "undone": "Cofnięto tę wersję",
+      "unavailable": "Nie da się tu zaktualizować"
+    },
+    "ask": {
+      "unknownFit": "Kiln nie potrafi stwierdzić, czy {name} {version} pasuje do twojej gry.",
+      "shared": "Serwer i gracze potrzebują tej samej wersji {name}.",
+      "dataTooBig": "{name} ma ponad 64 MB danych, więc Kiln nie robi ich kopii. Można wrócić do starej wersji, ale nie do starych danych.",
+      "together": "Te aktualizują się razem.",
+      "running": "Gra jest uruchomiona. Pobieranie zaczyna się teraz, a aktualizacja wejdzie, gdy zamkniesz grę.",
+      "serverProfile": "Ten profil należy do serwera. Serwer może potrzebować wersji, które masz.",
+      "keepsNone": "W ustawieniach wyłączono przechowywanie wcześniejszych wersji, więc nie będzie można wrócić.",
+      "brings": "{name} potrzebuje też {others}. Dodać?",
+      "authors": "{name} podaje teraz innych autorów: {candidate}. Twoja kopia jest od: {installed}.",
+      "authorsUnknown": "Kiln nie potrafi stwierdzić, kto zrobił tę wersję {name}.",
+      "notInstalled": "Ta wersja {name} pochodzi z paczki Crucible, której nie masz.",
+      "canGoBack": "Jeśli nie zadziała, możesz wrócić do {from}."
+    },
+    "window": {
+      "title": "Aktualizuj",
+      "titleOne": "Aktualizuj {name}",
+      "titleAll": "Aktualizuj wszystko",
+      "titleResult": "Aktualizacje",
+      "planning": "Sprawdzanie, co by się zmieniło…",
+      "working": "Pobieranie i sprawdzanie…",
+      "nothing": "Nie ma nic do zaktualizowania.",
+      "notUpdating": "Bez aktualizacji",
+      "include": "Aktualizuj {name}",
+      "fits": "Pasuje do twojego Kiln",
+      "size": "Do pobrania: {size}",
+      "published": "Wydana: {date}",
+      "fromPack": "Z paczki Crucible {pack}",
+      "changes": "Przeczytaj, co się zmieniło",
+      "unknown": {
+        "one": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do twojej gry.",
+        "few": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasują do twojej gry.",
+        "many": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do twojej gry.",
+        "other": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do twojej gry."
+      },
+      "unknownBack": "Jeśli któryś nie zadziała, możesz wrócić do obecnej wersji.",
+      "leaveOut": "Pomiń je",
+      "notes": "Co nowego w {version}",
+      "background": "Kontynuuj w tle",
+      "canceling": "Anulowanie…",
+      "canceled": "Anulowano. Nic się nie zmieniło.",
+      "notCheckedMany": {
+        "one": "Nie udało się sprawdzić {count} moda. Sprawdź ponownie.",
+        "few": "Nie udało się sprawdzić {count} modów. Sprawdź ponownie.",
+        "many": "Nie udało się sprawdzić {count} modów. Sprawdź ponownie.",
+        "other": "Nie udało się sprawdzić {count} moda. Sprawdź ponownie."
+      },
+      "pinnedMany": {
+        "one": "{count} mod pochodzi z modpacka i aktualizuje się razem z nim.",
+        "few": "{count} mody pochodzą z modpacka i aktualizują się razem z nim.",
+        "many": "{count} modów pochodzi z modpacka i aktualizuje się razem z nim.",
+        "other": "{count} moda pochodzi z modpacka i aktualizuje się razem z nim."
+      }
+    },
+    "result": {
+      "done": {
+        "one": "Zaktualizowano {count} mod",
+        "few": "Zaktualizowano {count} mody",
+        "many": "Zaktualizowano {count} modów",
+        "other": "Zaktualizowano {count} moda"
+      },
+      "failed": {
+        "one": "{count} bez aktualizacji",
+        "few": "{count} bez aktualizacji",
+        "many": "{count} bez aktualizacji",
+        "other": "{count} bez aktualizacji"
+      },
+      "addAndUpdate": "Dodaj i aktualizuj",
+      "notNow": "Nie teraz",
+      "updateAnyway": "Aktualizuj mimo to"
+    },
+    "fail": {
+      "network": "Pobieranie się urwało.",
+      "hashMismatch": "Pobrany plik nie jest tym, który podaje strona, więc nic się nie zmieniło.",
+      "refused": "Kiln tego nie zainstalował, więc nic się nie zmieniło.",
+      "needsKiln": "Wymaga nowszego Kiln.",
+      "unsupported": "Kiln nie może użyć tego pliku.",
+      "changed": "W międzyczasie mody się zmieniły.",
+      "gone": "Profilu albo nowej wersji już nie ma.",
+      "disk": "Kiln nie mógł zapisać swoich plików. Sprawdź, czy dysk nie jest pełny.",
+      "canceled": "Anulowano.",
+      "unknown": "Nie udało się zainstalować.",
+      "stops": "Mod {other} przestałby działać, więc nic się nie zmieniło."
+    },
+    "wait": {
+      "prefix": "Nie zaktualizowano automatycznie: {why}",
+      "serverBound": "Ten profil należy do serwera.",
+      "serverElsewhere": "Serwer działa na innym komputerze.",
+      "packBrings": "Ten mod pochodzi z modpacka.",
+      "packCopy": "To kopia z paczki Crucible.",
+      "fromNexus": "Aktualizacje z Nexus Mods czekają, aż naciśniesz Aktualizuj.",
+      "gameOpen": "Czeka na zamknięcie gry.",
+      "busy": "Kiln jest zajęty czymś innym.",
+      "notChecked": "Ostatnie sprawdzanie aktualizacji się nie zakończyło.",
+      "sameVersion": "Tę samą wersję wgrano ponownie.",
+      "notCompatible": "Kiln nie potrafi stwierdzić, czy pasuje.",
+      "otherSource": "Kiln nie potrafi stwierdzić, czy pochodzi z tego samego miejsca co twoja kopia.",
+      "otherOwner": "Strona pobierania należy teraz do innego konta.",
+      "otherAuthor": "Kiln nie potrafi stwierdzić, czy to ci sami autorzy.",
+      "bringsAnother": "Zmieniłby się też inny mod.",
+      "sharedWithServer": "Serwer i gracze potrzebują tej samej wersji.",
+      "dataTooBig": "Jego dane są za duże, by je skopiować.",
+      "noWayBack": "Według ustawień Kiln nie przechowuje wersji, do której można wrócić.",
+      "noDate": "Źródło nie podaje daty wydania.",
+      "futureDate": "Data wydania jest w przyszłości.",
+      "wrongClock": "Zegar komputera chyba wskazuje zły czas.",
+      "tooNew": "Zainstaluje się sam dzień po wydaniu.",
+      "groupWaits": "Aktualizuje się razem z {other}, który czeka."
+    },
+    "choice": {
+      "label": "Aktualizacje tego moda",
+      "automatic": "Automatyczne",
+      "ask": "Pytaj mnie",
+      "stay": "Zostań na {version}",
+      "mainOff": "Automatyczne aktualizacje są wyłączone.",
+      "turnOn": "Włącz je"
+    },
+    "toast": {
+      "updatedOne": "{name} jest teraz w wersji {version}",
+      "updatedMany": {
+        "one": "Zaktualizowano {count} mod",
+        "few": "Zaktualizowano {count} mody",
+        "many": "Zaktualizowano {count} modów",
+        "other": "Zaktualizowano {count} moda"
+      },
+      "wentBack": "{name} znów ma wersję {version}",
+      "wentBackMany": "Przywrócono poprzedni stan",
+      "removed": "Usunięto mod {name}",
+      "canceled": "Anulowano. Po zamknięciu gry nic się nie zmieni.",
+      "notWaiting": "Aktualizacja już nie czekała.",
+      "afterClose": "Zaktualizowano po zamknięciu gry: {names}",
+      "notApplied": "Nie zaktualizowano: {names}",
+      "notAppliedAll": "Nie udało się zainstalować czekających aktualizacji",
+      "atStart": "O ostatniej aktualizacji",
+      "needsAnswer": "Aktualizacja czeka na twoją odpowiedź",
+      "show": "Pokaż",
+      "found": "Lista pokazuje, co możesz zaktualizować. Nic jeszcze nie pobrano."
+    },
+    "undo": {
+      "title": "Wróć",
+      "action": "Wróć",
+      "failed": "Nie udało się wrócić",
+      "no": "Tej aktualizacji nie można już cofnąć.",
+      "backTo": "{name} wraca do {version}.",
+      "asBefore": "{name} wraca do poprzedniego stanu.",
+      "settingsGone": "Kopię ustawień usunięto przy porządkach, więc ustawienia zostają, jakie są.",
+      "dataOf": "Dane: {name}",
+      "keepData": "Zachowaj obecne dane",
+      "oldData": "Użyj danych sprzed aktualizacji",
+      "alsoFor": "Zmienia je to też dla: {profiles}.",
+      "noCopy": "Nie ma kopii danych sprzed aktualizacji, więc zostają obecne.",
+      "leaves": "Usuwane, bo dodała to aktualizacja: {names}"
+    },
+    "history": {
+      "open": "Co się zmieniło",
+      "title": "Co się zmieniło",
+      "empty": "Nie było jeszcze aktualizacji.",
+      "added": "Dodano {name}",
+      "undone": "Cofnięta"
+    },
+    "settings": {
+      "automatic": "Aktualizuj mody automatycznie",
+      "automaticHint": "Kiln sprawdza raz dziennie i aktualizuje mody, które ustawisz na Automatyczne w ich szczegółach. Nowa wersja najpierw czeka jeden dzień.",
+      "shared": "Także mody, które serwer i gracze muszą mieć w tej samej wersji",
+      "sharedHint": "Zostaw wyłączone, chyba że wiesz, że twój serwer przyjmie inną wersję.",
+      "newer": "Te wybory zapisał nowszy Kiln Launcher, więc automatyczne aktualizacje są wyłączone.",
+      "unreadable": "Kiln nie może odczytać zapisanych wyborów, więc automatyczne aktualizacje są wyłączone. Zmiana któregoś zapisze je od nowa.",
+      "notSaved": "Wybór nie został zapisany",
+      "checkMore": "Wyłączone: Kiln sprawdza, gdy naciśniesz Sprawdź aktualizacje nad listą modów, a przy włączonych automatycznych aktualizacjach i tak raz dziennie. Samo sprawdzanie tylko szuka nowszych wersji."
+    },
+    "server": {
+      "live": "Gotowe. Zacznie działać po następnym restarcie.",
+      "partWaiting": "Możliwe, że na serwerze jest tylko część. Wycofaj ją albo zrestartuj serwer i sprawdź, co się wczyta.",
+      "takeBack": "Wycofaj",
+      "takenBack": "Wycofano. Serwer zostaje przy swojej wersji.",
+      "backAtRestart": "Wróci po następnym restarcie: {names}",
+      "backStaged": "Serwer działa dalej. Wróci do poprzedniej wersji po następnym restarcie.",
+      "loaded": "Wczytane przy ostatnim starcie: {names}",
+      "quiet": "Teraz na serwerze: {names}. Serwer nie podaje, czy to się wczytało.",
+      "half": "Wczytała się tylko część aktualizacji. Nie wczytały się: {names}",
+      "noneLoaded": "Aktualizacja się nie wczytała: {names}",
+      "says": "Co serwer mówi o modzie {name}: {why}",
+      "takeAll": "Wycofaj całą aktualizację",
+      "planStaged": "Serwer działa dalej. Aktualizacja zacznie działać po następnym restarcie.",
+      "auto": "Aktualizuj mody tego serwera automatycznie",
+      "autoHint": "Tylko mody ustawione na Automatyczne i nigdy taki, którego potrzebują też gracze. Kiln nigdy nie restartuje po to serwera.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod zaktualizował się sam.",
+        "few": "{server}: {count} mody zaktualizowały się same.",
+        "many": "{server}: {count} modów zaktualizowało się samo.",
+        "other": "{server}: {count} moda zaktualizowało się samo."
+      },
+      "autoUpdatedMany": {
+        "one": "Mody zaktualizowały się same na {count} serwerze.",
+        "few": "Mody zaktualizowały się same na {count} serwerach.",
+        "many": "Mody zaktualizowały się same na {count} serwerach.",
+        "other": "Mody zaktualizowały się same na {count} serwera."
+      },
+      "playersToo": "Gracze też aktualizują",
+      "settingsAsk": "Ustawienia zmieniły się od aktualizacji. Które ma mieć serwer?",
+      "settingsKeep": "Zachowaj obecne ustawienia",
+      "settingsBefore": "Użyj ustawień sprzed aktualizacji",
+      "settingsKept": "Drugi zestaw Kiln przechowuje. Światy i zapisy zostają bez zmian.",
+      "settingsByHand": "Ustawienia zmieniły się od aktualizacji. Serwer zachowuje obecne. Kiln nie może przywrócić poprzednich na serwerze na innym komputerze. Są na tym komputerze, w tym folderze:",
+      "why": {
+        "needsStop": "Mod {name} można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i zaktualizuj.",
+        "byHand": "{name} dodano na ten serwer ręcznie. Zaktualizuj go z listy modów serwera, która najpierw pyta.",
+        "asksFirst": "{name} zmienia coś graczom przy dołączaniu, więc nigdy nie aktualizuje się sam."
+      },
+      "short": {
+        "needsStop": "Najpierw zatrzymaj serwer",
+        "byHand": "Dodany ręcznie",
+        "asksFirst": "Pyta przed zmianą"
+      },
+      "trouble": {
+        "silent": "Serwer nie odpowiada. Sprawdź, czy działa i czy masz do niego dostęp, a potem spróbuj ponownie.",
+        "tooOld": "Kiln na tym serwerze jest za stary, by aktualizować w trakcie działania. Zatrzymaj serwer i zaktualizuj.",
+        "refused": "Serwer tego nie przyjął: {message}",
+        "diskFull": "Dysk serwera jest pełny. Zwolnij miejsce i spróbuj ponownie.",
+        "rights": "Kiln nie może pisać w folderze serwera. Sprawdź, czyj jest, i spróbuj ponownie.",
+        "part": "Połączenie urwało się w trakcie. Możliwe, że na serwerze jest tylko część tej aktualizacji. Gdy serwer znów odpowie, wycofaj aktualizację albo zrestartuj serwer i sprawdź, co się wczyta.",
+        "needsStop": "To można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i spróbuj ponownie.",
+        "busy": "Trwa inna aktualizacja tego serwera. Spróbuj za chwilę."
+      },
+      "unknown": {
+        "one": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do tego serwera.",
+        "few": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasują do tego serwera.",
+        "many": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do tego serwera.",
+        "other": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do tego serwera."
+      },
+      "unknownFit": "Kiln nie potrafi stwierdzić, czy {name} {version} pasuje do tego serwera."
+    },
+    "whereHint": "Kiln szuka tam nowszych wersji i stamtąd je pobiera, gdy aktualizuje moda."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln pomija {count} mod",
+      "few": "Kiln pomija {count} mody",
+      "many": "Kiln pomija {count} modów",
+      "other": "Kiln pomija {count} moda"
+    },
+    "why": "Kiln próbuje ponownie, gdy zmienią się pliki moda.",
+    "crashed": "Gra uległa awarii podczas jego uruchamiania.",
+    "cutOff": "Jego start przerwano dwa razy: gra uległa awarii albo została zamknięta.",
+    "label": "Mody pomijane przez Kiln",
+    "tryAgain": "Spróbuj ponownie",
+    "nextStart": "{mod} uruchomi się ponownie przy następnym starcie gry.",
+    "gone": "{mod} nie jest już na liście pominiętych modów.",
+    "keptTitle": {
+      "one": "{count} mod przerywa start gry, ale świat go potrzebuje",
+      "few": "{count} mody przerywają start gry, ale świat ich potrzebuje",
+      "many": "{count} modów przerywa start gry, ale świat ich potrzebuje",
+      "other": "{count} moda przerywa start gry, ale świat ich potrzebuje"
+    },
+    "kept": "Bez niego świat mógłby stracić rzeczy: {world}. Zaktualizuj mod albo go wyłącz; Kiln najpierw skopiuje świat."
   }
 }

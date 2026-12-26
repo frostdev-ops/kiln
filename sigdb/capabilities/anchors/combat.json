@@ -65,6 +65,7 @@
       "auto seq_sub = gf::combat",
       "auto bind_sub = gf::",
       "? gf::combat::graphEval",
+      "}\n}\nif (g_parts & KILN_SPEED_BOW) {",
       "auto bow_sub = gf::combat"
     ],
     "native/services/combat/action_speed.cpp#activate_sampler": [
@@ -292,6 +293,9 @@
     ],
     "native/services/combat/shelter_core.h#kBuffArgTarget": [
       "constexpr uint32_t kBuffArgTarget"
+    ],
+    "native/services/combat/speed_core.h": [
+      "\n// Site 10: rax = rbp + bow_params = the fresh WeaponParameters; r12 = the row accessor. The site builds them for every"
     ],
     "native/services/content/villagercombat.hpp#kGuardRow": [
       "constexpr char kGuardRow"

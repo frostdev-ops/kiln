@@ -12,6 +12,26 @@ native mods and hosted loaders read and write through the Gate (directly, throug
 became a front-end of it). The Gate holds the policy: owners, order, the queue, holds, the journal, removal, the report,
 budgets and sides. It knows no game layout.
 
+## From C# (`Kiln.Gate`)
+
+A field, a key and a value. Every call answers with a result to check; nothing here throws for a refusal.
+
+```csharp
+// write once: the game carries on from the value
+var ticket = Gate.Write(CreatureState.Health, GateKey.Of(wolf), 250);
+if (!ticket.Ok) Log.Warn($"not written: {ticket.Reason}");
+
+// hold: the Gate applies it again and again until the mod releases it or unloads
+var hold = Gate.HoldRange(CreatureState.Attributes.Stamina, GateKey.Of(wolf), 100, 400);
+if (!hold.Ok) Log.Warn($"not held: {hold.Reason}");
+Log.Info($"{hold.Field} of {hold.Key}: {hold.Value} to {hold.Max}, active: {hold.Active}");
+if (!hold.Release()) Log.Info(hold.Reason ?? "the hold was gone already");   // the creature went, or a newer hold replaced it
+```
+
+A `GateHold` says what it holds (since 1.0): `Field`, `Key`, `Kind`, `Value`, `Max` (a range's upper end) and `Active`.
+`Gate.Hold` pins at a value or holds a floor or a ceiling; `Gate.HoldRange(field, key, min, max)` holds between two
+(since 1.0; with `Gate.Hold` and `GateHoldKind.Range`, a number's `max` left out is 0).
+
 `GateField<int>` fields whose schema range spans unsigned 32-bit ids (`ItemState.Gem`, `ItemState.Dye`, `LocalPlayer.Entity`,
 `LocalPlayer.Session`, `LocalPlayer.Crosshair.Entity`) return high-bit ids as the same 32 bits: cast the result to `(uint)value`,
 or make your own `new GateField<uint>(registry, field)` to read (or write, where writable) as `uint` directly.
@@ -44,11 +64,22 @@ Every value is a field of a space, named by one text form (the report uses it to
   checked once per generation. A stale ref's writes and holds are DROPPED `gate:stale_key`. An item's stamp, or a number no
   identity source makes, names no entity (`gate:no_key`). The encodings are `native/core/src/entity_stamp.h`'s (since
   dev.32 INT3b's fix).
+  A ref whose serial is kiln.world's incarnation (since 1.0 `EntityRef.Of` gives one to an entity no source stamps, a
+  prop the save loaded for one) is sent as `e:<id>` (b 0), the key such a ref had before 1.0: the binders check players' and
+  spawn stamps only.
 
 `resolve(ref)` gives the field (`KilnGateField`: its handle `id`, space, type, holds, cadence, flags, side, mapping, world and
 key kind, and `reason` when it cannot be written here) and the binary key (`KilnGateKey`). A ref without a key
 (`creatureState.health`) resolves the field alone. Hot paths keep the handle and pass binary keys. Handles are stable for the
 process while the binder is loaded.
+
+**Per-player rules (`playerState[c:...].rules.*`).** All 23 rule fields share one layered store with `Kiln.Rules`
+(`Rules.Apply`, presets, data packs) and native `kiln.rules` (`set` / `set_by`), with precedence defaults < `Rules.Apply`
+< native `set_by` < Gate, held by `rules.json` and installed native hooks. Reads and writes agree across `Gate.Read`,
+`Rules.Of(player)`, native `kiln.rules->get`, and joined clients (`kiln:rules`). Writes that `rules.json` forbids are
+refused (`gate:refused`), floats outside `minBuildCost` / `maxDigDamage` clamp (`CLAMPED`), and missing native hooks
+refuse (`gate:unmapped`). Gate layers follow the character key across relogs without leaking onto reused entity ids, and
+persistent holds save with the world (`save: "world"`) and re-arm when the character joins after a restart.
 
 A definitions field that is a raw map (`buffs[<id>].configs`, the registry's raw tier) reads whole through `read_json` (an object
 of its keys' cells) and is read-only at the Gate (`gate:read_only`): the registry edits one key at a time
@@ -97,7 +128,10 @@ absolute value that is not whole is `gate:not_exact`. Two owners writing one fie
 in that order, both results carry `KILN_GATE_RESULT_SAME_TURN`, and the report's `sameTurn` names winner and loser. They are
 journaled as if one came after the other: each owner's revert target is the value beneath its write. The holds compose over
 the value beneath them, which the Gate keeps per field (the turn's ONCE result, the game's last change, or the value they
-composed over before), never over their own result: a hold that goes takes its clamp with it.
+composed over before), never over their own result: a hold that goes takes its clamp with it. A ONCE written while holds
+make the field's value is journaled beneath them too (not on `ai.target`, whose rows follow its binder's receipts): its
+before is the value they composed over, its after its own result (a SET 500 under a min 900 hold of a field the game has
+at 100: 100 and 500, while the field shows 900).
 
 **Transactions:** writes with `txn` set wait for `txn_commit` and then apply in one turn, all or nothing. A refusal refuses
 them all. A binder refusal halfway rolls back the cells already written, and the rollback leaves no trace: no journal row,
@@ -121,8 +155,19 @@ has one hold per (field, key): a second hold replaces the first. Bounds are 1,02
 (`gate:hold_limit`). A definitions field takes no hold (`gate:use_a_layer`). The hold's ticket carries its first
 application.
 
-Cadence (the binder declares the default; a hold may ask STEP of any field, and CHANGE or INLINE only of a field whose
-default they are):
+`hold_status(owner, handle)` (since 1.0, any thread) answers `KILN_OK` while the Gate holds it, also while its key is away, and
+`KILN_ERR_NOT_FOUND` once it is over: released, replaced, its creature or item gone, the world stopped (`KILN_ERR_REVOKED`: its
+owner is gone). In C#, `GateHold.Ok` asks it, so it turns false when the Gate drops a hold or the mod unloads (a Task of the mod
+that still runs sees it end), and `GateHold.Reason` says so. It costs two lookups and allocates nothing: ask it each step, on any
+thread. The Gate drops holds in its turn, at the start of the world's step, so another thread can read true for the rest of it.
+
+`Gate.Write`, `Hold`, `Act` and `Begin`, `GateActions.Act` and `GateRaw` are called from the mod's callbacks or from the mod's
+own threads, Tasks and timers (since 1.0): off a callback the owner is the mod whose code calls. A `GateHold` and a
+`GateTransaction` stay the mod's that made them, whoever's code calls them later: a library's hold can be released inside the
+mod that uses the library. A Task that outlives its mod gets `Ok` false and `gate:revoked` from its next call; nothing is written.
+
+Cadence (the binder declares the default; a hold may ask STEP of any field but one that is held inside the game's step only,
+CHANGE only of a field whose default it is, and INLINE also of a field with `KILN_GATE_F_IN_STEP`):
 - **step**: checked every step at the kind's hold point. For plain memory that is the turn. For ECS components
   (`KILN_GATE_POINT_AFTER_PROGRAMS`) it is the binder's own program after the game's programs, which calls `run_holds`.
   Past the 0.5 ms hold budget (`"holdBudgetUs"`) the Gate checks holds round-robin and reports `holdLag` (steps behind);
@@ -135,12 +180,130 @@ answer Q3). The game's own changes between two checks become one coalesced journ
 never one per hit. The operator's switch `"gate": {"holds": false}` turns re-application off, and the report says so
 (`holdsEnabled`).
 
+### Holds inside the game's own step (since 1.0)
+
+A write and an ordinary hold are applied at the Gate's turn, once a step. A few values the game changes and reads again
+inside the same step: one action takes stamina and the next looks at what is left, movement makes the velocity anew. For
+those, a hold with cadence **inline** is applied inside the game's step, where the game itself reads or writes them.
+`Gate.CanHoldInStep(field, key)` says whether a field can (`KILN_GATE_F_IN_STEP` in the field's flags); every other field
+refuses an inline hold, and so does one this game build has no place for.
+
+| `playerState` field | where in the step | on a player's own game without Kiln 1.0 |
+|---|---|---|
+| `attributes.stamina`, `attributes.mana` | between the player's actions, and also written at the turn | the server holds them; that game's bar may flicker |
+| `velocity.x`, `velocity.y`, `velocity.z` | before and after the game's movement step, walking, falling and gliding alike | the server holds them; that player's body may be pulled back |
+| `outsideCountdown` | just before the game counts it down, only while the character is already outside | the server decides; the seconds that game shows may differ |
+| `pendingFallDamage` | where the game checks a fall that is about to hurt | the server decides the damage |
+| `rootMotionScale.x`, `.y`, `.z` | while the game's animation step reads it; the game's own number is back before the step ends | the server holds them; that player's body may be pulled back or jump ahead |
+
+Gravity comes after the movement step, so a falling character moves a little faster than a held `velocity.y`. While an
+animation moves the body itself, a velocity hold does nothing: `rootMotionScale` is the hold for that
+([a push](#a-push-velocity-or-the-animations-own-movement)).
+
+Every row but the first is the game's own value of one step, so those take **holds only**: a write is refused
+(`gate:read_only`), and so is a hold at cadence step. Reading them gives the value the character has now.
+
+A server with Kiln 1.0 tells each player's game what it holds on that player (`kiln:player-step`), and their game applies
+the same, so that what it predicts agrees with the server. A player on Kiln 33.x or without Kiln gets no message: the
+table says what they see.
+
+As with every hold: the holds of two mods combine in load order, so of two pins the later mod's counts, and a minimum and a
+maximum both do; when one ends, the other's is what counts. A released hold or an unloaded mod gives the game's own value
+back; a character that is away keeps its holds for when it plays again; on a dead character nothing is held until it lives
+again. While nobody holds one of these fields, nothing is added to the game's step. Only `rootMotionScale` keeps its place
+once it was held, so that the next hold need not wait for it.
+
+If Kiln cannot hook the place in the running game, the hold's result says so (`gate:unmapped`, in C#
+`hold.Ticket.Result`): `REFUSED` for the fields only the step holds, `APPLIED` with that reason for stamina and mana, which
+the turn still holds. The next hold of the field tries again.
+
+```csharp
+// while the mod's effect is on: stamina never under 20, and falls no faster than about 4 m/s, inside the game's own step
+var key = PlayerKeys.Of(player);
+GateHold? stamina = null, falling = null;
+if (Gate.CanHoldInStep(CharacterState.Attributes.Stamina, key))
+    stamina = Gate.Hold(CharacterState.Attributes.Stamina, key, GateHoldKind.Min, 20, cadence: GateCadence.Inline);
+if (Gate.CanHoldInStep(CharacterState.Velocity.Y, key))
+    falling = Gate.Hold(CharacterState.Velocity.Y, key, GateHoldKind.Min, -4, cadence: GateCadence.Inline);
+
+// when the effect ends: the game's own values again
+stamina?.Dispose();
+falling?.Dispose();
+
+// the mod's own code writes the countdown inside the step: it says so, once
+GateDeclaration said = Gate.DeclareInPlace(CharacterState.OutsideCountdown);
+if (!said.Ok) throw new InvalidOperationException(said.Reason);
+```
+
+The outside-world warning is the game's own: its zone tick sets the character's `IsOutsideSafeZone` flag on leaving the
+world's box and clears it on the way back, so a hold or a mod's own write of the countdown needs nothing else.
+A minimum hold on `outsideCountdown` keeps the countdown from ever running out. A mod that only wants a longer warning
+adds its time once and lets the game count down: its native code wraps `players.outsideZoneTick`, writes after the
+original on the first tick outside, and says so with `DeclareInPlace`.
+
+Not yet seen in a running game: every one of these places is read from the game's code and tested against a stand-in.
+
+#### A push: velocity, or the animation's own movement
+
+A character is moved by one of two things, and each has its hold:
+
+| what moves the character | the hold | what a number means |
+|---|---|---|
+| the game's movement step: standing, walking, falling, gliding | `velocity.x`, `.y`, `.z` | metres a second |
+| an animation that carries the body itself, such as an attack that steps forward | `rootMotionScale.x`, `.y`, `.z` | a multiple of what the animation does: 1 as it was made, 0 not at all, 2 twice as far |
+
+`rootMotionScale` is the number the game's own `RootMotionScaleModifierEvent` sets: without a hold it reads 1, or what the
+running animation asks for. A pin replaces that, a min or max keeps it within your bounds. The held number is there only
+while the game reads it, so a released hold leaves nothing behind.
+
+The two count along different axes. `velocity` goes along the world's: work out `x` and `z` from the way the character
+faces. `rootMotionScale` goes along the character's own: `z` is ahead and back, `x` sideways, `y` up and down, so a longer
+lunge is a bigger `z` whichever way it goes. (Read from the game's code, both the server's and the client's.) The first
+hold of a session takes a step or two longer to start than later ones.
+
+A lunge that works in both cases holds both:
+
+```csharp
+// a lunge of a quarter second; `forward` is the way it goes, along the ground
+var key = PlayerKeys.Of(player);
+if (Capabilities.Is("tasks.pool")) Context.Tasks.Run("lunge", async ctx =>
+{
+    // nothing animates the body: 12 m/s that way
+    using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
+    using GateHold z = Gate.Hold(CharacterState.Velocity.Z, key, GateHoldKind.Pin, 12 * forward.Z, cadence: GateCadence.Inline);
+
+    // an attack's animation carries the body, and the velocity hold does nothing then: it goes twice as far ahead
+    using GateHold ahead = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
+
+    foreach (GateHold hold in new[] { x, z, ahead })
+        if (!hold.Ok) Log.Warn($"lunge: {hold.Reason}");
+    await Task.Delay(TimeSpan.FromMilliseconds(250), ctx.Cancellation);
+});   // the holds end with the task's block: the game's own numbers again
+```
+
+To give one attack its own scale for good, without code, add the game's event to a clone of its sequence instead
+([events added to a sequence clone](gamedata.md#events-added-to-a-sequence-clone)).
+
+### A mod's own code in the step: `declare_in_place` (since 1.0)
+
+A mod that writes a field with its own code inside the game's step (a hook of its own, a native system) does not go
+through a write or a hold, so the Gate cannot see it. It says so once: `declare_in_place(owner, ref)`, in C#
+`Gate.DeclareInPlace("playerState[*].attributes.stamina")`. The ref is a field with a key, or with the key left open
+(`playerState[*]...`). Nothing is applied and nothing is put back. The report names the mod among the field's writers
+(kind `inPlace`), the launcher's Conflicts page shows it, and a write or hold of the field by another mod carries
+`KILN_GATE_RESULT_IN_PLACE` (`GateResult.InPlace`) with a reason that names the mod. It ends when the mod does. It is a
+declaration, never a call per write; one mod may declare 256 fields.
+
+A wrapper on [one named call](hooks.md#wrap-one-call-of-a-function) is such code too: it runs inside the game's step, and
+the Gate sees neither the call nor what the wrapper changes. If it writes a field the Gate knows, declare the field the
+same way.
+
 ## The journal
 
 A record for a (field, key) exists only once a mod has written or held it (D10). It holds the value before the first touch
 (`base`), the value Kiln last wrote (`last`), one row per mod (kind, op, value, the value before and after its write, step,
-removal choice), the last 8 events, and the game's coalesced changes. `journal_json(ref)` reads it; for a definitions ref it
-is the binder's own (kiln.content's store slot and layers). Bounds are 262,144 records and 64 MiB per world. When the journal
+removal choice; under holds that made the field's value, the values beneath them), the last 8 events, and the game's
+coalesced changes. `journal_json(ref)` reads it; for a definitions ref it is the binder's own (kiln.content's store slot and layers). Bounds are 262,144 records and 64 MiB per world. When the journal
 is full, closed records (no hold, the value no longer the mod's) are compacted, then the oldest are dropped and counted
 (`journalDropped`) until an eighth of the bounds is free again (one pass for many new records). A record with a hold is
 never dropped. A field the Gate touched but keeps nothing of (its writes were refused or dropped) has no record and no
@@ -152,12 +315,31 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
 `KILN_ERR_REVOKED`, and its live values are removed after a grace of one turn:
 - **revert** (the default, D11): a ONCE is put back to the value before that mod's write, but only if the field still holds
   the value Kiln wrote for it (compare-before-write). Otherwise the value stays and the report says `drifted` and who changed
-  it if the journal knows. Under holds that stay, the reverted value lands beneath them (they still apply). A hold is
+  it if the journal knows. Rows of one field that come due together (mods removed in the same turn, or waiting for the same
+  key) are reverted newest write first, so each finds its own value and the field comes back to the game's. A row restored
+  from the save is older than every write of this session, also when its key came back after another mod wrote the field
+  (the save keeps both, in that order). Under holds that
+  stay, the reverted value lands beneath them (they still apply). A hold is
   released; the field gets back the value beneath the holds (a write the hold clamped, the game's last change it undid,
   else the value before it) and the holds that stay are recomposed over it, but only if the field still holds what the
   holds left. A value no hold changed (another mod's write within a max) stays;
+- **writes under holds**: after any set of removals in one turn, live or while the key is away, the field ends where the
+  holds and ONCE writes that stay put it over the game's own value, as if the removed mods' writes had never happened. With
+  the game at 100, mod A's min 900 hold and mod B's SET 500 under it: B removed, 900 (A's hold over 100); A removed, 500;
+  both, together or one after the other, 100. The same when B is uninstalled across a restart and A's hold is re-armed
+  at that load: 900, then 100 when A goes. A KEEP write or hold keeps its value, and a field the game changed since
+  is left as it is (`drifted`). A relative op computes on the field's value at its turn, the held one: B's ADD 50 there
+  gives 950, which stays when A alone goes (A's hold never changed it), and goes back to 100 with B. Writes of several
+  mods removed in different turns follow compare-before-write: one beneath a newer write that stays is left (`drifted`)
+  and comes back when that newer write goes. A save of 33.23 or older journaled a write under a hold at the held value;
+  such a record unwinds as it did there while it is the field's newest write (B removed: 900, and 900 stays when A goes).
+  Beneath a newer write (of the save or of this session) it is compared beneath the holds as any other row: `drifted`,
+  and the newer write's value stays when A goes. Not for `ai.target` (its rows
+  follow its binder's receipts): with a write under a pin and both mods removed, together or one after the other, the
+  creature can keep the write's target or the pin's until its AI next switches targets;
 - **lists** (D11): a list write is put back by its binder (`BIND_REVERT` of the list field for that owner: the binder keeps
-  each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. After a
+  each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. A binder that puts
+  it back later (the game applies it in a later step) answers `PENDING`, and the row reads `pending` until it did. After a
   restart (the binder kept no layer of a mod that is no longer installed), the saved list before the mod's first op is
   put back instead (`BIND_REVERT` with `KILN_GATE_BIND_F_SAVED`, json the whole list), if the list still is the mod's
   (compared as JSON);
@@ -167,44 +349,57 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   record as live. The next start re-arms them (the mod loads) or removes them at that load (the mod was uninstalled: D11);
 - **reload grace**: when a new owner of the same mod appears within a turn of the revoke (a hot reload), ONCE and list
   rows are re-owned and not reverted; the new instance writing them again keeps their revert target, the value before the
-  mod's first write (so does a mod that loads late and writes over what the save restored for it). Holds the new instance takes again replace the old ones with no flicker. The rest are
+  mod's first write (so does a mod that loads late and writes over what the save restored for it, and a mod that wrote
+  the field in this session before its saved record reached it, its key back late: the row stays this session's write,
+  in its place among them, with the value before the saved write as its revert target). Holds the new instance takes
+  again replace the old ones with no flicker. The rest are
   released one turn after the new instance appeared. A reload slower than a turn would look like an unload, so Kiln.Host
   calls `mod_reload(mod, BEGIN/END)` around every hot reload of a mod and its dependents (through kiln-content.dll's
   `kiln.internal.registry` v4 `gate_reload`), which keeps everything armed until END; a reload given up (the server stops while
   its unload waits) still sends END. A mod reloaded again before an earlier reload's grace passed keeps what that reload
   left too: its rows and holds wait for the new END, then the grace, as the first reload's did;
 - **parked**: at world load, a saved record of a mod that is in the order but failed to load is set aside for the session
-  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`); since 0.2.0-dev.33.30, a `keep` record of a
-  missing mod on a field whose value lives only in Kiln (`KILN_GATE_F_RESTORE`, no game save behind it) is also set aside
-  (`owner_missing`, kept in the saves, never a miss) until its mod returns;
+  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`); a `keep` record of a missing mod on a field whose
+  value lives only in Kiln (`KILN_GATE_F_RESTORE`, no game save behind it) is also set aside (`owner_missing`, kept in
+  the saves, never a miss) until its mod returns;
 - **a key that is away** (`key_alive` answers AWAY: a character not in game) when its mod is removed mid-session (INT3): the
   revert waits for it. The row reads `pending: <ref> is not here now; reverted when it is back`; the record stays in the
   Gate (saved with the world, so a removal at the next load reverts it if the session ends first) and is reverted, with
   compare-before-write, when the key names its thing again (looked at every 32 turns), or `dropped` when it names nothing
   then. The last hold of such a field waits the same way, as the value beneath it (a hold that never changed the value is
-  `reverted` at once). `keep` needs no key: `kept` at once. The same mod back before the key: its value is its own again.
+  `reverted` at once), also a hold a hot reload's new instance did not take again. A hold that ended is no longer its mod's:
+  that value is reverted when the key is back even if the mod has an instance again, and a load after a restart removes it
+  whatever the mod's state (saved as `"released"`). `keep` needs no key: `kept` at once. The same mod back before the key:
+  a value it wrote (a ONCE, a list) is its own again.
 
 Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted`, `parked`, `dropped` (the thing is gone),
-`restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread) gets a
-ticket of its own and reads `pending` until the binder's `complete(ticket)`: then `reverted` (APPLIED), `dropped` (DROPPED),
-`drifted` (REFUSED with a reason starting `gate:drifted`) or `kept: <reason>` (another REFUSED); `uncertain` when the binder
-never answered within the results' keep time. Until then the field keeps the mod's value in the Gate's records.
+`restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread, a list
+may go back in a later step) has a ticket of its own and reads `pending` until the binder's `complete(ticket)`: then
+`reverted` (APPLIED), `dropped` (DROPPED), `drifted` (REFUSED with a reason starting `gate:drifted`) or `kept: <reason>`
+(another REFUSED); `uncertain` when the binder never answered within the results' keep time. Until then the field keeps the
+mod's value in the Gate's records.
 
 A write its binder answers `PENDING` that the game keeps another value of (CLAMPED in `complete()`, its own bounds: a
 durability within the maximum) leaves that value as Kiln's in the cell (INT3): the next check sees no game change, a hold
 that asks the same value again does not send it at every check while the game keeps it (it asks once more every 64 steps,
 so a bound the game raises later, a level cap or a durability maximum, lets the hold through without the field changing
-first), and a ONCE's removal compares against the value the field holds.
+first), and a ONCE's removal compares against the value the field holds. Where no hold changed the value asked, the kept
+value is the one beneath the holds; a hold whose bound lies between it and the value asked asks its bound, which the Gate
+takes the game to keep the same way (asked again every 64 steps, never at every check). The value a ONCE asked is never
+asked again: a hold armed later composes over the kept value too, and one that changes nothing sends nothing (33.23 and
+older asked the ONCE's value again when a hold armed or checked the field, so a bound the game raised later let it
+through). Without a hold nothing asks it again, as before.
 
 ## Reads, frames, events
 
 - `read(owner, field, key)`: on the field's world thread, live through the binder. On another thread: the last turn's
   published value of a field the Gate wrote or held, else `KILN_ERR_WRONG_THREAD` (a binder whose values are its own sets
-  `KILN_GATE_KIND_READ_ANY_THREAD`). Lists and text: `read_json(ref)`.
+  `KILN_GATE_KIND_READ_ANY_THREAD`). Off the world's thread a value is found only under the key form it was written, held or
+  recorded with: your own write's form, `e:<id>` for kiln.combat's changes, `e:<id>.<generation>` for kiln.creatures'. Lists
+  and text: `read_json(ref)`.
 - A field's state (`unproven`, `unmapped`, `removed`) is not checked on a read: the read succeeds or fails on its side, thread,
   key and value. A write or a hold finds its field, key and binder first, then names the state (`gate:unproven`) and only then
-  `gate:read_only` or the side. So a write or a hold of a read-only unproven field says `gate:unproven` on its ticket. C#'s
-  `Gate.Hold` does not pass that reason on: it says `gate:refused`, or `gate:range` for a field read as JSON.
+  `gate:read_only` or the side. So a write or a hold of a read-only unproven field says `gate:unproven` on its ticket.
 - **Frame leases** (per-frame state is not a registry, D3): `frame_open` on the world's thread gives a lease, and
   `frame_component(lease, entity, component_hash)` gives a const pointer into the component's own memory, valid until
   `frame_close` or the end of the callback (kiln.world's frame back-end, G10). Reads are counted in the lease, so each read
@@ -316,7 +511,10 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
 - **Several mods**: pins compose as every Gate hold does, in load order (the last pin sets the selection); they share one
   hold of the game's target switching, and releasing one never lets go of another's. Release and removal follow the
   hold's removal choice: REVERT puts the selection back when nobody changed it since, KEEP leaves it; either way the
-  target switching is let go only when no pin (and no `CreatureRef.PreferTarget`) still holds it.
+  target switching is let go only when no pin (and no `CreatureRef.PreferTarget`) still holds it. A known limit: a write
+  under another mod's pin is journaled from the binder's receipts, not beneath the pin as on other fields. With both
+  mods removed, together or one after the other, the creature can keep the write's target or the pin's until its AI
+  next switches targets.
 - **Kiln's own writers** go through the same binder and are journaled under this field: `CreatureRef.PreferTarget` (its
   selection and its hold of the target switching, noted under the calling mod; its expiry, release or the mod's removal
   lets the switching go and keeps the selection), and `Kiln.Combat`'s shelter (an enemy forgets a sheltered player: the
@@ -353,9 +551,9 @@ world, is recorded with the mod that asked, and is never reverted.
   field per action after the value fields (`gate_schema.g.h`: `k<Type>Field<Name>`, `k<Type>Act<Name>`, `k<Type>Actions`) and
   writes typed builders into Kiln.Gate (`CreatureState.Damage(key, amount, kind = null)`). An unproven action is refused
   `gate:unproven`, as fields are. An action whose builder was published taking the key only (its request `{}`) keeps that
-  builder as it is and gets its arguments through a second builder named by `"csBuilder"` (`LocalPlayer.Input(key)` and
-  `LocalPlayer.PlayInput(key, step, action = null, ...)`): another signature under the old name would break
-  `var f = LocalPlayer.Input;` (CS8917). Every argument of such an action is `"required": false` (its new ones are
+  builder as it is and gets its arguments through a second builder named by `"csBuilder"` (`LocalAudio.Voiceover(key)` and
+  `LocalAudio.PlayVoiceover(key, line, speaker = null, at = null)`): another signature under the old name would break
+  `var f = LocalAudio.Voiceover;` (CS8917). Every argument of such an action is `"required": false` (its new ones are
   appended), so the wire still takes the old `{}`, and `"csRequired": true` marks one the typed builder takes as a required
   parameter. The binder refuses a request that lacks one (`gate:range`). registrygen checks both keys (a `csBuilder` is a C#
   member name, never null or empty), the C# names against the class's other members, and every builder's parameters: one
@@ -457,9 +655,9 @@ ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generat
 - a field whose value the binder keeps itself (no game memory behind it, nothing the game saves: a taming refund, a pet's
   order) sets `KILN_GATE_F_RESTORE`: at a world's load a loaded mod's saved ONCE value comes back to the binder as
   `BIND_ONCE` with `KILN_GATE_BIND_F_SAVED` (a list: json is the whole list, not list ops), at the turn that takes the
-  restore, before that turn's writes of the cell. Since 0.2.0-dev.33.30, a `keep` record of such a field whose mod is not
-  installed stays set aside (`owner_missing`) in the saves until the mod returns instead of being dropped. Fields the
-  game saves itself get only their journal row back;
+  restore, before that turn's writes of the cell. A `keep` record of such a field whose mod is not installed stays set
+  aside (`owner_missing`) in the saves until the mod returns instead of being dropped (a `released` record is still
+  removed). Fields the game saves itself get only their journal row back;
 - callbacks run on the kind's world thread at the turn or the hold point, under the core's fault guard. A binder that
   faults has its fields refused `gate:no_binder` from then on, and kiln.log says so;
 - `resolve_key` and `format_key` may run on any thread (pure parsing, or a table the binder owns); `format_key` also runs
@@ -501,8 +699,10 @@ server thread and its client world on the main thread at the same time.
 `report_json` (any thread, consistent between turns) gives `{"format": 1, "gate": {<world>: {step, turns, queued, holds,
 journal, journalDropped, applied, clamped, refused, dropped, turnUsLast, turnUsMax, holdsUsLast, holdLag, holdChecks,
 gameChanges, frameReads, frameOver}}, "holdsEnabled", "owners": [...], "instance": [{registry, field, keys, gameChanges,
-holdLag, sample, writers: [{who, kind, generation, keys, removal}]}], "raw": [...], "events": [...], "actions": [...],
-"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. Lane G14 turns these into registry.json's
+holdLag, sample, writers: [{who, kind, generation, keys, removal, cadence, removed}]}], "raw": [...], "events": [...], "actions": [...],
+"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. A writer with `"removed": true` (since 1.0) is
+a mod that was removed and of which nothing is in the value any more: Conflicts leaves it out. A writer of kind
+`"inPlace"` (since 1.0) declared that its own code writes the field (`declare_in_place`): it has no keys and nothing to put back. Lane G14 turns these into registry.json's
 `instance`, `raw`, `events`, `loaders` and `gate` sections, kilnctl `gate` and the launcher's Conflicts page. Each distinct
 (mod, refusal token, space) is written to kiln.log once per world.
 
@@ -531,3 +731,22 @@ TM3/INT3 gate, once every lane has landed. Tests: `python3 -I tools/gate/test_ga
   leaves the other, the journal of either ref, a character not in game, a missing target, the alias's handle;
 - `test-gate-perf.sh`: the per-step cost (the lane report has the numbers), including the journal at its bound. An idle
   turn, which is every mod set that does not use the Gate, costs microseconds.
+
+## Far lights on this client (since 1.0)
+
+`localRender` controls how far away the game's far lights are drawn. Read the
+distances in metres once the resource has loaded. Keep both distances together.
+
+```csharp
+var key = GateKey.World;
+var start = Gate.Read(LocalRender.Lights.Reach.Min, key);
+var end = Gate.Read(LocalRender.Lights.Reach.Max, key);
+var change = await Gate.Act(LocalRender.SetLightReach(key, start, end + 100)).ResultWithReceipt();
+if (!change.Ok) Log.Info($"Could not set light reach. {change.Reason}");
+// When your view ends, release your hold with LocalRender.ClearLightReach(key).
+```
+
+The receipt says whether the renderer accepted the request. The next frame shows
+the latest hold, including holds made through `Vfx.SetDrawDistance` on the same
+effect. Clearing the hold or unloading its mod restores the previous request or
+the game's distances. Nothing changes on other clients.

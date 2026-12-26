@@ -131,18 +131,16 @@ KilnResult KILN_CALL w_register_program_world(KilnOwner owner, uint32_t, const K
     return add_registered(owner, true, d, out);
 }
 // the iterator: [0] ctx, then the singletons, the other reads, the other writes, the events in, the events out. As
-// kiln.world: a program with the world-slots bit (KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X, Kiln-internal on 33.x) has no
-// slots while no world has it (g_world_up), and that world's own type order while one does (g_events_reversed: its event
-// types are not in name order).
+// kiln.world: a program with KILN_PROGRAM_WORLD_SLOTS has no slots while no world has it (g_world_up), and that world's
+// own type order while one does (g_events_reversed: its event types are not in name order).
 bool g_world_up = false, g_events_reversed = false;
-// kiln.world's capability word: KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X as on 33.24; 0 for an older kiln.world, which
-// refuses the bit
-uint32_t g_world_caps = KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X;
+// kiln.world's capability word: KILN_WORLD_CAP_WORLD_SLOTS as on 1.0; 0 for an older kiln.world, which refuses the flag
+uint32_t g_world_caps = KILN_WORLD_CAP_WORLD_SLOTS;
 uint32_t KILN_CALL w_capabilities() { return g_world_caps; }
 int32_t KILN_CALL w_program_slot(KilnHandle h, int32_t kind, KilnStr name) {
     if (h == 0 || h > g_registered.size()) return -1;
     const Registered& r = g_registered[h - 1];
-    if ((r.flags & KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X) && !g_world_up) return -1;
+    if ((r.flags & KILN_PROGRAM_WORLD_SLOTS) && !g_world_up) return -1;
     const std::vector<std::string>* lists[] = {&r.singletons, &r.other_read, &r.other_write, &r.events_in, &r.events_out};
     const int32_t kinds[] = {KILN_SLOT_SINGLETON, KILN_SLOT_OTHER_READ, KILN_SLOT_OTHER_WRITE, KILN_SLOT_EVENT_IN, KILN_SLOT_EVENT_OUT};
     int32_t base = 1;
@@ -310,7 +308,7 @@ struct Fixture {
         g_registered.clear();
         g_register_ok = true;
         g_world_up = g_events_reversed = false;
-        g_world_caps = KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X;
+        g_world_caps = KILN_WORLD_CAP_WORLD_SLOTS;
         g_other = {};
         g_emit = {};
         g_type_sizes.clear();
@@ -712,7 +710,7 @@ TEST_CASE("kiln-emf's relay: one program reads every event type of the game's li
         if (!relay) return;
         CK((relay->events_in == std::vector<std::string>{"EntityDiedEvent", "HitEvent", "PickupEvent"}));
         CK(!relay->client && relay->owner == 7);
-        CK(relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
+        CK(relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS));
         CK(events_relay_registered("HitEvent") && events_relay_registered("PickupEvent"));
         CK(!events_relay_registered("LoginEvent"));
         Queue died, hit, pickup;
@@ -930,8 +928,7 @@ TEST_CASE("kiln-emf's relay: the client world has its own, and a refused relay i
         CK(g_registered.size() == 3);
         const Registered *server = f.program("emf_ev"), *client = f.program("emf_evc"), *own = f.program("emf_evc_NoSuchEvent");
         CK(server && !server->client && server->events_in.size() == 2);
-        CK(client && client->client && client->events_in.size() == 2 &&
-           client->flags == (KILN_PROGRAM_SYSTEM | KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X));
+        CK(client && client->client && client->events_in.size() == 2 && client->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_WORLD_SLOTS));
         CK(own && own->client);
     });
     in_child("relay refused", [](ChildChecks& ck) {
@@ -1028,16 +1025,16 @@ TEST_CASE("api v8: register_program_def takes singletons and other_read; a v3-si
             CK(r->singletons == std::vector<std::string>{"g38_items::ItemRegistry"});
             CK((r->other_read == std::vector<std::string>{"PlayerInput", "CurrentTransform"}));
             // as in EMF, a mod's names need not follow the game's type order: each call asks for its slot in this world
-            CK((r->flags & KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X) != 0);
+            CK((r->flags & KILN_PROGRAM_WORLD_SLOTS) != 0);
         }
         CK(f.program("old") != nullptr && f.program("old")->singletons.empty() && f.program("old")->other_read.empty());
     });
 }
 
-TEST_CASE("kiln-emf on an older kiln.world (no world-slots capability): its programs keep name order and still run") {
+TEST_CASE("kiln-emf on an older kiln.world (no KILN_WORLD_CAP_WORLD_SLOTS): its programs keep name order and still run") {
     in_child("older world", [](ChildChecks& ck) {
         Fixture f;
-        g_world_caps = 0;  // an older kiln.world (33.23): it would refuse the world-slots bit as an unsupported flag
+        g_world_caps = 0;  // an older kiln.world: it would refuse KILN_PROGRAM_WORLD_SLOTS as an unsupported flag
         g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
         for (const char* n : {"HitEvent", "PickupEvent"}) {
             f.sized(n, 24);

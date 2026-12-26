@@ -19,6 +19,9 @@ Page `docs/kiln/services/queries.md`; wiki [world edits](https://frostdev.io/kil
 - `await Queries.FindPath(request)` (the game's own path search, at most 200 m), `CanReach`. The answer comes some steps
   later. Nothing moves: a brain walks the points with `MoveTo`, which alone walks straight.
 - A creature brain can see through voxels only: `Perception = new NpcPerceptionPolicy { Occlusion = NpcOcclusionMode.Voxels }`.
+- 1.0+: `npc.PoseState` reads back what `npc.Pose(state)` holds: the game's state input now (tick thread, one world read,
+  no control of the body needed), as the state this brain last posed, else the engine's (`AnimState.Walk`), else
+  `"0x<id>"`; `Pose(npc.PoseState)` writes the same id back. Null when unreadable. Docs: `npc-blocks.md` "Read it back".
 
 ## Terrain overlays (Kiln.Terrain, dev.28+)
 `await Terrain.Apply(patch)` puts a bounded patch of ground (an ore vein, a mound, a tunnel) into the world once, as
@@ -57,7 +60,11 @@ normal, velocity before and after; what happens then is the mod's. A ground crea
 Events.On<EntityDyingEvent>(e => { e.SurvivalHealth = 1; e.Cancel(); }, EventFilter.ForEntity(player));
 Events.On<ItemPickingUpEvent>(e => { if (e.Item == bannedItem) e.Cancel(); }, EventFilter.ForEntity(player));
 Events.On<PlayerEquippingEvent>(e => { if (e.Change is SingleEquipmentChange { Slot: EquipmentSlot.Ring0 }) e.Cancel(); });
+Events.On<PiecePlacingEvent>(e => { if (e.Item == bannedPiece) e.Cancel(); }, EventFilter.ForEntity(player)); // upcoming
 ```
+`PiecePlacingEvent` (a player's block, blueprint piece or prop, `events.build.pieces`) comes before the game pays for or
+places anything; a piece allowed goes back to the game's own checks once and is dropped if the player moved the aim
+meanwhile. Undo, dismantling and terraforming post none: `Gameplay.Protect` zones refuse those.
 The game's own handling runs when nobody cancels or a listener does not answer in time. The hooks go in at your first
 `Events.On`. Server world only. A refused death spends one or two steps at 0 health. Page `docs/kiln/services/decisions.md`;
 sample `Decisions`. Not confirmed in a real game.

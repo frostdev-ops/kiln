@@ -1,0 +1,67 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Where playerState values are held inside the game's own step, statically matched in the server build 27410843 and the client build 27410447. The two control program sites are Greeneye0's Air Time's (MIT, Copyright (c) 2026 Greeneye0).",
+  "symbols": {
+    "players/ControlRowFirst": {
+      "comment": "player_control_action_sequence after its iterator yielded the first player row (al), before the row is read. rbx = ProgramContext, rbp + players/step.row = the iterator, players/step.rowSize its bytes.",
+      "find": [
+        { "pattern": "41 B8 {players/step.rowSize:d32} 48 8D 55 {players/step.row:d8} 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 89 B4 24 30 0B 00 00", "offset": 18 }
+      ]
+    },
+    "players/ControlRowMore": {
+      "comment": "The same program after its iterator yielded a further row, at the back edge of the loop.",
+      "find": [
+        { "pattern": "E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 44 0F 28 BC 24 60 0A 00 00", "offset": 5 }
+      ]
+    },
+    "players/ZoneTickState": {
+      "comment": "Anchor only, in players/OutsideZoneTick: the offset of the player state slot in the row it takes.",
+      "find": [
+        { "pattern": "48 8B 51 10 48 8D 59 {players/outsideZone.state:d8} 48 8B F1" }
+      ]
+    },
+    "players/ZoneTickCountdown": {
+      "comment": "Anchor only, in players/OutsideZoneTick: the countdown and the bit that says the player is outside, in PlayerState.",
+      "find": [
+        { "pattern": "48 8B 03 48 89 70 {players/outsideZone.countdown:d8} 48 8B 03 F7 40 {players/outsideZone.flags:d8} {players/outsideZone.outsideBit:d32} 74" }
+      ]
+    }
+  },
+  "constants": {
+    "players/step.row": {
+      "min_votes": 1,
+      "comment": "The control program's iterator, as a signed byte from rbp."
+    },
+    "players/step.rowSize": {
+      "min_votes": 1,
+      "comment": "Bytes of that iterator: kiln.world's view of the program must be the same size."
+    },
+    "players/outsideZone.state": {
+      "min_votes": 1,
+      "comment": "The player state's row slot in the zone tick's row."
+    },
+    "players/outsideZone.countdown": {
+      "min_votes": 1,
+      "comment": "PlayerState.outsideSafeZoneCountdown, int64 nanoseconds."
+    },
+    "players/outsideZone.flags": {
+      "min_votes": 1,
+      "comment": "The PlayerState word the tick tests to see whether the player was already outside."
+    },
+    "players/outsideZone.outsideBit": {
+      "min_votes": 1,
+      "comment": "That bit."
+    }
+  },
+  "features": {
+    "players.step_holds": {
+      "symbols": ["players/ControlRowFirst", "players/ControlRowMore"],
+      "constants": ["players/step.row", "players/step.rowSize", "players/attr_find.info", "players/attr_info.slot"]
+    },
+    "players.step_zone": {
+      "symbols": ["players/ZoneTickState", "players/ZoneTickCountdown"],
+      "constants": ["players/outsideZone.state", "players/outsideZone.countdown", "players/outsideZone.flags", "players/outsideZone.outsideBit"]
+    }
+  }
+}

@@ -2,9 +2,8 @@
   "registrySchema": 1,
   "registry": "localRender",
   "typeName": "LocalRender",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX032",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "What Kiln draws over or into this client's frames (kiln.ui: outlines of entities in the game's own highlight, the overlay, the graphics tools and the upscaler behind the game's FSR 3 option, the main menu's Kiln line and page). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).",
   "kind": "instance",
   "key": "world",
@@ -28,6 +27,38 @@
       "state": "proven",
       "save": "session",
       "joinedClient": "localOnly"
+    },
+    "lights": {
+      "type": "struct",
+      "fields": {
+        "reach": {
+          "type": "struct",
+          "fields": {
+            "min": {
+              "type": "float",
+              "readOnly": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38,
+              "doc": "Distance where the far lights start fading on this client, in metres.",
+              "state": "proven",
+              "save": "session",
+              "unit": "m",
+              "joinedClient": "localOnly"
+            },
+            "max": {
+              "type": "float",
+              "readOnly": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38,
+              "doc": "Distance where the far lights disappear on this client, in metres.",
+              "state": "proven",
+              "save": "session",
+              "unit": "m",
+              "joinedClient": "localOnly"
+            }
+          }
+        }
+      }
     }
   },
   "actions": {
@@ -75,10 +106,39 @@
       "state": "proven"
     },
     "gameUi": {
-      "doc": "Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. No mod asks for them.",
+      "doc": "Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.",
       "arguments": {},
       "state": "unproven",
-      "reason": "Kiln's own lines (kiln.ui puts them in at start and records them under kiln.ui); not an action a mod asks for"
+      "reason": "a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused, since no mod runs them"
+    },
+    "setLightReach": {
+      "doc": "Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends.",
+      "arguments": {
+        "min": {
+          "type": "number",
+          "doc": "Start fading here, in metres.",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        },
+        "max": {
+          "type": "number",
+          "doc": "Stop drawing here, in metres. At least min.",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "receipt": {
+        "queued": "bool"
+      },
+      "state": "proven"
+    },
+    "clearLightReach": {
+      "doc": "Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame.",
+      "arguments": {},
+      "receipt": {
+        "cleared": "bool"
+      },
+      "state": "proven"
     }
   }
 }

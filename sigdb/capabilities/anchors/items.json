@@ -3,6 +3,9 @@
   "area": "items",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/items.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "docs/re/fishing.md#4-catch-handout-site-waitforlootfish-state-37-dis": [
+      "## 4. Catch handout site"
+    ],
     "docs/re/items.md#25-items-arriving-the-pickup-notice-and-moves-like-a-pickup-020-dev3211-lane-items-received-dis-cap": [
       "## 25. Items arriving"
     ],
@@ -256,6 +259,22 @@
     "native/services/items/basestock_logic.h#pattern_reach": [
       "inline bool pattern_reach"
     ],
+    "native/services/items/carried_map.h": [
+      "// Carried pairs (kiln_items_storage"
+    ],
+    "native/services/items/client_bases.cpp#publish": [
+      "KilnResult publish(const"
+    ],
+    "native/services/items/client_bases.cpp#watch": [
+      "auto sub = gf::ui::commandLoop"
+    ],
+    "native/services/items/client_bases_core.h#kMaxBases": [
+      "inline constexpr uint32_t"
+    ],
+    "native/services/items/client_bases_core.h#open": [
+      "Found open(const Layout",
+      "for (int i = 0; i < 3"
+    ],
     "native/services/items/client_items.cpp#client_items_publish": [
       "KilnResult client_items_publish"
     ],
@@ -281,6 +300,24 @@
     ],
     "native/services/items/client_items_logic.h#kBuffer": [
       "constexpr uint32_t kBuffer"
+    ],
+    "native/services/items/client_places.cpp#publish": [
+      "KilnResult publish(const"
+    ],
+    "native/services/items/client_places.cpp#t_tracked_quest": [
+      "KilnResult KILN_CALL t_tracked_quest"
+    ],
+    "native/services/items/client_places_core.h#altars": [
+      "Found altars(const Layout"
+    ],
+    "native/services/items/client_places_core.h#graves": [
+      "Found graves(const Layout"
+    ],
+    "native/services/items/client_places_core.h#kMaxGraves": [
+      "inline constexpr uint64_t"
+    ],
+    "native/services/items/client_places_core.h#position": [
+      "constexpr int64_t kBound"
     ],
     "native/services/items/client_stations.cpp": [
       "// kiln.stations.client"
@@ -372,11 +409,10 @@
       "if(e->kind==KILN_WORLD_SERVER"
     ],
     "native/services/items/engine.cpp#access_from_tx_impl": [
-      "a->items = w[1];\na->balancing = w[2];\na->attributes = rd<void*>(tx, E.tx_attributes);\na->acc[A_FUEL] = reinterpret_cast<uint64_t>(w[7]);\na->acc[A_INVENTORY] = reinterpret_cast<uint64_t>(w[4]);\na->acc[A_EMPTY] = rd<uint64_t>(tx, E.tx_empty_state);",
-      "a->acc[A_FUEL] = reinterpret_cast<uint64_t>(w[7]);\na->acc[A_INVENTORY] = reinterpret_cast<uint64_t>(w[4]);\na->acc[A_EMPTY] = rd<uint64_t>(tx, E.tx_empty_state);\na->acc[A_SETUP] = reinterpret_cast<uint64_t>(w[3]);\na->acc[A_ITEMSTATE] = reinterpret_cast<uint64_t>(w[5]);\na->acc[A_OWNER] = rd<uint64_t>(tx, E.tx_owner);"
+      "if (!a->acc[i]) {"
     ],
     "native/services/items/engine.cpp#access_from_tx_reads_impl": [
-      "a->acc[A_FUEL] = reinterpret_cast<uint64_t>(w[7]);\na->acc[A_INVENTORY] = reinterpret_cast<uint64_t>(w[4]);\na->acc[A_EMPTY] = rd<uint64_t>(tx, E.tx_empty_state);\na->acc[A_SETUP] = reinterpret_cast<uint64_t>(w[3]);\na->acc[A_ITEMSTATE] = reinterpret_cast<uint64_t>(w[5]);\na->acc[A_OWNER] = rd<uint64_t>(tx, E.tx_owner);"
+      "for (const int i : {"
     ],
     "native/services/items/engine.cpp#arm_pickup": [
       "void arm_pickup(const"
@@ -435,7 +471,6 @@
     ],
     "native/services/items/equip.cpp#equip_setup_block": [
       "void equip_setup_block",
-      "s[0x00] = dry ? 0 : 0x04",
       "put(0x08, a.ctx);"
     ],
     "native/services/items/equip.cpp#kSelectionSize": [
@@ -461,6 +496,16 @@
     ],
     "native/services/items/equip_logic.h#slot_type_of": [
       "inline uint8_t slot_type_of"
+    ],
+    "native/services/items/fishing.cpp#api_status": [
+      "KilnResult KILN_CALL api_status"
+    ],
+    "native/services/items/fishing.cpp#ensure_hook_installed": [
+      "bool ensure_hook_installed",
+      "const KilnApi* api = items_api();\nconst auto* hooks = api ? static_cast<const KilnHooksApi*>("
+    ],
+    "native/services/items/fishing.cpp#on_wait_for_loot_fish_add_item": [
+      "void KILN_CALL on_wait_for_loot_fish_add_item"
     ],
     "native/services/items/gear.cpp#attr_index": [
       "if (!block || !attr ||"
@@ -499,7 +544,7 @@
     "native/services/items/gear.cpp#run_upgrade_impl": [
       "void run_upgrade_impl",
       "if (fl & 0x03) return",
-      "tx_begin(a, r.player"
+      "bool tx_faulted = false"
     ],
     "native/services/items/gear.cpp#write_plan": [
       "void write_plan(const",
@@ -641,6 +686,37 @@
     "native/services/items/items_internal.h#KILN_ITEMS_INTERNAL_SERVICE": [
       "#define KILN_ITEMS_INTERNAL_SERVICE"
     ],
+    "native/services/items/loot.cpp": [
+      "\nbool install_system() {"
+    ],
+    "native/services/items/loot.cpp#box_body": [
+      "void box_body(KilnRegisters"
+    ],
+    "native/services/items/loot.cpp#drop_unwanted": [
+      "// Takes the drops the"
+    ],
+    "native/services/items/loot.cpp#install_locked": [
+      "want &= g_can & ~in;",
+      "if ((want & KILN_LOOT_CAN_KNOWLEDGE",
+      "wrap(&gf::items::lootAction",
+      "g_source))",
+      "if ((want & KILN_LOOT_CAN_REACH"
+    ],
+    "native/services/items/loot.cpp#knowledge_of": [
+      "// The knowledge taking"
+    ],
+    "native/services/items/loot.cpp#source_wrapper": [
+      "guarded([&] { out = wanted_only"
+    ],
+    "native/services/items/loot.cpp#wanted_only": [
+      "const uint8_t* offer"
+    ],
+    "native/services/items/loot_core.h#at_radius": [
+      "// items/AreaLootRadiusSite"
+    ],
+    "native/services/items/loot_core.h#kCarryFlag": [
+      "// kiln-game-value: not"
+    ],
     "native/services/items/moves.h#kLinkCustomization": [
       "constexpr uint8_t kLinkCustomization"
     ],
@@ -699,6 +775,15 @@
     ],
     "native/services/items/recipe_layout.h#recipe_station": [
       "struct Level { uint32_t"
+    ],
+    "native/services/items/salvage.cpp#kStacks": [
+      "constexpr uint32_t kStacks"
+    ],
+    "native/services/items/salvage.cpp#put_in": [
+      "bool put_in(uintptr_t world, Request"
+    ],
+    "native/services/items/salvage.cpp#run_before": [
+      "if (!world || world !="
     ],
     "native/services/items/scale.cpp#armor_base": [
       "bool armor_base(const",
@@ -889,9 +974,6 @@
     "native/services/items/stations.cpp#kiln_stations_craft_pay": [
       "extern \"C\" KILN_EXPORT int kiln_stations_craft_pay"
     ],
-    "native/services/items/stations.cpp#lock_check": [
-      "\"needs %u%s\", where,"
-    ],
     "native/services/items/stations.cpp#lock_client_pre": [
       "// The client world's Pre (a client process): the client",
       "std::lock_guard install(g_lock_install_mu);\nif (g_lock_off.load() || done()) return;"
@@ -964,7 +1046,7 @@
     "native/services/items/stations.cpp#run_control": [
       "void run_control(const",
       "const uint32_t rw = rd<uint32_t>(recipe",
-      "case KILN_STATION_SET_TIME_LEFT:\nwr<int64_t>(w, tl.pause ? G.fs_pause : G.fs_start, tl.value);",
+      "wr<int64_t>(w, tl.pause",
       "if (own_choices) std"
     ],
     "native/services/items/stations.cpp#run_fill": [
@@ -1034,7 +1116,11 @@
     "native/services/items/storage.cpp#storage_init": [
       "std::array<int64_t, 8",
       "auto s_stage = gf::saves",
-      "report(\"items.storage.persist\", KILN_CAP_UNAVAILABLE"
+      "report(\"items.storage.persist\", KILN_CAP_UNAVAILABLE",
+      "uintptr_t from_stack_at",
+      "auto s_before = gf::",
+      "auto s_stack = s_before",
+      "auto s_record = s_stack"
     ],
     "native/services/items/storage_ammo.cpp#ensure_hook_locked": [
       "bool ensure_hook_locked",
@@ -1045,6 +1131,9 @@
     ],
     "native/services/items/storage_ammo_logic.h#layout_ok": [
       "inline bool layout_ok"
+    ],
+    "native/services/items/tests/carried_sigdb_test.py": [
+      "\"\"\"items.storage.carried"
     ],
     "native/services/items/tests/perk_slots_sigdb_test.py#verify": [
       "def verify(build, path"
@@ -1183,11 +1272,20 @@
     "sigdb/symbols/client.d/build-ui.json#crafting.build_ui": [
       "\"crafting.build_ui\":"
     ],
+    "sigdb/symbols/client.d/client-bases.json#symbols": [
+      "\"symbols\": {"
+    ],
     "sigdb/symbols/client.d/client-item-equip.json#format": [
       "\"format\""
     ],
     "sigdb/symbols/client.d/client-item-moves.json": [
       "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/client.d/client-places.json#@places/client.TrackedQuest": [
+      "\"@places/client.TrackedQuest\":"
+    ],
+    "sigdb/symbols/client.d/client-places.json#symbols": [
+      "\"symbols\": {"
     ],
     "sigdb/symbols/client.d/dye-sources.json#crafting.dye_ui": [
       "\"crafting.dye_ui\": {"
@@ -1231,8 +1329,14 @@
     "sigdb/symbols/server.d/dye-sources.json#crafting.dye_sources": [
       "\"crafting.dye_sources"
     ],
+    "sigdb/symbols/server.d/fishing.json": [
+      "\"format\": 1,"
+    ],
     "sigdb/symbols/server.d/gem-sources.json#crafting.gem_sources": [
       "\"crafting.gem_sources"
+    ],
+    "sigdb/symbols/server.d/items-loot.json": [
+      "\"format\": 1,"
     ],
     "sigdb/symbols/server.d/items.json#items.recipe": [
       "\"items.recipe\": {"

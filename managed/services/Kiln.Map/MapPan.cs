@@ -33,17 +33,23 @@ public static partial class Map
     /// loaded: for the next world entered); it ends with <see cref="IDisposable.Dispose"/>, when its mod unloads, or when
     /// the player is in another world. Where pan limits do not act (a dedicated server, an older kiln-core, a game build
     /// that is not measured: <see cref="PanLimitsAvailable"/>) the limit is still returned and does nothing.
-    /// Kiln logs the reason when the limit cannot take effect. Since 0.2.0-dev.33.3.</summary>
+    /// Kiln logs the reason when the limit cannot take effect. Read it back with <see cref="PanLimitOf"/> (since 1.0).
+    /// Since 0.2.0-dev.33.3.</summary>
     /// <param name="bounds">The world the map may show, metres (x east, z north; finite, with an area, no edge further
     /// than 10 000 km).</param>
     /// <returns>The limit: dispose it to let the map move freely again (calling Dispose again does nothing).</returns>
     /// <exception cref="ArgumentException"><paramref name="bounds"/> is empty, not finite or beyond 10 000 km.</exception>
     /// <exception cref="InvalidOperationException">The bounds do not overlap the limits already set (by this mod or
     /// another), or the service is available but could not register the limit. Nothing changes.</exception>
+    /// <seealso cref="PanLimitOf"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static IDisposable LimitPan(MapWorldBounds bounds) =>
-        MapPanRuntime.Limit(bounds, ModContext.CurrentMod ?? ModAttribution.Calling("Map.LimitPan", Assembly.GetCallingAssembly()));
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static IDisposable LimitPan(MapWorldBounds bounds)
+    {
+        // a late call's limit is gone already, as a retired mod's; a live mod's own thread is that mod's
+        var late = !ModContext.TryCallerOrRetired("Map.LimitPan", Assembly.GetCallingAssembly(), out var mod);
+        return MapPanRuntime.Limit(bounds, mod, late);
+    }
 }
 
 /// <summary>One pan limit (Map.LimitPan's answer).</summary>
@@ -81,7 +87,7 @@ internal sealed class MapPanLimit : IDisposable
 
 internal static unsafe class MapPanRuntime
 {
-    private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit");
+    private static readonly MapModItems<MapPanLimit> Mine = new(Remove, "map pan limit", "Map.LimitPan");
     private static readonly object Registrations = new();
     internal static Func<uint>? SessionOverride;
     private static uint _lastSession;
@@ -127,15 +133,15 @@ internal static unsafe class MapPanRuntime
         return true;
     }
 
-    internal static MapPanLimit Limit(MapWorldBounds bounds, ModContext? mod)
+    internal static MapPanLimit Limit(MapWorldBounds bounds, ModContext? mod, bool late)
     {
         if (!MapCanvasNative.BoundsOk(bounds))
             throw new ArgumentException("the pan bounds are empty, not finite or beyond 10 000 km", nameof(bounds));
         // No other registration may become live between observing IDLE and dropping stale wrappers.
-        lock (Registrations) return Register(bounds, mod);
+        lock (Registrations) return Register(bounds, mod, late);
     }
 
-    private static MapPanLimit Register(MapWorldBounds bounds, ModContext? mod)
+    private static MapPanLimit Register(MapWorldBounds bounds, ModContext? mod, bool late)
     {
         var limit = new MapPanLimit(mod, bounds);
         MapPanLimit Inactive(string reason)
@@ -145,6 +151,11 @@ internal static unsafe class MapPanRuntime
             return limit;
         }
 
+        if (late)  // logged already
+        {
+            limit.MarkGone();
+            return limit;
+        }
         if (mod is { Alive: false }) return Inactive("the mod unloaded");
         var t = MapCanvasNative.T5;
         if (!Available(out var why, out var active) || t == null) return Inactive(why);

@@ -11,6 +11,7 @@ namespace cnv {
 
 constexpr uintptr_t kClose = 0xb100, kOpen = 0xb200, kEnd = 0xb300, kPush = 0xb400, kPop = 0xb500, kDraw = 0x2000;
 constexpr uintptr_t kSubmitted = 0xb600, kGrid = 0xb800;
+constexpr uintptr_t kTurn = 0xb900, kEdges = 0xba00;  // map.canvas_rotation's mids
 bool submit_terrain = true;
 constexpr uintptr_t kMerge = 0xc100, kMenuRet = 0xc3bf28, kSkillRet = 0xcd3999;
 constexpr int64_t kDepth = 0x48, kFramePlay = 0xd0, kFrameDraw = 0xc8, kPlayData = 0x38, kWorld = 0x108, kMaterial = 0x100;
@@ -201,6 +202,8 @@ struct Drawn {
     bool guarded;
     int64_t depth;
     float clip[4];
+    float quad[4] = {}, angle = 0, window[4] = {};  // the terrain quad's locals after the turn mid, the window's rect
+    uintptr_t art = 0;                              // what the frame art's window read answers
 };
 std::vector<std::string> calls;  // "open <name>", "push", "draw <name>", "pop", "close"
 std::vector<Drawn> drawn;
@@ -273,6 +276,23 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         std::memcpy(d.size, reinterpret_cast<const void*>(b + 0x38), 8);
         std::memcpy(&d.fit, reinterpret_cast<const void*>(b + 0x58), 4);
         d.guarded = map_in_canvas_call();
+        // MapTerrainQuad's locals just before it builds the terrain quad: the rectangle it got and angle 0
+        if (auto mid = ctl::mid_at(kTurn)) {
+            alignas(16) uint8_t stack[0x80] = {};
+            std::memcpy(stack + 0x40, d.rect, sizeof d.rect);
+            KilnRegisters r{};
+            r.rsp = reinterpret_cast<uintptr_t>(stack);
+            mid(&r, nullptr);
+            std::memcpy(d.quad, stack + 0x40, sizeof d.quad);
+            std::memcpy(&d.angle, stack + 0x30, sizeof d.angle);
+        }
+        if (auto mid = ctl::mid_at(kEdges)) {
+            KilnRegisters r{};
+            r.rax = 0x1234;
+            mid(&r, nullptr);
+            d.art = r.rax;
+        }
+        std::memcpy(d.window, g_ui.root + 0x114, sizeof d.window);
         d.depth = g_ui.depth();
         if (!pushes.empty()) std::memcpy(d.clip, pushes.back().data(), sizeof d.clip);
         drawn.push_back(d);
@@ -343,7 +363,11 @@ void install() {
 }
 
 void measured() {
-    fake::rows.insert({"map.canvas", "map.pan_bounds"});
+    fake::rows.insert({"map.canvas", "map.canvas_rotation", "map.pan_bounds"});
+    fake::symbols["ui/MapQuadTurn"] = kTurn;
+    fake::symbols["ui/MapCanvasEdgeGate"] = kEdges;
+    fake::constants["map/turn.angle"] = 0x30;
+    fake::constants["map/turn.rect"] = 0x40;
     fake::symbols["ui/PlayHudClose"] = kClose;
     fake::symbols["ui/UiScopeOpen"] = kOpen;
     fake::symbols["ui/MapFogLayer"] = kSubmitted;
@@ -576,6 +600,7 @@ void table_and_plan() {
               t->canvas_update && t->canvas_destroy && t->canvas_info && t->pan_limit && t->pan_limit_remove &&
               t->pan_info,
           "the table has v5's slots (the version stays 4: callers check header.size)");
+    CHECK(t->header.size == KILN_MAP_V6_SIZE && t->pan_limit_info, "and 1.0's pan_limit_info after them");
     KilnHandle h = 0;
     KilnMapCanvasDesc d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
     fake::client_side = false;
@@ -971,6 +996,12 @@ void faults_and_owners() {
                   std::find(lay::offs.begin(), lay::offs.end(), "map.canvas") != lay::offs.end() &&
                   info(0).state == KILN_MAP_CANVAS_OFF,
               "the canvas is OFF (FAULTED), the row reported off, the service OFF");
+        // since 1.0 the number and the words agree on every canvas: one that never got its turn, and the service
+        const KilnMapCanvasInfo other = info(h2), service = info(0);
+        CHECK(other.state == KILN_MAP_CANVAS_OFF && other.why == KILN_MAP_CANVAS_WHY_FAULTED &&
+                  service.why == KILN_MAP_CANVAS_WHY_FAULTED && std::strstr(other.reason, "faulted") &&
+                  !std::strcmp(other.reason, i.reason) && !std::strcmp(service.reason, i.reason),
+              "the others say the same: %u \"%s\", service %u", other.why, other.reason, service.why);
         calls.clear();
         frame(g);
         KilnHandle h3 = 0;
@@ -1032,6 +1063,15 @@ KilnMapPanInfo pan_info(KilnResult* rc = nullptr) {
     return i;
 }
 
+// since 1.0: pan_limit_info
+KilnMapPanLimitInfo limit_info(KilnHandle h, KilnResult* rc = nullptr) {
+    KilnMapPanLimitInfo i{};
+    i.size = sizeof i;
+    const KilnResult r = map_table()->pan_limit_info(h, &i);
+    if (rc) *rc = r;
+    return i;
+}
+
 void pan() {
     reset();
     const KilnMapApi* t = map_table();
@@ -1054,6 +1094,39 @@ void pan() {
     CHECK(t->pan_limit(10, &east, &b) == KILN_OK && pan_info().bounds.min_x == 6000 && pan_info().bounds.max_x == 9000 &&
               pan_info().limits == 2,
           "a second owner's limit: the intersection");
+    // since 1.0: each limit reads back by its handle (pan_limit_info): its owner and its own bounds, not the intersection
+    KilnResult rc = KILN_ERR_INTERNAL;
+    KilnMapPanLimitInfo li = limit_info(a, &rc);
+    CHECK(rc == KILN_OK && li.size == sizeof li && li.owner == 9 && li.bounds.min_x == 1000 && li.bounds.max_x == 9000 &&
+              li.bounds.min_z == 1000 && li.bounds.max_z == 9000,
+          "pan_limit_info: a limit's owner and its own bounds");
+    li = limit_info(b, &rc);
+    CHECK(rc == KILN_OK && li.owner == 10 && li.bounds.min_x == 6000 && li.bounds.max_x == 10240,
+          "pan_limit_info: the other owner's limit");
+    struct Wide {  // a newer caller's longer record: its size and its tail stay
+        KilnMapPanLimitInfo info;
+        uint64_t tail;
+    } wide{};
+    wide.info.size = sizeof wide;
+    wide.tail = 0xFEED;
+    CHECK(t->pan_limit_info(a, &wide.info) == KILN_OK && wide.info.size == sizeof wide && wide.tail == 0xFEED &&
+              wide.info.owner == 9,
+          "pan_limit_info: a longer record keeps its size and tail");
+    KilnMapPanLimitInfo short_rec{};
+    short_rec.size = sizeof short_rec - 1;
+    CHECK(t->pan_limit_info(a, &short_rec) == KILN_ERR_INVALID_ARGUMENT && short_rec.owner == 0 &&
+              t->pan_limit_info(a, nullptr) == KILN_ERR_INVALID_ARGUMENT && limit_info(0, &rc).owner == 0 &&
+              rc == KILN_ERR_INVALID_ARGUMENT,
+          "pan_limit_info: a short or missing record, handle 0: INVALID_ARGUMENT, nothing written");
+    limit_info(a + b + 100, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND, "pan_limit_info: an unknown handle: NOT_FOUND");
+    {
+        const auto alive = env().owner_alive;
+        env().owner_alive = [](KilnOwner o) { return o != 10; };
+        limit_info(b, &rc);
+        CHECK(rc == KILN_ERR_NOT_FOUND && limit_info(a).owner == 9, "pan_limit_info: a retiring owner's limit is gone at once");
+        env().owner_alive = alive;
+    }
     CHECK(t->pan_limit(11, &west, &c) == KILN_ERR_BUFFER_TOO_SMALL && c == 0 && pan_info().limits == 2,
           "a limit that does not meet the others is refused, nothing changes");
     CHECK(ctl::mid_at(kMerge) == nullptr, "nothing patched before kiln.ui's tick");
@@ -1086,8 +1159,12 @@ void pan() {
     CHECK(t->pan_limit_remove(b) == KILN_OK && t->pan_limit_remove(b) == KILN_ERR_NOT_FOUND &&
               pan_info().bounds.min_x == 1000,
           "remove: the other limit alone; twice: NOT_FOUND");
+    limit_info(b, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND && limit_info(a).owner == 9, "pan_limit_info: a removed limit is gone, the other stays");
     map_owner_retired(9);
     CHECK(pan_info().state == KILN_MAP_PAN_IDLE && pan_info().limits == 0, "the owner retired: no limit, IDLE");
+    limit_info(a, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND, "pan_limit_info: a retired owner's limit is gone");
     pan_view(g, 500, 10240 - 500);
     merge(g, kMenuRet);
     CHECK(at(g, 0x20) == 500, "no limit: the map moves freely");
@@ -1096,10 +1173,15 @@ void pan() {
     fake::client.local_player = 7;
     fake::client.session = 5;
     CHECK(t->pan_limit(9, &keep, &a) == KILN_OK && pan_info().limits == 1, "a limit set in world 5");
+    CHECK(limit_info(a).owner == 9 && limit_info(a).flags == 0, "pan_limit_info: world 5's limit acts in world 5");
     live_world = false;
     fake::client.local_player = 0;  // world 5 left: the main menu (kiln.client's session stays 5)
     CHECK(t->pan_limit(10, &east, &b) == KILN_OK && pan_info().limits == 1 && pan_info().bounds.min_x == 6000,
           "leaving world 5 drops its limit before the next menu registration");
+    li = limit_info(b);
+    limit_info(a, &rc);
+    CHECK(li.owner == 10 && (li.flags & KILN_MAP_PAN_LIMIT_NEXT_WORLD) && rc == KILN_ERR_NOT_FOUND,
+          "pan_limit_info: one set with no world waits for the next world; world 5's is gone");
     live_world = true;
     fake::client.local_player = 7;
     fake::client.session = 6;
@@ -1108,6 +1190,7 @@ void pan() {
     CHECK(t->pan_limit_remove(c) == KILN_OK && pan_info().limits == 1 && pan_info().bounds.min_x == 6000 &&
               pan_info().bounds.max_x == 10240 && t->pan_limit_remove(a) == KILN_ERR_NOT_FOUND,
           "world 6: world 5's limit is gone (NOT_FOUND), the one set with no world is world 6's");
+    CHECK(limit_info(b).owner == 10 && limit_info(b).flags == 0, "pan_limit_info: in world 6 it acts");
     pan_view(g, 500, 10240 - 500);
     merge(g, kMenuRet);
     CHECK(near(at(g, 0x20), 7000), "world 6's limit holds the map");
@@ -1117,6 +1200,11 @@ void pan() {
     CHECK(at(g, 0x20) == 500 && pan_info().state == KILN_MAP_PAN_IDLE && pan_info().limits == 0 &&
               t->pan_limit_remove(b) == KILN_ERR_NOT_FOUND,
           "world 7: world 6's limit is gone at its first map frame, the map moves freely");
+    // the read drops a past world's limits itself (before any map frame), as remove does
+    CHECK(t->pan_limit(9, &keep, &c) == KILN_OK && limit_info(c).owner == 9, "pan_limit_info: a limit set in world 7");
+    fake::client.session = 8;
+    limit_info(c, &rc);
+    CHECK(rc == KILN_ERR_NOT_FOUND && pan_info().limits == 0, "pan_limit_info: world 7's limit in world 8: NOT_FOUND");
     fake::client = was;
     // a write that fails turns limits off
     CHECK(t->pan_limit(9, &keep, &a) == KILN_OK, "a new limit");
@@ -1179,7 +1267,8 @@ void reserved_fields() {
     KilnHandle h = 0, bad = 0;
     auto d = desc("Good", {0, 0, 100, 100}, 20, 20, 50, 50);
     t->canvas_create(9, &d, &h);
-    for (auto& word : d.reserved) {
+    for (auto* word_at : {&d.reserved}) {
+        auto& word = *word_at;
         word = 1;
         d.clip_x = 88;
         CHECK(t->canvas_create(9, &d, &bad) == KILN_ERR_INVALID_ARGUMENT && !bad &&
@@ -1188,6 +1277,153 @@ void reserved_fields() {
         word = 0;
     }
     CHECK(pan_info().reserved == 0, "pan info clears its reserved field");
+}
+
+// Turned canvases (desc.rotation): the arithmetic, one turned draw, and a build that cannot turn.
+void turned() {
+    CHECK(mapcanvas::bearing_of(-90) == 270 && mapcanvas::bearing_of(450) == 90 && mapcanvas::bearing_of(360) == 0 &&
+              mapcanvas::bearing_of(std::nanf("")) == 0,
+          "a bearing is kept in [0, 360)");
+    const float square[4] = {100, 100, 200, 200};  // centre (200, 200)
+    const auto east = mapcanvas::turn_of(90, square);
+    float x = 300, y = 200;  // due east of the centre
+    mapcanvas::turn_point(east, &x, &y);
+    CHECK(near(x, 200) && near(y, 100), "bearing 90: what lies east of the centre shows at the top");
+    float quad[4] = {290, 190, 20, 20};  // a quad centred due east
+    mapcanvas::turn_quad(east, quad);
+    CHECK(near(quad[0], 190) && near(quad[1], 90) && quad[2] == 20 && quad[3] == 20,
+          "a quad's centre turns about the canvas's centre; its size stays (the game turns it about its own centre)");
+    const float window[4] = {150, 150, 100, 100};
+    float wide[4];
+    mapcanvas::turned_window(mapcanvas::turn_of(45, square), square, window, wide);
+    const float reach = 100 * std::sqrt(2.0f);
+    CHECK(near(wide[0], 200 - reach) && near(wide[1], 200 - reach) && near(wide[2], 2 * reach) && near(wide[3], 2 * reach),
+          "the window covers what the turned canvas shows");
+    const KilnMapWorldBounds seen = mapcanvas::turned_world(east, {0, 0, 200, 100});
+    CHECK(near(seen.min_x, 50) && near(seen.max_x, 150) && near(seen.min_z, -50) && near(seen.max_z, 150),
+          "turned a quarter, the visible world's width and depth change places");
+
+    reset();
+    FakeGame g;
+    const KilnMapApi* t = map_table();
+    KilnHandle h = 0;
+    KilnMapCanvasDesc d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.rotation = std::nanf("");
+    CHECK(t->canvas_create(9, &d, &h) == KILN_ERR_INVALID_ARGUMENT, "a rotation that is not finite is refused");
+    // a mod whose canvas stays north up (a full turn is north up too) puts nothing into the game's image drawing
+    d.rotation = 360;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a canvas that is not turned");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    fake::tick();
+    CHECK(drawn.size() == 1 && ctl::mid_at(kSubmitted) && !ctl::mid_at(kTurn) && !ctl::mid_at(kEdges),
+          "canvases draw, and the turn's two mids stay out");
+    CHECK((info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE) != 0, "info(0): this build can turn a canvas, before one is");
+    // the first turn: its mids go in at the next UI tick, and until then the canvas waits instead of drawing north up
+    d.rotation = 90;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "a turned canvas");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING && info(h).why == KILN_MAP_CANVAS_WHY_NO_FRAME,
+          "one frame's wait for the mids");
+    fake::tick();
+    CHECK(ctl::mid_at(kTurn) && ctl::mid_at(kEdges) && fake::hooks_outside_tick == 0, "both mids went in at the UI tick");
+    fake::tick();
+    CHECK(std::count_if(fake::mids.begin(), fake::mids.end(), [](const auto& m) { return m.target == kTurn; }) == 1, "once");
+    frame(g);
+    CHECK(drawn.size() == 1 && near(drawn[0].angle, -3.14159265 / 2), "the quad turns by -bearing");
+    if (drawn.size() == 1) {
+        float want[4];
+        std::memcpy(want, drawn[0].rect, sizeof want);
+        const float clip[4] = {1600, 40, 280, 280};
+        mapcanvas::turn_quad(mapcanvas::turn_of(90, clip), want);
+        CHECK(near(drawn[0].quad[0], want[0], 1e-2) && near(drawn[0].quad[1], want[1], 1e-2) &&
+                  drawn[0].quad[2] == drawn[0].rect[2],
+              "the quad's rectangle is moved so it turns about the canvas's centre");
+        CHECK(drawn[0].art == 0, "the frame art is left out of a turned draw");
+        CHECK(drawn[0].window[0] <= 0 && drawn[0].window[2] >= 1920, "the window kept what it had (the canvas is inside it)");
+    }
+    float root_after[4];
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0, "the window's rectangle is the game's again");
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN, "drawn");
+
+    // a canvas at the screen's corner: the window is widened for its draw
+    d = desc("Corner", {1000, 1000, 2000, 2000}, 1700, 0, 280, 280);
+    d.rotation = 45;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "moved past the corner");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == 1 && drawn[0].window[1] < 0 && drawn[0].window[2] > 1920,
+          "the game culls tiles against a window that holds the turned view");
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0, "and it is put back");
+
+    // the mids outside Kiln's own draw change nothing (the game's map, any other image)
+    if (auto mid = ctl::mid_at(kEdges)) {
+        KilnRegisters r{};
+        r.rax = 0x1234;
+        mid(&r, nullptr);
+        CHECK(r.rax == 0x1234, "outside a turned canvas's draw the frame art is the game's");
+    }
+    d.rotation = 0;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "north up again");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == 1 && drawn[0].angle == 0 && drawn[0].art == 0x1234 &&
+              std::memcmp(drawn[0].quad, drawn[0].rect, sizeof drawn[0].quad) == 0 &&
+              std::memcmp(drawn[0].window, g_ui.parent, sizeof drawn[0].window) == 0,
+          "a canvas that is not turned is drawn as before");
+
+    // a round minimap that turns (kiln#329): every piece the same turn and the same quad, only its clip differs, and the
+    // window's rectangle is the game's again after all of them
+    reset();
+    d = desc("Round minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.flags = KILN_MAP_CANVAS_ROUND;
+    d.rotation = 30;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a round canvas, turned");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    float pieces[mapcanvas::kRoundPieces][4];
+    const float round_clip[4] = {1600, 40, 280, 280};
+    const int n = mapcanvas::round_pieces(round_clip, pieces);
+    bool all = drawn.size() == static_cast<size_t>(n);
+    for (size_t i = 0; all && i < drawn.size(); ++i)
+        all = near(drawn[i].angle, -3.14159265 / 6) && std::memcmp(drawn[i].clip, pieces[i], sizeof pieces[i]) == 0 &&
+              std::memcmp(drawn[i].quad, drawn[0].quad, sizeof drawn[i].quad) == 0 &&
+              std::memcmp(drawn[i].window, drawn[0].window, sizeof drawn[i].window) == 0 && drawn[i].art == 0;
+    CHECK(all, "every piece of the circle turned alike, about the circle's centre (%d of %d drawn)", static_cast<int>(drawn.size()), n);
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0 && g_ui.depth() == 1, "and everything is put back");
+
+    // a turn mid the game's code refuses: only turning is off
+    reset();
+    fake::refused_mid = kEdges;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a turned canvas whose mid is refused");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.empty() && info(h).why == KILN_MAP_CANVAS_WHY_NO_ROTATION && !(info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE),
+          "it says that canvases cannot be turned here");
+    fake::refused_mid = 0;
+
+    reset();
+    fake::rows.erase("map.canvas_rotation");
+    d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.rotation = 90;
+    KilnHandle h2 = 0;
+    KilnMapCanvasDesc north = desc("North", {1000, 1000, 2000, 2000}, 20, 20, 100, 100);
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK && t->canvas_create(9, &north, &h2) == KILN_OK, "two canvases");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    const KilnMapCanvasInfo off = info(h);
+    CHECK(off.state == KILN_MAP_CANVAS_SKIPPED && off.why == KILN_MAP_CANVAS_WHY_NO_ROTATION &&
+              std::string(off.reason).find("rotation") != std::string::npos && info(h2).state == KILN_MAP_CANVAS_DRAWN &&
+              drawn.size() == 1 && !(info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE),
+          "a build that cannot turn: the turned canvas is not drawn and says why; the others draw");
 }
 
 void owner_race() {
@@ -1735,8 +1971,14 @@ struct Limit {
     }
     bool limited(size_t i) const {
         const KilnMapCanvasInfo c = info(h[i]);
-        return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY &&
+        return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT &&
                std::strstr(c.reason, "draw limit") != nullptr;
+    }
+    // the draw limit too, but the canvas was picked to fit whole and the list ran out part way through it
+    bool cut(size_t i) const {
+        const KilnMapCanvasInfo c = info(h[i]);
+        return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT && !c.draws &&
+               std::strstr(c.reason, "stopped part way") && !std::strstr(c.reason, "draw limit");
     }
     bool shown(size_t i) const {
         const KilnMapCanvasInfo c = info(h[i]);
@@ -1751,6 +1993,19 @@ struct Limit {
 };
 
 void draw_limit() {
+    {   // kiln#387 (comment 7950399592): eight round canvases of one owner and room for seven. The 8th answers
+        // DRAW_LIMIT, a different answer from a map that is not ready, and draws nothing
+        Limit t;
+        for (int i = 0; i < 8; ++i) t.add(9, true);
+        t.room(7 * kRoundCost);
+        CHECK(t.pieces() == "25 25 25 25 25 25 25 0" && g_ui.fatal.empty() && count("open ") == 7, "seven whole, the 8th not: %s",
+              t.pieces().c_str());
+        const KilnMapCanvasInfo c = info(t.h[7]);
+        CHECK(c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT && c.draws == 0 &&
+                  std::strstr(c.reason, "draw limit") != nullptr,
+              "the 8th: state %u why %u \"%s\"", c.state, c.why, c.reason);
+        for (int i = 0; i < 7; ++i) CHECK(t.shown(i), "canvas %d is drawn", i);
+    }
     {   // the player's case: round canvases past the limit. The last one that would only partly fit draws nothing.
         Limit t;
         for (int i = 0; i < 8; ++i) t.add(9, true);
@@ -1927,21 +2182,16 @@ void draw_limit() {
         t.add(9, true);
         g_ui.parts = 10;
         t.room(kRoundCost);
-        const auto part_way = [&] {
-            const KilnMapCanvasInfo c = info(t.h[0]);
-            return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && !c.draws &&
-                   std::strstr(c.reason, "stopped part way") && !std::strstr(c.reason, "draw limit");
-        };
         const auto lines = [] {
             int n = 0;
             for (const auto& l : fake::logs) n += l.find("stopped part way") != std::string::npos;
             return n;
         };
-        CHECK(drawn.size() == 23 && part_way() && g_ui.fatal.empty() && g_ui.depth() == 1 && g_ui.list[11] == 1,
+        CHECK(drawn.size() == 23 && t.cut(0) && g_ui.fatal.empty() && g_ui.depth() == 1 && g_ui.list[11] == 1,
               "stopped where the list ran out, and said (%zu pieces) %s \"%s\"", drawn.size(), g_ui.fatal.c_str(),
               info(t.h[0]).reason);
         t.room(kRoundCost);
-        CHECK(part_way() && lines() == 1 && Limit::said() == 0, "one kiln.log line for it (%d)", lines());
+        CHECK(t.cut(0) && lines() == 1 && Limit::said() == 0, "one kiln.log line for it (%d)", lines());
     }
     {   // ... and the canvas after it finds the list full: the draw limit for it, not the world map
         Limit t;
@@ -1951,6 +2201,16 @@ void draw_limit() {
         t.room(150);  // both fit by the count of five a draw; the first takes 275 of the 278 left
         CHECK(t.pieces() == "25 0" && t.shown(0) && t.limited(1), "%s, then \"%s\"", t.pieces().c_str(),
               info(t.h[1]).reason);
+    }
+    {   // ... and the one after it, which finds the list full before its first piece, is not "map not ready" either
+        Limit t;
+        t.add(9, true);
+        t.add(9, false);
+        g_ui.parts = 10;
+        t.room(kRoundCost + kRectCost + 6);  // with the game's share: 24 pieces of 11 to the last rectangle
+        CHECK(t.cut(0) && t.limited(1) && t.pieces().ends_with(" 0") && g_ui.fatal.empty() && g_ui.depth() == 1 &&
+                  g_ui.list[11] == 1,
+              "the next canvas: %s, why %u", t.pieces().c_str(), info(t.h[1]).why);
     }
     reset();
 }
@@ -1994,9 +2254,11 @@ void append_storage() {
         if (mode == 14) g_ui.rect_capacity = 1;
         frame(g);
         fake::unreadable.clear();
+        // too little room in the rectangle list (12, 14) is the frame's draw limit; a list Kiln cannot use is not
+        const uint32_t why = mode == 12 || mode == 14 ? KILN_MAP_CANVAS_WHY_DRAW_LIMIT : KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
         CHECK(g_ui.fatal.empty() && !count("push") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING &&
-                  info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && g_ui.depth() == 1 && g_ui.list[11] == 1,
-              "no ClipPush into %s (%s)", what[mode], g_ui.fatal.c_str());
+                  info(h).why == why && g_ui.depth() == 1 && g_ui.list[11] == 1,
+              "no ClipPush into %s (%u, %s)", what[mode], info(h).why, g_ui.fatal.c_str());
     }
     // A full clip or index slice with a change function grows, and the canvas draws. So does a fixed one with room for
     // exactly Kiln's and the map draw's own appends, and a rectangle list with that room and the game's share.
@@ -2216,6 +2478,7 @@ void run() {
     shared_install_gate();
     owner_race();
     reserved_fields();
+    turned();
     reset();
 }
 }  // namespace cnv

@@ -9,7 +9,7 @@ guide is [modding/quests.md](../modding/quests.md); this page is the API and how
 
 | Layer | File |
 |---|---|
-| Definitions | `managed/services/Kiln.Quests/EngineDefs.cs`, `EngineEvents.cs` |
+| Definitions | `managed/services/Kiln.Quests/EngineDefs.cs`, `EngineEvents.cs`, `Guides.cs` |
 | Engine | `Engine.cs` (registry, state machine, `QuestsStartup`), `Objectives.cs` (+ `QuestInput`), `Actions.cs` (conditions, actions, waypoint), `QuestTick.cs` (the tick thread) |
 | The world | `Places.cs`: places on real ground outside bases, the creatures of a step, their checks |
 | The game's UI | `Native/NativeQuests.cs` (the mirror, computed conditions, NPCs, markers), `Native/NativeExport.cs` (quests from C#), the boot build `native/services/quests/` |
@@ -69,11 +69,16 @@ QuestProgress? p = Quests.Progress(q.FullId, who);        // p.StepId, p.Counter
 Quests.Signal("mymod.bell", who, 1);                      // custom objectives
 await Quests.Advance(q.FullId, who, "turnin");            // finishes the step; a deliver objective takes its items now
 ```
+A quest, quest NPC or dialogue defined from a mod's own thread, a timer or the rest of an `await` has its plain id as its
+`FullId` (`x`), with no mod in front. That is the id it had before 1.0, and players' progress is saved under it. Since 1.0
+it is the mod's all the same and goes when the mod unloads. Define in `OnLoad` to get `<your mod>:x`.
 
 | Member | Threads | Notes |
 |---|---|---|
 | `Quests.Define`, `DefineNpc`, `Dialogues.Define` | any, normally `OnLoad` | as the calling mod's; go away when it unloads; invalid definitions throw `ArgumentException` |
-| `Blocks.Define(name, QuestBlock)`, `Blocks.Define(name, DialogueBlock)` | `OnLoad`, or the data pass | the same definitions as typed blocks, or the `quests` and `dialogues` sections of `blocks/*.json`; the handles hold what `Quests.Define` and `Dialogues.Define` took: [modding/quests.md](../modding/quests.md) "Quests as blocks" |
+| `Blocks.Define(name, QuestBlock)`, `Blocks.Define(name, DialogueBlock)`, `Blocks.Define(name, GuideBlock)` | `OnLoad`, or the data pass | the same definitions as typed blocks, or the `quests`, `dialogues` and `guides` sections of `blocks/*.json`; the handles hold what `Quests.Define`, `Dialogues.Define` and `Guides.Define` took: [modding/quests.md](../modding/quests.md) "Quests as blocks" and "Journal guides" |
+| `Guides.Define`, `Definitions`, `Find` (since 1.0) | any, normally `OnLoad` | tutorial-style and lore-style native journal guides (`JournalRegistryResource.collections` + client `FbUiBundle.loreCategories`) |
+| `Guides.Unlock`, `Lock`, `IsUnlocked`, `State`, `States` (since 1.0) | tick | server-side unlock/lock control and reads for `GuideUnlock.Code` guides and pages; persisted per character or world under `kiln-quests` from the first unlock on (a read saves nothing). A guide with `GuideScope.Player` needs a player: `QuestHolder.World` is refused |
 | `Quests.Definitions`, `NpcDefinitions`, `Find(id)` | any | by full id, or by own id when only one mod has it |
 | `Quests.Reload()` | tick | reads `quests/*.json` of every loaded mod again; keeps what code defined and all states |
 | `Quests.Start`, `Complete`, `Fail`, `Abandon`, `Reset`, `SetStep` | tick | `QuestResult`; `force` on `Start` skips the requirements |
@@ -82,7 +87,8 @@ await Quests.Advance(q.FullId, who, "turnin");            // finishes the step; 
 | `Quests.PlaceOf(quest, step)`, `SpawnedBy(quest, step, holder)`, `SpawnGaveUp(quest, step, holder)` | tick | a step's place, its creatures, whether the game kept removing them |
 | `NativeQuests.ShownByGame(q)`, `Wanted(quest, holder)`, `Holds(computed, holder)`, `Resync(holder)` | tick | what the mirror should hold and writes: [npcs.md](npcs.md) "API" |
 | `Quests.Signal(name, holder?, amount)` | tick | no holder: every player in game and the world |
-| `Quests.RegisterAction`, `RegisterPredicate` | any | JSON's `call` and `predicate`, as the calling mod's |
+| `Quests.RegisterAction`, `RegisterPredicate` | any | JSON's `call` and `predicate`, as the calling mod's; a name is the last registration's, and a mod's unload takes only its own |
+| `Quests.FindAction(name)`, `FindPredicate(name)`, `Actions`, `Predicates` (since 1.0) | any | whose a name is (`NamedCodeInfo`), never the code; null or empty once its mod unloaded and for a late call |
 | `Quests.BindNpc(fullNpcId, entity)` | tick | this entity is that NPC (it wins over the search by template) |
 | `Quests.LineResolver` | | `talk.line` values the knowledge names do not know (Native sets it) |
 | `Quests.Evaluate(condition, context)` | tick | a condition as the engine reads it |
@@ -107,6 +113,10 @@ No handler may change a definition's fields from these events. Actions run after
 ## How it works
 - **Start-up**: `Kiln.QuestsStartup` (`ServiceTick.AutoStart`) reads `quests/*.json` of every loaded mod; side `server` mods that load
   later with a hosted world are found within ~5 s. A mod that is no longer loaded loses its definitions; states stay.
+  Its steps' creatures stay for a hot reload: the next definition of the same quest takes them over at the next tick
+  (also one still spawning then; a spawn whose creature the new definition changed starts over with the new one).
+  With none by then they are removed, and the step shows again, filling its encounter anew, when the quest is defined
+  later; a step of the removed quest shown meanwhile (an action of the gone mod still running) waits for that too (1.0).
   A reload reads the mod's files again, and those of the dependents reloaded with it; an unload and a load that fall
   between two checks (no reload event) do too, within ~5 s: the files follow the mod's load, not only its id
   (0.2.0-dev.31.13).
@@ -262,3 +272,9 @@ in `EngineEvents.cs`).
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `Quests.BindNpc(fullNpcId, entity)` → `Quests.BoundNpc(fullNpcId)` (new): the entity bound to that NPC, or `EntityId.None`. The creatures a step's `spawn` holds are `Quests.SpawnedBy(quest, step, holder)`.
+- `Quests.RegisterAction(name, …)` → `Quests.FindAction(name)` and `Quests.Actions`; `Quests.RegisterPredicate(name, …)` →
+  `Quests.FindPredicate(name)` and `Quests.Predicates` (since 1.0): a `NamedCodeInfo` with the name, the id of the mod it is
+  filed under (null: Kiln's own), `Mine` for the caller's, and a `DisplayName` (`<mod name>: <name>`), never
+  the code. Every mod's are listed, by name. A name registered in `OnLoad` reads back at once; a mod's names go at its
+  unload. Any thread. A late call (code of a mod that already unloaded: its thread, a timer, an await) reads null or
+  empty and throws nothing.

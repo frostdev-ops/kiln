@@ -133,10 +133,15 @@ public static unsafe partial class Content
     public static void OnReady(Action<ContentReadyEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Content.OnReady must be called from mod code");
+        // a late call of an unloaded mod keeps nothing of it (nor subscribes on the retired mod). The unloading instance's own
+        // call (Kiln running its code as it unloads) meets 0.2.0-dev.33.23's checks, then keeps nothing either
+        if (!ModContext.TryCallerOrRetired("Content.OnReady", out var caller)) return;
+        var mod = caller ?? throw new InvalidOperationException("Content.OnReady must be called from mod code");
         var t = Require("Content.OnReady");
-        Track(mod);
-        lock (Lock) ReadyHandlers.Add((mod, handler));
+        if (ModContext.LateCall("Content.OnReady", mod)) return;
+        if (!Track(mod)) return;
+        if (!mod.TryRegister(() => { lock (Lock) ReadyHandlers.Add((mod, handler)); },
+                () => { lock (Lock) ReadyHandlers.RemoveAll(h => ReferenceEquals(h.Mod, mod)); })) return;
         if (Ready) RunAtNextTick(mod, handler, _dispatches);
     }
 
@@ -174,10 +179,22 @@ public static unsafe partial class Content
     // ------------------------------------------------------------------------------------------- data packs ----
 
     /// <summary>Applies a data-pack document (the <c>content/*.json</c> format) as the calling mod's layers.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) applies nothing, not even as Kiln: the report has one <see cref="ContentReport.Errors"/> line,
+    /// <see cref="LateApplyError"/>, and nothing else.</remarks>
     [TickThreadOnly]
     [RequiresCapability("kiln.content")]
-    public static ContentReport Apply(string json, string? source = null) =>
-        ApplyAs(Owner(), json, source ?? $"mod {ModContext.CurrentMod!.Info.Id}");
+    public static ContentReport Apply(string json, string? source = null)
+    {
+        // before any native write; the unloading instance's own call meets 33.23's checks first (Require), then applies nothing
+        if (!TryOwner("Content.Apply", out var owner, out var mod, retired: static () => Require("Content.Apply"))) return LateReport;
+        return ApplyAs(owner, json, source ?? $"mod {mod.Info.Id}");
+    }
+
+    /// <summary>The one error of a late <see cref="Apply"/> or <see cref="ApplyFile"/>.</summary>
+    internal const string LateApplyError = "the calling mod has unloaded (a late call): nothing was applied";
+
+    private static ContentReport LateReport => new(0, [LateApplyError], [], []);
 
     /// <summary>Applies a data-pack document as a given owner's layers (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentReport ApplyAs(ulong owner, string json, string src) => ApplyAs(owner, json, src, notify: true);
@@ -215,11 +232,14 @@ public static unsafe partial class Content
     }
 
     /// <summary>Applies a JSON file (relative paths: from the calling mod's folder).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) reads no file and applies nothing: as <see cref="Apply"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability("kiln.content")]
     public static ContentReport ApplyFile(string path)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Content.ApplyFile must be called from mod code");
+        // a late call reads no file; the unloading instance's own call reads it as 33.23 did (its throws), then Apply's checks
+        if (!ModContext.TryCallerOrRetired("Content.ApplyFile", out var caller)) return LateReport;
+        var mod = caller ?? throw new InvalidOperationException("Content.ApplyFile must be called from mod code");
         var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), path);
         return Apply(File.ReadAllText(full), $"mod {mod.Info.Id}: {Path.GetFileName(full)}");
     }
@@ -231,7 +251,8 @@ public static unsafe partial class Content
     public static int Revert()
     {
         var t = Require("Content.Revert");
-        var n = (int)t->RevertOwner(Owner());
+        if (!TryOwner("Content.Revert", out var owner)) return 0;  // a late call of an unloaded mod: its changes went with it
+        var n = (int)t->RevertOwner(owner);
         if (n > 0) Changed(ContentChange.Reverted, null, "");
         return n;
     }
@@ -320,19 +341,61 @@ public static unsafe partial class Content
         : rc == ContentNative.NotFound ? new KeyNotFoundException($"{api}: {ContentNative.Message(rc)}")
         : new InvalidOperationException($"{api}: {ContentNative.Message(rc)}");
 
-    /// <summary>The calling mod's owner (changes are attributed to it and reverted when it unloads).</summary>
-    internal static ulong Owner()
+    /// <summary>The calling mod's owner (changes are attributed to it and reverted when it unloads). A late call (code of a
+    /// mod that already unloaded) gets its revoked owner, untracked: kiln.content takes a revoked owner's layers off at its
+    /// next probe; members that can answer "nothing" ask <see cref="TryOwner(string, out ulong)"/> instead and change
+    /// nothing at all (every public member of this assembly does; Blocks.Define's ledger is the one caller left). Kiln's
+    /// own call outside a mod throws, as before.</summary>
+    internal static ulong Owner(string api) => Owner(api, out _);
+
+    internal static ulong Owner(string api, out ModContext mod, string outside = "content changes must be made from mod code")
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("content changes must be made from mod code");
-        Track(mod);
+        var late = !ModContext.TryCaller(api, out var caller);
+        mod = caller ?? throw new InvalidOperationException(outside);
+        if (!late) Track(mod);  // late: its owner is revoked and nothing tracks it; kiln.content drops what it adds
         return mod.Owner;
     }
 
-    private static void Track(ModContext mod)
+    /// <summary>The calling mod's owner, tracked, for a member that changes content: false for a late call (code of a mod
+    /// that already unloaded; logged once per mod and <paramref name="api"/>), and the member does nothing. Kiln's own call
+    /// outside a mod throws, as before.</summary>
+    internal static bool TryOwner(string api, out ulong owner) => TryOwner(api, out owner, out _);
+
+    /// <inheritdoc cref="TryOwner(string, out ulong)"/>
+    /// <param name="api">The member, for the log line.</param>
+    /// <param name="owner">The owner; 0 when false.</param>
+    /// <param name="mod">The calling mod when true.</param>
+    /// <param name="outside">The message of the throw for Kiln's own call outside a mod.</param>
+    /// <param name="retired">For a member that keeps 0.2.0-dev.33.23's checks for the unloading instance's own call (Kiln
+    /// running the mod's code as it unloads, the instance on the thread): those checks (the tick thread, the service, the
+    /// arguments), run for that instance in 33.23's order and throwing as they did; then false, logged once, and the member
+    /// does nothing. Null: that call is late, as every other.</param>
+    internal static bool TryOwner(string api, out ulong owner, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ModContext? mod,
+        string outside = "content changes must be made from mod code", Action? retired = null)
+    {
+        owner = 0;
+        if (!(retired is null ? ModContext.TryCaller(api, out mod) : ModContext.TryCallerOrRetired(api, out mod))) return false;
+        if (mod is null) throw new InvalidOperationException(outside);
+        if (!mod.Alive) retired?.Invoke();  // the unloading instance's own call: 33.23's checks, throwing as they did
+        if (ModContext.LateCall(api, mod)) return false;
+        if (!Track(mod))
+        {
+            ModContext.LateCall(api, mod);  // it went meanwhile
+            return false;
+        }
+        owner = mod.Owner;
+        return true;
+    }
+
+    // Subscribes the mod's cleanup once per instance. False when the mod is gone: nothing is subscribed (it would never
+    // run) and the caller backs out. Checked and subscribed under one lock.
+    private static bool Track(ModContext mod)
     {
         lock (Lock)
         {
-            if (!Watched.Add(mod)) return;
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => Untrack(mod))) return false;
+            Watched.Add(mod);
         }
         var t = T;
         if (t != null)
@@ -341,16 +404,18 @@ public static unsafe partial class Content
             using var s = new ContentNative.Utf8(label);
             t->LabelOwner(mod.Owner, s.Str);
         }
-        mod.Retiring += () =>
+        return true;
+    }
+
+    private static void Untrack(ModContext mod)
+    {
+        lock (Lock)
         {
-            lock (Lock)
-            {
-                Watched.Remove(mod);
-                ReadyHandlers.RemoveAll(h => ReferenceEquals(h.Mod, mod));
-            }
-            var tt = T;
-            if (tt != null) tt->RevertOwner(mod.Owner);  // Retire runs on the tick thread
-        };
+            Watched.Remove(mod);
+            ReadyHandlers.RemoveAll(h => ReferenceEquals(h.Mod, mod));
+        }
+        var tt = T;
+        if (tt != null) tt->RevertOwner(mod.Owner);  // Retire runs on the tick thread
     }
 
     private static void Init()
@@ -921,7 +986,7 @@ public sealed unsafe class ContentEntry
     public bool Reset(string path)
     {
         var t = Content.Require("ContentEntry.Reset");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("ContentEntry.Reset", out var owner)) return false;  // a late call of an unloaded mod: nothing
         using var p = new ContentNative.Utf8(path);
         var rc = t->Reset(owner, (uint)Kind, Id, p.Str);
         if (rc == ContentNative.Ok) Content.Changed(ContentChange.Reset, this, path);
@@ -933,7 +998,7 @@ public sealed unsafe class ContentEntry
     internal bool TryGearKey(string key, string member, double value)
     {
         var t = Content.Require("ContentEntry.Set");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GearStats", out var owner)) return true;  // a late call: nothing, and no member write after it
         using var p = new ContentNative.Utf8("@gear." + key);
         var v = key == "socket"
             ? new ContentNative.Value { Type = (uint)ContentValueType.Bool, I = value != 0 ? 1 : 0, F = value != 0 ? 1 : 0 }
@@ -947,7 +1012,7 @@ public sealed unsafe class ContentEntry
     internal bool TryResetGearKeys()
     {
         var t = Content.Require("ContentEntry.Reset");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GearStats.Reset", out var owner)) return false;
         using var p = new ContentNative.Utf8("@gear");
         return t->Reset(owner, (uint)Kind, Id, p.Str) == ContentNative.Ok;
     }
@@ -985,7 +1050,7 @@ public sealed unsafe class ContentEntry
     {
         var t = Content.Require("ContentEntry.SetRef");
         if (!ContentNative.Has(t, 4) || t->SetRef == null) throw ContentCaps.Off(ContentCaps.References, "kiln.content has no reference support (v4)");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("ContentEntry.SetRef", out var owner)) return [];  // a late call of an unloaded mod: nothing
         const int cap = 8192;
         var buf = stackalloc byte[cap];
         nuint len = 0;
@@ -1093,7 +1158,7 @@ public sealed unsafe class ContentEntry
             Item = s.Item.Value, Count = (uint)s.CountMin, CountMax = (uint)s.CountMax, Chance = s.Chance, Weight = s.Weight,
             Group = (uint)s.Group,
         }).ToArray();
-        var owner = Content.Owner();
+        if (!Content.TryOwner("ContentEntry.SetStacks", out var owner)) return;  // a late call of an unloaded mod: nothing
         int rc;
         fixed (ContentNative.Stack* p = list) rc = t->SetStacks(owner, (uint)Kind, Id, ContentNative.DropStacks, p, (uint)list.Length);
         if (rc != ContentNative.Ok) throw Content.Failure("ContentEntry.SetStacks", rc);
@@ -1130,7 +1195,7 @@ public sealed unsafe class ContentEntry
     private void Write(string path, ContentNative.Value v)
     {
         var t = Content.Require("ContentEntry.Set");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("ContentEntry.Set", out var owner)) return;  // a late call of an unloaded mod: nothing
         using var p = new ContentNative.Utf8(path);
         var rc = t->Set(owner, (uint)Kind, Id, p.Str, &v);
         if (rc != ContentNative.Ok)
@@ -1163,7 +1228,7 @@ public sealed unsafe class ContentEntry
             Item = s.Category != 0 ? 0 : s.Item.Value, Category = s.Category, Count = (uint)s.Count, CountMax = (uint)s.Count,
             Chance = 1,
         }).ToArray();
-        var owner = Content.Owner();
+        if (!Content.TryOwner("ContentEntry.SetInputs", out var owner)) return;  // a late call of an unloaded mod: nothing
         int rc;
         fixed (ContentNative.Stack* p = list) rc = t->SetStacks(owner, (uint)Kind, Id, which, p, (uint)list.Length);
         if (rc != ContentNative.Ok) throw Content.Failure($"{Name}.{(which == 0 ? "inputs" : "outputs")}", rc);

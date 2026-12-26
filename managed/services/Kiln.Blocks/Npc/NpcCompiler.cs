@@ -6,7 +6,8 @@
 //   BehaviourBlock      an arsenal (kiln.creatures' writer): attacks with a generated sequence each (a clone of a game attack whose state is the attack's, and
 //                       whose spawn event places the hit), rules with Kiln's kinds
 //   Brain               the game's AI off for each creature, NpcRuntime drives it
-//   NpcBlock            the quests' NPC (QuestNpcDefinition, DialogueDefinition: as they are), vendor recipes, and its roster entry for the boot build
+//   NpcBlock            the quests' NPC (QuestNpcDefinition, DialogueDefinition: as they are), vendor recipes, and its roster entry for the boot build;
+//                       its ai and behaviour, the fighting mind of a villager with a combat body (NpcCompiler.Villager.cs, VillagerMinds)
 // docs/kiln/modding/npc-blocks.md.
 using System.Reflection;
 using System.Text.Json;
@@ -21,7 +22,7 @@ internal static partial class Compiler
         block is INpcBlock ? NpcCompiler.Define(ctx, low, name, block) : null;
 }
 
-internal static class NpcCompiler
+internal static partial class NpcCompiler
 {
     // The game attack every generated attack is a clone of: a SetAnimationEvent at 0, a spawn event, turning to the target, nothing that names a state but its own.
     internal const string AttackBase = "Enemy_Vukah_Melee_Attack_ThrowStone";
@@ -141,8 +142,8 @@ internal static class NpcCompiler
                 !float.IsFinite((float)s.Height) || (float)s.Height <= 0))
                 throw new BlockError(ctx.Block, Join(path, "size"), "a finite width of 0 or more and a finite height above 0");
         }
-        else if (b.Colliders != null || b.Slots != null || b.Size != null)
-            throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : "size"), $"a game body has its own; this is for a model of yours");
+        else if (b.Colliders != null || b.Slots != null || b.Size != null || b.HitShapes != null)
+            throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : b.Size != null ? "size" : "hitShapes"), $"a game body has its own; this is for a model of yours");
         foreach (var (c, i) in (b.Colliders ?? []).Select((c, i) => (c, i)))
         {
             if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
@@ -157,6 +158,7 @@ internal static class NpcCompiler
         if (b.VisualBounds is { IsValid: false })
             throw new BlockError(ctx.Block, Join(path, "visualBounds"), "finite min and max coordinates in metres, ordered with a positive extent");
         BodyPoints.Validate(ctx, b, path);
+        BodyHitShapes.Validate(ctx, b, path);
         NpcPhysics.Check(ctx, b, path);
     }
 
@@ -425,7 +427,8 @@ internal static class NpcCompiler
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
     internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
         Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0, JsonObject? FlightRoles = null,
-        (uint Solver, int Count)? Feet = null);
+        (uint Solver, int Count)? Feet = null, IReadOnlyList<string>? Joints = null,
+        IReadOnlyList<(System.Numerics.Vector3 Pos, System.Numerics.Quaternion Rot)>? JointRest = null);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -499,6 +502,41 @@ internal static class NpcCompiler
         if (j.AsObject().TryGetPropertyValue("jointCount", out var size) &&
             (size is not JsonValue count || !count.TryGetValue(out jointCount) || jointCount is < 1 or > 255))
             throw Invalid("jointCount");
+        List<string>? jointList = null;
+        if (j.AsObject().TryGetPropertyValue("joints", out var jointsNode))
+        {
+            if (jointsNode is not JsonArray arr) throw Invalid("joints");
+            jointList = new List<string>(arr.Count);
+            foreach (var item in arr)
+            {
+                var jname = Text(item);
+                if (string.IsNullOrWhiteSpace(jname)) throw Invalid("joints");
+                jointList.Add(jname);
+            }
+        }
+        List<(System.Numerics.Vector3 Pos, System.Numerics.Quaternion Rot)>? jointRest = null;
+        if (j.AsObject().TryGetPropertyValue("jointRest", out var restNode))
+        {
+            if (restNode is not JsonArray arr) throw Invalid("jointRest");
+            jointRest = new List<(System.Numerics.Vector3, System.Numerics.Quaternion)>(arr.Count);
+            static bool ReadFloat(JsonNode? n, out float v)
+            {
+                v = 0f;
+                return n is JsonValue jv && jv.TryGetValue<double>(out var d) && float.IsFinite((float)d) && (v = (float)d) == v;
+            }
+            foreach (var entry in arr)
+            {
+                if (entry is not JsonArray pair || pair.Count != 2 ||
+                    pair[0] is not JsonArray t || t.Count != 3 ||
+                    pair[1] is not JsonArray q || q.Count != 4 ||
+                    !ReadFloat(t[0], out var tx) || !ReadFloat(t[1], out var ty) || !ReadFloat(t[2], out var tz) ||
+                    !ReadFloat(q[0], out var qx) || !ReadFloat(q[1], out var qy) || !ReadFloat(q[2], out var qz) || !ReadFloat(q[3], out var qw))
+                    throw Invalid("jointRest");
+                var rot = new System.Numerics.Quaternion(qx, qy, qz, qw);
+                rot = rot.LengthSquared() > 1e-12f ? System.Numerics.Quaternion.Normalize(rot) : System.Numerics.Quaternion.Identity;
+                jointRest.Add((new System.Numerics.Vector3(tx, ty, tz), rot));
+            }
+        }
         // the foot solver the cook put into the graph; older cooks and graphs without one say nothing
         (uint, int)? feet = null;
         if (j.AsObject().TryGetPropertyValue("feet", out var solved))
@@ -509,7 +547,7 @@ internal static class NpcCompiler
                 f["count"] is not JsonValue number || !number.TryGetValue<int>(out var legs) || legs is < 1 or > 255) throw Invalid("feet");
             feet = (solver, legs);
         }
-        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet);
+        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet, jointList, jointRest);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
@@ -546,7 +584,7 @@ internal static class NpcCompiler
         return (guid, skeleton, j["boundingBox"]);
     }
 
-    /// <summary>On a dedicated server whose cook skipped the renderer (no <c>&lt;stem&gt;.model.json</c>): the model's GUID from the body
+    /// <summary>On a dedicated server cooked before 0.2.0-dev.33.28, whose cook wrote no <c>&lt;stem&gt;.model.json</c>: the model's GUID from the body
     /// manifest assets/cooked/npc-bodies.v1.json, its <c>keen::RenderModel</c> row for <c>&lt;stem&gt;.bin</c> marked
     /// <c>skippedOnServer</c>. Null on a game client, with the sidecar there, or without such a row (then the sidecar is missing).</summary>
     private static Guid? ServerModel(BlockContext ctx, string mod, string model)
@@ -643,6 +681,7 @@ internal static class NpcCompiler
         }
 
         var points = BodyPoints.Cooked(ctx, body, graph);
+        var (hitShapes, hitShapeGroups) = BodyHitShapes.Cooked(ctx, mod, key, name, body, graph);
         var flight = NpcFlightRoles.Read(ctx, anim.FlightRoles, graph, p.Anim.Mod);
 
         // what the AI and the behaviour ask of the animation
@@ -683,6 +722,13 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, "addComponents", $"the game's {body.Template} is used as it is: components go on the template of a body of your own");
         if (!own && c.Tweak.Count > 0)
             throw new BlockError(ctx.Block, "tweak", $"the game's {body.Template} is used as it is: fields are set on the template of a body of your own");
+        if (c.VisibilityRange is { } vr)
+        {
+            if (!double.IsFinite(vr) || !float.IsFinite((float)vr) || vr < 0)
+                throw new BlockError(ctx.Block, "visibilityRange", $"{vr} must be finite and at least 0 metres");
+            if (vr > VisibilityRangeRuntime.WarnAboveMeters)
+                ctx.Warn("visibilityRange", $"{vr} m is above {VisibilityRangeRuntime.WarnAboveMeters} m: Kiln applies it as asked, but the server unloads 256 m cells once all four corners are over 258 m from every player (roughly 258-620 m depending on position in the cell, pausing AI and flight), volumetric fog fades contrast around 350 m, and many far creatures add client animation and network cost (docs/kiln/modding/limits.md)");
+        }
 
         // the template: a game body's own, or a new one for a body of yours
         string template;
@@ -698,7 +744,8 @@ internal static class NpcCompiler
             // the base creature's gear hangs on its own slots: a body of your own does without it
             var added = mine.Count > 0 ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
             low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: added, removeComponents: GearOf(aiBase),
-                startsOnGround: flightBody.StartsOnGround);
+                startsOnGround: flightBody.StartsOnGround, stripCombatColliders: hitShapeGroups.Count > 0);
+            BodyHitShapes.LowerTemplates(low, hitShapeGroups);
             if (c.Tweak.Count > 0) low.Tweak(ctx.Block, "templates", template, c.Tweak);
             // and its hit, stun and death sequences play this animation's states, not the base creature's
             low.AfterCommit(() => NpcReactions.Add(ctx.Mod, key, name, aiBase, template, graph));
@@ -718,11 +765,12 @@ internal static class NpcCompiler
             Mod = mod, Name = name, Variant = $"{mod}:{name}", Template = template, TemplateGuid = templateGuid, Owner = owner,
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
-            States = stateInputs, Gaits = gaits,
+            States = stateInputs, Gaits = gaits, HitShapeGroups = hitShapeGroups,
         };
 
-        // the behaviour: an arsenal of its own when it adds anything
-        var spec = Arsenal(ctx, low, mod, key, name, bh, ai, attacks, graph, own, p.Anim, phases, info);
+        // the behaviour: an arsenal of its own when it adds anything; written now on the tick thread of a server world, else when one runs
+        var writeNow = ArsenalsHere() && NpcServerSide.Now;
+        var spec = Arsenal(ctx, low, mod, key, name, bh, ai, attacks, graph, own, p.Anim, phases, info, writeNow, out var kiln);
         if (spec != null)
         {
             info.Arsenal = RuleIds.Derive(mod, "arsenal", key);
@@ -740,9 +788,10 @@ internal static class NpcCompiler
             ["model"] = model == Guid.Empty ? null : model.ToString(), ["states"] = new JsonArray(states.Keys.Order().Select(k => (JsonNode)k).ToArray()),
             ["arsenal"] = info.Arsenal?.ToString(), ["brain"] = info.Brain != null, ["clients"] = own ? "mod" : spec != null && attacks.Any(a => a.Block.Sequence == null) ? "kiln" : "none",
             ["variantValues"] = JsonSerializer.SerializeToNode(new { variant.Level, Faction = variant.Faction?.ToString(), variant.Scale, variant.DamageFactor, variant.XpFactor,
-                Disable = variant.DisableFeatures.ToString(), Ai = new SortedDictionary<string, string>(variant.Ai) }),
+                Disable = variant.DisableFeatures.ToString(), Ai = new SortedDictionary<string, string>(variant.Ai), variant.Leash }),
         };
         if (drops != null) ((JsonObject)low.Json["creature"]!)["drops"] = drops.ToJson();
+        if (c.VisibilityRange is { } vrJson) ((JsonObject)low.Json["creature"]!)["visibilityRange"] = vrJson;
         var spawns = c.Spawns ?? [];
         foreach (var (s, i) in spawns.Select((s, i) => (s, i)))
         {
@@ -755,19 +804,24 @@ internal static class NpcCompiler
         // The arsenal, the variant and the spawn rules are the server world's. On the tick thread (a server's OnLoad, a data file's block) they are
         // written now, and what the arsenal's writer refuses is refused by name before anything else of the block is registered. A game client runs
         // OnLoad off the tick thread and has no server world until it hosts one: there they wait for it (NpcServerSide).
-        if (spec != null && Creatures.Available && NpcServerSide.Now)
-            DefineArsenal(ctx, info, spec, owner, mod, name, thrown: true);
-        else if (spec != null)
-            NpcServerSide.Post(ctx.Mod, ctx.Block, () => DefineArsenal(ctx, info, spec, owner, mod, name, thrown: false));
+        // A late call (code of a mod already gone: a boot author whose OnBoot ended passes Blocks.Define's live check) has a late owner key, whose
+        // Native 0 is "no owner": the arsenal and variant writers take owners by Native, so it would remove and write Kiln's own layers there. The
+        // server world gets nothing of it.
+        var late = owner.Late;
+        if (spec != null && writeNow && !late)
+            DefineArsenal(ctx, info, spec, owner, mod, name, thrown: true, kiln);
+        else if (spec != null && !late)
+            NpcServerSide.Post(ctx.Mod, ctx.Block, () => DefineArsenal(ctx, info, spec, owner, mod, name, thrown: false, kiln));
         low.AfterCommit(() =>
         {
             NpcRuntime.Register(info);
             LootRuntime.Register(info.Variant, ctx.Mod.Id, name, drops);
             AiRuntime.Attach(info, ai);   // npcai: relations, sense filter (Ai/AiRuntime.cs)
-            NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
+            if (!late) NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
+            if (!late && c.VisibilityRange is > 0) VisibilityRangeRuntime.Add(ctx.Mod, ctx.Block, templateGuid, template, (float)c.VisibilityRange.Value);
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
-        { AttachmentPoints = points, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
+        { AttachmentPoints = points, HitShapes = hitShapes, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
     }
 
     /// <summary>What of a base creature's gear its template has: removed from a template on a body of your own.</summary>
@@ -793,8 +847,10 @@ internal static class NpcCompiler
         return gear.Count > 0 ? gear : null;
     }
 
+    // The calling mod's key when it defines its own block (a late call's is marked Late: see where it is used), else the named owner of the mod's
+    // blocks (a data file compiled on Kiln's own tick).
     private static Creatures.OwnerKey OwnerFor(BlockContext ctx) =>
-        BlocksBridge.CallerModId == ctx.Mod.Id ? Creatures.OwnerKey.Caller : Creatures.OwnerKey.Named($"blocks:{ctx.Mod.Id}");
+        BlocksBridge.CallerModId == ctx.Mod.Id ? Creatures.OwnerKey.Caller("Blocks.Define") : Creatures.OwnerKey.Named($"blocks:{ctx.Mod.Id}");
 
     /// <summary>The template a body of your own is: the AI's creature with the cooked graph and model, its own state fields and size.</summary>
     private static JsonObject TemplateFields(BlockContext ctx, BodyBlock body, AIBlock ai, Graph graph, Guid model, JsonNode? box, bool moves)
@@ -888,7 +944,6 @@ internal static class NpcCompiler
         }
         if (ai.SightAngle is { } sa) v["combatCommitmentSetup.view.coneHalfAngle"] = N(sa);
         if (ai.Aggro is { } ag) v["combatCommitmentSetup.gain.inRange.range"] = N(ag);
-        if (ai.Leash is { } l) v["homeZoneSetup.radius"] = N(l);
         AiLowering.Values(ai, v);   // npcai's fields; Tune still wins
         foreach (var (k, x) in ai.Tune ?? new Dictionary<string, string>()) v[k] = x;
         return v;
@@ -919,19 +974,89 @@ internal static class NpcCompiler
         {
             Id = info.Variant, Base = info.Template, Name = c.Name, Level = stats.Level, Faction = ai.Faction, Scale = own ? null : (float?)body.Scale,
             DamageFactor = (float?)stats.Damage, XpFactor = (float?)stats.Experience, Resistances = resist, DisableFeatures = off, EnableFeatures = AiLowering.Enabled(ai) & ~off, Ai = values,
+            Leash = ai.Leash,   // each creature's own, on the game's body and on one of yours: no template has it
         };
     }
 
-    private static void DefineArsenal(BlockContext ctx, NpcCreature info, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string name, bool thrown)
+    // What writes a block's arsenal, how many rules the game's arsenal a behaviour starts from has, and whose additions an arsenal has, by owner and
+    // source (tests put their own in).
+    internal static Func<bool> ArsenalsHere = () => Creatures.Available;
+    internal static Func<string, (int Rules, bool Exact)?> StartRulesOf = ReadStartRules;
+    internal static Action<Guid, ArsenalSpec, Creatures.OwnerKey, string, string> WriteArsenal = (id, spec, owner, mod, source) => Arsenals.DefineFor(id, spec, owner, mod, source);
+    internal static Func<Guid, IEnumerable<(ulong Owner, string Source)>> LayersOn = id => Arsenals.HandlesOf(id).Select(h => (h.Owner.Native, h.Source));
+
+    private static void DefineArsenal(BlockContext ctx, NpcCreature info, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string name, bool thrown, AfterFleeRule? kiln = null)
     {
-        if (!Creatures.Available) return;
-        try { Arsenals.DefineFor(info.Arsenal!.Value, spec, owner, mod, $"blocks:{name}"); }
+        if (!ArsenalsHere()) return;
+        var id = info.Arsenal!.Value;
+        var source = $"blocks:{name}";
+        var put = kiln;
+        if (kiln != null)
+        {
+            // where it is written: the rules of the arsenal it starts from (a game client's block), and any other owner's additions to this one
+            var others = spec.Rules.Count + (spec.PickTarget != null ? 1 : 0);
+            var why = kiln.Later ? NoRoomFor(kiln.Template == null ? (0, true) : StartRulesOf(kiln.Template), others) : null;
+            if (why == null && LayersOn(id).Any(l => l.Owner != owner.Native)) why = NoRoom.Others;
+            if (why is { } no)
+            {
+                SayNoRoom(ctx.Mod, NoRoomText(ctx.Block, kiln.Field, no, kiln.Template));
+                put = null;
+            }
+            kiln.Shown.Decided(why, shown: kiln.Later);
+        }
+        try
+        {
+            WriteArsenal(id, put == null ? spec : WithRule(spec, put.Rule), owner, mod, source);
+            if (put == null) KilnRuleIn.TryRemove(id, out _);
+            else
+            {
+                if (Interlocked.Exchange(ref _hooked, 1) == 0) Arsenals.Writing += OnArsenalWrite;
+                KilnRuleIn[id] = new KilnRuleWritten(spec, owner, mod, source, ctx.Mod, ctx.Block, put, ModContext.CurrentMod);
+            }
+        }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
         {
+            KilnRuleIn.TryRemove(id, out _);
             if (thrown) throw new BlockError(ctx.Block, "behaviour", e.Message);
             NpcServerSide.Fail(ctx.Mod, new BlockError(ctx.Block, "behaviour", e.Message).Message);
         }
     }
+
+    // The block arsenals Kiln's rule went into, with what to write there without it, and the mod it was written as (null: Kiln's own work, as a
+    // data file's block is). Only blocks of mods made for mod API 1.0 or later get the rule (MadeForAfterFlee), so a block of a mod made before
+    // is never here, and the hook below is added only with the first rule that goes in: until then an arsenal write costs nothing more.
+    private sealed record KilnRuleWritten(ArsenalSpec Spec, Creatures.OwnerKey Owner, string ModId, string Source, ModBlocks Mod, string Block, AfterFleeRule Rule,
+        ModContext? WrittenAs);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, KilnRuleWritten> KilnRuleIn = new();
+    private static int _hooked;
+
+    /// <summary>Another owner is about to add to an arsenal (<c>Arsenals.Writing</c>). Where it is a block's that has Kiln's rule, the rule steps
+    /// back first: the block's arsenal is written again without it, so neither the block's additions nor the other owner's go past the 32 because
+    /// of it, in whichever order kiln.creatures applies them. Tick thread.</summary>
+    internal static void OnArsenalWrite(Guid id, Creatures.OwnerKey writer, string source)
+    {
+        // the owner's own write takes the place of what it wrote there (kiln.creatures keeps one set of additions per owner): the block's decides again
+        if (!KilnRuleIn.TryGetValue(id, out var w) || w.Owner.Native == writer.Native) return;
+        if (!KilnRuleIn.TryRemove(new(id, w)) || w.Source == source) return;   // the block written again under a new owner: that write decides
+        if (!LayersOn(id).Any(l => l.Owner == w.Owner.Native && l.Source == w.Source)) return;   // its mod has gone, and its additions with it
+        SayNoRoom(w.Mod, NoRoomText(w.Block, w.Rule.Field, NoRoom.Others, w.Rule.Template));
+        w.Rule.Shown.Decided(NoRoom.Others, shown: true);
+        // written as the block's own write was, not as the other owner's call it runs in: what the block's rules run by code (a cast, an effect,
+        // its target picker) goes with its own mod, or none, and the other owner's unload later stops none of it
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(w.WrittenAs);
+        try { WriteArsenal(id, w.Spec, w.Owner, w.ModId, w.Source); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
+        {
+            NpcServerSide.Fail(w.Mod, new BlockError(w.Block, "behaviour", e.Message).Message);
+        }
+        finally { outer.Restore(); }
+    }
+
+    private static ArsenalSpec WithRule(ArsenalSpec spec, ArsenalRule rule) => new()
+    {
+        From = spec.From, Attacks = spec.Attacks, Rules = [.. spec.Rules, rule], PickAttack = spec.PickAttack, PickTarget = spec.PickTarget, PickEvery = spec.PickEvery,
+    };
 
     private static void Register(BlockContext ctx, NpcCreature info, CreatureVariant variant, IReadOnlyList<SpawnBlock> spawns)
     {
@@ -959,8 +1084,10 @@ internal static class NpcCompiler
     // ---- the arsenal ------------------------------------------------------------------------------------------------
 
     private static ArsenalSpec? Arsenal(BlockContext ctx, Lowered low, string mod, string key, string name, BehaviourBlock bh, AIBlock ai,
-        List<(AttackBlock Block, int Index)> attacks, Graph graph, bool own, Part<AnimationBlock> anim, HashSet<string>? phases, NpcCreature info)
+        List<(AttackBlock Block, int Index)> attacks, Graph graph, bool own, Part<AnimationBlock> anim, HashSet<string>? phases, NpcCreature info,
+        bool writeNow, out AfterFleeRule? kiln)
     {
+        kiln = null;
         var rules = bh.Rules ?? [];
         var aiRules = AiLowering.Rules(ai, name);   // npcai: the AI block's own rules (flee)
         var pickTarget = ai.PickTarget ?? (ai.PickTargetName is { } tn ? NpcRuntime.Lookup(NpcRuntime.Targets, tn) : null);
@@ -976,19 +1103,248 @@ internal static class NpcCompiler
             var aname = a.Name ?? $"attack{i}";
             names.Add(aname);
             var path = $"behaviour.attacks[{i}]";
-            var sequence = a.Sequence ?? AttackSequence(ctx, low, mod, key, name, aname, a, path, anim, own, info);
+            var sequence = a.Sequence ?? AttackSequence(ctx, low, mod, key, name, aname, a, path, own ? anim : null, info);
             info.AttackSequences[aname] = sequence;
-            var selection = new List<RuleCondition> { Is.TargetBetween(a.MinRange ?? 0, a.Range) };
-            if (a.Cooldown is { } cd && cd > 0) selection.Add(Is.Game("CooldownConstrain", ("duration", cd)));
-            list.Add(new ArsenalAttack
-            {
-                Name = aname, Id = RuleIds.Derive(mod, "attack", aname), Sequence = sequence,
-                Style = (a.Style is { Count: > 0 } st ? st : [AttackStyle.Normal]).Select(x => x.ToString()).ToArray(),
-                Chance = a.Chance, MinRange = a.MinRange, MaxRange = a.Range, Selection = selection,
-            });
+            list.Add(ArsenalAttackOf(mod, aname, a, sequence));
         }
 
+        var flees = aiRules.Count > 0;
+        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, aiRules, act => flees |= Flees(act));
+        var below = aiRules.Count > 0;
+        var picker = pickTarget != null;
+        // the game's arsenal the behaviour starts from, counted here only where its arsenal is written now (a game client's OnLoad has no world)
+        var start = bh.Template != null && writeNow ? StartRulesOf(bh.Template) : null;
+        CheckRuleCount(ctx, bh, start is { Exact: true } exact ? exact.Rules : 0, outRules.Count, aiRules.Count, below, picker);
+        string? noRoom = null, afterFlee = null;   // afterFlee: Lowered's arsenal.afterFlee, for a block that runs away
+        var field = below ? "ai.flee" : "behaviour.rules";
+        if (flees && outRules.Any(NamesFleeWait)) afterFlee = AfterFleeOwn;   // a rule of its own on WaitAfterFlee: the mod decides there
+        else if (flees && !MadeForAfterFlee(info.Context))
+        {
+            // A mod made before 1.0 keeps its block's arsenal as it loaded before 1.0, also what other owners build on it: no rule of Kiln's,
+            // no hook, and one info line. Decided here, once.
+            afterFlee = AfterFleeBefore;
+            var made = info.Context?.BuiltForApi;
+            var text = $"block {ctx.Block}: {field}: the mod is made for mod API {(made is { } v ? v.ToString() : "(not known)")}, before 1.0, so Kiln adds no rule that ends the game's WaitAfterFlee and its arsenal is as before 1.0. " +
+                       $"After running away the creature waits where it is until something hits it, as the game has it. A rule of your own on EnemyState.WaitAfterFlee ends the wait, or a build for mod API {AfterFleeSince} gets Kiln's rule";
+            var blocks = ctx.Mod;
+            low.AfterCommit(() => BlocksBridge.Log(LogLevel.Info, $"blocks: {blocks.Id}: {text}"));
+        }
+        else if (flees)
+        {
+            // Kiln's rule takes no place and no name a block had for its own before 1.0 (each of its rules is one): where the 32 are full, the
+            // creature waits as the game has it. They count with the rules of the game's arsenal the behaviour starts from, and with what other
+            // owners add to the block's arsenal; both are counted where the arsenal is written (DefineArsenal): a game client's block when a
+            // server world writes it. What is known here already decides.
+            var after = AfterFlee(name, [.. outRules, .. aiRules]);
+            var others = outRules.Count + aiRules.Count + (picker ? 1 : 0);
+            var why = bh.Template == null ? NoRoomFor((0, true), others) : writeNow ? NoRoomFor(start, others) : null;
+            if (why is { } no)
+            {
+                noRoom = NoRoomText(ctx.Block, field, no, bh.Template);
+                afterFlee = AfterFleeOut(no);
+            }
+            else
+            {
+                kiln = new AfterFleeRule(after, bh.Template, field, Later: !writeNow);
+                afterFlee = writeNow ? AfterFleeIn : AfterFleeIfRoom;
+            }
+        }
+        if (noRoom != null) NoRoomAfterFlee(ctx, low, noRoom);
+        outRules.AddRange(aiRules);   // npcai
+
+        Func<NpcView, string?>? pick = null;
+        if (pickAttack != null)
+            pick = npc => pickAttack(npc) is { } n ? names.Contains(n) ? RuleIds.Derive(mod, "attack", n).ToString() : n : null;
+        static JsonObject RuleShown(ArsenalRule r) => new()
+        {
+            ["name"] = r.Name, ["on"] = r.When.ToString(), ["every"] = r.Every, ["cooldown"] = r.Cooldown,
+            ["when"] = new JsonArray(r.If.Select(x => (JsonNode)Shown(x.Json)).ToArray()), ["do"] = new JsonArray(r.Do.Select(x => (JsonNode)Shown(x.Json)).ToArray()),
+        };
+        var shownRules = new JsonArray(outRules.Select(r => (JsonNode)RuleShown(r)).ToArray());
+        if (kiln != null)
+        {
+            var j = RuleShown(kiln.Rule);
+            if (kiln.Later) j["ifRoom"] = true;   // the server world puts it in where the 32 have room when it writes the arsenal
+            shownRules.Add(j);
+            kiln.Shown = new AfterFleeShown(ctx.Mod, name, low.Json, j);   // Lowered by the block's name
+        }
+        low.Json["arsenal"] = new JsonObject
+        {
+            ["from"] = bh.Template,
+            ["attacks"] = new JsonArray(list.Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["sequence"] = a.Sequence?.ToString(), ["style"] = string.Join(",", a.Style ?? []), ["range"] = a.MaxRange, ["chance"] = a.Chance }).ToArray()),
+            ["rules"] = shownRules,
+            ["pickAttack"] = pickAttack != null, ["pickTarget"] = pickTarget != null,
+        };
+        if (afterFlee != null) low.Json["arsenal"]!["afterFlee"] = afterFlee;
+        return new ArsenalSpec
+        {
+            From = bh.Template is { } t ? Arsenals.OfTemplate(t) : null,
+            Attacks = list, Rules = outRules, PickAttack = pick, PickTarget = pickTarget, PickEvery = bh.PickEvery ?? ai.PickEvery ?? 0.25,
+        };
+    }
+
+    /// <summary>The rules of the game's arsenal a behaviour starts from, as the running game has them now (on the tick thread): exact while only the
+    /// game's are there; with another mod's additions (<c>Arsenals.Extend</c>) more than the writer counts, which it does not add. Null where it cannot say.</summary>
+    private static (int Rules, bool Exact)? ReadStartRules(string template)
+    {
+        if (!Creatures.Available || !Game.IsTickThread) return null;
+        try
+        {
+            if (Arsenals.OfTemplate(template) is not { } id) return (0, true);   // nothing to start from
+            return Arsenals.Info(id) is { } a ? (a.Rules.Count, !a.IsKiln) : null;
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return null; }   // not readable now
+    }
+
+    /// <summary>Kiln's rule that ends the wait after running away, where the block's arsenal had room for it when it was defined: written with the
+    /// arsenal where the rest is counted then (<c>Later</c>: the rules of the game's arsenal <c>Template</c>, for a block a game client defined) and no
+    /// other owner adds to that arsenal. <c>Shown</c> is its entry in the block's Lowered.</summary>
+    private sealed record AfterFleeRule(ArsenalRule Rule, string? Template, string Field, bool Later)
+    {
+        public AfterFleeShown Shown { get; set; } = null!;
+    }
+
+    /// <summary>Kiln's rule in the block's <c>Blocks.Lowered</c>, which shows it as written once it is decided: without its <c>ifRoom</c> mark where it
+    /// went in, and not at all where it did not (as where it is decided when the block is defined); <c>arsenal.afterFlee</c> says which, and why.</summary>
+    private sealed class AfterFleeShown(ModBlocks mod, string block, JsonObject json, JsonObject rule)
+    {
+        private readonly object _gate = new();
+
+        /// <summary><paramref name="why"/>: null where the rule went in. <paramref name="shown"/>: decided after the block's Define has shown its
+        /// document (where a server world writes the arsenal later, or another owner writes to it); otherwise while the Define runs on, before it
+        /// is shown.</summary>
+        public void Decided(NoRoom? why, bool shown)
+        {
+            lock (_gate)
+            {
+                if (!shown)
+                {
+                    if (rule.Parent is JsonArray mine) Apply(json, mine, rule, why);   // not shown yet: nothing else has this document
+                    return;
+                }
+                // Lowered may be read on any thread, so the decision comes as a new document. One the block's mod has made again since (it loaded
+                // again) is no longer Lowered's, and is left as it was: a reader may still hold it.
+                if (!mod.Lowered.TryGetValue(block, out var cur) || !ReferenceEquals(cur, json) || json["arsenal"]?["rules"] is not JsonArray rules) return;
+                var at = rules.IndexOf(rule);
+                if (at < 0) return;
+                var next = (JsonObject)json.DeepClone();
+                var nextRules = (JsonArray)next["arsenal"]!["rules"]!;
+                var nextRule = (JsonObject)nextRules[at]!;
+                Apply(next, nextRules, nextRule, why);
+                if (mod.Lowered.TryUpdate(block, next, json)) (json, rule) = (next, nextRule);
+            }
+        }
+
+        private static void Apply(JsonObject doc, JsonArray list, JsonObject entry, NoRoom? why)
+        {
+            if (why == null) entry.Remove("ifRoom");
+            else list.Remove(entry);
+            if (doc["arsenal"] is JsonObject arsenal) arsenal["afterFlee"] = why is { } no ? AfterFleeOut(no) : AfterFleeIn;
+        }
+    }
+
+    // What a block's Lowered says of Kiln's rule that ends the wait after running away (arsenal.afterFlee), for a block that runs away: it went in
+    // (its entry is in arsenal.rules), it goes in where a server world writes the arsenal and the 32 have room then (ifRoom), or why there is none.
+    internal const string AfterFleeIn = "in", AfterFleeIfRoom = "ifRoom", AfterFleeOwn = "ownRule", AfterFleeBefore = "notBuiltFor1.0";
+
+    private static string AfterFleeOut(NoRoom why) => why switch
+    {
+        NoRoom.Full => "full",
+        NoRoom.Uncounted => "uncounted",
+        NoRoom.Extended => "extended",
+        _ => "others",
+    };
+
+    /// <summary>The mod API from which Kiln adds its rule that ends the wait after running away to a creature block. A block of a mod made for an
+    /// older one keeps its arsenal as it was before 1.0, and so does what other owners build on it (an arsenal that starts from it, an addition to
+    /// it): decided once, when the block is defined. The release prep bumps Kiln.Mods.ApiVersion to it; change this with it if that number moves.</summary>
+    internal static readonly Version AfterFleeSince = new(1, 0, 0);
+
+    /// <summary>The block's mod is made for mod API <see cref="AfterFleeSince"/> or later (<c>ModContext.BuiltForApi</c>: kilnBuild.api, else the
+    /// floor of apiVersion). Not known: no, as Kiln.Saves' Persist.Carried has it.</summary>
+    private static bool MadeForAfterFlee(ModContext? mod) => mod?.BuiltForApi is { } v && v >= AfterFleeSince;
+
+    private enum NoRoom { Full, Uncounted, Extended, Others }
+
+    /// <summary>Why the 32 have no room for Kiln's rule, where the arsenal it starts from has <paramref name="start"/> rules (null: not countable now;
+    /// not exact: with another mod's additions, which the writer does not add) and the block makes <paramref name="others"/>; null where they do.</summary>
+    private static NoRoom? NoRoomFor((int Rules, bool Exact)? start, int others) =>
+        start is not { } s ? NoRoom.Uncounted : s.Rules + others < MaxArsenalRules ? null : s.Exact ? NoRoom.Full : NoRoom.Extended;
+
+    /// <summary>Why no rule of Kiln's ends the wait after running away.</summary>
+    private static string NoRoomText(string block, string field, NoRoom why, string? template)
+    {
+        const string waits = "After running away the creature waits where it is until something hits it, as the game has it.";
+        return why switch
+        {
+            NoRoom.Full => $"block {block}: {field}: its arsenal's {MaxArsenalRules} rules are full, so Kiln adds no rule that ends the game's WaitAfterFlee. {waits} One rule fewer makes room, or a rule of your own on EnemyState.WaitAfterFlee",
+            NoRoom.Uncounted => $"block {block}: {field}: the rules of the arsenal of {template}, which the behaviour starts from, could not be counted, so Kiln adds no rule that ends the game's WaitAfterFlee: it could take the arsenal past its {MaxArsenalRules} rules. {waits} A rule of your own on EnemyState.WaitAfterFlee ends the wait",
+            NoRoom.Extended => $"block {block}: {field}: another mod adds rules to the arsenal of {template}, which the behaviour starts from (Arsenals.Extend), and they cannot be told apart from its own, so Kiln adds no rule that ends the game's WaitAfterFlee: it could take the arsenal past its {MaxArsenalRules} rules. {waits} A rule of your own on EnemyState.WaitAfterFlee ends the wait",
+            _ => $"block {block}: {field}: another owner adds to its arsenal (Arsenals.Extend or a data pack), and those rules count in its {MaxArsenalRules} too, so Kiln adds no rule that ends the game's WaitAfterFlee: it could take the arsenal past them. {waits} A rule of your own on EnemyState.WaitAfterFlee ends the wait",
+        };
+    }
+
+    /// <summary>No rule of Kiln's ends the wait after running away: said once per load, in kiln.log and the mod's report.</summary>
+    private static void NoRoomAfterFlee(BlockContext ctx, Lowered low, string text)
+    {
+        var mod = ctx.Mod;
+        low.AfterCommit(() => SayNoRoom(mod, text));
+    }
+
+    private static void SayNoRoom(ModBlocks mod, string text)
+    {
+        lock (mod.Warnings)
+        {
+            if (mod.Warnings.Contains(text)) return;
+            mod.Warnings.Add(text);
+        }
+        mod.ReportDirty = true;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+    }
+
+    /// <summary>The game keeps 32 rules for each creature. With one more, kiln.creatures refuses the whole arsenal when it writes it, attacks and
+    /// all, so the block says which setting is one too many.</summary>
+    private static void CheckRuleCount(BlockContext ctx, BehaviourBlock bh, int from, int rules, int flee, bool below, bool picker)
+    {
+        var all = from + rules + flee + (picker ? 1 : 0);
+        if (all <= MaxArsenalRules) return;
+        var field = from + rules > MaxArsenalRules || from + rules + flee > MaxArsenalRules && !below ? "behaviour.rules" : from + rules + flee > MaxArsenalRules ? "ai.flee.below" : "ai.pickTarget";
+        var parts = new List<string> { $"the behaviour has {rules}" };
+        if (from > 0) parts.Add($"the arsenal of {bh.Template} it starts from has {from}");
+        if (flee > 0) parts.Add($"running away adds {flee}");
+        if (picker) parts.Add("the target picker is one more");
+        throw new BlockError(ctx.Block, field, $"its arsenal holds {MaxArsenalRules} rules (the game keeps that many per creature), and this makes {all}: {string.Join(", ", parts)}");
+    }
+
+    /// <summary>An attack of the behaviour as its arsenal's: chosen by the game's selection within its range, after its cooldown since
+    /// the creature's last attack (the game's CooldownConstrain), by its chance and style.</summary>
+    private static ArsenalAttack ArsenalAttackOf(string mod, string aname, AttackBlock a, Guid sequence)
+    {
+        var selection = new List<RuleCondition> { Is.TargetBetween(a.MinRange ?? 0, a.Range) };
+        if (a.Cooldown is { } cd && cd > 0) selection.Add(Is.Game("CooldownConstrain", ("duration", cd)));
+        return new ArsenalAttack
+        {
+            Name = aname, Id = RuleIds.Derive(mod, "attack", aname), Sequence = sequence,
+            Style = (a.Style is { Count: > 0 } st ? st : [AttackStyle.Normal]).Select(x => x.ToString()).ToArray(),
+            Chance = a.Chance, MinRange = a.MinRange, MaxRange = a.Range, Selection = selection,
+        };
+    }
+
+    /// <summary>The behaviour's rules as its arsenal's: conditions and actions lowered, an effect made a program, a cast lowered, and a
+    /// phase or attack a rule names checked against the behaviour's. A rule's name is its id, and an arsenal with two rules of one id is
+    /// refused whole: a name taken before (or by <paramref name="after"/>, the rules that follow these) gets a number.
+    /// <paramref name="see"/> is told each lowered action.</summary>
+    private static List<ArsenalRule> ArsenalRules(BlockContext ctx, Lowered low, string mod, string key, string name, IReadOnlyList<PartRef<RuleBlock>> rules,
+        HashSet<string>? phases, List<string> names, NpcCreature info, IReadOnlyList<ArsenalRule> after, Action<RuleAction>? see = null)
+    {
         var outRules = new List<ArsenalRule>();
+        var taken = after.Select(r => r.Name).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        string Free(string rule)
+        {
+            var free = rule;
+            for (var n = 2; !taken.Add(free); n++) free = $"{rule}#{n}";
+            return free;
+        }
         for (var i = 0; i < rules.Count; i++)
         {
             var r = ctx.Part(rules[i], $"behaviour.rules[{i}]");
@@ -1002,29 +1358,13 @@ internal static class NpcCompiler
                 if (NpcRuntime.EffectOf(act) is { } eff) act = EffectAction(ctx, low, mod, key, eff.Effect, eff.On, $"{path}.do[{k}].effect", info);
                 act = AiLowering.Lower(ctx, low, mod, key, name, act, $"{path}.do[{k}]", info) ?? act;   // npcai: casts
                 CheckNames(ctx, act.Json, $"{path}.do[{k}]", mod, phases, names);
+                see?.Invoke(act);
                 actions.Add(act);
             }
             foreach (var (cond, k) in when.Select((x, k) => (x, k))) CheckNames(ctx, cond.Json, $"{path}.when[{k}]", mod, phases, null);
-            outRules.Add(new ArsenalRule { Name = r.Name ?? $"{name}.rule{i}", When = r.On, Every = r.Every, Cooldown = r.Cooldown, Chance = r.Chance, If = when, Do = actions });
+            outRules.Add(new ArsenalRule { Name = Free(r.Name ?? $"{name}.rule{i}"), When = r.On, Every = r.Every, Cooldown = r.Cooldown, Chance = r.Chance, If = when, Do = actions });
         }
-        outRules.AddRange(aiRules);   // npcai
-
-        Func<NpcView, string?>? pick = null;
-        if (pickAttack != null)
-            pick = npc => pickAttack(npc) is { } n ? names.Contains(n) ? RuleIds.Derive(mod, "attack", n).ToString() : n : null;
-        low.Json["arsenal"] = new JsonObject
-        {
-            ["from"] = bh.Template,
-            ["attacks"] = new JsonArray(list.Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["sequence"] = a.Sequence?.ToString(), ["style"] = string.Join(",", a.Style ?? []), ["range"] = a.MaxRange, ["chance"] = a.Chance }).ToArray()),
-            ["rules"] = new JsonArray(outRules.Select(r => (JsonNode)new JsonObject { ["name"] = r.Name, ["on"] = r.When.ToString(), ["every"] = r.Every, ["cooldown"] = r.Cooldown,
-                ["when"] = new JsonArray(r.If.Select(x => (JsonNode)Shown(x.Json)).ToArray()), ["do"] = new JsonArray(r.Do.Select(x => (JsonNode)Shown(x.Json)).ToArray()) }).ToArray()),
-            ["pickAttack"] = pickAttack != null, ["pickTarget"] = pickTarget != null,
-        };
-        return new ArsenalSpec
-        {
-            From = bh.Template is { } t ? Arsenals.OfTemplate(t) : null,
-            Attacks = list, Rules = outRules, PickAttack = pick, PickTarget = pickTarget, PickEvery = bh.PickEvery ?? ai.PickEvery ?? 0.25,
-        };
+        return outRules;
     }
 
     // What a rule's JSON shows in Lowered: names in place of process-local slots and ids.
@@ -1083,14 +1423,14 @@ internal static class NpcCompiler
         return Act.Custom(npc => NpcRuntime.RunProgram(info, program, on, npc.Entity, npc.Target));
     }
 
-    /// <summary>An attack's sequence: a clone of a game attack, whose states are the attack's and whose spawn event places its hit (a cone in front, or its delivery) at <see cref="AttackBlock.HitAt"/>.</summary>
-    private static Guid AttackSequence(BlockContext ctx, Lowered low, string mod, string key, string name, string aname, AttackBlock a, string path, Part<AnimationBlock> anim, bool own, NpcCreature info)
+    /// <summary>An attack's sequence (<paramref name="ownAnim"/>: the animation of a body of the mod's own, null on a game body): a clone of a game attack, whose states are the attack's and whose spawn event places its hit (a cone in front, or its delivery) at <see cref="AttackBlock.HitAt"/>.</summary>
+    private static Guid AttackSequence(BlockContext ctx, Lowered low, string mod, string key, string name, string aname, AttackBlock a, string path, Part<AnimationBlock>? ownAnim, NpcCreature info)
     {
         var akey = $"{key}.{aname}";
-        var stateMod = own ? anim.Mod : mod;
+        var stateMod = ownAnim?.Mod ?? mod;
         var state = a.Plays!.Guid(stateMod)!.Value;
         var length = a.Length;
-        if (length == null && own && anim.Block.States.TryGetValue(a.Plays!, out var clip))
+        if (length == null && ownAnim is { } anim && anim.Block.States.TryGetValue(a.Plays!, out var clip))
         {
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
             // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.
@@ -1190,7 +1530,7 @@ internal static class NpcCompiler
             if (graph.Feet != null || animation.Block.Feet != null)
                 ctx.Tolerate("animation.feet", "an NPC's template is the game's and gets no foot solver component: its feet stay as the clips have them");
             points = BodyPoints.Cooked(ctx, body.Block, graph);
-            // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
+            // A dedicated server's cook before 0.2.0-dev.33.28 wrote no <stem>.model.json: its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)
             Guid model, skeleton;
             JsonNode? box = null;
@@ -1220,14 +1560,14 @@ internal static class NpcCompiler
             if (n.Animation != null || n.Motions != null)
                 throw new BlockError(ctx.Block, n.Animation != null ? "animation" : "motions", "a game NPC body uses its own graph and motions; authored motions need a body.model of this mod");
         }
-        if (n.AI != null || n.Behaviour != null)
-            throw new BlockError(ctx.Block, n.AI != null ? "ai" : "behaviour", "a villager moves, decides and talks as the game's villagers do; a friendly fighter is a creature block with ai.faction = PlayerAlly");
         if (n.Talk != null && n.TalkName != null) throw new BlockError(ctx.Block, "talk", "a dialogue from code or by name, not both");
         ctx.Need(ClientsLevel.Mod, null, "an NPC, its lines and its place in the roster are built by every player's game at start, from the mod");
 
         var fromData = ctx.Mod.Compiling.Contains(name);   // a data file's block compiles under its name; one from code does not
         var cloneGuid = BlockIds.Derive(mod, "npc", key);
         var cloneName = $"Kiln_{mod}_{key}";
+        // ai and behaviour: his fighting mind, the enemy brain of his combat body (NpcCompiler.Villager.cs); null without them
+        var mind = VillagerMindOf(ctx, low, name, key, n, cloneName, cloneGuid);
         var names = new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = n.Name };
         foreach (var (lang, text) in n.Names ?? new Dictionary<string, string>()) names[lang] = text;
         // Native dialogue compilation runs per mod at startup: an NPC can use only this mod's dialogue definitions.
@@ -1235,12 +1575,78 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, "talk", "an NPC's native dialogue must belong to this mod; another mod's dialogue is not supported by the startup build");
         var dialogue = n.Talk?.Id ?? (n.TalkName is { } talkName ? QuestCompiler.NpcDialogue(ctx, talkName) : null);
 
-        // the vendor: recipes at the body's workshop
+        // Resolve roster workshop, profession label, menu and placement preview before lowering vendor recipes or writing the boot file.
+        var roster = n.Roster;
+        var ownWorkshop = roster?.OwnWorkshop == true;
+        Guid? workshopGuid = null;
+        uint workshopId = 0;
+        uint workshopLabelTag = 0;
+        string? workshopStation = null;
+        string? workshopMenu = null;
+        string? summonItemName = null;
+        StationMenuCompiler.Station? menuStation = null;
+        StationMenuCompiler.Menu? tabs = null;
+        IReadOnlyList<KeyValuePair<string, string>>? professionEntries = null;
+        (string Cursor, string CursorSkinned)? previewRefs = null;
+        if (roster != null)
+        {
+            if (body.Block.Tool == null)
+                throw new BlockError(ctx.Block, "roster", $"the body {body.Block.Template} has no summon tool Kiln knows to start from: a roster NPC needs one");
+            if (roster.RoamingRange is < 0 or > 200)
+                throw new BlockError(ctx.Block, "roster.roamingRange", $"{roster.RoamingRange} is outside 0..200");
+            if (ownWorkshop && roster.Workshop != null)
+                throw new BlockError(ctx.Block, "roster.workshop", "choose either roster.ownWorkshop or roster.workshop, not both");
+            if (!ownWorkshop && roster.Menu != null)
+                throw new BlockError(ctx.Block, "roster.menu", "roster.menu is for a villager with a workshop of its own (roster.ownWorkshop: true)");
+            if (roster.Profession is { } prof)
+            {
+                try { professionEntries = StationMenuCompiler.Text(prof, "roster.profession"); }
+                catch (StationMenuCompiler.MenuError e) { throw new BlockError(ctx.Block, e.Field, e.Message); }
+            }
+            if (roster.PreviewModel is { } pm) previewRefs = ResolvePreviewModel(ctx, pm, "roster.previewModel");
+            if (ownWorkshop)
+            {
+                var g = BlockIds.Derive(mod, "npc-workshop", key);
+                workshopGuid = g;
+                workshopId = BlockIds.Fnv(g);
+                workshopStation = $"workshop:{g}";
+                summonItemName = $"{mod}.{key}.tool";
+                var fallbackMenu = body.Block.Workshop ?? Bodies.Fisher.Workshop!;
+                var menuBlock = roster.Menu != null ? ctx.Part(roster.Menu, "roster.menu") : null;
+                var (shownMenu, shownMenuId) = Compiler.ResolveMenuWorkshop(ctx, menuBlock, fallbackMenu, "roster.menu");
+                workshopMenu = shownMenu;
+                workshopLabelTag = professionEntries != null
+                    ? BlockIds.Fnv(BlockIds.Derive(mod, "npcworkshoplabel", key))
+                    : BlockIds.Fnv(BlockIds.Derive(mod, "npcname", key));
+                menuStation = new StationMenuCompiler.Station(mod, key, g, workshopId, shownMenuId, Own: true);
+                tabs = menuBlock?.Tabs is { } authoredTabs ? Compiler.CheckStationTabs(ctx, menuStation, authoredTabs, "roster.menu", isNpc: true) : null;
+            }
+            else
+            {
+                var gameWs = roster.Workshop ?? body.Block.Workshop;
+                if (gameWs != null)
+                {
+                    workshopId = Compiler.ParseWorkshopHex(ctx, gameWs, roster.Workshop != null ? "roster.workshop" : "body.workshop");
+                    workshopStation = gameWs;
+                }
+                if (professionEntries != null)
+                    workshopLabelTag = BlockIds.Fnv(BlockIds.Derive(mod, "npcworkshoplabel", key));
+            }
+        }
+        else if (body.Block.Workshop is { } bw)
+        {
+            workshopId = Compiler.ParseWorkshopHex(ctx, bw, "body.workshop");
+            workshopStation = bw;
+        }
+
+        // the vendor: recipes at the villager's own workshop (when roster.ownWorkshop is set and vendor.workshop is omitted) or the named/body workshop
         if (n.Vendor is { } v)
         {
-            var workshop = v.Workshop ?? body.Block.Workshop
+            var useOwn = v.Workshop == null && ownWorkshop;
+            var workshop = v.Workshop ?? (useOwn ? workshopStation : roster?.Workshop ?? body.Block.Workshop)
                            ?? throw new BlockError(ctx.Block, "vendor.workshop", $"the body {body.Block.Template} has no workshop Kiln knows: name it (\"0x…\", GameWorkshops)");
-            if (!workshop.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) throw new BlockError(ctx.Block, "vendor.workshop", $"\"{workshop}\": a workshop's 0x id");
+            if (!useOwn && !workshop.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                throw new BlockError(ctx.Block, "vendor.workshop", $"\"{workshop}\": a workshop's 0x id");
             if (v.Sells.Count == 0) throw new BlockError(ctx.Block, "vendor.sells", "a vendor that sells nothing");
             var i = 0;
             foreach (var (item, price) in v.Sells)
@@ -1252,6 +1658,8 @@ internal static class NpcCompiler
                 low.Recipe(new RecipeDefinition
                 {
                     Guid = BlockIds.Derive(mod, "recipe", $"{key}.sells.{item}"), Name = $"{mod}.{name}.sells{i++}", Station = workshop,
+                    Menu = useOwn ? workshopMenu : null, StationItem = useOwn ? summonItemName : null,
+                    NpcWorkshop = useOwn, WorkshopNameTag = useOwn && workshopLabelTag != 0 ? workshopLabelTag : null,
                     Inputs = [new RecipeIngredient(ctx.ItemName(price.Item, $"{path}.item"), price.Count)], Outputs = [new RecipeIngredient(ctx.ItemName(item, path), gives)],
                 });
             }
@@ -1274,9 +1682,18 @@ internal static class NpcCompiler
             Name = new UiText(names), Place = place,
         };
         RoutineNpc.ForNpc(ctx, low, name, key, n.Routine, cloneGuid);
-        var file = NpcFile(ctx, key, n, body.Block, cloneGuid, cloneName, names, dialogue);
+        var file = NpcFile(ctx, key, n, body.Block, cloneGuid, cloneName, names, dialogue, ownWorkshop, workshopGuid, professionEntries, previewRefs);
         if (ownBody != null) file["body"] = ownBody;
         low.Json["npc"] = file.DeepClone();
+        if (ownWorkshop)
+            low.Json["workshop"] = new JsonObject
+            {
+                ["id"] = $"0x{workshopId:x8}", ["station"] = workshopStation, ["menu"] = workshopMenu,
+                ["own"] = true, ["npc"] = true, ["labelTag"] = $"0x{workshopLabelTag:x8}",
+            };
+        if (tabs != null)
+            low.Json["menuTabs"] = new JsonObject { ["definition"] = tabs.Id.ToString(), ["key"] = tabs.Key, ["tabs"] = tabs.Tabs.Count };
+        var ledger = ctx.Mod;
         low.AfterCommit(() =>
         {
             if (n.Talk is { } talk && !Dialogues.Definitions.Any(x => ReferenceEquals(x, talk)))
@@ -1287,6 +1704,8 @@ internal static class NpcCompiler
             }
             def.ModId = mod;
             Quests.DefineNpc(def);
+            VillagerMinds.Register(mod, key, mind);   // none: an earlier definition's mind goes
+            if (tabs != null && menuStation != null) StationMenuRuntime.AddInline(ledger, menuStation, tabs);
             // one of a data file the game's start-up build reads from the mod's folder itself (native_pack.cpp): only one from code is written for
             // the next start, and never one with a body of its own: this version builds those from blocks/*.json only (NpcBodies.CodeReason, its status)
             if (!fromData && ownBody == null) NpcFiles.Put(mod, key, file);
@@ -1298,11 +1717,50 @@ internal static class NpcCompiler
                 BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: npc {name}: {NpcBodies.CodeReason}");
             }
         });
-        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds);
+        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds)
+        {
+            Mind = mind,
+            HasOwnWorkshop = ownWorkshop,
+            WorkshopId = workshopId,
+            WorkshopGuid = workshopGuid,
+            WorkshopLabelTag = workshopLabelTag,
+            Station = workshopStation,
+            Menu = workshopMenu,
+            SummonItemName = summonItemName,
+            MenuStation = menuStation,
+        };
+    }
+
+    private static (string Cursor, string CursorSkinned) ResolvePreviewModel(BlockContext ctx, string previewModel, string path)
+    {
+        if (string.IsNullOrWhiteSpace(previewModel))
+            throw new BlockError(ctx.Block, path, "a preview model needs \"item:<name>\", a model GUID, or a .glb/.gltf file in the mod's folder");
+        if (previewModel.StartsWith("item:", StringComparison.Ordinal))
+        {
+            var rest = previewModel[5..].Trim();
+            if (rest.Length == 0)
+                throw new BlockError(ctx.Block, path, "\"item:\" needs an item's name");
+            var spec = $"item:{rest}";
+            return rest.Contains('.', StringComparison.Ordinal) ? (spec, "none") : (spec, spec);
+        }
+        if (Guid.TryParse(previewModel, out var g))
+        {
+            if (g == Guid.Empty)
+                throw new BlockError(ctx.Block, path, "previewModel GUID cannot be empty");
+            return (g.ToString("D"), "none");
+        }
+        if (previewModel.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || previewModel.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase))
+        {
+            if (ctx.Mod.DirectoryOf(ctx.Mod.Id).Length > 0) BlockFiles.InMod(ctx, previewModel, path);
+            else CheckFile(ctx, previewModel, path);
+            return (Compiler.WornModelGuid(ctx.Mod.Id, previewModel).ToString(), "none");
+        }
+        throw new BlockError(ctx.Block, path, $"\"{previewModel}\" is neither \"item:<name>\", a model GUID, nor a .glb/.gltf file in the mod's folder");
     }
 
     /// <summary>The NPC in the quests' file format, for the boot build: what QuestNpcDefinition has, and its roster entry.</summary>
-    private static JsonObject NpcFile(BlockContext ctx, string key, NpcBlock n, BodyBlock body, Guid cloneGuid, string cloneName, Dictionary<string, string> names, string? dialogue)
+    private static JsonObject NpcFile(BlockContext ctx, string key, NpcBlock n, BodyBlock body, Guid cloneGuid, string cloneName, Dictionary<string, string> names, string? dialogue,
+        bool ownWorkshop, Guid? workshopGuid, IReadOnlyList<KeyValuePair<string, string>>? professionEntries, (string Cursor, string CursorSkinned)? previewRefs)
     {
         var o = new JsonObject
         {
@@ -1327,18 +1785,31 @@ internal static class NpcCompiler
         {
             var tool = body.Tool ?? throw new BlockError(ctx.Block, "roster", $"the body {body.Template} has no summon tool Kiln knows to start from: a roster NPC needs one");
             if (r.RoamingRange is < 0 or > 200) throw new BlockError(ctx.Block, "roster.roamingRange", $"{r.RoamingRange} is outside 0..200");
+            var refs = new JsonObject { ["equipment.placedEntity"] = cloneGuid.ToString() };
+            if (previewRefs is { } pr)
+            {
+                refs["equipment.cursorModel"] = pr.Cursor;
+                refs["equipment.cursorSkinnedModel"] = pr.CursorSkinned;
+            }
             var ro = new JsonObject
             {
                 ["summonItem"] = new JsonObject
                 {
                     ["guid"] = BlockIds.Derive(ctx.Mod.Id, "item", $"{key}.tool").ToString(), ["name"] = $"{ctx.Mod.Id}.{key}.tool", ["base"] = tool,
                     ["texts"] = new JsonObject { ["en"] = new JsonObject { ["caption"] = r.SummonTool ?? n.Name } },
-                    ["refs"] = new JsonObject { ["equipment.placedEntity"] = cloneGuid.ToString() },
+                    ["refs"] = refs,
                 },
             };
             if (r.UnlockedBy is { } u) ro["unlock"] = u;
             if (r.RoamingRange is { } rr) ro["roamingRange"] = rr;
-            if (body.Workshop is { } w) ro["workshop"] = w;
+            if (ownWorkshop && workshopGuid is { } wg) ro["workshop"] = $"workshop:{wg}";
+            else if (r.Workshop is { } rw) ro["workshop"] = rw;
+            else if (body.Workshop is { } w) ro["workshop"] = w;
+            if (professionEntries != null)
+            {
+                if (professionEntries.Count == 1 && professionEntries[0].Key == "*") ro["workshopLabel"] = professionEntries[0].Value;
+                else ro["workshopLabel"] = new JsonObject(professionEntries.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+            }
             o["roster"] = ro;
         }
         return o;

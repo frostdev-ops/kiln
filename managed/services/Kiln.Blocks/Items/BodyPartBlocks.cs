@@ -324,9 +324,7 @@ internal static partial class Compiler
         if (look.Icon is { } icon)
         {
             worn["icon"] = icon;
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
+            SetIcon(d, icon, "look.icon", owner);
         }
         WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
@@ -480,9 +478,7 @@ internal static partial class Compiler
         if (look.Icon is { } icon)
         {
             worn["icon"] = icon;
-            if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
-            d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
+            SetIcon(d, icon, "look.icon", owner);
         }
         WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);

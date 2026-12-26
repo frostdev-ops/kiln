@@ -130,57 +130,49 @@ public static class NightLight
     /// <summary>Holds the night at <paramref name="strength"/> for everyone (<see cref="NightLightOptions.Of"/>): 1 the game's,
     /// 0 near black.</summary>
     /// <exception cref="ArgumentException">The strength is negative or not a number.</exception>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Hold(float strength) =>
-        NightLightRelay.HoldServer(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.Hold", Assembly.GetCallingAssembly()), EntityId.None, NightLightOptions.Of(strength));
+        NightLightRelay.HoldServer(EntityId.None, NightLightOptions.Of(strength), "NightLight.Hold", Assembly.GetCallingAssembly());
 
     /// <summary>Holds this night for everyone, in place of the calling mod's earlier hold.</summary>
     /// <exception cref="ArgumentException">A strength is negative or not a number, the exposure limit is not above 0, or the fade
     /// is negative.</exception>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Hold(NightLightOptions options) =>
-        NightLightRelay.HoldServer(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.Hold", Assembly.GetCallingAssembly()), EntityId.None, options);
+        NightLightRelay.HoldServer(EntityId.None, options, "NightLight.Hold", Assembly.GetCallingAssembly());
 
     /// <summary>Holds this night for one player.</summary>
     /// <exception cref="ArgumentException">As <see cref="Hold(NightLightOptions)"/>, or <paramref name="player"/> is no
     /// entity.</exception>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void HoldFor(EntityId player, NightLightOptions options)
     {
         if (player.IsNone) throw new ArgumentException("no player (Hold holds for everyone)", nameof(player));
-        NightLightRelay.HoldServer(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.HoldFor", Assembly.GetCallingAssembly()), player, options);
+        NightLightRelay.HoldServer(player, options, "NightLight.HoldFor", Assembly.GetCallingAssembly());
     }
 
     /// <summary>Ends the calling mod's hold for everyone. Nothing when it has none.</summary>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Release() =>
-        NightLightRelay.ReleaseServer(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.Release", Assembly.GetCallingAssembly()), EntityId.None);
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static void Release() => NightLightRelay.ReleaseServer(EntityId.None, "NightLight.Release", Assembly.GetCallingAssembly());
 
     /// <summary>Ends the calling mod's hold for this player. Nothing when it has none.</summary>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ReleaseFor(EntityId player)
     {
-        if (!player.IsNone) NightLightRelay.ReleaseServer(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.ReleaseFor", Assembly.GetCallingAssembly()), player);
+        if (!player.IsNone) NightLightRelay.ReleaseServer(player, "NightLight.ReleaseFor", Assembly.GetCallingAssembly());
     }
 
     /// <summary>What is in force for a player without a hold of their own.</summary>
     [AnyThread]
     public static NightLightState State
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        get => NightLightRelay.ServerState(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.State", Assembly.GetCallingAssembly()), EntityId.None);
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => NightLightRelay.ServerState(EntityId.None, "NightLight.State", Assembly.GetCallingAssembly());
     }
 
     /// <summary>What the server's mods hold for this player. Their own client mods can still draw another night.</summary>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static NightLightState StateFor(EntityId player) =>
-        NightLightRelay.ServerState(ModContext.CurrentMod ?? ModAttribution.Calling("NightLight.StateFor", Assembly.GetCallingAssembly()), player);
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static NightLightState StateFor(EntityId player) => NightLightRelay.ServerState(player, "NightLight.StateFor", Assembly.GetCallingAssembly());
 }
 
 /// <summary>
@@ -220,31 +212,26 @@ public static class ClientNightLight
 
     /// <summary>Holds the night at <paramref name="strength"/> on this screen: 1 the game's, 0 near black.</summary>
     /// <exception cref="ArgumentException">The strength is negative or not a number.</exception>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Hold(float strength) =>
-        NightLightRelay.HoldLocal(ModContext.CurrentMod ?? ModAttribution.Calling("ClientNightLight.Hold", Assembly.GetCallingAssembly()), NightLightOptions.Of(strength));
+        NightLightRelay.HoldLocal(NightLightOptions.Of(strength), "ClientNightLight.Hold", Assembly.GetCallingAssembly());
 
     /// <summary>Holds this night on this screen, in place of the calling mod's earlier hold.</summary>
     /// <exception cref="ArgumentException">A strength is negative or not a number, the exposure limit is not above 0, or the fade
     /// is negative.</exception>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Hold(NightLightOptions options) =>
-        NightLightRelay.HoldLocal(ModContext.CurrentMod ?? ModAttribution.Calling("ClientNightLight.Hold", Assembly.GetCallingAssembly()), options);
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static void Hold(NightLightOptions options) => NightLightRelay.HoldLocal(options, "ClientNightLight.Hold", Assembly.GetCallingAssembly());
 
     /// <summary>Ends the calling mod's hold. Nothing when it has none.</summary>
-    [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Release() =>
-        NightLightRelay.ReleaseLocal(ModContext.CurrentMod ?? ModAttribution.Calling("ClientNightLight.Release", Assembly.GetCallingAssembly()));
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static void Release() => NightLightRelay.ReleaseLocal("ClientNightLight.Release", Assembly.GetCallingAssembly());
 
     /// <summary>What is in force on this screen: what was asked for.</summary>
     [AnyThread]
     public static NightLightState State
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        get => NightLightRelay.LocalScreenState(ModContext.CurrentMod ?? ModAttribution.Calling("ClientNightLight.State", Assembly.GetCallingAssembly()));
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => NightLightRelay.LocalScreenState("ClientNightLight.State", Assembly.GetCallingAssembly());
     }
 
     /// <summary>What this screen draws now.</summary>

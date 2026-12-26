@@ -62,7 +62,12 @@ enum {
                                   widened bounds). A transaction rollback carries BIND_F_TXN.
                                   A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
                                   json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
-                                  gate: reason when it cannot (reported "kept: <reason>") */
+                                  gate: reason when it cannot (reported "kept: <reason>").
+                                  `ticket` is the removal's own (0: none, as in a rollback or for a saved list): a binder
+                                  that puts the value or the list back later answers PENDING and then complete()s that
+                                  ticket once, whatever happens (the report's row reads "pending" until then). It
+                                  completes the ticket after its write call has returned, or from another thread, never
+                                  inside the call */
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */
@@ -76,6 +81,9 @@ enum {
 
 /* KilnGateBindWrite.flags: KilnGateWrite.flags as the write asked, and the Gate's own bits */
 enum {
+    KILN_GATE_BIND_F_CLEAR_LAYER = 1u << 18, /* BIND_REVERT on a KILN_GATE_FIELD_LIVE_REVERT field when no open Gate
+                                                ONCE row remains: clear the binder's Gate override layer and return the
+                                                live value beneath it in out->after */
     KILN_GATE_BIND_F_TXN = 1u << 17, /* transactional ONCE: out->before may return a private rollback value. On
                                         REVERT, restore that value without removing any owner or hold. */
     KILN_GATE_BIND_F_SAVED = 1u << 16 /* the value is a saved record's (the gate/ bundles, G1b), written at a world's load:
@@ -84,6 +92,11 @@ enum {
                                          its first op: the binder kept no layer of it over the restart). A list's json is
                                          then the whole list, as read_json gives it, not list ops */
 };
+
+/* Internal-only KilnGateResult.flags bit returned by a KILN_GATE_FIELD_LIVE_REVERT binder's write() when a
+ * BIND_ONCE or BIND_REVERT write cleared the binder's Gate override layer. Consumed by Gate core and never copied
+ * to public ticket results. */
+#define KILN_GATE_RESULT_INTERNAL_CLEARED (1u << 30)
 
 /* KilnGateKindDesc.key_alive answers */
 enum { KILN_GATE_KEY_GONE = 0, KILN_GATE_KEY_ALIVE = 1, KILN_GATE_KEY_AWAY = 2 };
@@ -102,6 +115,11 @@ enum {
 #define KILN_GATE_FIELD_TRANSACTIONAL (1u << 30)
 /* This scalar has a client-world read through the kind's read_replica callback. */
 #define KILN_GATE_FIELD_READ_REPLICA (1u << 29)
+/* World-saved field whose persistent holds save with the world while one-off ONCE writes and noted writes stay session-only. */
+#define KILN_GATE_FIELD_SAVE_HOLDS_ONLY (1u << 26)
+/* Binder keeps a Gate override layer over live underlying state: reverting the last open Gate row clears that layer
+ * (KILN_GATE_BIND_F_CLEAR_LAYER) and uncovers the live value beneath instead of writing a stale snapshot back. */
+#define KILN_GATE_FIELD_LIVE_REVERT (1u << 25)
 
 /* KilnGateFieldDesc.save */
 enum { KILN_GATE_SAVE_WORLD = 0, KILN_GATE_SAVE_SESSION = 1 };
@@ -295,7 +313,9 @@ typedef struct KilnGateInternalApi {
     uint32_t kind_desc_size;  /* sizeof(KilnGateKindDesc) of this build */
     uint32_t bind_write_size; /* sizeof(KilnGateBindWrite) of this build */
     /* a binder kind (service: the registering Kiln service's owner; its revoke unregisters the kind). One kind per
-     * registry name. *out_kind: the kind's id; *out_first_field: the handle of field 0 (field i is first + i) */
+     * registry name. *out_kind: the kind's id; *out_first_field: the handle of field 0 (field i is first + i).
+     * Binder callbacks must return: unregister_kind and the service's revoke wait for running ones. Do not call
+     * unregister_kind while you hold a lock a binder callback takes. */
     KilnResult(KILN_CALL* register_kind)(KilnOwner service, const KilnGateKindDesc* desc, uint32_t* out_kind,
                                          uint32_t* out_first_field);
     KilnResult(KILN_CALL* unregister_kind)(KilnOwner service, uint32_t kind);

@@ -155,12 +155,14 @@ public sealed class NetPeer
     internal uint NextSeq;
     internal int HelloAttempts;
     internal volatile string HelloChannels = "";  // client role: the channels (name, version) the last HELLO named
+    internal uint HelloNonce;          // client role: the last HELLO built, which the server's WELCOME names
     internal string? HelloLanguage;  // client role: the game language the last HELLO named (PlayerLanguage, kiln.language)
     internal bool BootShared;          // server role: its boot content is compared without personal resource patches (BootGate, EMBER #11)
     internal bool OfferLeftOutLogged;  // client role: a HELLO went without that offer (the frame) and the log said so
     internal bool BadHelloLogged;      // server role: its HELLO could not be read, and the log said so (once)
     internal bool BadWelcomeLogged;    // client role: the server's WELCOME could not be read, and the log said so (once)
     internal bool LeftOutLogged;       // the log named what was left out of its handshake (once)
+    internal readonly HandshakeParts Parts = new();  // handshakes that do not fit a frame, offered and pulled
     internal bool TooBigLogged;        // this side's HELLO or WELCOME to it was over the frame, and the log said so (once)
     internal DateTime NextHelloAt, LastHelloAt;
     internal DateTime? InGameSince;
@@ -218,10 +220,19 @@ public sealed class NetContext
     /// <see cref="NetDirection.ToClient"/> when it is handled on a client.</summary>
     public NetDirection Direction { get; }
 
-    /// <summary>The sending player's entity (server side).</summary>
-    public EntityId Player => Sender.Player;
+    /// <summary>The sending player's entity (server side; on a client only for a message that came over hidden lines,
+    /// <see cref="OverHiddenLines"/>, where it is <see cref="EntityId.None"/> when this game does not know it).</summary>
+    public EntityId Player => HiddenSender ?? Sender.Player;
 
-    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel.</summary>
+    /// <summary>True when the message came over hidden chat lines (<see cref="NetChannel.UseHiddenLines"/>): another
+    /// player's game sent it, not the server, and any program on their PC could have. Trust it as little as anything a
+    /// stranger sends. Since 1.0.</summary>
+    public bool OverHiddenLines => HiddenSender is not null;
+
+    internal EntityId? HiddenSender { get; init; }
+
+    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel. A reply to a message that came over
+    /// hidden lines (<see cref="OverHiddenLines"/>) goes to every player.</summary>
     public bool Reply<T>(T message) where T : notnull => Channel.SendTo(Sender, message);
 }
 
@@ -257,14 +268,51 @@ public sealed class NetChannel : IDisposable
     /// <summary>Largest message on this channel (bytes, after encoding); never above the server's limit.</summary>
     public int MaxMessageBytes { get; }
 
-    internal ModContext? Owner { get; }
+    /// <summary>The mod it closes with (null: Kiln's). Set again only when a shared channel changes hands (<see cref="NetEngine.Open"/>).</summary>
+    internal ModContext? Owner { get; set; }
+    /// <summary>A live mod opened it with no mod on the thread (its own thread, a timer, the rest of an await), which 33.x filed as
+    /// Kiln's: every such call of its name and version shares it, and so does Kiln's own.</summary>
+    internal bool FiledAsKilns { get; init; }
+    /// <summary>The other mods that share it (<see cref="FiledAsKilns"/>, or Kiln's own), in the order they asked: when the
+    /// owner unloads it is the next one's, not closed. Under <see cref="NetEngine.Lock"/>.</summary>
+    internal readonly List<ModContext> Sharers = [];
     internal ushort ServerId;  // id the server assigned (server role)
     internal bool LocalOnly;   // its name or version is over the handshake's limit: open here, announced to nobody
     internal bool Closed;
     internal readonly Dictionary<ushort, MessageType> ById = new();
     internal readonly Dictionary<Type, MessageType> ByType = new();
     internal NetRawHandler? Raw;
+    internal ModContext? RawOwner;
     private ushort _nextMessage;
+
+    /// <summary>Whose code <paramref name="handler"/> is, to run it as and to drop it with: the channel's owner; on one that mods
+    /// share, the mod whose code it (or the message type) is.</summary>
+    private ModContext? HandlerOwner(Delegate? handler, Type? message) =>
+        (Shared
+            ? (handler is null ? null : ModContext.OwnerOf(handler)) ?? (message is null ? null : ModContext.OwnerOfAssembly(message.Assembly))
+            : null) ?? Owner;
+
+    // More than one mod may hold it, so one mod's unload does not close it.
+    private bool Shared => Owner is null || FiledAsKilns;
+
+    // A mod that unloaded registers on a shared channel, which its unload did not close: nothing is kept (it would run the
+    // mod's code, and nothing would take it out again).
+    private bool Late(string api, ModContext? owner) => Shared && !Closed && owner is not null && ModContext.LateCall(api, owner);
+
+    /// <summary>A mod that shares the channel unloaded, the channel stays: its message types and its raw handler go. Under
+    /// <see cref="NetEngine.Lock"/>.</summary>
+    internal void Forget(ModContext mod)
+    {
+        Sharers.Remove(mod);
+        foreach (var mt in ById.Values.Where(m => ReferenceEquals(m.Owner, mod)).ToArray())
+        {
+            ById.Remove(mt.Id);
+            ByType.Remove(mt.Type);
+        }
+        if (!ReferenceEquals(RawOwner, mod)) return;
+        Raw = null;
+        RawOwner = null;
+    }
 
     internal sealed class MessageType
     {
@@ -274,6 +322,8 @@ public sealed class NetChannel : IDisposable
         public required Func<ReadOnlyMemory<byte>, object> Decode;
         public required Action<object, NetContext>? Handler;
         public required NetDirection Direction;
+        /// <summary>The mod the handler runs as; its unload takes the message type out of a shared channel.</summary>
+        public required ModContext? Owner;
     }
 
     /// <summary>Traffic counters for this channel, summed over all peers. <c>MessagesIn</c> and <c>BytesIn</c> count messages
@@ -289,6 +339,8 @@ public sealed class NetChannel : IDisposable
         ArgumentNullException.ThrowIfNull(decode);
         lock (NetEngine.Lock)
         {
+            var owner = HandlerOwner(handler, typeof(T));
+            if (Late("NetChannel.Register", owner)) return this;
             if (ById.ContainsKey(id)) throw new ArgumentException($"channel {Name}: message id {id} is taken");
             if (ByType.ContainsKey(typeof(T))) throw new ArgumentException($"channel {Name}: {typeof(T).Name} is registered");
             var mt = new MessageType
@@ -303,6 +355,7 @@ public sealed class NetChannel : IDisposable
                 },
                 Handler = handler is null ? null : (o, c) => handler((T)o, c),
                 Direction = direction,
+                Owner = owner,
             };
             ById[id] = mt;
             ByType[typeof(T)] = mt;
@@ -366,7 +419,9 @@ public sealed class NetChannel : IDisposable
     /// <see cref="SendTo{T}(NetPeer, T)"/> (server) to that peer can deliver, and that peer's messages on this channel reach
     /// its handlers. Raised again after a reconnect. Client: the main thread; server: the tick thread. A handler runs as the
     /// mod that added it and goes when that mod unloads. One added while the channel already reaches a peer is not called for
-    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). Since 0.2.0-dev.32.1.
+    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). One added by a late call
+    /// (code of a mod that already unloaded, from its own thread, a timer or an await) is not added (since 1.0). Since
+    /// 0.2.0-dev.32.1.
     /// </summary>
     /// <example><code>
     /// var ch = Network.Channel("mymod:main", "1", required: false).Register&lt;Hello&gt;(OnHello, NetDirection.ToServer);
@@ -399,13 +454,58 @@ public sealed class NetChannel : IDisposable
     /// </remarks>
     public NetChannel OnRaw(NetRawHandler handler)
     {
-        Raw = handler;
+        lock (NetEngine.Lock)
+        {
+            var owner = HandlerOwner(handler, null);
+            if (Late("NetChannel.OnRaw", owner)) return this;
+            Raw = handler;
+            RawOwner = owner;
+        }
         return this;
     }
 
+    // ---- without the mod on the server ----
+
+    private volatile bool _hiddenLines;
+
+    /// <summary>Asks that this channel reaches the other players' games when the server cannot carry it: a server without
+    /// Kiln, or one without this channel. Then <see cref="SendToServer{T}"/> sends to every other player who has the mod,
+    /// over hidden chat lines (<c>HiddenLines</c> in Kiln.Chat), and their handlers for messages to a client run
+    /// (<see cref="NetDirection.ToClient"/> or <see cref="NetDirection.Both"/>), with <see cref="NetContext.OverHiddenLines"/>
+    /// true. No handler written for the server runs anywhere. A <see cref="NetContext.Reply{T}"/> to such a message goes to
+    /// every player. On a server that has the channel nothing changes.
+    /// <para>Hidden is not secret: every player's game gets these lines and any program on those PCs can read them or send
+    /// their own. Send nothing private. A message and its header must fit 4096 bytes, and a game sends only a few lines a
+    /// second, so keep such messages small and rare.</para>
+    /// <para>Client side; harmless on a server. Since 1.0.</para></summary>
+    /// <returns>This channel.</returns>
+    /// <example><code>
+    /// var ch = Network.Channel("mymod:pings", "1", required: false).UseHiddenLines()
+    ///     .Register&lt;Ping&gt;((ping, ctx) => ShowPing(ping, ctx.Player), NetDirection.Both);
+    /// ch.SendToServer(new Ping());  // to the server, or to the other players when it has no such mod
+    /// </code></example>
+    public NetChannel UseHiddenLines()
+    {
+        _hiddenLines = true;
+        NetHiddenFallback.Ask();
+        return this;
+    }
+
+    /// <summary>Whether <see cref="UseHiddenLines"/> was called on this channel. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public bool UsesHiddenLines => _hiddenLines;
+
+    /// <summary>Client side: <see cref="SendToServer{T}"/> goes over hidden lines to the other players now, because the
+    /// server cannot carry this channel. False on a server that has it, during the handshake, and out of a game. Whether the
+    /// lines leave also depends on <c>HiddenLines.Status</c>. Any thread. Since 1.0.</summary>
+    [ClientOnly]
+    [AnyThread]
+    public bool SendsOverHiddenLines => NetHiddenFallback.Applies(this, NetEngine.ServerLink);
+
     // ---- sending ----
 
-    /// <summary>Client side: sends to the server. False when not connected to a Kiln server that has this channel.</summary>
+    /// <summary>Client side: sends to the server. False when not connected to a Kiln server that has this channel (with
+    /// <see cref="UseHiddenLines"/> it then goes to the other players, and false means it could not).</summary>
     [ClientOnly]
     [AnyThread]
     public bool SendToServer<T>(T message) where T : notnull => NetEngine.SendToServer(this, Encode(message));
@@ -513,12 +613,18 @@ public static class Network
 
     /// <summary>Creates (or returns the same mod's existing) channel <paramref name="name"/>. Use a name prefixed with
     /// your mod id ("mymod:main"). <paramref name="required"/>: a client lacking this channel counts as lacking the
-    /// mod in the mod sync check.
+    /// mod in the mod sync check. A late call (code of a mod that already unloaded, from its own thread, a timer or an await
+    /// that resumes after the unload) opens nothing: it gets a channel that is closed already (sends answer false, nothing
+    /// registered on it is kept), as the mod's own channels were closed at its unload. Since 1.0 (before, with no mod on the
+    /// thread, it opened the channel as Kiln's own, which nothing closed). A channel a mod opens from its own thread, a timer or
+    /// after an await is that mod's since 1.0; another mod that opens the same name and version that way, or Kiln, still gets the
+    /// same channel, and it closes when the last of them unloads.
     /// <para>The handshake carries a name of up to 128 bytes and a version of up to 64 (UTF-8). A longer one opens too, but only inside
     /// this game (single player, and the hosting player's own game): no other game or server learns of it, nobody is refused for
     /// lacking it, and kiln.log says so once.</para></summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly tells Kiln's own services
     public static NetChannel Channel(string name, string version = "1", bool required = true, int maxMessageBytes = 0) =>
-        NetEngine.Open(name, version, required, maxMessageBytes);
+        NetEngine.Open(name, version, required, maxMessageBytes, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>Server side: connected clients (Kiln or vanilla), a snapshot.</summary>
     [ServerOnly]
@@ -604,7 +710,9 @@ public static class Network
     /// <summary>Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package this
     /// server replays from its recorded effect and the client has a record of, in its own opt-in file, and its player is told a restart
     /// applies it. On when <c>network.json</c> sets <c>replaySync</c> or a mod sets this to true; a mod setting false takes back only its
-    /// own request, and a mod's request goes when it unloads. The sync wins over a joining player's own opt-out of such a package
+    /// own request, and a mod's request goes when it unloads. A late set (code of a mod that already unloaded, from its own
+    /// thread, a timer or an await that resumes after the unload) changes nothing (since 1.0; before, with no mod on the
+    /// thread, it was kept as Kiln's own request). The sync wins over a joining player's own opt-out of such a package
     /// (owner decision).
     /// Default: off (mechanism, not policy: each game keeps its player's own opt-ins). Read it for the state that is in force.</summary>
     public static bool ReplaySync { get => NetEngine.ReplaySyncOn; set => NetEngine.RequestReplaySync(value); }
@@ -613,8 +721,51 @@ public static class Network
     public static void ReloadConfig() => NetEngine.ReloadConfig();
 
     /// <summary>A value exchanged in the handshake (e.g. a content hash); the other side sees it in
-    /// <see cref="NetPeer.Properties"/>. The provider runs when the handshake is built.</summary>
-    public static void SetHandshakeProperty(string key, Func<string> provider) => NetEngine.SetProperty(key, provider);
+    /// <see cref="NetPeer.Properties"/>. The provider runs when the handshake is built. Read back what is kept for a key,
+    /// whose it is and (for your own) the provider, with <see cref="HandshakeProperty"/>. A mod's keys go when it unloads,
+    /// also a key it sets from its own thread, a timer or an await (since 1.0; before, such a key was kept as Kiln's own,
+    /// read back as Kiln's and never removed). A late call (code of a mod that already unloaded, from its own thread, a timer
+    /// or an await that resumes after the unload) sets nothing (since 1.0; before, with no mod on the thread, its provider
+    /// was kept as Kiln's own and ran in every handshake after the unload).</summary>
+    /// <seealso cref="HandshakeProperty"/>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly names the mod
+    public static void SetHandshakeProperty(string key, Func<string> provider) =>
+        NetEngine.SetProperty(key, provider, System.Reflection.Assembly.GetCallingAssembly());
+
+    /// <summary>
+    /// The handshake property <see cref="SetHandshakeProperty"/> keeps for <paramref name="key"/>: the one this side's handshake
+    /// sends for that key when it is built (a client's HELLO, a server's WELCOME), or null when there is none. Keys are kept by
+    /// key alone, as <see cref="SetHandshakeProperty"/> takes them: the entry is the one set last for the key, by this mod,
+    /// another mod or Kiln itself. <see cref="HandshakePropertyInfo.Mod"/> and <see cref="HandshakePropertyInfo.Mine"/> say
+    /// whose it is. The provider comes back (<see cref="HandshakePropertyInfo.Provider"/>) only to the mod that set it, as
+    /// another mod's code is never handed out, and the read never runs it.
+    /// <para>Null: nothing set the key; the mod that set it unloaded (its keys go with it); or a late call (code of a mod that
+    /// already unloaded). Kiln's own handshake values that do not go through <see cref="SetHandshakeProperty"/> (its boot
+    /// content, world table, animation and language checks, such as <c>kiln.boot</c> and <c>kiln.language</c>) are not in it,
+    /// and on the wire they win over a provider with the same key.</para>
+    /// <para>Both sides, before a world too. Any thread. Since 1.0.</para>
+    /// </summary>
+    /// <param name="key">The key as given to <see cref="SetHandshakeProperty"/>.</param>
+    /// <returns>A snapshot: read again for a newer one.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
+    /// <seealso cref="SetHandshakeProperty"/>
+    /// <seealso cref="NetPeer.Properties"/>
+    /// <example><code>
+    /// Network.SetHandshakeProperty("mymod:hash", () =&gt; contentHash);
+    /// // false once another mod or Kiln set the key; HandshakeProperty("mymod:hash")?.Mod then says whose it is
+    /// bool mine = Network.HandshakeProperty("mymod:hash")?.Mine == true;
+    /// </code></example>
+    [AnyThread]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that reads (Mine)
+    public static HandshakePropertyInfo? HandshakeProperty(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        // the mod whose code reads, as Markers.Get finds it (ModContext.TryReader): its tick frame, else the mod whose load
+        // context holds the calling code (its own thread or task); a late call from either reads null
+        if (!ModContext.TryReader("Network.HandshakeProperty", System.Reflection.Assembly.GetCallingAssembly(), out var caller) ||
+            NetEngine.PropertyOf(key) is not { } kept) return null;
+        return HandshakePropertyInfo.Of(key, kept.Provider, kept.Owner, caller);
+    }
 
     /// <summary>The current transport and traffic counters.</summary>
     public static NetworkStatus Status => NetEngine.Status();
@@ -649,35 +800,41 @@ public static class Network
 
     // ---- client-side events (main thread). Server-side events are on the event bus (NetClientHandshakeEvent ...). ----
 
-    /// <summary>Client: the server answered the handshake (Kiln channels usable).</summary>
+    /// <summary>Client: the server answered the handshake (Kiln channels usable). A handler runs as the mod that added it and
+    /// goes when that mod unloads; one added by a late call (code of a mod that already unloaded, from its own thread, a timer
+    /// or an await) is not added (since 1.0), as for <see cref="Rejected"/>, <see cref="ServerVanilla"/> and
+    /// <see cref="Disconnected"/>.</summary>
     [ClientOnly]
     public static event Action<NetPeer>? ServerReady
     {
-        add => NetEngine.ServerReadyHandlers.Add(value);
+        add => NetEngine.ServerReadyHandlers.Add(value, "Network.ServerReady");
         remove => NetEngine.ServerReadyHandlers.Remove(value);
     }
 
-    /// <summary>Client: the server refused this client (reason, details).</summary>
+    /// <summary>Client: the server refused this client (reason, details). A late add (code of a mod that already
+    /// unloaded: its own thread, a timer or an await) adds nothing (since 1.0).</summary>
     [ClientOnly]
     public static event Action<string, IReadOnlyList<string>>? Rejected
     {
-        add => NetEngine.RejectedHandlers.Add(value);
+        add => NetEngine.RejectedHandlers.Add(value, "Network.Rejected");
         remove => NetEngine.RejectedHandlers.Remove(value);
     }
 
-    /// <summary>Client: the server has no Kiln (no answer to the handshake).</summary>
+    /// <summary>Client: the server has no Kiln (no answer to the handshake). A late add (code of a mod that
+    /// already unloaded: its own thread, a timer or an await) adds nothing (since 1.0).</summary>
     [ClientOnly]
     public static event Action<NetPeer>? ServerVanilla
     {
-        add => NetEngine.ServerVanillaHandlers.Add(value);
+        add => NetEngine.ServerVanillaHandlers.Add(value, "Network.ServerVanilla");
         remove => NetEngine.ServerVanillaHandlers.Remove(value);
     }
 
-    /// <summary>Client: the connection to the server is gone.</summary>
+    /// <summary>Client: the connection to the server is gone. A late add (code of a mod that already unloaded: its
+    /// own thread, a timer or an await) adds nothing (since 1.0).</summary>
     [ClientOnly]
     public static event Action<NetPeer>? Disconnected
     {
-        add => NetEngine.DisconnectedHandlers.Add(value);
+        add => NetEngine.DisconnectedHandlers.Add(value, "Network.Disconnected");
         remove => NetEngine.DisconnectedHandlers.Remove(value);
     }
 }

@@ -148,7 +148,9 @@ reported with the usage: `65 is out of range (whole number 1..64) (<count>). Usa
 Every command has a node, default `<owner>.command.<name>`, registered with Kiln.Permissions at the command's level
 (`Everyone`, `Admin`, `Console`). Console: always allowed. Remote tools: as before (Everyone, or declared admin).
 Players: `Permissions.Has(source, node)` (permissions.json rules, groups, user groups; default by level). Console-level
-nodes need a rule naming them exactly. `CommandSource.ForSteamId(id)` runs as a player known by SteamID64 only
+nodes need a rule naming them exactly. A command registered from a mod's own thread, a timer or the rest of an `await` had the
+node `kiln.command.<name>` before 1.0 and has `<mod>.command.<name>` now; a rule for the old node
+[still decides](permissions.md#for-mods). `CommandSource.ForSteamId(id)` runs as a player known by SteamID64 only
 (dashboard "run as", tests); `CommandSource.Has(node)`; a `CommandSource` converts to a `PermissionSubject`.
 
 ## Events
@@ -194,6 +196,11 @@ The console folder waits up to 10 seconds for async completion. A command can st
 resumes. Check the server log before retrying. With `--json`, check each line's `running` flag for pending work.
 
 ## Kiln's own commands
+### `/rays [seconds]` (Kiln.Admin)
+Since 1.0, Admin level: which mods used the ray checks that all mods share, added up over the next seconds (default 5, up to
+60; at most 8 from the console folder and `kilnctl cmd`) and answered once. What it shows:
+[queries.md](services/queries.md), "Who used it".
+
 ### `/unlimitedflight on|off|status` (Kiln.Rules)
 **Unlimited Flight** is Kiln's optional glider-only feature, independent of Creative. It starts **off** and needs no
 separate mod. Host/admin only by default, node `kiln.command.unlimitedflight` (level Admin); the existing command

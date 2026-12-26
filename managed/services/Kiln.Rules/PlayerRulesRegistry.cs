@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kiln.Registry;
 
-// Kiln.Registry's declared registries are experimental (KILNX031); Kiln's own binders use them by design
 #pragma warning disable KILNX031
 
 namespace Kiln;
@@ -16,7 +15,8 @@ namespace Kiln;
 internal static class PlayerRulesRegistry
 {
     internal const string Name = "kiln:playerRules";
-    // the schema's fields: the rules that are one value (the struct rules stay the preset's)
+    // the schema's fields: the rules that are one value except SkillCost, which the schema does not have yet, plus the
+    // glideTurn struct below (the other struct rules GlideBoost, GlideSteer, Water and LootReach stay the preset's)
     internal static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
@@ -25,10 +25,36 @@ internal static class PlayerRulesRegistry
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
+        "airJumps", "airJumpSpeed", "updraftsPerFlight", "noLandingRoll", "instantPickup",  // since 1.0
+        "flightPose", "flightVerticalSpeed", "flightVerticalSprintFactor",  // since 1.0 (schema 0.1.6)
+        "characterFlight", "characterFlightTakeoff", "freeCrafting",  // since 1.0 (schema 0.1.6)
         "digRadius", "rakeRadius", "overgrowthRadius", "decayRadius", "mineAnyMaterial",  // since 0.2.0-dev.32.16
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
+        "travelFromShroud", "travelWhileFalling", "travelWhileGliding", "travelUnderWater", "travelWaitForGround",  // since 1.0
     ];
     private const string AltarFlags = "activeAltarPlacement";
+    private static readonly string[] GlideTurnFields = ["factor", "factorWhileBack", "diveOnHeldForward"];  // since 1.0 (struct glideTurn)
+
+    // The enum fields. The registry's names are the C# enum's in lowerCamel (off, unlimited, buildingArea; jump, flightKey;
+    // superman, hover, none, levitate); PlayerRules' JSON writes the enum's own names (BuildingArea, FlightKey, Levitate).
+    private static readonly Dictionary<string, EnumNames> Enums = new()
+    {
+        ["characterFlight"] = EnumNames.Of<CharacterFlightMode>(),
+        ["characterFlightTakeoff"] = EnumNames.Of<CharacterFlightTakeoff>(),
+        ["flightPose"] = EnumNames.Of<FlightPose>(),
+    };
+
+    /// <summary>One enum's names both ways. <see cref="ToRegistry"/>: the registry's name for the enum's own name, null for a
+    /// value the enum does not define (a number). <see cref="ToOwn"/>: the enum's own name for a registry name, letters only (no
+    /// numbers, no comma lists) in any case, null for a name the enum does not define.</summary>
+    private sealed record EnumNames(Func<string, string?> ToRegistry, Func<string, string?> ToOwn)
+    {
+        public static EnumNames Of<T>() where T : struct, Enum => new(
+            own => own.All(char.IsAsciiLetter) && Enum.TryParse(own, false, out T v) && Enum.IsDefined(v)
+                ? JsonNamingPolicy.CamelCase.ConvertName(v.ToString()) : null,
+            name => name.All(char.IsAsciiLetter) && Enum.TryParse(name, true, out T v) && Enum.IsDefined(v) ? v.ToString() : null);
+    }
+
     private static readonly ActiveAltarPlacementRules[] PlacementFlags = Enum.GetValues<ActiveAltarPlacementRules>();
     private static readonly object Gate = new();
     private static string _given = "";
@@ -62,8 +88,24 @@ internal static class PlayerRulesRegistry
                 if (f == AltarFlags && now is JsonArray flags)
                     now = JsonValue.Create(flags.Count == 0 ? nameof(ActiveAltarPlacementRules.None)
                         : string.Join(", ", flags.Select(v => v?.ToString())));
+                // An enum name the rules do not know keeps the preset's value, as every value the rules refuse.
+                if (Enums.TryGetValue(f, out var map))
+                {
+                    if (now is not JsonValue given || !given.TryGetValue(out string? text) || map.ToOwn(text) is not { } own) continue;
+                    now = JsonValue.Create(own);
+                }
                 if (JsonNode.DeepEquals(json[f], now)) continue;
                 json[f] = now.DeepClone();
+                changed = true;
+            }
+            foreach (var sub in GlideTurnFields)
+            {
+                var now = v.Value(id, "glideTurn." + sub);
+                if (now is null) continue;
+                var gt = json["glideTurn"] as JsonObject;
+                if (gt is not null && JsonNode.DeepEquals(gt[sub], now)) continue;
+                gt ??= (JsonObject)(json["glideTurn"] = new JsonObject());
+                gt[sub] = now.DeepClone();
                 changed = true;
             }
             if (!changed) return rules;
@@ -96,8 +138,17 @@ internal static class PlayerRulesRegistry
                             flagNames.Add(JsonNamingPolicy.CamelCase.ConvertName(flag.ToString()));
                     e[f] = flagNames;
                 }
+                else if (Enums.TryGetValue(f, out var map))
+                {
+                    // a value the enum does not define has no registry name: the entry leaves it out, and the preset keeps it
+                    if (x is JsonValue own && own.TryGetValue(out string? ownName) && map.ToRegistry(ownName) is { } registryName)
+                        e[f] = registryName;
+                }
                 else e[f] = x.DeepClone();
             }
+            if (j["glideTurn"] is JsonObject gt)
+                foreach (var sub in GlideTurnFields)
+                    if (gt[sub] is { } gx) e["glideTurn." + sub] = gx.DeepClone();
             var id = IdOf(n, sourceOf(n));
             if (id.Length <= 256 && id.Split(':')[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) entries[id] = e;
         }

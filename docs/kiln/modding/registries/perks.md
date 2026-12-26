@@ -4,7 +4,7 @@
 
 The game's perks: what a perk on an item grants. Its value (the number its tooltip shows), the armour and the damage bonus of the simple perks.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.PerkEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.PerkEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -67,10 +67,10 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 
 - `"field": "value", "op": {"mul": 2}`; `"field": "armor.fire", "op": 0.25`; `"armor.enabled"` is `true` or `false`.
 - A perk whose game value is a whole number takes whole numbers only: a fraction is refused (`not_exact: ...`), never rounded.
-- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds cut, pierce, blunt, fire,
-  ice, shroud, lightning and poison for every unlocked perk of the weapon used, and the client's perk tooltip also reads
-  `damage.healing`. The game does not read `wood`, `stone`, `metal` or `explosion` from a perk on this build: Kiln accepts edits
-  of those four and logs once per field in `kiln.log`.
+- Each hit uses the current cut, pierce, blunt, fire, ice, shroud, lightning and poison bonuses from every unlocked perk
+  of the weapon used. Kiln applies `damage.healing` at world load. The client's perk tooltip reads it.
+  The game ignores `wood`, `stone`, `metal` and `explosion` on this build. Kiln accepts edits to these four and logs
+  one notice per field in `kiln.log`.
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 

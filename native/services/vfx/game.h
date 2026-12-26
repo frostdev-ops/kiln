@@ -18,6 +18,8 @@ Game* sim_game();
 void sim_resource_table(uint64_t capacity, bool shrink_between_reads = false);
 
 void sim_update();  // one simulated FxController update
+unsigned sim_culling_reads();
+unsigned sim_culling_writes();
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
@@ -29,6 +31,8 @@ void sim_set_data_missing(uint32_t bytes);
 void sim_set_hold_limit(uint32_t bytes);
 void sim_set_data_use(const datastore::Use* use);
 FxParams sim_last_start_params();  // the parameter block of the last simulated start
+FxTiming sim_last_start_timing();  // and its timing (since 1.0)
+void sim_advance(int64_t ns);      // the simulated game's clock jumps that far ahead (since 1.0)
 // Vfx.Move in the simulated game (since 0.2.0-dev.32.12): its VfxSetTransform calls, the last one, the transform of the last start
 // at a position, whether it can move (on by default), and every live FX given a new instance (the FxController re-creating one).
 uint64_t sim_moves();
@@ -37,15 +41,16 @@ WorldTransform sim_last_start_transform();
 void sim_set_can_move(bool on);
 void sim_renew_instances();
 // Every live FX without an instance gets its first one (the FxController's retried start succeeding at last, as an attachment that
-// resolves late), from its start block.
+// resolves late), from its start block. Since 1.0.
 void sim_give_instances();
-// The 64-byte parameter block of a live simulated instance, as the game keeps it at slot+0x74: it starts as the start block
+// The 64-byte parameter block of a live simulated instance, as the game keeps it at slot+0x74 (since 1.0): it starts as the start block
 // (or the VFX's defaults), VfxSetParameter writes it by the game's rule, and a new instance starts from the start block again.
 bool sim_instance_block(uint32_t instance, uint32_t out[16]);
 
 // The GUIDs the simulated game has registered, in the game's byte order: Guid 5f5f5f5f-0000-4000-8000-00000000000<n + 1>. The first
 // has a kill time of 10 s and no parameters, the second kill time 0, duration 2 and lifetime 1.5 (a 3.5 s one-shot) and a "color", magenta by default.
-constexpr int kSimKnown = 2;
+// The third (since 1.0) is as kiln-vfxcook builds one: Kiln's per-play parameters and nothing about how long it runs.
+constexpr int kSimKnown = 3;
 void sim_known_guid(int n, uint8_t out[16]);
 
 // Entities of the simulated world: this one always exists at (1, 2, 3); the next goes away 30 updates after it is first asked for.

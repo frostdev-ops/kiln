@@ -30,9 +30,25 @@ internal sealed partial class InstanceStore
         return null;
     }
 
-    /// <summary>Sets one value's JSON (null: removes it), as the next save writes it; a live object a mod held is let go, the
-    /// next read makes it again from this JSON.</summary>
-    internal static void PutJson(InstanceValues values, string mod, string key, string? json)
+    /// <summary>Where the values of record <paramref name="id"/> belong to a character: the player holding its live item, the
+    /// character a leaving player's item is decided for, or the character whose holder keeps the record. None otherwise.</summary>
+    internal CharacterKey CharacterOfRecord(string id)
+    {
+        foreach (var l in _live.Values)
+            if (string.Equals(l.RecordId, id, StringComparison.Ordinal))
+                return l.Holder.Kind == HolderKind.Player ? l.Holder.Character : CharacterKey.None;
+        foreach (var p in _pending)
+            if (string.Equals(p.Item.RecordId, id, StringComparison.Ordinal)) return p.Character;
+        foreach (var h in _holders)
+            if (h.Key.Kind == HolderKind.Player && h.Records.Any(r => string.Equals(r.Id, id, StringComparison.Ordinal)))
+                return h.Key.Character;
+        return CharacterKey.None;
+    }
+
+    /// <summary>Sets one value's JSON (null: removes it), as the next save writes it, in the scope <paramref name="carried"/>
+    /// says (a paid change keeps each key's scope in its intent; one of before 1.0.0 changes World values); a live object a
+    /// mod held is let go, the next read makes it again from this JSON.</summary>
+    internal static void PutJson(InstanceValues values, string mod, string key, string? json, bool carried = false)
     {
         if (json is null)
         {
@@ -45,15 +61,18 @@ internal sealed partial class InstanceStore
         s.Value = null;
         s.Type = null;
         s.TooBig = 0;
+        s.SerializationFailed = false;
         s.Session = false;
+        s.Carried = carried;
     }
 
-    /// <summary>A live item made only for an intent that went again: nothing to follow or keep.</summary>
+    /// <summary>A live item left with no value (a paid change removed its last one, or it was made only for an intent or a
+    /// claim that went again): nothing to follow or keep. Given a value again, the same item keeps its record
+    /// (<see cref="DropEmptied"/>).</summary>
     internal void DropIfEmpty(LiveItem live)
     {
         if (!live.Values.IsEmpty) return;
         if (!_live.TryGetValue(live.Ref.Entity.Id.Value, out var l) || !ReferenceEquals(l, live)) return;
-        _live.Remove(live.Ref.Entity.Id.Value);
-        Unfollow(live);
+        DropEmptied(live);
     }
 }

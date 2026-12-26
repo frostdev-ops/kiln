@@ -381,44 +381,31 @@ public enum GameTextStyle : uint
     Notice = 7,
     /// <summary>Menu button hints: small regular white text.</summary>
     Hint = 8,
-    /// <summary>Kiln's screen title: 46 units, bold capitals, tracked (the design's type scale, at the UI scale and the player's text scale). Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Kiln's screen title: 46 units, bold capitals, tracked (the design's type scale, at the UI scale and the player's text scale).</summary>
     UiScreenTitle = 32,
-    /// <summary>Kiln's window and detail titles: 43 units, bold. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Kiln's window and detail titles: 43 units, bold.</summary>
     UiWindowTitle = 33,
-    /// <summary>Kiln's subsection titles: 30 units, bold. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Kiln's subsection titles: 30 units, bold.</summary>
     UiSubsection = 34,
-    /// <summary>A row's name in Kiln's lists: 25 units, bold. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>A row's name in Kiln's lists: 25 units, bold.</summary>
     UiListName = 35,
-    /// <summary>Kiln's body text: 24 units. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Kiln's body text: 24 units.</summary>
     UiBody = 36,
-    /// <summary>Values, choices and hints: 21 units. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Values, choices and hints: 21 units.</summary>
     UiControl = 37,
-    /// <summary>Second lines and metadata: 18 units, the secondary colour. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Second lines and metadata: 18 units, the secondary colour.</summary>
     UiSecondary = 38,
-    /// <summary>Caps captions: 16 units, bold capitals, widely tracked. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Caps captions: 16 units, bold capitals, widely tracked.</summary>
     UiCaption = 39,
-    /// <summary>Small origin marks and labels: 14 units, bold gold capitals. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>Small origin marks and labels: 14 units, bold gold capitals.</summary>
     UiMark = 40,
-    /// <summary>State tabs: 18 units, bold capitals. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>State tabs: 18 units, bold capitals.</summary>
     UiTab = 41,
-    /// <summary>A button's label: 21 units, bold, the buttons' cream. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>A button's label: 21 units, bold, the buttons' cream.</summary>
     UiButton = 42,
-    /// <summary>A key cap's legend: 15 units, bold, dark. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>A key cap's legend: 15 units, bold, dark.</summary>
     UiKeycap = 43,
-    /// <summary>An empty field's hint: 22 units, italic. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <summary>An empty field's hint: 22 units, italic.</summary>
     UiPlaceholder = 44,
 }
 
@@ -450,9 +437,17 @@ public sealed unsafe class RenderDraw
 
     private readonly RenderFrameEvent? _playHudOf;
     private int _thread;
+    private int _strikes;  // Strikethrough() calls of the running handler (also PlayHud's): ended with it
     internal bool Active => _playHudOf is { } f ? f.Draw.Active : Volatile.Read(ref _thread) == Environment.CurrentManagedThreadId;
     internal void Begin() => Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);
-    internal void End() => Volatile.Write(ref _thread, 0);
+    internal void End()
+    {
+        // a scope the handler left open would strike the next mod's text; an end with none open does nothing
+        var f = _strikes > 0 ? UiNative.TextStrikeSlot : null;
+        for (; _strikes > 0; _strikes--)
+            if (f != null) f(0);
+        Volatile.Write(ref _thread, 0);
+    }
     // drawing: nothing over a game menu for PlayHud; measuring (M) is the same either way
     private RenderNative.Table* T => Active && (_playHudOf is null || _playHudOf.PlayHudShown) ? RenderNative.T : null;
     private RenderNative.Table* M => Active ? RenderNative.T : null;
@@ -544,7 +539,7 @@ public sealed unsafe class RenderDraw
     /// min(viewport width / 1920, viewport height / 1080) pixels, without multiplying by Kiln's UI scale. A non-positive
     /// size selects the style's default. Alignment places the text's left edge, centre or right edge at x. The style
     /// supplies the game face, colours, uppercase, tracking and effects; outlines approximate the game's shader with eight
-    /// copies at one pixel. The game's own styles have no italic; Kiln's <c>Ui*</c> styles (KILNX033) are sized by
+    /// copies at one pixel. The game's own styles have no italic; Kiln's <c>Ui*</c> styles are sized by
     /// <c>UiGameLook.Scale</c> instead and may be italic.</para>
     /// <para>Only valid inside the frame callback, on its render thread, like the other drawing calls.
     /// With <see cref="GameTextStyle.None"/> or an older native table (no <c>ui.text_styles</c> capability), calls the existing
@@ -565,6 +560,18 @@ public sealed unsafe class RenderDraw
         utf8.Ptr[utf8.Len] = 0;
         uint flags = align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
         t->TextStyled((uint)style, x, y, utf8.Ptr, size, flags);
+    }
+
+    /// <summary>Struck-through text until the scope ends: <c>using (draw.Strikethrough()) draw.Text(20, 20, "Sold out");</c>.
+    /// Every line of <see cref="Text"/> and <see cref="GameText"/> gets a bar through it in its colour. Scopes nest; one the
+    /// handler leaves open ends with the handler. A kiln-ui without it draws the text plain. Since 1.0.</summary>
+    public UiDraw.PopScope Strikethrough()
+    {
+        var f = Active ? UiNative.TextStrikeSlot : null;  // only in the handler (PlayHud draws nothing over a menu anyway)
+        if (f == null) return new UiDraw.PopScope(0);
+        f(1);
+        (_playHudOf?.Draw ?? this)._strikes++;
+        return new UiDraw.PopScope(3);
     }
 
     /// <summary>The size in pixels of <paramref name="text"/> at <paramref name="size"/> (0 = the overlay's font size); (0, 0) outside the handler.</summary>

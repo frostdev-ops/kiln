@@ -13,7 +13,7 @@ You can discover community functions alongside Kiln's built-in entries on mod AP
 The editable registries on this page hold **data only**. Services and events (Kiln.Content, Kiln.Items, Kiln.World, ...) stay as they are: a
 registry replaces raw data paths, not services.
 
-**Status: experimental (`KILNX031`), schema version 0.1.x.** The schemas, the generated C# types (`Kiln.Registry`), the field
+**Status: stable, schema version 1.0.0, frozen with mod API 1.0.0.** The schemas, the generated C# types (`Kiln.Registry`), the field
 catalog (`Kiln.Registry.RegistrySchema`) and these pages ship. The registry stage reads a data pack's `registry` section at start
 (fields that apply now or at world load also follow a pack's hot reload). Since mod API **0.2.17**, C# mods author through
 `Mod.OnRegistry(RegistryContext)` and make explicit owner-scoped live changes through `Kiln.Registry.Registries.Change`. The
@@ -22,10 +22,10 @@ against them: it is `[Obsolete]`, so such a mod builds with a warning that names
 no earlier than 1.0. The context types (`RegistryContext`, `RegistryEntryPoint`, `RegistryPhase`) are in namespace `Kiln` with
 `Mod.OnRegistry`, so every mod names them without the registry service; the typed data (`RegistryId`, the entries, the stage) is
 `Kiln.Registry`'s. GameStart entry operations add items and recipes through Kiln's content definitions and hide items, recipes and
-loot without deleting the game's records. Unsupported or unproven operations are refused with their reason in kiln.log and registry.json. Until a registry is
-marked stable its shape may change in any release; from API 1.0.0 the stable registries' contract is frozen (additive only).
+loot without deleting the game's records. Unsupported or unproven operations are refused with their reason in kiln.log and registry.json. Every
+registry's contract is frozen since mod API 1.0.0 (additive only).
 
-**Versions.** Experimental schemas are 0.x; a schema reaches 1.0.0 when it is frozen with API 1.0.0. Within one breaking
+**Versions.** The schemas of 0.2.0-dev releases were 0.x; all reached 1.0.0 with mod API 1.0.0. Within one breaking
 line (0.<minor> while experimental, <major> from 1.0.0) a field may only be added, widen its range, get new enum values
 at the end, or apply earlier; anything else (a narrower range, other values, another type, a later applies, a removed
 field) needs the next breaking version (0.2.0 after 0.1.x; 2.0.0 after 1.x) and ships an id migration
@@ -86,6 +86,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `materials` | the game's building materials: what digging each one takes (hardness, health, the class of tool that breaks it best) and gives back (restart; a MaterialTweakBlock lies below) | fields | [materials.md](materials.md) |
 | `terrainMaterials` | the game's terrain materials (soil, stone, ores, sand): the same, per terrain material | fields | [terrainMaterials.md](terrainMaterials.md) |
 | `spawns` | the game's natural spawners (the spawn points that bring enemies and wildlife near players): how many each brings, how far, how often, how many may live at once (read at each spawner's update) | fields | [spawns.md](spawns.md) |
+| `fishing` | the catch templates (bite waits and tries, the minigame, fish per catch), the fishing spot templates (radius, spawn table) and the spawn tables (fish, weights, times of day, boots; restart) | fields; table lists | [fishing.md](fishing.md) |
 | `movement` | the player characters' movement (since 0.2.0-dev.32.1): the step they walk up, the falls that hurt and kill, how much of the map their game reveals (now); the slopes they slide down or fall from (restart: every player needs the mod) | fields | [movement.md](movement.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
 | `abilities` | every timed action: first moments and length; since abilities 0.1.2, later events by kind and index, impulse pushes and durations, hit lifetimes, event costs and buff durations | fields, fixed-membership event lists | [abilities.md](abilities.md) |
@@ -102,7 +103,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
-| `assets` | the Gate's asset registry (KILNX032, round 3): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
+| `assets` | the Gate's asset registry: references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; listed in registry.json's `assets` member | `override` through Kiln.Gate (`AssetRegistry.Override`), or the older Kiln.Assets calls and assets.json; no data-pack `registry` section | [assets.md](assets.md) |
 | `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (rarity rolls, loot tables, station menus, player rules, mod values) | as its declaration says | [declared.md](declared.md) |
 
 **The asset registry on a joined client** (`assets`, a Gate kind of kiln.assets, not the stage's): its fields are
@@ -121,7 +122,7 @@ if all events of that moment are claimed, the timing edit is refused. Other leaf
 maps remain unmapped, and the game drops a fifth impulse started while four run. See [abilities](abilities.md#later-events-and-what-each-does)
 for fields, typed C# and data-pack examples.
 
-### Client-owned kinds of the Gate (since 0.2.0-dev.32, experimental KILNX032)
+### Client-owned kinds of the Gate (since 0.2.0-dev.32)
 
 Instance registries of the Gate (`Kiln.Gate`, not the registry stage) for what only a game client has: one value per
 `world` key (`local` names it too), views to read and actions to ask through `Gate.Read` / `Gate.Act`. They live only in
@@ -341,7 +342,7 @@ path `impactValues.0x<id>` as this key.
 
 ## C# authoring (API 0.2.17)
 
-Reference `Registry` in `KilnServices` and opt into experimental diagnostic `KILNX031`. Published entry types remain in
+Reference `Registry` in `KilnServices`. Published entry types remain in
 `Kiln.Registry`; the context and `Mod.OnRegistry` live in `Kiln.Api`. See the complete
 [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs).
 
@@ -429,6 +430,14 @@ they return/report `RestartRequired` rather than silently applying them.
 Keep copied values, not contexts/entries/lists. Their operations fail with `RegistryContextException.Code` after return
 (`Closed`), unload (`Unloaded`), on another thread (`WrongThread`), or a world switch (`WorldChanged`). Metadata and copied
 results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is expiring and read-only.
+
+Late calls (since 1.0): code of a mod that already unloaded (its own thread, a timer, an await) and a boot mod's code after
+its `OnBoot` change, read, declare and watch nothing and throw nothing. `Registries.Change` answers a `Refused` change
+("the mod has unloaded", nothing to revert; its `Revert` answers its `Result` for every caller and never throws), `Read`
+runs no reader, `Reauthor`, `Declare` and `SetDeclaredEntries` answer not Ok, `ChangeDeclared` and `SetDeclaredNumber` a
+change with handle 0, `RevertDeclared` false, and `WatchDeclared` and `Ready +=` subscribe nothing. The mod's own code
+that Kiln still runs while it unloads, after `OnUnload`, gets what it got before 1.0: `RegistryContextException`
+(`Unloaded`, the mod retired) from each of them (`Ready -=` takes its handler off).
 
 ### Entry add and remove (GameStart only)
 
@@ -566,8 +575,9 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   "Frost Lance"): never empty. registry.json's rows name an added entry the same way from the start on (`displayName`: its
   own name, `en` first, source `mod`; else its like entry's name), before a world has the entry.
 - **Changing them.** An `alter` or `final` edit with `select` and `name` / `description` (no `field`; C#: `SetTexts`) changes the
-  texts of the entries it selects that a mod added through the registry, this mod's or another's. A language it gives replaces
-  that language; the others stay (give `*` to replace the every-language text; the languages others gave stay theirs).
+  texts of the entries it selects that a mod added through the registry, this mod's or another's. An object replaces only the
+  languages it names and leaves the others as they are; a plain string (or `*`, every language) replaces what earlier mods gave in
+  any language.
 - **Order.** Deterministic, the stage's own: the add, then every `alter`, then every `final`; within a pass, the mods in load
   order (the mods built before the Gate first, then those built for it, each in load order), and a mod's edits in the order it
   made them. The last writer of a language wins. A copy of another added entry (`like` naming it) starts from that entry's
@@ -579,7 +589,8 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   `stage.Buffs.SetTexts(buffId, texts)`. In pack JSON choose the matching registry, give the exact selector
   (for this item, `"select": "game:ammo_t1_spell_ice_bolt_lvl5"`) and set `"gameTexts": true`. Each changed
   slot receives a private tag. Other entries that shared the original text and clones that inherit it keep their
-  names and descriptions. Pattern edits still refuse stock entries. Change a block's texts on its definition.
+  names and descriptions. As with lore notes and added entries, a plain string replaces what earlier mods gave in any language,
+  while an object changes only the languages it names. Pattern edits still refuse stock entries. Change a block's texts on its definition.
 - **Sharing and withdrawal.** On servers, use a server-side mod with `"clients": "kiln"` to send its translations
   on the content channel. A joining client with content sync enabled resolves the stable ID against its own verified
   map. Locally installed edits take priority for the same slot and language. Shared mods still declare their edits
@@ -773,10 +784,10 @@ the capability name when querying `Capabilities`.
 | `registry.world.playableAreas.min.x` (`.y`, `.z`) | `world.playableAreas[].min.x` (`.y`, `.z`) |
 | `registry.world.playableAreas.max.x` (`.y`, `.z`) | `world.playableAreas[].max.x` (`.y`, `.z`) |
 
-## Creatures, arsenals and perks (since 0.2.0-dev.32, experimental)
+## Creatures, arsenals and perks (since 0.2.0-dev.32)
 
 Three registries over the game's creature and perk data ([creatures](creatures.md), [arsenals](arsenals.md), [perks](perks.md);
-`KILNX031`, schema 0.1.x). What they share:
+schema 1.0.0). What they share:
 
 - A **creature** is one entry per template: enemies, wild animals, farm animals and villagers (705 on the current build, 689 before Patch #2), with the
   template's id (`game:enemy_vukah_melee`), the id pets, taming and spawning name it by. An edit is global to the creature's
@@ -808,11 +819,26 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `worldLoad` | when a world loads: in place before the world's save is read | `items.maxStack` (a lower value cuts stacks in that save) |
 | `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
 
+Raw game member paths (`raw` in an edit, the Advanced tier) follow their registry: in a registry whose rows are written at
+game start (`balance`, `difficulty`, `difficultyPresets`, `difficultyUi`, `fog`, `intro`, `mapMarkerLooks`, `mapZoom`,
+`movement`, `world`), raw paths are written at **game start** (`restart`, from `GameStart` only) alongside the registry's own
+fields and a change takes effect after a restart; in a registry with live rows only, they apply `now`. A raw path the
+start-time writer cannot write, or in a registry whose schema refuses raw paths (such as `limits`), is refused naming the
+registry, entry and path, never dropped.
+
+In `balance`, `difficulty`, `movement` and `world`, a written start-time raw edit that no mapped Kiln field covers is allowed
+and gets a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) plus one
+startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed,
+so back up saves first.
+
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
-unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Twelve fields are in that state on the
-current build, each because no game code reads it, so an edit would change nothing: `items.fuel.burnTime`, five of the
-`perks.damage.*` bonus fields (healing, wood, stone, metal, explosion) and, since 0.2.0-dev.32.1, `movement.slope.steepFloor` and
-the five `movement.slide.*` values.
+unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fields in that state on the current build:
+no game code reads `items.fuel.burnTime`, the five `movement.slide.*` values, and `difficultyUi.durability` and
+`.worldRefreshTime`, so an edit would change nothing; no hit takes five of the `perks.damage.*` fields (healing, wood, stone, metal,
+explosion); the game reads `movement.slope.steepFloor`, but no edit of it has been shown to take effect; and no ability of the game has
+the `abilities.costs[]` kinds `stamina`, `fuel`, `fuelCharges` and `specialAbility`, so none of them has been tried.
+`difficultyPresets.fishingDifficulty` is off because the game made it each player's own setting. The refusal and the field's
+capability row give the exact reason for the running build and side.
 `recipes.station` is mapped since 0.2.0-dev.32 (read-only: it names a `stations` id, `null` for a recipe of the player's
 own crafting), so data packs and C# can select recipes by station (`"where": {"station": "game:prop_production_t1_forge"}`).
 Each page's Mapping column says which fields this Kiln maps, which are unproven and why.
@@ -1040,7 +1066,8 @@ Every field row in `kiln/state/registry.json` (and the launcher's **Conflicts** 
 with a certainty (below). A mod reads the same for its own edits from C# with `Registries.Outcomes()` (since 0.2.0-dev.32.1):
 one `RegistryFieldOutcome` per field it wrote, with the mod whose value is in force (`Winner`, null when the game's or an older
 path's stands; `Won` when it is this mod), its own value (`Mine`), the value in force (`Applied`), the entry's name
-(`DisplayName`) and when the field applies; and one per edit the stage refused, with the reason (`Refused`). So a mod whose
+(`DisplayName`), when the field applies, and any save note from `registry.json`'s `saves` section (`SaveNote`, since 1.0.0,
+for both mapped and raw fields); and one per edit the stage refused, with the reason (`Refused`). So a mod whose
 player set a value can say why another one is in force. Read it after `Registries.Ready`, not per frame (it reads
 registry.json's body); a field past the report's row cap is not listed.
 
@@ -1422,7 +1449,7 @@ edit of them against the value without it (the game's, or what an older path wro
 | `baseLimits` | `balance.altarsPerFlameLevel`, `waterSourcesPerFlameLevel`, `buildzoneSizesPerAltarLevel` values lower; `limits.maxAltars` lower (dev.32) | saved bases keep what they hold above the new limit; what the game does with it is not traced | **warning**, applied |
 | `durability` | `balance.durability.*`, `balance.rarityDurability.*` | each saved copy keeps its share of durability; max and current follow the new value at load | **reported**, applied |
 | `creatureLevel` | `creatures.levelMax` lower (dev.32) | a creature's level is clamped to its highest, so a saved creature of that kind (a villager, a farm animal) above the new value may load lower; whether a save keeps a creature's level is not traced | **warning**, applied |
-| `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole skill tree at their next join (the points come back; the nodes have to be unlocked again) | **warning**, applied |
+| `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gives back levels at their next join until the rest is paid for (the points come back; before Kiln 1.0.0 the game reset the whole skill tree) | **warning**, applied |
 | `settingsRange` | `difficulty.<setting>.max` lower, `difficulty.<setting>.min` higher (dev.32) | a world's own (Custom) setting outside the new bounds is clamped into them when the game reads the settings at start; whether the game then saves the clamped value is not traced | **warning**, applied |
 | (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; buffs (an edit changes no saved buff; whether a buff loaded from a save starts its program again with the values of then is not traced), an ability's timing and length, impacts, an item's launch; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); a skill node's amount and growth (`skills.amount`, `amountPerLevel`: a save keeps unlocked nodes, never what they give); a container's crafting stock and area deposits (`storage`: template data, no copy in a save; what a container holds stays in it); a player character's movement (`movement`: template data; a character file keeps none of it); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
 
@@ -1521,6 +1548,9 @@ the game runs takes effect at the next start, and is safe either way (the same b
 | Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | survives game updates: Kiln updates the mapping; frozen by API 1.0.0 |
 | Advanced | raw reflection paths (`raw` in an edit), raw maps (`buffs.configs`: every config by the game's id, its meaning per key not proven), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
 | Native | hooks by address, raw memory, native plugins | the mod's own risk |
+
+Raw paths (`raw`) in a start-time registry are written at game start (`restart`) and compared on joins as `<registry>.raw`
+whenever that registry's fields are compared (never for `localOnly` client registries such as `mapMarkerLooks`).
 
 Every public surface with its tier, what API 1.0.0 freezes, and how to move a mod up a tier: [tiers.md](../tiers.md). The
 analyzers point old paths at the registry field that covers them (KILN124, with a fix for one-to-one data pack values) and mark

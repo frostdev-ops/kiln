@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (kiln.combat.speed: hooks for behaviour inside the game's own sequence clock and graph code, D7; the rates are Kiln.ActionSpeed's own values, not game data a mod writes)
+// gate: raw-function checked speed/FollowUpTime mid-site scales rax (followUpTime) in actor_basics's SetActionOportunity store
 // kiln.combat.speed (native/core/abi/services/kiln_action_speed.h; Kiln.ActionSpeed in Kiln.Combat): per-player speed of
 // attacks and actions. Published by kiln-combat.dll next to kiln.combat, kept apart from the hit and fall code.
 //
@@ -54,6 +55,7 @@
 #include "game_functions/combat.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_api.h"
+#include "kiln_hook.hpp"
 #include "sampler_bind.h"
 #include "speed_core.h"
 #include "creature_speed.h"
@@ -127,12 +129,22 @@ std::mutex g_mu;  // activation, wraps, detail
 std::string g_detail;
 bool g_seq_on = false, g_graph_on = false, g_bow_on = false;
 
+// ---- combo hand-over (since Kiln 1.0): FollowUp.localExecutionTime scaling in actor_basics ----
+ComboHandoverTable g_combo;
+ComboCounters g_combo_counters;
+kiln::MidHook2 g_follow_up;
+uintptr_t g_follow_up_site = 0;
+std::atomic<bool> g_follow_up_active{false};
+bool g_follow_up_on = false;
+std::string g_combo_detail;
+
 thread_local Mark t_mark;
 
 // ---- creature attack speed (creature_speed.h; since 0.2.0-dev.33.3) ----
 namespace cs = kc::speed::creature;
 cs::CreatureTable g_ctable;                // the authority's rows (tick thread writes, hooks read)
 cs::Records g_crec_auth, g_crec_pres;      // per-run records: the server world's, the client world's
+cs::RemoteInstances g_cremote;             // a joined client: the attack starts the server named
 cs::CreatureBindings g_cbindings;
 cs::CCounters g_ccounters;
 cs::CLayout g_clayout;                     // set at on_ready, before any hook
@@ -148,7 +160,7 @@ bool g_clayered = false;                   // a Kiln arsenal may have changed un
 bool g_cworld = false, g_cserver_pre = false, g_cclient_pre = false;  // registrations, immutable after boot
 bool g_cdeps_checked = false;              // live creature service layouts, after every DLL has run on_ready
 
-bool creatures_on() { return g_ctable.any(); }
+bool creatures_on() { return g_ctable.any() || g_cremote.any(); }
 
 // kiln.world's ledger, for the clock: 1 this body, 0 another body or none, -1 no answer now
 int ledger_alive(uint32_t entity, uint32_t incarnation) {
@@ -166,6 +178,7 @@ cs::CEnv cenv_now() {
     const auto parts = g_cparts.load(std::memory_order_relaxed) & g_cwraps.load(std::memory_order_acquire);
     e.table = (parts & KILN_CREATURE_SPEED_AUTHORITY) ? &g_ctable : nullptr;
     e.authority = &g_crec_auth, e.presentation = &g_crec_pres;
+    e.remote = (parts & KILN_CREATURE_SPEED_PRESENTATION) ? &g_cremote : nullptr;
     e.alive = &ledger_alive;
     e.L = g_clayout;
     e.presentation_on = (parts & KILN_CREATURE_SPEED_PRESENTATION) != 0;
@@ -309,6 +322,21 @@ void hk_bow(const gf::combat::rangedWeaponUpdate::tap_bowTiming::Event& ev) {
     bow_timing(r, g_layout, env_now(), g_counters);
 }
 
+ComboEnv combo_env_now() {
+    ComboEnv e;
+    e.table = &g_combo;
+    e.items = &g_item_kinds;
+    e.entity_of = &entity_of;
+    e.local_player = g_local_player.load(std::memory_order_relaxed);
+    e.mark = t_mark;
+    return e;
+}
+
+void hk_follow_up(KilnRegisters& r) {
+    if (!g_combo.scaling()) return;
+    follow_up_time(r, g_layout, combo_env_now(), g_combo_counters);
+}
+
 // ---- wraps: the runs ----
 struct WrapSpec {
     uint32_t world_kind;   // the wrap's kind (PREDICTION wraps take the CLIENT directory's index)
@@ -330,8 +358,12 @@ WrapSpec g_wraps[] = {
     {KILN_WORLD_SERVER, "server_update_animation_graph_slots_2", kAuthority, kProgSlots},
     {KILN_WORLD_SERVER, "sequence_event_collider", kAuthority, kProgCollider},
     {KILN_WORLD_SERVER, "impact_prepare", kAuthority, kProgImpact},
+    // combo hand-over's (server and prediction worlds: SetActionOportunity in actor_basics; since Kiln 1.0)
+    {KILN_WORLD_SERVER, "actor_basics", kAuthority, kProgBasics},
+    {KILN_WORLD_PREDICTION, "actor_basics", kPrediction, kProgBasics},
 };
-bool sampler_wrap(const WrapSpec& w) { return w.prog >= kProgSlots; }
+bool sampler_wrap(const WrapSpec& w) { return w.prog == kProgSlots || w.prog == kProgCollider || w.prog == kProgImpact; }
+bool combo_wrap(const WrapSpec& w) { return w.prog == kProgBasics; }
 
 void KILN_CALL stage_before(KilnGameSlice* slice, void* user) {
     const auto* w = static_cast<const WrapSpec*>(user);
@@ -349,6 +381,7 @@ bool wanted(const WrapSpec& w) {
     if (w.world_kind != KILN_WORLD_SERVER && !client) return false;
     if (w.world_kind == KILN_WORLD_CLIENT && !(g_parts & KILN_SPEED_PRESENTATION)) return false;
     if (sampler_wrap(w)) return g_sampler_on;
+    if (combo_wrap(w)) return g_follow_up_on;
     if (w.prog == kProgRanged) return g_bow_on;
     return g_seq_on;
 }
@@ -365,7 +398,7 @@ void refuse_creature_wrap(WrapSpec& w);
 
 // Applies what can be applied for the world kinds whose directory is there now (any world thread outside programs).
 void try_wraps() {
-    if (!g_active.load() || !wraps_api()) return;
+    if ((!g_active.load() && !g_follow_up_active.load()) || !wraps_api()) return;
     std::lock_guard lock(g_mu);
     for (WrapSpec& w : g_wraps) {
         if (w.refused || (w.before && w.after) || !wanted(w)) continue;
@@ -383,6 +416,13 @@ void try_wraps() {
             g_sampler.off.store(true, std::memory_order_relaxed);
             g_sampler_parts = false;
             g_detail += std::string("melee sampling: off, the server wrap of ") + w.program + " was refused; ";
+            continue;
+        }
+        if (rc != KILN_OK && combo_wrap(w)) {
+            w.refused = true;
+            const char* kind = w.world_kind == KILN_WORLD_SERVER ? "server" : "prediction";
+            LOGW("kiln.world refused the %s wrap of %s (%d): combo hand-over is not applied in %s runs", kind, w.program, rc, kind);
+            g_combo_detail += std::string("the ") + kind + " wrap of " + w.program + " was refused; ";
             continue;
         }
         if (rc != KILN_OK) {
@@ -404,7 +444,7 @@ uint32_t wrap_bits() {
     std::lock_guard lock(g_mu);
     uint32_t ok = 0x7, any = 0;
     for (const WrapSpec& w : g_wraps) {
-        if (!wanted(w) || sampler_wrap(w)) continue;  // the sampler's wraps say so in its own part, not in these bits
+        if (!wanted(w) || sampler_wrap(w) || combo_wrap(w)) continue;  // sampler and combo hand-over report in their own status
         any |= 1u << w.world_kind;
         bool on = w.before && w.after;
         for (KilnHandle h : {w.before, w.after}) {
@@ -416,6 +456,42 @@ uint32_t wrap_bits() {
         if (!on) ok &= ~(1u << w.world_kind);
     }
     return ok & any;
+}
+
+uint32_t combo_wrap_bits() {
+    if (!wraps_api()) return 0;
+    std::lock_guard lock(g_mu);
+    uint32_t ok = 0;
+    for (const WrapSpec& w : g_wraps) {
+        if (!combo_wrap(w) || !wanted(w)) continue;
+        bool on = w.before && w.after;
+        for (KilnHandle h : {w.before, w.after}) {
+            if (!on) break;
+            KilnGameWrapInfo info{};
+            info.size = sizeof info;
+            on = g_world->game_wrap_info(h, &info) == KILN_OK && info.state == KILN_WRAP_ACTIVE && info.disabled == KILN_WRAP_OK;
+        }
+        if (on) ok |= 1u << w.world_kind;
+    }
+    return ok;
+}
+
+KilnResult activate_combo() {
+    {
+        std::lock_guard lock(g_mu);
+        if (g_follow_up_active.load()) return g_follow_up_on ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        if (!(g_parts & KILN_SPEED_COMBO_HANDOVER) || !(g_parts & KILN_SPEED_WRAPS) || !g_follow_up_site)
+            return KILN_ERR_UNAVAILABLE;
+        g_follow_up_on = g_follow_up.install_checked(g_api, g_owner, g_follow_up_site, &hk_follow_up, "speed/FollowUpTime");
+        if (!g_follow_up_on) {
+            LOGW("mid link speed/FollowUpTime could not be installed: combo hand-over times stay the game's until the next start");
+            g_combo_detail += "the speed/FollowUpTime link could not be installed; ";
+        }
+        g_follow_up_active.store(true);
+        LOGI("combo hand-over active: speed/FollowUpTime %s (runs marked by actor_basics wraps)", g_follow_up_on ? "on" : "off");
+    }
+    try_wraps();
+    return g_follow_up_on ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 // ---- activation (the first table with a rate other than 1) ----
@@ -963,6 +1039,8 @@ void refuse_creature_wrap(WrapSpec& w) {
         g_crows.clear();
         g_cinputs.clear();
         g_ctable.replace(nullptr, 0);
+    } else {
+        g_cremote.replace(nullptr, 0);
     }
     if (!g_cdetail.empty()) g_cdetail += "; ";
     g_cdetail += std::string("kiln.world refused or disabled the wrap of ") + w.program;
@@ -1058,6 +1136,7 @@ void KILN_CALL creature_world_event(const KilnWorldEvent* event, void*) {
     } else if (event->kind == KILN_WORLD_CLIENT && event->event == KILN_WORLD_STOPPING) {
         g_cwraps.fetch_and(~KILN_CREATURE_SPEED_PRESENTATION);
         g_crec_pres.clear();
+        g_cremote.replace(nullptr, 0);  // a join can name starts before client STARTED: only its end forgets them
     }
 }
 
@@ -1073,7 +1152,8 @@ void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
     creatures_server_pre(tick->step);
     if ((tick->step & 15) == 7) activate_if_scaling();
     if (!g_local_catalog && (tick->step & 63) == 1) build_items();
-    if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 3) try_wraps();
+    if ((g_active.load(std::memory_order_relaxed) || g_follow_up_active.load(std::memory_order_relaxed)) && (tick->step & 15) == 3)
+        try_wraps();
     log_sampler(static_cast<uint32_t>(tick->step));
     log_census(tick->step);
 }
@@ -1081,12 +1161,13 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
     // the client world's creature records: freed when no step touched them through 64 Pres, all at once when nothing is
     // playable here any more
-    if (g_ctable.any()) {
+    if (g_ctable.any() || g_cremote.any()) {
         creature_wraps(KILN_WORLD_CLIENT);
         g_crec_pres.sweep(64, [](uint32_t) { return false; });
     }
     else if ((tick->step & 63) == 11 && g_crec_pres.used()) g_crec_pres.clear();
-    if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 5) try_wraps();
+    if ((g_active.load(std::memory_order_relaxed) || g_follow_up_active.load(std::memory_order_relaxed)) && (tick->step & 15) == 5)
+        try_wraps();
     log_census(tick->step);
 }
 
@@ -1235,17 +1316,28 @@ KilnResult KILN_CALL t_creature_instances(KilnCreatureInstance* out, uint32_t ca
     if (!count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<cs::Instance> got(std::min<uint32_t>(capacity, cs::Records::kSlots));
     *count = g_crec_auth.instances(got.data(), static_cast<uint32_t>(got.size()),
-                                   [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
+                                   [env = cenv_now()](const cs::Instance& in) { return cs::playing(env, in); });
     for (uint32_t i = 0; i < capacity && i < *count && i < got.size(); ++i)
         out[i] = KilnCreatureInstance{got[i].entity, got[i].sequence, got[i].trigger, got[i].rate, 0};
     return KILN_OK;
 }
 
 KilnResult KILN_CALL t_set_remote_creature_instances(const KilnCreatureInstance* rows, uint32_t count) {
-    // Keep the v1 slot, but no delayed copy can attest to a live authority record.
-    if (in_program_now()) return KILN_ERR_WRONG_THREAD;
+    // A nonempty list can install hooks: only a world thread may. A disconnect empties it from the destroying thread.
+    if (in_program_now() || (count && !(g_api->on_tick_thread && g_api->on_tick_thread()) &&
+        !(g_api->size >= offsetof(KilnApi, on_world_thread) + sizeof(void*) && g_api->on_world_thread &&
+          g_api->on_world_thread(KILN_WORLD_CLIENT)))) return KILN_ERR_WRONG_THREAD;
     if ((count && !rows) || count > KILN_CREATURE_SPEED_INSTANCES_MAX) return KILN_ERR_INVALID_ARGUMENT;
-    return count ? KILN_ERR_UNAVAILABLE : KILN_OK;
+    if (count && (!(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION) ||
+                  (!g_active.load() && activate() != KILN_OK) || !g_seq_on || !g_graph_on ||
+                  !creature_wraps(KILN_WORLD_CLIENT)))
+        return KILN_ERR_UNAVAILABLE;
+    std::vector<cs::Instance> list(count);
+    for (uint32_t i = 0; i < count; ++i) list[i] = cs::Instance{rows[i].entity, rows[i].sequence, rows[i].trigger_time, rows[i].rate};
+    std::lock_guard lock(g_cmu);
+    if (count && !(g_cparts.load() & KILN_CREATURE_SPEED_PRESENTATION)) return KILN_ERR_UNAVAILABLE;
+    g_cremote.replace(list.data(), count);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
@@ -1254,7 +1346,8 @@ KilnResult KILN_CALL t_creature_status(KilnCreatureSpeedStatus* out) {
     uint32_t parts = g_cparts.load();
     if (g_api->server_world() && g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK) parts |= KILN_CREATURE_SPEED_LEDGER;
     out->parts = parts;
-    out->instances = g_crec_auth.instances(nullptr, 0, [env = cenv_now()](const cs::Instance& in) { return cs::current(env, in); });
+    out->instances = g_crec_auth.instances(nullptr, 0, [env = cenv_now()](const cs::Instance& in) { return cs::playing(env, in); });
+    out->remote = g_cremote.size();
     out->authority_scaled = g_ccounters.authority.load();
     out->presentation_scaled = g_ccounters.presentation.load();
     out->kept = g_ccounters.kept.load();
@@ -1350,10 +1443,37 @@ double KILN_CALL i_registry_item_rate(uint32_t item, KilnOwner* owner) { return 
 const KilnActionSpeedInternalApi kInternal = {
     {sizeof(KilnActionSpeedInternalApi), KILN_ACTIONSPEED_INTERNAL_VERSION}, &i_set_registry_item_rate, &i_registry_item_rate};
 
+// ---- combo hand-over (since Kiln 1.0) ----
+KilnResult KILN_CALL t_set_combo_handover(const KilnComboHandoverRule* rules, uint32_t count) {
+    if (in_program_now()) return KILN_ERR_WRONG_THREAD;
+    bool any = false;
+    if (!g_combo.replace(rules, count, &any)) return KILN_ERR_INVALID_ARGUMENT;
+    if (any && !g_follow_up_active.load()) return activate_combo();
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_combo_handover_status(KilnComboHandoverStatus* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t), 0, sizeof *out - sizeof(uint32_t));
+    constexpr uint32_t kMask = KILN_SPEED_COMBO_HANDOVER | KILN_SPEED_WRAPS | KILN_SPEED_PREDICTION;
+    out->parts = (g_parts & kMask) | (g_item_kinds.ready() ? KILN_SPEED_ITEMS : 0u) | (g_classes.ready() ? KILN_SPEED_CLASSES : 0u);
+    out->active = g_follow_up_active.load() && g_follow_up_on ? 1 : 0;
+    out->scaling = g_combo.scaling() ? 1 : 0;
+    out->wraps = out->active ? combo_wrap_bits() : 0;
+    out->rules = g_combo.size();
+    out->scaled = g_combo_counters.scaled.load();
+    out->unmarked = g_combo_counters.unmarked.load();
+    std::lock_guard lock(g_mu);
+    const std::string classes = g_classes_why.empty() ? std::string() : "weapon classes: off, " + g_classes_why + "; ";
+    std::snprintf(out->detail, sizeof out->detail, "%s%s", g_combo_detail.c_str(), classes.c_str());
+    return KILN_OK;
+}
+
 const KilnActionSpeedApi kTable = {
     {sizeof(KilnActionSpeedApi), KILN_ACTION_SPEED_VERSION}, &t_set_rates, &t_status, &t_item_kinds, &t_set_item_kinds,
     &t_set_class_rates, &t_weapon_classes, &t_set_weapon_classes, &t_combo_speed, &t_set_rates_n, &t_set_item_rates, &t_registry_item_rates,
     &t_set_creature_rates, &t_creature_incarnation, &t_creature_instances, &t_set_remote_creature_instances, &t_creature_status,
+    &t_set_combo_handover, &t_combo_handover_status,
 };
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
@@ -1524,9 +1644,25 @@ void boot(const KilnApi* api, KilnOwner owner) {
     } else {
         note("combat.bow_timing is off on this game build: bow, staff and wand charge and fire durations keep the game's timing");
     }
+    int64_t fu_exec = -1, fu_actor = -1, fu_ctx = -1;
+    uintptr_t fu_site = 0;
+    if (feat("combat.combo_handover") && has_current_entity &&
+        api->symbol(KilnStr{"speed/FollowUpTime", sizeof("speed/FollowUpTime") - 1}, &fu_site) == KILN_OK && fu_site &&
+        cst("speed/fu.exec_time", &fu_exec) && fu_exec == 0x188 &&
+        cst("speed/fu.actor", &fu_actor) && fu_actor >= 0 && fu_actor <= 0xFF &&
+        cst("speed/fu.ctx", &fu_ctx) && fu_ctx >= 0 && fu_ctx < 0x2000) {
+        g_follow_up_site = fu_site;
+        g_layout.fu_actor = disp8(fu_actor);
+        g_layout.fu_ctx = fu_ctx;
+        g_layout.fu_ready = true;
+        g_parts |= KILN_SPEED_COMBO_HANDOVER;
+    } else {
+        g_combo_detail += "combat.combo_handover did not resolve on this game build; ";
+    }
     boot_sampler();
-    LOGI("resolved: sequence clock %s, graph %s, bow timing %s%s", (g_parts & KILN_SPEED_SEQUENCE) ? "yes" : "NO",
+    LOGI("resolved: sequence clock %s, graph %s, bow timing %s, combo hand-over %s%s", (g_parts & KILN_SPEED_SEQUENCE) ? "yes" : "NO",
          (g_parts & KILN_SPEED_GRAPH) ? "yes" : "NO", (g_parts & KILN_SPEED_BOW) ? "yes" : "NO",
+         (g_parts & KILN_SPEED_COMBO_HANDOVER) ? "yes" : "NO",
          client ? ((g_parts & KILN_SPEED_PRESENTATION) ? ", presentation yes" : ", presentation NO") : "");
     KilnHandle h = 0;
     g_cserver_pre = api->subscribe_tick(owner, KILN_TICK_PRE, &on_server_pre, nullptr, &h) == KILN_OK;
@@ -1555,8 +1691,9 @@ void on_ready() {
     if (wraps_api()) {
         g_parts |= KILN_SPEED_WRAPS;
         if (g_api->side() == KILN_SIDE_CLIENT) g_parts |= KILN_SPEED_PREDICTION;
-    } else if (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_BOW)) {
-        g_parts &= ~(KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_BOW | KILN_SPEED_PRESENTATION);
+    } else if (g_parts & (KILN_SPEED_SEQUENCE | KILN_SPEED_BOW | KILN_SPEED_COMBO_HANDOVER)) {
+        g_parts &= ~(KILN_SPEED_SEQUENCE | KILN_SPEED_GRAPH | KILN_SPEED_BOW | KILN_SPEED_PRESENTATION | KILN_SPEED_COMBO_HANDOVER);
+        g_combo_detail += "kiln.world's program wraps are not available; ";
         note("kiln.world's program wraps are not there (update Kiln): action speed cannot tell its runs apart and scales nothing");
     }
     // the routes read the action's trigger and used item; their offsets come from the game's reflection when it is there
@@ -1571,6 +1708,12 @@ void on_ready() {
     g_layout.seq_trigger = trig;
     g_layout.seq_item = item;
     read_routes();
+    if ((g_parts & KILN_SPEED_COMBO_HANDOVER) &&
+        (g_layout.routes.primary < 0 || g_layout.routes.primary_tap < 0 || g_layout.routes.primary_hold < 0 ||
+         g_layout.routes.heavy < 0 || g_layout.routes.special_ability < 0)) {
+        g_parts &= ~KILN_SPEED_COMBO_HANDOVER;
+        g_combo_detail += "the game's reflection lacks ActionSequenceTrigger Primary/Heavy/SpecialAbility; ";
+    }
     // staffs and wands ride the bow site (since 0.2.0-dev.32.37): on where it is and the build names both types
     if ((g_parts & KILN_SPEED_BOW) && g_layout.routes.staff >= 0 && g_layout.routes.wand >= 0) g_parts |= KILN_SPEED_CAST;
     // the sampler's layouts against the game's reflection, where it is: any difference switches the sampler off

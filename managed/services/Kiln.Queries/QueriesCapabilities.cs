@@ -45,6 +45,9 @@ internal static unsafe class QueriesCaps
     public const string PlayableBounds = "queries.playable_bounds";
     /// <summary>sigdb: the game's shroud sampler for <see cref="Queries.ShroudAt"/> (since 0.2.0-dev.33.28 in C#).</summary>
     public const string Shroud = "queries.shroud";
+    /// <summary>sigdb: broad-phase collider overlap on the server (<see cref="Queries.CollidersInBox"/>,
+    /// <see cref="Queries.CollidersInSphere"/>, <see cref="Queries.PropsInBox"/>, <see cref="Queries.PropsInSphere"/>; since 1.0).</summary>
+    public const string ColliderVolume = "queries.collider_volume";
 
     private const string World = "kiln.world";
     private const string WorldEntities = "world.entities", WorldFind = "world.find";
@@ -55,7 +58,7 @@ internal static unsafe class QueriesCaps
     private static void Report()
     {
         var here = QueriesNative.T != null && Capabilities.Is(Service);
-        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water, WaterWrite, WaterLakes, PlayableBounds, Shroud, Cells]);
+        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water, WaterWrite, WaterLakes, PlayableBounds, Shroud, Cells, ColliderVolume]);
         const string missing = "a required query dependency is unavailable";
         // Static's `needs` only explain an off row: whether each need is on is asked here
         ServiceCaps.Static(Ground, here && Capabilities.Is(VoxelRay), CapabilityReason.ServiceMissing, missing, Service, VoxelRay);
@@ -80,8 +83,9 @@ internal static unsafe class QueriesCaps
         capability == Crops ? Capabilities.Is(Crops) && CropsUnavailable() is null :
         QueriesNative.T != null && Capabilities.Is(Service) && Capabilities.Is(capability) &&
         (capability is not (Ground or LineOfSight) || Capabilities.Is(VoxelRay)) &&
-        (capability is not (LineOfSight or OverlapOrigins) || (Capabilities.Is(World) && Capabilities.Is(WorldEntities))) &&
+        (capability is not (LineOfSight or OverlapOrigins or ColliderVolume) || (Capabilities.Is(World) && Capabilities.Is(WorldEntities))) &&
         (capability != OverlapOrigins || Capabilities.Is(WorldFind)) &&
+        (capability != ColliderVolume || QueriesNative.Colliders != null) &&
         (capability != Reachability || Capabilities.Is(Path)) &&
         (capability != Water || QueriesNative.Watered != null) &&
         (capability != WaterWrite || QueriesNative.WaterWritten != null) &&

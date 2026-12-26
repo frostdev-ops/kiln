@@ -407,18 +407,6 @@ const Type kU8{KILN_TYPE_U8, 1, nullptr, {}}, kU32{KILN_TYPE_U32, 4, nullptr, {}
 const Type kBase{KILN_TYPE_STRUCT, 8, nullptr, {{"attachedToEntityId", {0, &kU32}}, {"attachmentSlot", {4, &kU8}}}};
 const Type kServerSlot{KILN_TYPE_STRUCT, 8, &kBase, {}}, kClientSlot{KILN_TYPE_STRUCT, 8, &kBase, {}};
 const Type kSlots{KILN_TYPE_ENUM, 1, nullptr, {{"HandR", {1, nullptr}}}};
-// keen::RenderModel as far as Kiln reads a model's skeleton: its hierarchy and how many joints its skin has.
-const Type kF32{KILN_TYPE_F32, 4, nullptr, {}}, kU16{KILN_TYPE_U16, 2, nullptr, {}}, kBlob{KILN_TYPE_STRUCT, 8, nullptr, {}},
-    kReference{KILN_TYPE_STRUCT, 16, nullptr, {}}, kMaterial{KILN_TYPE_STRUCT, 4, nullptr, {}};
-const Type kVector{KILN_TYPE_STRUCT, 12, nullptr, {{"x", {0, &kF32}}, {"y", {4, &kF32}}, {"z", {8, &kF32}}}};
-const Type kBox{KILN_TYPE_STRUCT, 24, nullptr, {{"min", {0, &kVector}}, {"max", {12, &kVector}}}};
-const Type kMesh{KILN_TYPE_STRUCT, 12, nullptr,
-                 {{"materialIndex", {0, &kU32}}, {"vertexCount", {4, &kU32}}, {"indexCount", {8, &kU32}}}};
-const Type kLod{KILN_TYPE_STRUCT, 8, nullptr, {{"meshOffset", {0, &kU32}}, {"meshCount", {4, &kU32}}}};
-constexpr size_t kHierarchyAt = 0x80, kJointsAt = 0x108, kModelBytes = 0x110;
-const Type kModelType{KILN_TYPE_STRUCT, kModelBytes, nullptr,
-                      {{"boundingBox", {0x10, &kBox}}, {"materials", {0x5c, &kBlob}}, {"meshes", {0x6c, &kBlob}},
-                       {"lods", {0x74, &kBlob}}, {"hierarchy", {kHierarchyAt, &kReference}}, {"jointCount", {kJointsAt, &kU16}}}};
 const Type kVisualEqEnum{KILN_TYPE_ENUM, 1, nullptr,
                          {{"BodyPart_Head", {0, nullptr}}, {"BodyPart_Hair", {1, nullptr}},
                           {"BodyPart_EyeBrow", {2, nullptr}}, {"BodyPart_Beard", {3, nullptr}},
@@ -434,6 +422,18 @@ const Type kBlendFlags{KILN_TYPE_ENUM, 4, nullptr,
                         {"Jaw10", {12, nullptr}}, {"Jaw11", {13, nullptr}}, {"Jaw12", {14, nullptr}},
                         {"Jaw13", {15, nullptr}}, {"Jaw14", {16, nullptr}}, {"Jaw15", {17, nullptr}},
                         {"Jaw16", {18, nullptr}}}};
+// keen::RenderModel as far as Kiln reads a model's skeleton: its hierarchy and how many joints its skin has.
+const Type kF32{KILN_TYPE_F32, 4, nullptr, {}}, kU16{KILN_TYPE_U16, 2, nullptr, {}}, kBlob{KILN_TYPE_STRUCT, 8, nullptr, {}},
+    kReference{KILN_TYPE_STRUCT, 16, nullptr, {}}, kMaterial{KILN_TYPE_STRUCT, 4, nullptr, {}};
+const Type kVector{KILN_TYPE_STRUCT, 12, nullptr, {{"x", {0, &kF32}}, {"y", {4, &kF32}}, {"z", {8, &kF32}}}};
+const Type kBox{KILN_TYPE_STRUCT, 24, nullptr, {{"min", {0, &kVector}}, {"max", {12, &kVector}}}};
+const Type kMesh{KILN_TYPE_STRUCT, 12, nullptr,
+                 {{"materialIndex", {0, &kU32}}, {"vertexCount", {4, &kU32}}, {"indexCount", {8, &kU32}}}};
+const Type kLod{KILN_TYPE_STRUCT, 8, nullptr, {{"meshOffset", {0, &kU32}}, {"meshCount", {4, &kU32}}}};
+constexpr size_t kHierarchyAt = 0x80, kJointsAt = 0x108, kModelBytes = 0x110;
+const Type kModelType{KILN_TYPE_STRUCT, kModelBytes, nullptr,
+                      {{"boundingBox", {0x10, &kBox}}, {"materials", {0x5c, &kBlob}}, {"meshes", {0x6c, &kBlob}},
+                       {"lods", {0x74, &kBlob}}, {"hierarchy", {kHierarchyAt, &kReference}}, {"jointCount", {kJointsAt, &kU16}}}};
 const Type* type_of(const KilnType* t) { return reinterpret_cast<const Type*>(t); }
 const KilnType* handle_of(const Type* t) { return reinterpret_cast<const KilnType*>(t); }
 KilnTypesApi g_types{};
@@ -460,17 +460,17 @@ void fake_data() {
         if (n == "keen::ecs::ServerSlotAttachment") return handle_of(&kServerSlot);
         if (n == "keen::ecs::SlotAttachment") return handle_of(&kClientSlot);
         if (n == "keen::AttachmentSlot") return handle_of(&kSlots);
+        if (g_body_masks) {
+            if (n == "keen::VisualEquippedItems") return handle_of(&kVisualEqEnum);
+            if (n == "keen::ItemInfo") return handle_of(&kItemInfo);
+            if (n == "keen::BlendShapeFlags") return handle_of(&kBlendFlags);
+        }
         if (n == "keen::RenderModel") return handle_of(&kModelType);
         if (n == "keen::RenderModelMaterial") return handle_of(&kMaterial);
         if (n == "keen::RenderModelMesh") return handle_of(&kMesh);
         if (n == "keen::RenderModelLod") return handle_of(&kLod);
         if (n == "keen::AxisAlignedBox") return handle_of(&kBox);
         if (n == "keen::Vector3") return handle_of(&kVector);
-        if (g_body_masks) {
-            if (n == "keen::VisualEquippedItems") return handle_of(&kVisualEqEnum);
-            if (n == "keen::ItemInfo") return handle_of(&kItemInfo);
-            if (n == "keen::BlendShapeFlags") return handle_of(&kBlendFlags);
-        }
         return nullptr;
     };
     g_types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
@@ -544,6 +544,7 @@ const void* service(KilnStr key, uint32_t) {
     if (name == KILN_TYPES_SERVICE) return &g_types;
     if (name == KILN_GAMEDATA_SERVICE) return &g_gamedata;
     if (name == KILN_CLIENT_SERVICE) return &g_client;
+    if (name == KILN_HOOKS_SERVICE && g_body_masks) return &g_hooks_api;
     if (name == KILN_ASSETS_SERVICE) return &g_assets;
     if (name == KILN_HOOKS_SERVICE && g_body_masks) return &g_hooks_api;
     return nullptr;
@@ -1751,7 +1752,7 @@ int main(int argc, char** argv) {
                                                          {"held", &held},       {"symbols", &symbols}, {"reorder", &reorder},
                                                          {"midway", &midway},   {"server", &server},   {"host", &host},
                                                          {"joined", &joined},   {"rejoined", &rejoined}, {"busy", &busy},
-                                                         {"unasked", &unasked}, {"broken", &broken},
+                                                         {"unasked", &unasked}, {"broken", &broken},   {"body_masks", &body_masks},
                                                          {"once", &once},         {"once_still", &once_still},
                                                          {"once_unposed", &once_unposed}, {"once_prop", &once_prop},
                                                          {"once_refused", &once_refused}, {"once_off", &once_off},

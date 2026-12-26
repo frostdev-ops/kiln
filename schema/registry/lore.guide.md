@@ -54,7 +54,8 @@ earlier mod gave in any language.
 ## Views
 
 `LoreNotes` lists every note with its id, its title, the collection it is in and its text, and says what mods changed. This is
-where a note's id comes from:
+where a note's id comes from, and (`CategoryId`, since 1.0) the journal category of a page, which a mod's own
+[journal guide](../quests.md#journal-guides-since-10) can join:
 
 ```csharp
 await LoreNotes.LoadAsync();                          // the game's texts, in the player's language
@@ -78,7 +79,6 @@ project with `dotnet new kiln-mod -n MyLore` ([mdk](../mdk.md)) and add this to 
 <PropertyGroup>
   <KilnSide>both</KilnSide>  <!-- also in the player's own game (see In multiplayer) -->
   <KilnServices>Registry;Chat</KilnServices>
-  <NoWarn>$(NoWarn);KILNX031</NoWarn>  <!-- the registries are experimental: names can still change -->
 </PropertyGroup>
 ```
 

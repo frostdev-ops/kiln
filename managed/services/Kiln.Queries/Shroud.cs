@@ -87,6 +87,19 @@ internal static class ShroudRules
         return (Above(most, progress), most - 1, true);
     }
 
+    // The build cursor's own test of the same sample (docs/re/build.md section 7): free only when the free weight (no
+    // shroud less cleared shroud) is above every level's. Null where a Flame has cleared the shroud: there the game also
+    // asks a Flame level Kiln does not read.
+    public static bool? StopsBuilding(ReadOnlySpan<float> w)
+    {
+        var removed = w[Removed];
+        if (MathF.Abs(removed - 1f) <= 0.001f * MathF.Max(MathF.Abs(removed), 1f)) return null;
+        var free = w[0] - removed;
+        for (var i = 1; i <= 16; i++)
+            if (w[i] >= free) return true;
+        return false;
+    }
+
     // weight index i is fog level i - 1; an index above the world's progress level is deadly
     private static ShroudKind Above(int i, uint progress) => i > progress ? ShroudKind.Deadly : ShroudKind.Shroud;
 }
@@ -101,9 +114,12 @@ public static unsafe partial class Queries
     /// <exception cref="InvalidOperationException">Not on the tick thread, or inside a world program's update, a wrap stage
     /// or a game system hook.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.shroud")]
-    public static ShroudReading ShroudAt(WorldPosition at)
+    public static ShroudReading ShroudAt(WorldPosition at) => ShroudSample(at, "Queries.ShroudAt").Reading;
+
+    // ShroudAt, and the build cursor's verdict on the same sample (Kiln.Build's CheckAltarPlacement): null when not
+    // known (no reading, or a cleared spot). Errors name the call that asked.
+    internal static (ShroudReading Reading, bool? StopsBuilding) ShroudSample(WorldPosition at, string api)
     {
-        const string api = "Queries.ShroudAt";
         Services.RequireTickThread(api);
         Finite(at, api, nameof(at));
         QueriesCaps.Require(QueriesCaps.Shroud);
@@ -120,13 +136,14 @@ public static unsafe partial class Queries
             case QueriesNative.Unavailable: throw QueriesCaps.Off(QueriesCaps.Shroud);
             case var rc: throw new InvalidOperationException($"{api}: kiln.queries failed ({rc})");
         }
-        if (result.Ok == 0) return new ShroudReading(false, Reason(result.Reason), at, false, ShroudKind.None);
-        if (result.Loaded == 0) return new ShroudReading(false, "NotLoaded", at, false, ShroudKind.None);
-        var (kind, level, edge) = ShroudRules.Classify(new ReadOnlySpan<float>(result.Weights, ShroudRules.Weights), result.Progress);
-        return new ShroudReading(true, null, at, kind is ShroudKind.Shroud or ShroudKind.Deadly, kind)
+        if (result.Ok == 0) return (new ShroudReading(false, Reason(result.Reason), at, false, ShroudKind.None), null);
+        if (result.Loaded == 0) return (new ShroudReading(false, "NotLoaded", at, false, ShroudKind.None), null);
+        var weights = new ReadOnlySpan<float>(result.Weights, ShroudRules.Weights);
+        var (kind, level, edge) = ShroudRules.Classify(weights, result.Progress);
+        return (new ShroudReading(true, null, at, kind is ShroudKind.Shroud or ShroudKind.Deadly, kind)
         {
             Level = level, WorldLevel = (int)Math.Min(result.Progress, int.MaxValue), OnEdge = edge,
-        };
+        }, ShroudRules.StopsBuilding(weights));
     }
 
     /// <summary>The box the game keeps players inside, as it last set it in the server world. Since 0.2.0-dev.33.28.</summary>

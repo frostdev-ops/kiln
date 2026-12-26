@@ -18,7 +18,7 @@ public sealed class ReloadRefusalTests : ModsFixture
     {
         ["items.fuel"] = new("items.fuel", CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
             "symbol items/FuelTick: find[0]: 0 matches", "sigdb"),
-        ["events.death"] = new("events.death", CapabilityState.Available, CapabilityReason.None, "", "sigdb"),
+        ["events.build.pieces"] = new("events.build.pieces", CapabilityState.Available, CapabilityReason.None, "", "sigdb"),
         ["items.moves"] = new("items.moves", CapabilityState.Pending, CapabilityReason.Session, "no world is loaded yet", "capabilities")
             { SessionDependent = true },
     };
@@ -33,7 +33,7 @@ public sealed class ReloadRefusalTests : ModsFixture
     private ModManager Manager(FakeHost host)
     {
         // KilnApi.feature(): the sigdb features alone, never a row some service reports
-        host.Feature = name => name is "events.death" or "tick";
+        host.Feature = name => name is "events.build.pieces" or "tick";
         return NewManager(host, new ModManagerOptions
         {
             KilnVersion = host.Version, HasFeature = host.HasFeature, Capability = Row,
@@ -84,7 +84,7 @@ public sealed class ReloadRefusalTests : ModsFixture
         Assert.Equal("1.1.0", mods.Find("fuel-dep")!.Manifest.Version);
     }
 
-    // The first EntityDyingEvent listener added while a world runs makes its row pending, and the row keeps the session
+    // The first PiecePlacingEvent listener added while a world runs makes its row pending, and the row keeps the session
     // flag until the process ends, also once its hook is in and after the listener is gone.
     [Theory]
     [InlineData(CapabilityState.Pending)]
@@ -95,26 +95,26 @@ public sealed class ReloadRefusalTests : ModsFixture
         Mod("builder", "1.0.0");
         using var mods = Manager(host);
         mods.LoadAll();
-        Mod("builder", "1.1.0", "\"events.death\"");
+        Mod("builder", "1.1.0", "\"events.build.pieces\"");
         var r = mods.ReloadCore("builder");
         Assert.True(r.Ok, r.Message);  // the row is still fixed when the first version with the listener loads
         var running = mods.Find("builder")!;
         lock (host.Lines) host.Lines.Clear();
 
-        _rows["events.death"] = new("events.death", now, now == CapabilityState.Pending ? CapabilityReason.Session : CapabilityReason.None,
+        _rows["events.build.pieces"] = new("events.build.pieces", now, now == CapabilityState.Pending ? CapabilityReason.Session : CapabilityReason.None,
             now == CapabilityState.Pending ? "hook installation waits for the server world's Pre" : "", "kiln.decisions") { SessionDependent = true };
         r = mods.ReloadCore("builder");
         Assert.False(r.Ok);
-        Assert.StartsWith("mod builder 1.1.0 not loaded: requires events.death, which depends on the session (", r.Message);
-        Assert.EndsWith("Check Capabilities.Is(\"events.death\") at run time instead" + Restart + Stays, r.Message);
+        Assert.StartsWith("mod builder 1.1.0 not loaded: requires events.build.pieces, which depends on the session (", r.Message);
+        Assert.EndsWith("Check Capabilities.Is(\"events.build.pieces\") at run time instead" + Restart + Stays, r.Message);
         StayedLoaded(mods, host, running);
     }
 
     // A row only a service reports is not there when a start checks the manifests (or pending already): no restart helps.
     [Theory]
     [InlineData("\"items.moves\"")]
-    [InlineData("\"events.death\", \"items.moves\"")]
-    [InlineData("\"events.death\", \"items.fuel\"")]
+    [InlineData("\"events.build.pieces\", \"items.moves\"")]
+    [InlineData("\"events.build.pieces\", \"items.fuel\"")]
     public void A_restart_is_not_promised_when_it_would_not_help(string features)
     {
         var host = new FakeHost();
@@ -122,7 +122,7 @@ public sealed class ReloadRefusalTests : ModsFixture
         using var mods = Manager(host);
         mods.LoadAll();
         var running = mods.Find("mover")!;
-        _rows["events.death"] = _rows["events.death"] with { SessionDependent = true };
+        _rows["events.build.pieces"] = _rows["events.build.pieces"] with { SessionDependent = true };
         Mod("mover", "1.1.0", features);
         var r = mods.ReloadCore("mover");
         Assert.False(r.Ok);
@@ -405,7 +405,7 @@ public sealed class ReloadRefusalTests : ModsFixture
     [InlineData("\"user/Own\"", "needs feature user/Own, unavailable: ")]
     [InlineData("\"user.ready\"", "needs feature user.ready, unavailable: ")]
     [InlineData("\"sig/lib/New\", \"items.fuel\"", "needs feature items.fuel, unavailable: symbol items/FuelTick: find[0]: 0 matches [symbol-missing]. It depends")]
-    [InlineData("\"sig/lib/New\", \"events.death\"", "requires events.death, which depends on the session")]
+    [InlineData("\"sig/lib/New\", \"events.build.pieces\"", "requires events.build.pieces, which depends on the session")]
     [InlineData("\"sig/lib/New\", \"heat.source\"", "needs feature heat.source, unavailable: switched off [faulted]. It depends")]
     public void A_dependent_that_can_never_load_for_its_own_reasons_still_refuses_the_reload(string features, string reason)
     {
@@ -416,7 +416,7 @@ public sealed class ReloadRefusalTests : ModsFixture
         using var mods = Manager(host);
         mods.LoadAll();
         var before = mods.Mods.ToArray();
-        _rows["events.death"] = _rows["events.death"] with { SessionDependent = true };
+        _rows["events.build.pieces"] = _rows["events.build.pieces"] with { SessionDependent = true };
         _rows["heat.source"] = new("heat.source", CapabilityState.Unavailable, CapabilityReason.Faulted, "switched off", "mod:other");
         Mod("lib", "1.1.0");
         Mod("user", "1.1.0", features, "\"lib\": \"*\"");

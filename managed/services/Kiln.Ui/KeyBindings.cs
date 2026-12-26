@@ -51,8 +51,8 @@ public enum KeyMods
 /// L3, R3), "Pad:Start", "Pad:Back", "Pad:Up", "Pad:Down", "Pad:Left", "Pad:Right" (the d-pad), and combinations with the
 /// shoulder buttons, triggers and stick clicks held: "Pad:LB+A", "Pad:LT+RS", "Pad:LB+RB+Y" (<see cref="KeyMods.PadLB"/> ..
 /// <see cref="KeyMods.PadRS"/>). Their codes are 0x200 and up (kiln_ui.h KILN_UI_VK_PAD_*); a pad chord never mixes with
-/// Ctrl, Shift or Alt. The buttons work with the pad the game reads (XInput: an Xbox pad, or any pad Steam Input presents
-/// as one).</para></summary>
+/// Ctrl, Shift or Alt. The buttons work with the pad the game reads: an Xbox pad, any pad Steam Input presents as one and,
+/// since 1.0.0, a wired DualSense (Cross is A, Circle B, Square X, Triangle Y).</para></summary>
 /// <param name="VirtualKey">The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.</param>
 /// <param name="Mods">The modifiers held with it.</param>
 public readonly record struct KeyChord(uint VirtualKey, KeyMods Mods)
@@ -309,15 +309,15 @@ internal static class MouseKeys
 internal static class PadKeys
 {
     public const string Prefix = "Pad:";
-    // kiln-game-value: not a game value: Kiln stick-click key codes match KILN_UI_VK_PAD_LS and KILN_UI_VK_PAD_RS in kiln_ui.h.
-    public const uint LS = 0x206, RS = 0x207;
+    // kiln-game-value: not a game value: Kiln's Back and stick-click key codes, KILN_UI_VK_PAD_BACK, _LS and _RS in kiln_ui.h.
+    public const uint Back = 0x205, LS = 0x206, RS = 0x207;
     public const uint First = 0x200, LB = 0x208, RB = 0x209, A = 0x20C, B = 0x20D, LT = 0x210, RT = 0x211, Last = 0x211;
     public const KeyMods Mods = KeyMods.PadLB | KeyMods.PadRB | KeyMods.PadLT | KeyMods.PadRT | KeyMods.PadLS | KeyMods.PadRS;
 
     /// <summary>pad_keys.h / kiln_ui.h: the code and its name (after "Pad:").</summary>
     internal static readonly (uint Vk, string Name)[] Table =
     [
-        (0x200, "Up"), (0x201, "Down"), (0x202, "Left"), (0x203, "Right"), (0x204, "Start"), (0x205, "Back"), (LS, "LS"),
+        (0x200, "Up"), (0x201, "Down"), (0x202, "Left"), (0x203, "Right"), (0x204, "Start"), (Back, "Back"), (LS, "LS"),
         (RS, "RS"), (0x208, "LB"), (0x209, "RB"), (0x20C, "A"), (0x20D, "B"), (0x20E, "X"), (0x20F, "Y"), (0x210, "LT"),
         (0x211, "RT"),
     ];
@@ -379,9 +379,9 @@ public sealed partial class KeyBinding : IDisposable
         Id = id;
         Default = defaultKey;
         Defaults = defaults ?? KeyBindings.DefineSlots(defaultKey, null);
-        _keys = KeySlots.Of(defaultKey) with { Items = Array.AsReadOnly(Defaults) };
+        _keys = KeySlots.Of(defaultKey) with { Items = KeyBindings.Listed(Defaults) };
         OnPress = onPress;
-        Description = description;
+        _description = new Words(description, null, null);
         Category = category;
         Owner = owner;
     }
@@ -389,8 +389,30 @@ public sealed partial class KeyBinding : IDisposable
     /// <summary>The id the binding was registered under ("mymod.toggle").</summary>
     public string Id { get; }
     /// <summary>What the key does, as the Keys page shows it. Kiln's own bindings set it again when the language of
-    /// Kiln's texts changes (internal set, any thread).</summary>
-    public string Description { get; internal set; }
+    /// Kiln's texts changes (internal set, any thread). A data pack's description in several languages reads in the game's
+    /// current one.</summary>
+    public string Description
+    {
+        get
+        {
+            var words = Volatile.Read(ref _description);
+            if (words.Texts is not { } texts) return words.Shown;
+            var language = GameLanguage.Current;
+            if (string.Equals(words.Language, language, StringComparison.Ordinal)) return words.Shown;
+            var now = new Words(texts.For(language), texts, language);
+            // a text set meanwhile stays: only the words this read began with are replaced
+            Interlocked.CompareExchange(ref _description, now, words);
+            return now.Shown;
+        }
+        internal set => Volatile.Write(ref _description, new Words(value, null, null));
+    }
+
+    /// <summary>The description in several languages: <see cref="Description"/> then follows the game's language.</summary>
+    internal UiText DescriptionText { set => Volatile.Write(ref _description, new Words("", value, null)); }
+
+    // Shown is Texts in Language, kept because the Keys page reads every binding's description each frame. Replaced whole.
+    private sealed record Words(string Shown, UiText? Texts, string? Language);
+    private Words _description;
 
     private UiText? _help;
 
@@ -404,6 +426,23 @@ public sealed partial class KeyBinding : IDisposable
     {
         get => Volatile.Read(ref _help);
         set => Volatile.Write(ref _help, value);
+    }
+
+    private UiText? _contextLabel;
+
+    /// <summary>Optional short text that says when this shortcut works ("While gliding", "World map"). The Keys page shows it
+    /// beside <see cref="Description"/>, in the inspector and where another action shares the key, and its search finds it. For
+    /// the player's eyes only: which binding fires, what counts as a conflict and keybinds.json do not read it, and it needs no
+    /// <see cref="SetContext"/>. A plain string is the text for every language; use <see cref="UiText.Of"/> for per-language
+    /// text. Set it again at any time, or to <c>null</c> (or blank text) to show none; an open Keys page shows the change on its
+    /// next frame. Reading it gives back what was set last (null by default). Any thread. Since 1.0.</summary>
+    /// <seealso cref="Context"/>
+    /// <seealso cref="ContextValue"/>
+    [AnyThread]
+    public UiText? ContextLabel
+    {
+        get => Volatile.Read(ref _contextLabel);
+        set => Volatile.Write(ref _contextLabel, value);
     }
 
     /// <summary>Groups bindings in the Kiln menu (default: the mod's name).</summary>
@@ -542,7 +581,12 @@ internal sealed record KeySlots(KeyChord Keyboard, KeyChord Pad)
     public IReadOnlyList<KeyAssignment> Items { get; init; } = [];
 }
 
-/// <summary>Key bindings: register, remap, persist (<c>&lt;configDir&gt;/keybinds.json</c>: kiln/config or the profile's configDir).</summary>
+/// <summary>Key bindings: register, remap, persist (<c>&lt;configDir&gt;/keybinds.json</c>: kiln/config or the profile's configDir).
+/// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) to a Register
+/// member, <see cref="Rebind(string, KeyChord)"/> or <see cref="Reset"/> changes nothing: no binding is listed, none of the
+/// player's bindings changes and keybinds.json is not written (since 1.0). What Kiln still runs of your mod as it takes it
+/// down still changes the player's keys with Rebind, Reset, RebindSlot and ResetSlot, as before, until a reload of your mod
+/// runs.</summary>
 [ClientOnly]
 public static partial class KeyBindings
 {
@@ -558,20 +602,41 @@ public static partial class KeyBindings
     internal const string MenuId = "kiln.menu";
 
     /// <summary>Registers <paramref name="id"/> ("mymod.toggle") with <paramref name="defaultKey"/> ("F8", "Ctrl+K").
-    /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod.</summary>
+    /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod, also when it is
+    /// registered from the mod's own thread, a timer or after an await (since 1.0; before, such a binding was Kiln's). A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) registers nothing: the binding it gets
+    /// is not in <see cref="All"/> and never fires (since 1.0).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the calling assembly
     public static KeyBinding Register(string id, string defaultKey, Action? onPress, string? description = null,
-        string? category = null) => RegisterCore(id, KeyChord.Parse(defaultKey), null, onPress, description, category);
+        string? category = null) => RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, KeyChord.Parse(defaultKey), null, onPress, description, category);
 
-    private static KeyBinding RegisterCore(string id, KeyChord chord, IReadOnlyDictionary<string, string>? additional,
+    private static KeyBinding RegisterCore(System.Reflection.Assembly calling, string id, KeyChord chord, IReadOnlyDictionary<string, string>? additional,
         Action? onPress, string? description, string? category, bool clickModifier = false, bool window = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if ((additional is not null || clickModifier) && (OneKey(id) || id == MenuId))
             throw new ArgumentException("This built-in binding only accepts its original key.", nameof(id));
-        var defaults = DefineSlots(chord, additional, clickModifier || window);
+        // every action but a click modifier and the chat log's one key gets the player's second key (1.0)
+        var defaults = DefineSlots(chord, additional, clickModifier || window, second: !clickModifier && !OneKey(id));
+        // a late call registers nothing, not even as Kiln's own: a binding never listed (so it never fires, never takes a key
+        // from another binding and never reaches keybinds.json), disposed already; checked before anything is started or read
+        var api = clickModifier ? "KeyBindings.RegisterClickModifier" : window ? "KeyBindings.RegisterWindowKey"
+            : additional is not null ? "KeyBindings.RegisterSlots" : "KeyBindings.Register";
+        if (!ModContext.TryCaller(api, calling, out var owner, onPress))
+        {
+            // the retired instance's own call (Kiln running its code as it unloads) keeps the refusal it had before 1.0 for an
+            // id another binding holds (its own went with its unload)
+            if (owner is { Alive: false } && !ModContext.FiledAsKilns(owner))
+                lock (Lock)
+                    if (_all.Any(x => x.Id == id && !ReferenceEquals(x.Owner, owner)))
+                        throw new InvalidOperationException($"key binding {id} is already registered");
+            return new KeyBinding(id, chord, onPress, description ?? id, category ?? owner?.Info.Name ?? "Kiln", null, defaults)
+            {
+                ClickModifier = clickModifier, Consume = !clickModifier, WindowOnly = window, Disposed = true,
+            };
+        }
         UiEngine.EnsureStarted();
         Load();
-        var owner = UiModCalls.Caller;
         UiModCalls.Watch(owner);
         var b = new KeyBinding(id, chord, onPress, description ?? id, category ?? owner?.Info.Name ?? "Kiln", owner, defaults)
         {
@@ -606,27 +671,41 @@ public static partial class KeyBindings
     public static KeyBinding? Find(string id) => All.FirstOrDefault(b => b.Id == id);
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json. "None" unbinds. False for an unknown
-    /// key, and for the wheel on the Kiln menu's key (it would close the menu while you scroll it); the mouse buttons
+    /// key, for a late call (your mod has unloaded; since 1.0), and for the wheel on the Kiln menu's key (it would close the menu while you scroll it); the mouse buttons
     /// can open the menu. A "Pad:" chord sets the primary controller slot. Any other chord sets the primary keyboard
     /// or mouse slot. Other slots keep their assignments. "None" unbinds the entire action.</summary>
     public static bool Rebind(string id, string key) => KeyChord.TryParse(key, out var c) && Rebind(id, c);
 
     /// <summary>Sets the key of <paramref name="id"/> and saves keybinds.json, like <see cref="Rebind(string, string)"/> with a chord already parsed.</summary>
-    public static bool Rebind(string id, KeyChord key) => Set(id, key, null, saveNow: true);
+    public static bool Rebind(string id, KeyChord key) =>
+        MayChangeKeys("KeyBindings.Rebind") && Set(id, key, null, saveNow: true);  // a late call: false, nothing saved
 
-    /// <summary>Puts <paramref name="id"/> back on all its current defaults and saves keybinds.json.</summary>
-    public static void Reset(string id) => ResetCore(id, saveNow: true);
+    /// <summary>Puts <paramref name="id"/> back on all its current defaults and saves keybinds.json. A late call (your mod has
+    /// unloaded; since 1.0) changes and saves nothing.</summary>
+    public static void Reset(string id)
+    {
+        if (MayChangeKeys("KeyBindings.Reset")) ResetCore(id, saveNow: true);  // a late call resets and saves nothing
+    }
+
+    // The members that change the player's keys: a late call changes nothing. A mod's own clean-up as it unloads (the retired
+    // instance on the thread) still does, as on 33.23, until a reload of it runs: the newest load's choices win.
+    internal static bool MayChangeKeys(string api) =>
+        ModContext.TryCallerOrRetired(api, out var mod) &&
+        (mod is not { Alive: false } || !ModContext.Replaced(mod) || !ModContext.LateCall(api, mod));
 
     /// <summary>The Kiln menu's Keys page (0.2.0-dev.32.2): <see cref="Rebind(string, KeyChord)"/> with the key in use at
     /// once and keybinds.json written on a worker (<see cref="SaveSoon"/>), so neither a press on the window thread nor a
     /// click on the render thread waits for the disk. <paramref name="pad"/>: the column None unbinds (the controller's, or
-    /// the keyboard's); null unbinds the entire action, as <see cref="Rebind(string, KeyChord)"/> does.</summary>
-    internal static bool RebindSoon(string id, KeyChord key, bool? pad = null) => Set(id, key, pad, saveNow: false);
+    /// the keyboard's); null unbinds the entire action, as <see cref="Rebind(string, KeyChord)"/> does. <paramref name="token"/>
+    /// (not 0): only that registration of the binding is changed, checked under the bindings' lock (one that went or was
+    /// registered again since the page read it gets nothing).</summary>
+    internal static bool RebindSoon(string id, KeyChord key, bool? pad = null, long token = 0) => Set(id, key, pad, saveNow: false, token: token);
 
-    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it.</summary>
-    internal static void ResetSoon(string id) => ResetCore(id, saveNow: false);
+    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it, <paramref name="token"/> too (not 0: only that
+    /// registration of the binding is reset, checked under the bindings' lock).</summary>
+    internal static void ResetSoon(string id, long token = 0) => ResetCore(id, saveNow: false, token);
 
-    private static void ResetCore(string id, bool saveNow)
+    private static void ResetCore(string id, bool saveNow, long token = 0)
     {
         if (id == MenuId)
         {
@@ -636,7 +715,7 @@ public static partial class KeyBindings
         Load();
         lock (Lock)
         {
-            if (Find(id) is not { } b) return;
+            if (Find(id) is not { } b || (token != 0 && b.Token != token)) return;
             _saved.Remove(id);
             _savedPad.Remove(id);
             _choices.Remove(id);
@@ -646,12 +725,16 @@ public static partial class KeyBindings
         else SaveSoon();
     }
 
+    /// <summary><paramref name="id"/> can never have <paramref name="key"/>: the Kiln menu's key on the wheel or a controller,
+    /// the chat log's on the mouse.</summary>
+    internal static bool Refuses(string id, KeyChord key) =>
+        id == MenuId ? MouseKeys.IsWheel(key.VirtualKey) || key.IsPad : id == ChatLogKey.Id && ChatLogKey.Refused(key);
+
     internal static bool Set(string id, KeyChord key, bool? pad, bool saveNow, string? slot = null, bool reset = false, long token = 0)
     {
         // A raw chord must be representable without dropping unknown modifiers or binding primary clicks.
         if (!KeyChord.TryParse(key.ToString(), out var parsed) || parsed != key) return false;
-        if (id == MenuId && (MouseKeys.IsWheel(key.VirtualKey) || key.IsPad)) return false;
-        if (id == ChatLogKey.Id && ChatLogKey.Refused(key)) return false;
+        if (Refuses(id, key)) return false;
         Load();
         KeyBinding? b;
         lock (Lock)
@@ -673,7 +756,9 @@ public static partial class KeyBindings
                     if (target is null || (!key.IsNone && key.IsPad != target.IsController)) return false;
                 }
                 var choices = Choices(id);
-                if (b is { WindowOnly: true }) choices.Remove(Controller);
+                // (a second key set or removed leaves the first as it is: with the controller's choice gone, a keyboard one
+                // that was ignored for it would come into use)
+                if (b is { WindowOnly: true } && slot != KeyboardSecond) choices.Remove(Controller);
                 if (slot is null && ((key.IsNone && pad is null) || OneKey(id)))
                 {
                     choices.Clear();

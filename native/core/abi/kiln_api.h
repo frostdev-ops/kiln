@@ -154,6 +154,15 @@ typedef void(KILN_CALL* KilnTaskFn)(void* user);
 /* level: KILN_LOG_*; text: one game log line without the trailing newline. Runs on Kiln's log thread. */
 typedef void(KILN_CALL* KilnLogLineFn)(int32_t level, KilnStr text, void* user);
 
+/* A native mod that hosts another engine's mods this start (native.json "hosts", KilnApi.engine_host, since 1.0.0).
+ * Strings stay valid for the life of the process. */
+typedef struct KilnEngineHostInfo {
+    uint32_t size;   /* set by the caller: sizeof(KilnEngineHostInfo) */
+    uint32_t phase;  /* KILN_NATIVE_PHASE_* (0=dllmain, 1=early, 2=boot, 3=world) */
+    KilnStr id;      /* native.json "id" */
+    KilnStr name;    /* shown name: native.json "name" (or id when omitted) */
+} KilnEngineHostInfo;
+
 typedef struct KilnApi {
     uint32_t size;
     uint32_t abi_version;
@@ -241,6 +250,19 @@ typedef struct KilnApi {
      *   short, and never wait in it for a game thread or a world: a world that starts meanwhile waits for fn. A run_idle
      *   inside fn runs its fn at once. */
     KilnResult(KILN_CALL* run_idle)(KilnOwner owner, KilnTaskFn fn, void* user);
+
+    /* ---- engine hosts (appended: check `size` before use) ----
+     * engine_host (since 1.0.0): whether a native mod hosts `engine`'s mods in this start (native.json "hosts").
+     *   Kiln picks the host after it found the native mods, before any plugin's on_ready: of those that declare the
+     *   engine and will start (on, right side, DLLs there, "kiln" range, not refused by native.policy, a compat rule
+     *   or a requirement), the first in load order. Only "greeneye" can be hosted in 1.0.
+     *   KILN_OK: a native mod hosts `engine`; when `out` is non-NULL it receives its id, shown name and phase. A mod
+     *     that declared "hosts" hosts only when this names its own id.
+     *   KILN_ERR_NOT_FOUND: none hosts it, or the chosen one already failed to start in this process (Kiln's own
+     *     plugin for the engine then runs its mods, if it has not stood aside yet).
+     *   KILN_ERR_INVALID_ARGUMENT: `out` is non-NULL and `out->size < sizeof(KilnEngineHostInfo)`.
+     *   Strings written into `out` stay valid for the life of the process. Any thread, safe idle included. */
+    KilnResult(KILN_CALL* engine_host)(KilnStr engine, KilnEngineHostInfo* out);
 } KilnApi;
 
 /* Common header of every service table. */
@@ -288,10 +310,9 @@ typedef struct KilnPluginInfo {
      * for a world thread or the main thread, LoadLibrary or FreeLibrary, restore patched game code, end the process.
      * Not called: a killed process (TerminateProcess, kill -9, a forced quit), a crash (also one the game catches and
      * ends with a non-zero exit code), safe idle, kiln_plugin_early (early plugins) and native mods (kiln_native.h).
-     * Where: under Wine (Linux servers, Proton clients, the Steam Deck) it is on. On native Windows a plugin's is off
-     * by default (as of 0.2.0-dev.32.9; not yet proven there; Kiln's own exit steps still run): kiln.json "unloadAtExit":
-     * "on" turns it on, "off" turns the whole exit link off everywhere (Kiln's own steps too), "auto" (the default) is
-     * the rule above. kiln.log's "unload:" line at boot says which and why.
+     * On Windows, Wine and Proton, kiln.json "unloadAtExit" defaults to "auto". Both "auto" and "on" run the
+     * handlers after Kiln's own steps. "off" skips the entire exit link, including Kiln's own steps.
+     * The "unload:" line in kiln.log records the choice at startup.
      * Test hosts may call it at any time. */
     void(KILN_CALL* on_unload)(void* user);
     void* user;

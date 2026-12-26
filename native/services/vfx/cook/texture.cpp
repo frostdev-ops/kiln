@@ -126,7 +126,7 @@ bool png_size(const Bytes& png, uint32_t* w, uint32_t* h) {
     return true;
 }
 
-bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why) {
+bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why, uint32_t warn_side, std::string* warning) {
     uint32_t w = 0, h = 0;
     if (!png_size(png, &w, &h)) {
         *why = "not a PNG";
@@ -145,6 +145,10 @@ bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string*
     if (!px) {
         *why = std::string("not a readable PNG: ") + stbi_failure_reason();
         return false;
+    }
+    if (warn_side && std::max(w, h) > warn_side && warning) {
+        *warning = std::to_string(w) + "x" + std::to_string(h) + " exceeds the tested " + std::to_string(warn_side) +
+                   " px side (uses more VRAM and exceeds Vulkan's guaranteed 4096 px baseline); cooking as asked";
     }
     out->w = w;
     out->h = h;
@@ -175,6 +179,18 @@ void multiply_srgb(RawImage* image, const float linear[3]) {
         for (int v = 0; v < 256; ++v) table[c][v] = to_srgb(to_linear(static_cast<uint8_t>(v)) * linear[c]);
     for (size_t i = 0; i < image->px.size(); i += 4)
         for (int c = 0; c < 3; ++c) image->px[i + c] = table[c][image->px[i + c]];
+}
+
+void premultiply_srgb(RawImage* image) {
+    // every alpha times every colour byte, once
+    static const std::vector<uint8_t> table = [] {
+        std::vector<uint8_t> t(256 * 256);
+        for (int a = 0; a < 256; ++a)
+            for (int v = 0; v < 256; ++v) t[a * 256 + v] = to_srgb(to_linear(static_cast<uint8_t>(v)) * (static_cast<float>(a) / 255.0f));
+        return t;
+    }();
+    for (size_t i = 0; i + 3 < image->px.size(); i += 4)
+        for (int c = 0; c < 3; ++c) image->px[i + c] = table[size_t{image->px[i + 3]} * 256 + image->px[i + c]];
 }
 
 RawImage resize_image(const RawImage& s, uint32_t w, uint32_t h) {

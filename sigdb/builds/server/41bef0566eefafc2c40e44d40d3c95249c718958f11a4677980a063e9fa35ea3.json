@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1287,
-    "constants": 1324,
-    "features": 315
+    "symbols": 1294,
+    "constants": 1339,
+    "features": 317
   },
   "features": {
     "abilities.attributes": true,
@@ -138,6 +138,7 @@
     "gamedata.perk_map_free": true,
     "gamedata.perk_map_layout": true,
     "gamedata.template_clones": true,
+    "gamedata.template_flags": true,
     "gamedata.template_span_layout": true,
     "gameplay.altar_actions": true,
     "gameplay.blueprint_material": true,
@@ -357,6 +358,7 @@
     "world.programs": true,
     "world.queue": true,
     "world.read_other": true,
+    "world.relevance_range": true,
     "world.rider_fall_guard": true,
     "world.rider_realm": true,
     "world.rider_teleport": true,
@@ -1173,6 +1175,8 @@
     "world/ReadOther": "0x6526f0",
     "world/RegisterAllPrograms": "0x249240",
     "world/RegisterProgram": "0x682a50",
+    "world/RelevanceAvx2": "0x6c47e0",
+    "world/RelevanceScalar": "0x6c45b0",
     "world/ResolveAccess": "0x6a3120",
     "world/ResolveEvents": "0x629d70",
     "world/ResolveSingletons": "0x62a0d0",
@@ -1518,8 +1522,13 @@
     "gamedata/span.inline_cap": "0x53020",
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
+    "gamedata/tinfo.always_relevant": "0xa4",
+    "gamedata/tinfo.far_culling": "0xa5",
+    "gamedata/tinfo.omit_transform": "0xa7",
     "gamedata/tmpl.array": "0x280",
     "gamedata/tmplres.comp_count": "0x14",
+    "gamedata/tmplres.far_culling": "0xa",
+    "gamedata/tmplres.omit_transform": "0xb",
     "gamedata/ts.span_alloc": "0x215388",
     "gamedata/ts.span_arena": "0x215368",
     "gamedata/ts.span_grow": "0x215380",
@@ -2456,6 +2465,14 @@
     "world/layout.offsets": "0x84",
     "world/layout.strides": "0xa84",
     "world/lifetime.emplace_inserted": "0x8",
+    "world/observer.hot_x": "0xc",
+    "world/observer.hot_z": "0x10",
+    "world/observer.normal_radius": "0x18",
+    "world/observer.pos_z": "0x8",
+    "world/observer.slot": "0x14",
+    "world/observer.stride": "0x20",
+    "world/observers.count": "0x204",
+    "world/observers.entries": "0x4",
     "world/programs.count": "0xe18b50",
     "world/programs.max": "0x380",
     "world/programs.names": "0x746360",
@@ -2480,6 +2497,7 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/relmasks.pred_inv": "0x4",
     "world/scene_cell.size": "0x100",
     "world/send_state.factor": "0x125844",
     "world/send_state.player": "0x4",
@@ -2504,55 +2522,10 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/track.flags": "0xd",
     "world/world.may_finalize": "0xe19558"
   },
   "services": {
-    "core": {
-      "level": "static",
-      "date": "2026-12-09",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@RegisterSingleton.fields": "static",
-        "@SimStep.fields": "static",
-        "AddLogListener": "static",
-        "GameLog": "static",
-        "GetComponent": "static",
-        "GetEntityTransform": "static",
-        "GetTemplateComponent": "static",
-        "RegisterSingleton": "static",
-        "SimStep": "static",
-        "SpawnWrapper": "static",
-        "WaitTaskGroup": "static",
-        "WaitWorldJobs": "static",
-        "WorldDestroy": "static"
-      },
-      "constants": {
-        "singleton.hash": "static",
-        "singleton.object": "static",
-        "singleton.stride": "static",
-        "storage.clock": "static",
-        "storage.clock_period": "static",
-        "storage.kind": "static",
-        "storage.step_mode": "static",
-        "world.jobs": "static",
-        "world.singleton_map": "static",
-        "world.singleton_map.bits": "static",
-        "world.singleton_map.capacity": "static",
-        "world.singleton_map.count": "static",
-        "world.singleton_map.keys": "static",
-        "world.singleton_map.values": "static",
-        "world.singletons": "static",
-        "world.storage": "static"
-      },
-      "features": {
-        "log.mirror": "static",
-        "log.write": "static",
-        "singletons": "static",
-        "tick": "static",
-        "tick.wait_jobs": "static",
-        "world.lifecycle": "static"
-      }
-    },
     "abilities": {
       "level": "static",
       "date": "2026-12-09",
@@ -3310,6 +3283,52 @@
         "content.stack_guard": "static"
       }
     },
+    "core": {
+      "level": "static",
+      "date": "2026-12-09",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@RegisterSingleton.fields": "static",
+        "@SimStep.fields": "static",
+        "AddLogListener": "static",
+        "GameLog": "static",
+        "GetComponent": "static",
+        "GetEntityTransform": "static",
+        "GetTemplateComponent": "static",
+        "RegisterSingleton": "static",
+        "SimStep": "static",
+        "SpawnWrapper": "static",
+        "WaitTaskGroup": "static",
+        "WaitWorldJobs": "static",
+        "WorldDestroy": "static"
+      },
+      "constants": {
+        "singleton.hash": "static",
+        "singleton.object": "static",
+        "singleton.stride": "static",
+        "storage.clock": "static",
+        "storage.clock_period": "static",
+        "storage.kind": "static",
+        "storage.step_mode": "static",
+        "world.jobs": "static",
+        "world.singleton_map": "static",
+        "world.singleton_map.bits": "static",
+        "world.singleton_map.capacity": "static",
+        "world.singleton_map.count": "static",
+        "world.singleton_map.keys": "static",
+        "world.singleton_map.values": "static",
+        "world.singletons": "static",
+        "world.storage": "static"
+      },
+      "features": {
+        "log.mirror": "static",
+        "log.write": "static",
+        "singletons": "static",
+        "tick": "static",
+        "tick.wait_jobs": "static",
+        "world.lifecycle": "static"
+      }
+    },
     "craft-preview": {
       "level": "static",
       "date": "2026-12-09",
@@ -3584,6 +3603,7 @@
         "@gamedata/RegisterTemplateInfo.comp_count1": "static",
         "@gamedata/RegisterTemplateInfo.comp_count2": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
+        "@gamedata/RegisterTemplateInfo.flags": "static",
         "@gamedata/RegisterTemplateInfo.span1": "static",
         "@gamedata/RegisterTemplateInfo.span2": "static",
         "@gamedata/SpanArenaAlloc.fast": "static",
@@ -3617,8 +3637,13 @@
         "gamedata/span.inline_cap": "static",
         "gamedata/tarr.cap": "static",
         "gamedata/tarr.count": "static",
+        "gamedata/tinfo.always_relevant": "static",
+        "gamedata/tinfo.far_culling": "static",
+        "gamedata/tinfo.omit_transform": "static",
         "gamedata/tmpl.array": "static",
         "gamedata/tmplres.comp_count": "static",
+        "gamedata/tmplres.far_culling": "static",
+        "gamedata/tmplres.omit_transform": "static",
         "gamedata/ts.span_alloc": "static",
         "gamedata/ts.span_arena": "static",
         "gamedata/ts.span_grow": "static"
@@ -3629,6 +3654,7 @@
         "gamedata.perk_map_free": "static",
         "gamedata.perk_map_layout": "static",
         "gamedata.template_clones": "static",
+        "gamedata.template_flags": "static",
         "gamedata.template_span_layout": "static"
       }
     },
@@ -6456,6 +6482,34 @@
         "world.keep_area.cells": "static",
         "world.keep_area.creatures": "static",
         "world.keep_area.relevance": "static"
+      }
+    },
+    "world-relevance": {
+      "level": "static",
+      "date": "2026-12-24",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/ObserverList.radii": "static",
+        "@world/RelevanceScalar.body": "static",
+        "@world/RelevanceScalar.entry": "static",
+        "@world/RelevanceScalar.stride": "static",
+        "world/RelevanceAvx2": "static",
+        "world/RelevanceScalar": "static"
+      },
+      "constants": {
+        "world/observer.hot_x": "static",
+        "world/observer.hot_z": "static",
+        "world/observer.normal_radius": "static",
+        "world/observer.pos_z": "static",
+        "world/observer.slot": "static",
+        "world/observer.stride": "static",
+        "world/observers.count": "static",
+        "world/observers.entries": "static",
+        "world/relmasks.pred_inv": "static",
+        "world/track.flags": "static"
+      },
+      "features": {
+        "world.relevance_range": "static"
       }
     }
   }

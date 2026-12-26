@@ -65,15 +65,27 @@ internal interface IVillagerCombatGame
     string? Moves(EntityId villager, VillagerFightStyle style, out Guid arsenal);
     /// <summary>His level, health and damage factors and his style's arsenal (layers of Kiln's owner on his enemy brain).</summary>
     void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal);
-    /// <summary>His brain's class and distance band, and his style's reach variant for an attack band (VillagerRangedGame.cs);
-    /// null: his brain's own. After <see cref="Values"/>.</summary>
+    /// <summary>His brain's class and distance band (VillagerRangedGame.cs); null: his brain's own. After <see cref="Values"/>.</summary>
     void Range(EntityId villager, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) { }
+    /// <summary>The arsenal of his order: his style's <paramref name="arsenal"/>, or its reach variant for an attack band, with his
+    /// NPC block's own attacks and rules on it when it has some (VillagerArsenals). After <see cref="Range"/>.</summary>
+    void Arsenal(EntityId villager, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) { }
     /// <summary>The Combat feature of his enemy brain (off in his body's template).</summary>
     void Combat(EntityId villager, bool on);
     void Escort(EntityId villager, EntityId player, double distance, double catchUp);
     /// <summary>His post is his enemy brain's home zone, its walk there ends within 1.5 m of it, and hostiles within
-    /// <paramref name="radius"/> m are his (<paramref name="leash"/> is not a setting his brain has: see VillagerCombat.Hold).</summary>
+    /// <paramref name="radius"/> m are his. <paramref name="leash"/> (since 1.0): the game's own chase leash, so he attacks no target
+    /// farther than that from the post; infinite: none is set. One the game does not take is logged, the order stands.</summary>
     void Post(EntityId villager, WorldPosition post, double radius, double leash);
+    /// <summary>Since 1.0: the game's own chase leash alone, as <see cref="Post"/> sets it; infinite: none.</summary>
+    void Leash(EntityId villager, double leash) { }
+    /// <summary>Since 1.0 (VillagerFights.Leash.cs): he ignores <paramref name="enemy"/> from the next step on, over whatever a mod
+    /// set for the two, which stays as it is under it (on), or that is over (off). He alone. False: it could not be set here.</summary>
+    bool Ignore(EntityId villager, EntityId enemy, bool on) => false;
+    /// <summary>Since 1.0: he ignores no one any more for Kiln.</summary>
+    void IgnoreNone(EntityId villager) { }
+    /// <summary>Since 1.0: Kiln's own CreatureRef.ForgetTarget on him.</summary>
+    void Leave(EntityId villager, EntityId target) { }
     /// <summary>Starts his enemy brain's walk home (ReturnHome) to <paramref name="post"/> from Idle on its next update
     /// (kiln.creatures' villager_return_to_post); never in a fight, and a walk under way to the same post is left as it is.</summary>
     void ReturnToPost(EntityId villager, WorldPosition post);
@@ -106,7 +118,7 @@ internal interface IVillagerCombatGame
 }
 
 /// <summary>The fights of the running world, one per villager (tick thread).</summary>
-internal sealed class VillagerFights
+internal sealed partial class VillagerFights
 {
     internal const long PumpMs = 250, WatchMs = 1000, AttackRefreshMs = 4000, WakeMs = 3000;
     // A held post: Kiln starts the walk there again at most every PostReturnRetryMs while he is away from it with no target,
@@ -147,6 +159,7 @@ internal sealed class VillagerFights
         public bool DownedPoseActive, DownedIdle;  // downed animation hold (Fall -> Idle -> None)
         public EntityId LastTarget;  // his target at Kiln's last look (VillagerTargetChangedEvent); valid while TargetKnown
         public bool TargetKnown;     // false: nobody listened at the last look, so the next look only takes the baseline
+        public Dictionary<EntityId, Beyond>? Ignored;  // since 1.0: those who left his leash (VillagerFights.Leash.cs)
     }
 
     private readonly Dictionary<EntityId, Entry> _all = [];
@@ -195,30 +208,55 @@ internal sealed class VillagerFights
             throw new ArgumentOutOfRangeException(name, p, "the post must fit in a finite float3");
     }
 
-    private static void Within(double v, double min, double max, string name)
+    private static void PositiveFinite(double v, string name)
     {
-        if (!double.IsFinite(v) || v < min || v > max) throw new ArgumentOutOfRangeException(name, v, $"outside {min} to {max}");
+        if (!double.IsFinite(v) || v <= 0) throw new ArgumentOutOfRangeException(name, v, "must be finite and above zero");
     }
 
-    internal static void Check(VillagerFightOrder order, EntityId self)
+    private static void NonNegativeFinite(double v, string name)
+    {
+        if (!double.IsFinite(v) || v < 0) throw new ArgumentOutOfRangeException(name, v, "must be finite and zero or more");
+    }
+
+    internal static void Check(VillagerFightOrder order, EntityId self, ModContext? mod = null, object? scope = null, Action<string>? warn = null)
     {
         switch (order)
         {
             case VillagerFightOrder.Escort e:
                 if (e.Player.IsNone) throw new ArgumentOutOfRangeException(nameof(order), "an escort names a player");
-                Within(e.Distance, 1, 30, "Distance");
-                if (e.CatchUp != 0) Within(e.CatchUp, 10, 500, "CatchUp");
+                PositiveFinite(e.Distance, "Distance");
+                NonNegativeFinite(e.CatchUp, "CatchUp");
+                if (e.Distance is < 1 or > 30)
+                    SoftLimits.WarnOnce("VillagerCombat.Escort.Distance",
+                        () => $"VillagerCombat: Escort Distance {e.Distance:G} m is outside the tested 1..30 m range; very small distances may crowd the player and very large distances let the villager lag behind",
+                        mod, scope, warn);
+                if (e.CatchUp > 0 && e.CatchUp is < 10 or > 500)
+                    SoftLimits.WarnOnce("VillagerCombat.Escort.CatchUp",
+                        () => $"VillagerCombat: Escort CatchUp {e.CatchUp:G} m is outside the tested 10..500 m range; small catch-up distances teleport often and very large ones let the villager fall far behind",
+                        mod, scope, warn);
                 break;
             case VillagerFightOrder.Hold h:
                 Finite(h.Post, "Post");
-                Within(h.Radius, 2, 100, "Radius");
-                Within(h.Leash, h.Radius, 200, "Leash");
+                PositiveFinite(h.Radius, "Radius");
+                if (!(h.Leash >= h.Radius)) throw new ArgumentOutOfRangeException("Leash", h.Leash, $"below the Radius ({h.Radius})");
+                if (h.Radius is < 2 or > 100)
+                    SoftLimits.WarnOnce("VillagerCombat.Hold.Radius",
+                        () => $"VillagerCombat: Hold Radius {h.Radius:G} m is outside the tested 2..100 m range; very small radii miss nearby threats and very large ones scan wider areas",
+                        mod, scope, warn);
                 break;
             case VillagerFightOrder.Watch w:
                 Finite(w.Post, "Post");
-                Within(w.AlertRadius, 2, 100, "AlertRadius");
-                if (w.CalmAfter < TimeSpan.Zero || w.CalmAfter > TimeSpan.FromHours(1))
-                    throw new ArgumentOutOfRangeException("CalmAfter", w.CalmAfter, "outside zero to an hour");
+                PositiveFinite(w.AlertRadius, "AlertRadius");
+                if (w.CalmAfter < TimeSpan.Zero)
+                    throw new ArgumentOutOfRangeException("CalmAfter", w.CalmAfter, "must be zero or more");
+                if (w.AlertRadius is < 2 or > 100)
+                    SoftLimits.WarnOnce("VillagerCombat.Watch.AlertRadius",
+                        () => $"VillagerCombat: Watch AlertRadius {w.AlertRadius:G} m is outside the tested 2..100 m range; very small radii miss nearby threats and very large ones scan wider areas",
+                        mod, scope, warn);
+                if (w.CalmAfter > TimeSpan.FromHours(1))
+                    SoftLimits.WarnOnce("VillagerCombat.Watch.CalmAfter",
+                        () => $"VillagerCombat: Watch CalmAfter {w.CalmAfter} exceeds the tested 0..1 hour range; the villager stays in combat mode until it expires or the order changes",
+                        mod, scope, warn);
                 break;
             case VillagerFightOrder.Attack a:
                 if (a.Target.IsNone || a.Target.Equals(self)) throw new ArgumentOutOfRangeException(nameof(order), "an attack names a target that is not him");
@@ -228,15 +266,28 @@ internal sealed class VillagerFights
         }
     }
 
-    internal static void Check(VillagerFightOptions o)
+    internal static void Check(VillagerFightOptions o, ModContext? mod = null, object? scope = null, Action<string>? warn = null)
     {
         if (!Enum.IsDefined(o.Style)) throw new ArgumentOutOfRangeException("Style", o.Style, "not a fight style");
-        if (o.Level is { } l && (l < 1 || l > 60)) throw new ArgumentOutOfRangeException("Level", l, "outside 1 to 60");
-        Within(o.HealthFactor, 0.1, 10, "HealthFactor");
-        Within(o.DamageFactor, 0, 10, "DamageFactor");
+        if (o.Level is { } l && l < 1) throw new ArgumentOutOfRangeException("Level", l, "must be 1 or more");
+        PositiveFinite(o.HealthFactor, "HealthFactor");
+        NonNegativeFinite(o.DamageFactor, "DamageFactor");
         ArgumentNullException.ThrowIfNull(o.Downed, "Downed");
         if (o.Downed.Problem() is { } p) throw new ArgumentException(p, "Downed");
         VillagerRanged.Check(o.Range);
+        if (o.Level is > 60)
+            SoftLimits.WarnOnce("VillagerCombat.Options.Level",
+                () => $"VillagerCombat: Level {o.Level} exceeds the tested 1..60 range; creature level is also capped by the template's levelMax unless raised via creatures.levelMax",
+                mod, scope, warn);
+        if (o.HealthFactor is < 0.1 or > 10)
+            SoftLimits.WarnOnce("VillagerCombat.Options.HealthFactor",
+                () => $"VillagerCombat: HealthFactor {o.HealthFactor:G} is outside the tested 0.1..10 range; extreme factors can make the villager fragile or overflow enemy scaling",
+                mod, scope, warn);
+        if (o.DamageFactor > 10)
+            SoftLimits.WarnOnce("VillagerCombat.Options.DamageFactor",
+                () => $"VillagerCombat: DamageFactor {o.DamageFactor:G} exceeds the tested 0..10 range",
+                mod, scope, warn);
+        o.Downed.WarnSoftLimits(mod, scope, warn);
     }
 
     // A refusal the order's target gives (the villager's own were checked)
@@ -257,8 +308,8 @@ internal sealed class VillagerFights
 
     internal VillagerCombatResult Fight(Villager v, VillagerFightOrder order, VillagerFightOptions options, ModContext? mod)
     {
-        Check(order, v.Entity);
-        Check(options);
+        Check(order, v.Entity, mod, this, _game.Warn);
+        Check(options, mod, this, _game.Warn);
         if (Villagers.Walks.RetiredCallback(v.Entity)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
@@ -296,11 +347,13 @@ internal sealed class VillagerFights
             if (from == VillagerCombatMode.Downed) GetUp(f);
             if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order))
                 _game.StopOrders(v.Entity);
+            if (!order.Equals(f.Order)) IgnoreNone(f);  // the same Hold sent again goes on as it is
             f.OrderGeneration = new();  // a reissued order can reuse the same record
             f.Order = order;
             f.Options = options;
             _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
             _game.Range(v.Entity, options.Style, arsenal, options.Range);  // ask S: ranged and caster bands (VillagerRangedGame.cs)
+            _game.Arsenal(v.Entity, options.Style, arsenal, options.Range);  // his reach variant, and his own additions (VillagerArsenals)
             if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
             else if (!Engage(f, out var why))
                 return fresh ? Undo(f, why) : Dropped(f, from, why, StoodUpRecovery(f, from));
@@ -326,7 +379,7 @@ internal sealed class VillagerFights
 
     internal VillagerCombatResult Order(Villager v, VillagerFightOrder order, ModContext? mod)
     {
-        Check(order, v.Entity);
+        Check(order, v.Entity, mod, this, _game.Warn);
         if (Villagers.Walks.RetiredCallback(v.Entity)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         Sync();
         if (!_all.TryGetValue(v.Entity, out var f))
@@ -444,12 +497,12 @@ internal sealed class VillagerFights
                 _game.Escort(e, x.Player, x.Distance, x.CatchUp);
                 break;
             case VillagerFightOrder.Hold x:
-                _game.Post(e, x.Post, x.Radius, x.Leash);
+                _game.Post(e, x.Post, x.Radius, LeashOf(f));
                 ForgetReturn(f);
                 MaybeReturnToPost(f, x.Post, _game.NowMs);
                 break;
             case VillagerFightOrder.Watch x:
-                _game.Post(e, x.Post, x.AlertRadius, Math.Min(200, x.AlertRadius + 15));
+                _game.Post(e, x.Post, x.AlertRadius, LeashOf(f));  // a Watch has none but his own
                 ForgetReturn(f);
                 MaybeReturnToPost(f, x.Post, _game.NowMs);
                 break;
@@ -470,6 +523,7 @@ internal sealed class VillagerFights
         ForgetReturn(f);
         f.CalmSinceMs = -1;
         ClearDownedPose(f);
+        IgnoreNone(f);
         _game.Brain(e, false);
         f.BrainOn = false;
         _game.Guard(e, VillagerCombatMode.Civilian, false);
@@ -623,10 +677,10 @@ internal sealed class VillagerFights
     private int Heal(Entry f)
     {
         if (_game.Health(f.V.Entity) is not { } h) return 0;
-        var want = Math.Max(1, (int)Math.Round(h.Max * f.Options.Downed.RecoverHealth, MidpointRounding.AwayFromZero));
+        var want = VillagerDownedPolicy.RecoverTarget(h.Max, f.Options.Downed.RecoverHealth);
         if (want <= h.Current) return h.Current;
-        _game.SetHealth(f.V.Entity, Math.Min(want, h.Max));
-        return Math.Min(want, h.Max);
+        _game.SetHealth(f.V.Entity, want);
+        return want;
     }
 
     /// <summary>kiln.combat's driver downed him (its Started).</summary>
@@ -639,6 +693,7 @@ internal sealed class VillagerFights
         f.Mode = VillagerCombatMode.Downed;
         f.DownSinceMs = _game.NowMs;
         ForgetReturn(f);
+        IgnoreNone(f);
         f.OwnThen = null;
         _game.Brain(e, false);  // he lies where he fell: both brains off (his worker stays skipped)
         f.BrainOn = false;
@@ -704,7 +759,11 @@ internal sealed class VillagerFights
     {
         var s = _game.Session;
         if (s == _session) return;
-        if (_session != -1) _all.Clear();
+        if (_session != -1)
+        {
+            _all.Clear();
+            _own.Clear();
+        }
         _session = s;
     }
 
@@ -731,6 +790,7 @@ internal sealed class VillagerFights
         if (!_game.TryGetPosition(e, out var at))
         {
             ClearDownedPose(f);
+            IgnoreNone(f);
             _game.ForgetDowning(e);
             _all.Remove(e);
             _game.Post(new VillagerCombatChangedEvent(f.V, f.Mode, VillagerCombatMode.Civilian, null, VillagerCombatChange.Gone, f.Mod?.Info));
@@ -742,7 +802,7 @@ internal sealed class VillagerFights
         {
             case VillagerCombatMode.Downed:
                 if (f.OwnThen is { } then && then != VillagerDownedOutcome.StayDown &&
-                    now - f.DownSinceMs >= (long)f.Options.Downed.Duration.TotalMilliseconds)
+                    f.Options.Downed.Duration.TotalMilliseconds <= now - f.DownSinceMs)
                 {
                     var health = Heal(f);
                     if (then == VillagerDownedOutcome.Recover) _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);
@@ -766,7 +826,12 @@ internal sealed class VillagerFights
                 End(f, VillagerCombatChange.PlayerLeft);
                 return;
             case VillagerFightOrder.Hold x when f.Mode == VillagerCombatMode.Fighting:
+                KeepLeash(f, x.Post, now);
                 MaybeReturnToPost(f, x.Post, now, at);
+                return;
+            case VillagerFightOrder.Escort x when f.Mode == VillagerCombatMode.Fighting:
+                if (_own.Count > 0 && _game.TryGetPosition(x.Player, out var with)) KeepLeash(f, with, now);
+                else IgnoreNone(f);
                 return;
             case VillagerFightOrder.Attack x when !_game.Alive(x.Target):
                 End(f, VillagerCombatChange.TargetGone);
@@ -801,7 +866,10 @@ internal sealed class VillagerFights
                     }
                 }
                 if (f.Mode == VillagerCombatMode.Fighting)
+                {
+                    KeepLeash(f, x.Post, now);
                     MaybeReturnToPost(f, x.Post, now, at);
+                }
                 return;
         }
     }
@@ -887,10 +955,38 @@ internal sealed class VillagerFights
     {
         if (!_all.TryGetValue(e, out var f) || !ReferenceEquals(f.OrderGeneration, generation)) return null;
         _all.Remove(e);
+        IgnoreNone(f);
         _game.ForgetDowning(e);
         if (f.WorkerSkipped) _game.Worker(f.V, run: true);
         return () => _game.Post(new VillagerCombatChangedEvent(f.V, f.Mode, VillagerCombatMode.Civilian, null,
             VillagerCombatChange.Gone, f.Mod?.Info));
+    }
+
+    /// <summary>The fields of his enemy brain his fight order holds now under villager combat's owner
+    /// (<see cref="GameVillagerCombat.Holds"/>); null without a fight order. A layer of another owner set on one of them now
+    /// would sit on top of the order's (the last set is on top); on any other it stays under a later order's.</summary>
+    internal IReadOnlyList<string>? OrderHolds(EntityId e)
+    {
+        Sync();
+        return _all.TryGetValue(e, out var f) ? GameVillagerCombat.Holds(f.Order, f.Options, f.Mode == VillagerCombatMode.Fighting, LeashOf(f)) : null;
+    }
+
+    /// <summary>His order's arsenal set again (VillagerArsenals bound or unbound his own attacks and rules): false without a fight
+    /// order, or when his style's moves cannot play now (his next order says why). A refusal is logged; his order stands.</summary>
+    internal bool Rearm(EntityId e)
+    {
+        Sync();
+        if (!_all.TryGetValue(e, out var f) || _game.Moves(e, f.Options.Style, out var arsenal) is not null) return false;
+        try
+        {
+            _game.Arsenal(e, f.Options.Style, arsenal, f.Options.Range);
+            return true;
+        }
+        catch (Exception ex) when (Refusal(ex))
+        {
+            _game.Warn($"villager {e}: his order's arsenal could not be set again ({ex.Message})");
+            return false;
+        }
     }
 
     /// <summary>Since 0.2.0-dev.33.3 (Villager.WalkTo): his order, mode and target now; null without a fight order.</summary>

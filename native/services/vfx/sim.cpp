@@ -3,6 +3,7 @@
 // FX pool that follows the FxController's rules (a start for an unknown GUID finishes the entry; an entry lives until its end
 // time, its handles are generation-checked) and two entities. It proves the queue, the guard's logic and the C# to C layouts;
 // nothing about the real game. Used by tests/ and by a lab with kiln/config/vfx.json {"sim": true}.
+// gate: exempt lab tier (writes only into the memory of this simulated game, records_ below)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -13,12 +14,14 @@
 
 #include "game.h"
 #include "resource_read.h"
+#include "shaders/kiln_vfx_params.h"
 
 namespace kvx {
 
 namespace {
 
 constexpr uint64_t kCapacity = 4096;
+std::atomic<unsigned> distance_reads{0}, distance_writes{0};
 constexpr uint32_t kSimFloatType = 0x90b5085du, kSimColorType = 0x53039620u;  // DsTypeIds: VfxEffectParameterFloat, VfxEffectParameterColor
 
 struct SimFx {
@@ -46,6 +49,7 @@ public:
         }
         make_resource(res_[0], 10, -1.f, -1.f, false);
         make_resource(res_[1], 0, 2.f, 1.5f, true);
+        make_kiln_resource(res_[2]);
         for (int i=0; i<kSimKnown; ++i) {
             const uintptr_t ptr = reinterpret_cast<uintptr_t>(res_[i]);
             std::memcpy(records_[i] + 0x10, &ptr, sizeof ptr);
@@ -76,6 +80,24 @@ public:
         if (!read_resource(fxc,guid,bytes,sizeof bytes)) return false;
         read_params(bytes,ResLayout{},out); return true;
     }
+    bool enable_culling() override { return true; }
+    uintptr_t culling_slot(void*, const uint8_t* guid, KilnVfxDistance* out) override {
+        ++distance_reads;
+        uintptr_t p = 0;
+        if (!resource_pointer(map(nullptr), guid, sizeof *out, 0xc0, 0x10,
+            [&](ResourceTable* t) {
+                t->records = reinterpret_cast<uintptr_t>(records_);
+                t->capacity = table_capacity_;
+                return t->capacity <= kSimKnown;
+            }, [](uintptr_t src, void* dst, size_t n) { std::memcpy(dst, reinterpret_cast<void*>(src), n); return true; }, &p)) return 0;
+        std::memcpy(out, reinterpret_cast<void*>(p), sizeof *out);
+        return p;
+    }
+    bool write_culling(uintptr_t p, const KilnVfxDistance& value) override {
+        ++distance_writes;
+        std::memcpy(reinterpret_cast<void*>(p), &value, sizeof value);
+        return true;
+    }
     bool read_resource(void*, const uint8_t guid[16], void* out, size_t n) override {
         if (n > kResourceBytes) return false;
         return resource_copy(map(nullptr), guid, out, n, 0xc0, 0x10,
@@ -88,11 +110,13 @@ public:
 
     uint32_t play_at(const Frame& f, const uint8_t guid[16], const WorldTransform& t, const FxParams& p, const FxTiming& d) override {
         last_start = p;
+        last_timing = d;
         last_start_transform = t;
         return start(f, guid, d, p, true);
     }
     uint32_t play_on(const Frame& f, const uint8_t guid[16], const FxAttach& a, const FxParams& p, const FxTiming& d) override {
         last_start = p;
+        last_timing = d;
         // the game starts an attached effect when the attachment resolves
         return start(f, guid, d, p, a.entity != kSimEntityNoSlot);
     }
@@ -206,6 +230,7 @@ public:
     uint64_t last_param_hash = 0, last_param_type = 0, last_param_instance = 0, last_param_size = 0, params_applied = 0, preloads = 0;
     uint8_t last_param[16] = {};
     FxParams last_start{};
+    FxTiming last_timing{};
     WorldTransform last_start_transform{}, last_move{};
     uint32_t last_move_instance = 0;
     uint64_t moves = 0;
@@ -276,6 +301,39 @@ private:
         const uint8_t magenta[4] = {0xff, 0x00, 0xff, 0xff};
         if (colour) add("color", kSimColorType, magenta);
         if (count) std::memcpy(r + l.params, &rel, 4);
+        std::memcpy(r + l.params + 4, &count, 4);
+    }
+
+    // A VFX as kiln-vfxcook builds one (cook/build.cpp): Kiln's per-play parameters at their KX_* offsets of the block, their defaults
+    // and the word that says the block is Kiln's (shaders/kiln_vfx_params.h). No duration, lifetime or kill time.
+    static void make_kiln_resource(uint8_t* r) {
+        std::memset(r, 0, kResourceBytes);
+        const ResLayout l;
+        const int32_t rel = 0x100 - static_cast<int32_t>(l.params);
+        uint8_t* p = r + 0x100;  // kiln-game-value: not a game value: where this made-up resource keeps its descriptions, as make_resource does
+        uint32_t count = 0;
+        auto add = [&](const char* name, uint32_t type, const void* value) {
+            uint32_t h = 0x811c9dc5u;
+            for (const char* s = name; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 0x01000193u;
+            const uint8_t start = static_cast<uint8_t>(count * 4);
+            std::memcpy(p, &h, 4);
+            std::memcpy(p + 4, &type, 4);
+            p[8] = start;
+            p[9] = 4;
+            std::memcpy(r + l.defaults + start, value, 4);
+            p += 12;
+            ++count;
+        };
+        const uint32_t white = 0xffffffffu, magic = KX_MAGIC_VALUE;
+        const float one = 1.f, zero = 0.f;
+        add("color", kSimColorType, &white);
+        add("size", kSimFloatType, &one);
+        add("speed", kSimFloatType, &one);
+        add("brightness", kSimFloatType, &one);
+        add("count", kSimFloatType, &one);
+        add("age", kSimFloatType, &zero);
+        std::memcpy(r + l.defaults + KX_MAGIC, &magic, 4);  // KX_* are byte offsets
+        std::memcpy(r + l.params, &rel, 4);
         std::memcpy(r + l.params + 4, &count, 4);
     }
 
@@ -370,14 +428,24 @@ void sim_renew_instances() { sim()->renew_instances(); }
 void sim_give_instances() { sim()->give_instances(); }
 bool sim_instance_block(uint32_t instance, uint32_t out[16]) { return sim()->instance_block(instance, out); }
 FxParams sim_last_start_params() { return sim()->last_start; }
+FxTiming sim_last_start_timing() { return sim()->last_timing; }
+
+namespace {
+std::atomic<int64_t> g_sim_skew{0};
+}
+void sim_advance(int64_t ns) { g_sim_skew.fetch_add(ns); }
+
+unsigned sim_culling_reads() { return distance_reads.load(); }
+unsigned sim_culling_writes() { return distance_writes.load(); }
 
 void sim_update() {
+    core_culling_frame(nullptr);
     static std::atomic<int64_t> t0{0};
     const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     int64_t expect = 0;
     t0.compare_exchange_strong(expect, now);
     sim()->tick();
-    core_update(sim(), now - t0.load() + 1);
+    core_update(sim(), now - t0.load() + 1 + g_sim_skew.load());
 }
 
 }  // namespace kvx

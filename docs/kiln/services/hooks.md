@@ -30,6 +30,186 @@ typed contract for richer values. When a name exceeds 95 UTF-8 bytes, the v1 inf
 `KILN_GF_INFO_ID_OMITTED` and leaves its fixed-size name field empty. Keep the full name for
 lookup. Reacquire subscriptions after reload.
 
+## Cataloged game functions and stability tiers (`kiln.gate.functions`)
+
+`kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`, managed `Kiln.GameFunctions`) is the ordered,
+owner-scoped, fault-guarded registry of cataloged game functions, mid-function taps and
+[named calls](#wrap-one-call-of-a-function). Native mods, hosted packages
+(`bind_foreign` sub-owners) and C# mods may call, subscribe to and tap every listed function whose `modes`, side,
+thread and capability allow it; stability does not block a mod's call or subscription.
+
+Stability tiers are informational:
+
+- **advanced**: kept through 1.x like the rest of the API.
+- **service**: Kiln's own services sit on it; its order, arguments or its entry may change in any release, and
+  cancelling or overriding it can break the Kiln feature that uses it.
+- **internal**: a scope anchor or a function nobody has tried from a mod; may change or go in any release.
+
+The 1.0 promise covers only **advanced**. On a mod's first use of a **service** or **internal** entry, Kiln logs one
+information line per mod and function (`<mod> uses <function>, which is <tier>: it may change in any Kiln release.`)
+and records the same entry in `state/hooks.json` under `gameFunctions.nonAdvancedUses`. After the first 8 lines for a
+mod, Kiln folds further functions into one summary line per mod when `state/hooks.json` is written, while still listing
+every function there. Priority ranges, the engine
+boundary (`INT32_MIN`), `KILN_GF_SUB_TYPED_ISOLATED`, and link aliases remain reserved for Kiln's own services.
+`KILN_GF_ERR_STABILITY_DENIED` remains defined in the ABI; only the host's community library catalog projection
+answers it now.
+
+### Work on each renderer before it submits a frame (native, since 1.0)
+
+Use `render.instanceStage` on a client. Each subscribed owner runs once before
+the game stages **that renderer's** instances. A frame can have several renderers.
+Use the renderer passed to the callback, keep separate handles per renderer and
+keep the subscription alive. Kiln runs the next handler and the game for you.
+
+Here `view(renderer)` is your mod's checked view of this renderer. It supplies
+the VFX scene, a loaded effect id, a world transform, settings, a handle and
+whether the light should still be there. The two native signatures below are
+for the game's Win64 entries. Bind the generated headers to the service first.
+
+```cpp
+namespace gf = kiln::gate::functions;
+using Create = uint32_t* (*)(uint32_t*, void*, const void*, const void*, const void*);
+using Move = void (*)(void*, uint32_t, const void*);
+auto create = reinterpret_cast<Create>(gf::vfx::createInstance::address());
+auto move = reinterpret_cast<Move>(gf::vfx::setTransform::address());
+auto stage = gf::render::instanceStage::before(owner, [=](gf::render::instanceStage::BeforeEvent& e) {
+    auto& v = view(e.scene);
+    if (!v.scene || !create || !move) return;
+    if (!v.wanted && v.handle) {
+        if (gf::vfx::destroyInstance::call(owner, v.scene, v.handle).ok()) v.handle = 0;
+    } else if (v.wanted && !v.handle && v.hasRoom) {
+        create(&v.handle, v.scene, v.guid, &v.transform, v.settings);
+    } else if (v.wanted && v.handle) move(v.scene, v.handle, &v.transform);
+});
+```
+
+Use the client build's `vfx/holder.scene` constant and a checked pointer read
+from the renderer to obtain its VFX scene. Verify that the scene and the
+instance's full handle (including its generation) still match before each use.
+Drop stale handles. Pass the effect's 16 resource-id bytes, a 56-byte world
+transform and its own user parameters with the game's override flags.
+`gf::vfx::setSettings::call` updates a running instance's parameters at the same
+stage. Request removal while you still have the stage callback, then release
+the subscription. A removed hook does not destroy a game instance.
+
+The direct calls here are specific to the stage before submission. Creation
+has no generated `call`, and the generated `setTransform::call` is for the
+client main thread. A native address has no thread or argument checks.
+Do not keep a scene pointer for work on another thread. The function names
+are available in `game_functions/render.g.h` and `game_functions/vfx.g.h`.
+
+### Wrap a function: one native hook that calls the game in the middle
+
+A before handler and an after handler cannot be made from one function. A native mod that has its hook as one function,
+with the game's own signature, uses `wrap` (the last member of the table; C# mods use before, after and override):
+
+- `wrap` places a [raw link](#a-raw-link-any-signature) for your owner on the function's address. The checks are those of
+  `subscribe`, and the entry must allow before, after or override. An entry that only names a place inside a function
+  has none of these, so there is no whole function to wrap; neither would one whose code the game shares among several
+  functions, where a hook would run for all of them.
+- Several wrappers are no conflict: all of them run, in [hook order](#order), in one chain with other mods' raw links.
+  Kiln's before, after, override and observe subscribers of the function are one link of that chain, at priority 0;
+  their own priorities do not order them against wrappers. A wrapper that does not call `original` skips the rest.
+- `unsubscribe` and your mod's end take it out without waiting. A call that is already inside still runs your code, so
+  keep the module loaded. Faults in a wrapper are not caught.
+
+```cpp
+#include "game_functions/ui.g.h"  // kiln::gate::functions::ui::playStateUi and the service's table
+
+static void (*g_next)();  // the rest of the chain, then the game
+static void MyPlayStateUi() {  // the game builds its whole in-game UI in here, once per frame
+    // before the game's UI
+    g_next();
+    // after it, with the widget tree still open
+}
+
+// At start, with gf = the kiln.gate.functions table and self = your owner:
+KilnHandle wrap = 0;
+if (gf->header.size >= offsetof(KilnGateFunctionsApi, wrap) + sizeof(gf->wrap))
+    gf->wrap(self, kiln::gate::functions::ui::playStateUi::kStableId, nullptr,
+             reinterpret_cast<void*>(&MyPlayStateUi), reinterpret_cast<void**>(&g_next), &wrap);
+```
+
+Several mods can wrap this one function, each with a function of its own. When one of them leaves, a frame that is
+already inside its wrapper finishes there, and the other mods miss no frame.
+
+`call` and the game's own calls run every wrapper. `call_ex` with `BYPASS_ALL` or `DOWNSTREAM`, and `prepare_call` with
+them, start at Kiln's link once the function has had a subscriber, so wrappers above it are skipped. `state/hooks.json`
+lists a function's wrappers in the order they run (`gameFunctions.functions[].wrappers`). Tested on Kiln's real
+hook chain under Wine, not in the real game yet.
+
+### Wrap one call of a function
+
+Since 1.0. `wrap` changes a function for everything that calls it. Sometimes a mod wants to change what **one** system gets and
+leave the rest alone. The catalog names such calls: `players.gravity#terminalSpeed` is the call the gravity system
+makes to `players.terminalFallSpeed`. `wrap_call` puts your function on that one call. Every other call of
+`players.terminalFallSpeed` stays the game's.
+
+**Take the function instead whenever it has few callers, which is nearly always the better choice.** `wrap`,
+`before`, `after` and `override` keep working when a game update adds, moves or removes a call. A named call has to
+be found again in every new game build, and one that is not found is off.
+
+- A name is the function the call is in, `#`, then the call's name. The [game functions reference](../modding/registries/gameFunctions.md)
+  lists every one with the function it goes to. There is no way to wrap a place by address, rva or pattern.
+- Your function has the **callee's** signature. `find_call(name)` gives the callee's id, and a native mod gets a typed
+  name from the generated headers (`kiln::gate::functions::players::gravity::call_terminalSpeed`).
+- `original` leads to the next wrapper on this call and, behind the last one, to the callee at its normal start. So
+  every hook, wrapper and subscriber of the callee still runs.
+- The rules are `wrap`'s: [hook order](#order), one link per function of yours, `original` written before your
+  function can be reached, `unsubscribe` and your mod's end take it out without waiting (keep the module loaded), and
+  faults are not caught. Any number of mods can wrap one call.
+- The first wrapper changes the five bytes of the call, with the game's other threads stopped for the write; the last
+  one removed puts them back. If another mod changed them meanwhile, Kiln leaves them alone and puts the game's back once
+  that change is gone. A call nobody wraps is never touched. A Kiln hook on the same place (a tap) and wrappers both
+  work, in either order, and your wrapper returns straight into the game with both.
+
+This is the whole of [`native/samples/native-wrap-call`](../../../native/samples/native-wrap-call/mod.cpp) that matters:
+
+```cpp
+#include "game_functions/players.g.h"
+namespace gf = kiln::gate::functions;
+using Call = gf::players::gravity::call_terminalSpeed;
+
+static float (*g_next)(void* actor);  // the rest of the chain, then the game
+static float HalfTerminalSpeed(void* actor) { return g_next(actor) * 0.5f; }  // runs on a job thread
+
+// In kiln_native_init:
+KilnHandle handle = 0;  // unsubscribe(handle) takes the wrapper out; the mod's unload does too
+if (gf::bind_from(ctx->api))
+    Call::wrap(ctx->owner, nullptr, reinterpret_cast<void*>(&HalfTerminalSpeed), reinterpret_cast<void**>(&g_next), &handle);
+```
+
+**When a call is off.** `wrap_call` answers `KILN_ERR_UNAVAILABLE` and writes nothing, and `find_call`'s `reason` says
+why: this game build has no call to that function at the place, the place is not inside the function the name says, or
+another mod, another loader or a Kiln patch stands on it. `kiln.log` says it once. Only that call is off. A `patch` or
+`patch_group` over a wrapped call is refused in turn, naming who wraps it.
+
+**Reading.** `find_call(name)` and `call_at(stable_id, index)` describe a call (`available`, `reason`, how many wrappers),
+`call_link(name, index)` lists who is on it in the order they run. C# mods read the same with
+`GameFunctions.NamedCalls(id)`, `FindNamedCall(name)` and `NamedCallWrappers(name)`; wrapping is native, like `wrap`.
+`state/hooks.json` lists the wrapped calls under `calls`.
+
+Since 1.0 both also carry `symbol` (C#: `Symbol`): the call's name in the signature database. A native mod that knows
+a place finds its named call by walking `call_at` and comparing, without a list of Kiln's names of its own. It is
+never an address. A mod built before passes the older `size` and gets everything up to `reason`.
+
+What a wrapper on a call cannot do:
+
+- It gets the callee's arguments, not the locals of the function around the call. The jump from the call to the first
+  wrapper changes no register and no stack slot, so a wrapper with an assembly entry that runs first (give it the
+  highest priority) can read the registers that function had: store them, then jump to your C++ code. A wrapper behind
+  another can't count on them, and which register holds what is the compiler's choice: check it on every game build.
+- A mod that replaces the whole function around the call (an override, or a wrapper that never calls `original`) leaves
+  the call out with it.
+- A hook on the callee that asks who called it (`caller()`) sees your wrapper for this call, not the game's function.
+
+**A call without a name** can't be wrapped. Ask for it in an issue on
+[Kiln's repository](https://github.com/frostdev-ops/kiln/issues): the function it is in, the function it calls, and what
+your mod does with it. A function with only one caller needs no name: wrap the function.
+
+Named calls have not run in the real game yet. Before this service existed, a server lab redirected 32 of these calls.
+The places of the calls in the client were worked out from its exe and have never been compared with a running client.
+
 ## Hook ownership
 
 Why this matters:
@@ -99,6 +279,37 @@ Rules:
 - `install()` on a global is the safe way to hook after the game started. `create()` returns the hook by value and a
   game thread can run the handler before your global is assigned.
 
+## A hook with its own first instructions: `raw_detour_ex` (since 1.0)
+
+Kiln moves a function's first instructions aside before it writes its jump there, and `*original` runs the moved copy.
+Some starts cannot be moved for you (a RIP-relative load, a short jump). Then the mod brings the replacement itself:
+
+```cpp
+// The function starts with a 7-byte `mov rax, [rip+x]`. The replacement loads the same global by its address.
+uint8_t prologue[] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0,   // mov rax, <address of the global>
+                      0x48, 0x8B, 0x00};                     // mov rax, [rax]
+memcpy(prologue + 2, &global_address, sizeof global_address);
+KilnResult rc = hooks->raw_detour_ex(owner, target, &order, reinterpret_cast<void*>(&hk), &original,
+                                     prologue, sizeof prologue, /*replaced_len*/ 7, &h);
+```
+
+- `replaced_len` is how many bytes at the function's start the detour takes over: whole instructions of the game's
+  code, 5 to 32. `prologue` is 1 to 128 bytes that do what they did. Kiln puts a jump back to
+  `target + replaced_len` after it. Kiln does not read or check those bytes.
+- The bytes run from somewhere else: use no RIP-relative operand or relative jump that leaves them
+  (`jmp [rip+0]` with the address right behind it is fine), no address inside your own DLL (the copy stays in memory
+  after the mod is gone, for calls still inside it), and leave registers and stack as the replaced instructions would.
+- Before anything changes, the replaced bytes are compared with the **exe file's**, not with what is in memory.
+  Changed by another mod or loader: `KILN_HOOKS_ERR_PROLOGUE`, nothing written. `last_refusal(buf, cap, &len)` says
+  why, for every refusal of this call. A thread that could not be checked: `KILN_HOOKS_ERR_UNCHECKED`, try again.
+- Only the game's exe (not a module opened with `open_module`).
+- A target that already has a Kiln detour keeps it: your handler joins the chain and your bytes are neither used nor
+  compared (kiln.log and `hooks.json` say so). The first hook on a target decides what `*original` runs at the end.
+- When the last hook of any mod on the function goes, the game's own bytes go back (one stop of the other threads).
+  Nothing you brought runs after that, and a reloaded mod can bring corrected bytes. An ordinary detour stays in place,
+  as before.
+- C# has no raw detour, so there is no C# form.
+
 ## Structured detours: `detour2` and the v1 `detour`
 
 For integer and pointer signatures. Kiln collects the arguments for you:
@@ -159,6 +370,9 @@ KilnHookOrder o{sizeof o, /*priority*/ 0, KilnStr{"emf/ChatLogAdd", 14}, {}, Kil
   function's catalog entry (`"order"` in `schema/registry/gameFunctions.json`): the pins Kiln's services had on their
   own links before (kiln.gameplay's hooks run before `kiln.set,kiln.shroudforge,kiln.npcai` and after
   `kiln.creatures,kiln.build,kiln.rules`; the camera's and kiln.repl's taps at -100, kiln.decisions' at 100).
+  A function that can be hooked and also has a tap on its own first instruction has two links there, so its entry says
+  which runs first (`ui.actionHints`, `ui.actionHint`: a mod's hook at 1, Kiln's tap at 0). Both get the game's own
+  `caller`; `[rsp]` in the tap is the game's only while no hook runs in front of it.
 - `flags = KILN_HOOK_NEWEST_FIRST` (in `KilnHookOrder`, read only when its `size` covers it, so older plugins are
   unchanged): at one priority the flagged links run before the others, **newest first**; the others keep registration
   order. A (re)install counts as the newest: a revived link, or the same handler installed again in place. This is how
@@ -253,7 +467,8 @@ nothing back and never wait for a game or window thread.
 An unreadable page is `KILN_OK` with `KILN_CODE_UNKNOWN`, never the file's bytes passed off as live ones. A detour owns
 exactly the instructions it overwrote, nop padding included: not the whole function, and not the 5 or 14 bytes the
 foreign check above reads. It keeps them after its last link is revoked, because the detour stays (an empty chain calls
-the real function). A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
+the real function); since 1.0 a detour with brought instructions is taken off then, and one that is in the way of a patch
+group. A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
 Patches over patches are unwound newest first, so another module's byte inside a range Kiln owns still reads as
 foreign. The hook map's `foreignBefore` and `foreignOver` play no part in the answer. For a support report of every
 changed place, see the map's `codePatches` below.
@@ -365,6 +580,11 @@ returns the same text; `buf` may be null to ask for the length. Offsets and RVAs
 - `aliases` (only on a link that has some): the more owner names the link answers to in
   `before`/`after` (see Order), normalised (`kiln.chat`).
 - `symbol` is the sigdb name of the address, or null. `label` is the symbol name, else the first link's label.
+- `prologue` (since 1.0, only on a target made by `raw_detour_ex`): `{owner, bytes, replaced}`, whose first
+  instructions the target runs, their length and how many bytes they stand for. A link that brought its own has
+  `ownPrologue`: `used`, or `unused` when the target already had a detour.
+- `patchGroups` (since 1.0, only while there is one): `[{owner, state, places: [{at, bytes}]}]`, `state` being `on`,
+  `off`, `waiting on`, `waiting off` or `restoring`.
 - `foreignBefore` and `foreignOver` are `{module, offset, address, own}` or null. `module` is empty when the jump goes
   to memory outside any module (a relay stub); `"inPlace": true` means bytes were changed but no jump was found;
   `"game": true` means the jump goes into the game's own unchanged code (`address`, with its RVA in `offset`; since
@@ -419,6 +639,51 @@ with the mod's owner; `Memory.Patch` is `patch`. KilnApi's `symbol`, `constant`,
 up by the same back-end and counted per calling module. `state/hooks.json` gains `"nativeTier": {"gate", "callers":
 [{who, reads, writes, patches, symbols, singletons, unrecorded?}]}`. Tests: `native/core/tests/test-hooks-gate.sh` (Wine:
 the real back-end with the real Gate core and service).
+
+## Several patches switched together: patch groups (since 1.0)
+
+A feature that changes several places of the game's code has to change all of them or none. A patch group does that:
+
+```cpp
+static const uint8_t ret_only[] = {0xC3};
+static const uint8_t nops[] = {0x90, 0x90, 0x90, 0x90, 0x90};
+const KilnPatchItem places[] = {
+    {sizeof(KilnPatchItem), 0, draw_marker, ret_only, sizeof ret_only, nullptr},
+    {sizeof(KilnPatchItem), 0, marker_call, nops, sizeof nops, nullptr},
+};
+KilnHandle group = 0;
+if (hooks->patch_group(owner, places, 2, &group) == KILN_OK) hooks->group_set(group, 1);
+```
+
+In C#: `var group = Memory.PatchGroup(new PatchPlace(address, bytes), ...); group.Set(true);`, then `group.State`
+and `group.Remove()`.
+
+- `patch_group` takes 1 to 64 places of 1 to 4096 bytes. The group is made **off**: nothing is written. A place may
+  name the bytes it expects to find.
+- The places are the group's while it exists, on or off. A second group, a `patch`, or a new Kiln hook on one of them
+  is refused and told who has it. A group over a place that is already patched or hooked is refused the same way.
+  `write` is not stopped, as for any patch. One bad place refuses the whole group, and `last_refusal` says which.
+- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Kiln's own hook on a named game
+  function (`GameFunctions`) stays once a mod has used that name, so a group over the start of such a function is
+  refused with `kiln` as the holder until the game restarts.
+- `group_set(group, on)` stops the game's other threads once (no mod stops threads itself) and writes every place, or
+  none. It never waits.
+- A thread standing in the middle of a place: nothing is written, and Kiln tries again by itself (after 1 ms, 2, 4 and so
+  on, then twice a second, after about 16 seconds every 2 seconds). `group_state` says `KILN_PATCH_GROUP_WAITING_ON` or
+  `_OFF` until it is done. Each waiting group has its own times. A thread's return address inside a place is not seen, so
+  keep a place from covering a call that can still be running.
+- A thread that cannot be stopped or read holds a switch up for about 2 seconds, then the group is switched and kiln.log
+  says how many there were, as every ordinary hook is written past such a thread too. A thread seen inside a place is
+  always waited for.
+- Turning a group on checks that the memory is what it was when the group was made. If not, it stays off, also when it
+  was waiting. Turning it off gives the game's code its own bytes back whatever is there. Memory outside the exe that is
+  gone or that somebody else changed is left alone. kiln.log says so once.
+- `revoke` or `unpatch` on the handle, and the owner's unload, put the old bytes back and free the places: at once, or
+  as soon as no thread is in the way (`group_state` says `KILN_PATCH_GROUP_WAITING_OFF` and `hooks.json` `restoring`
+  until then). A mod that is loaded again and asks for the same places in that moment waits up to about 30 ms, then it is
+  refused and told to try again.
+- A place may jump into the mod's own code, so that code has to outlive the bytes. Kiln sees to it: the unload of a C#
+  mod waits until its groups are off, and a native mod's DLL is never unloaded.
 
 ## Hooks inside another module: `open_module`, `module_scan` (since 0.2.0-dev.29.19)
 Every hook kind takes addresses in the game exe's image only (anything else: `KILN_ERR_INVALID_ARGUMENT`). To hook
@@ -507,6 +772,8 @@ if (Capabilities.Is("hooks.typed") && Capabilities.Is(GetItemVolume.Capability))
 }
 ```
 
+- **A released class never changes** (since 1.0): after a game update that changes its function's shape it is refused, and
+  the new shape is a new class ([contract, "Typed game functions"](../modding/contract.md#6-typed-game-functions-kilnsigs)).
 - **`Call`** (a `ref struct`, valid during the handler): one typed property per argument (a narrow integer is masked
   to its type: the upper bytes of a `u8` on the stack are the caller's garbage), `Result` (a scalar: get and set; a
   struct: a `ref`), `CallOriginal()`, `OriginalCalled`, `Skip()`. The result is zero when the first handler starts.
@@ -722,6 +989,8 @@ per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an e
   must not install at the same instant from two threads: each could stop the other.
 - Stack arguments, rcx/rdx/r8/r9, xmm0-3 and the flags reach your handler as the game left them. Handlers are called with the
   standard stack alignment.
+- Every switch of a patch group stops the other threads once, like a first link, at about the same cost per thread,
+  on the thread that calls `group_set` (the game's main thread too). Switch groups on an event, not every frame.
 
 ## Limits and failures
 
@@ -735,6 +1004,8 @@ From C#: without kiln.hooks every call of `Hooks`, `Memory`, `Symbols` and `Cons
 | Hooked addresses | 512 (`stats().targets_cap`) |
 | Link slots | 65,536 per process (stubs are never freed) |
 | `detour2` arguments | 12 |
+| Places in one patch group | 64, of 1 to 4096 bytes each |
+| `raw_detour_ex` | 5 to 32 replaced bytes, 1 to 128 brought bytes |
 
 `raw_detour`, `detour2` and `mid2` return `KILN_ERR_INVALID_ARGUMENT` for an address outside the game image or a null
 handler, and `KILN_ERR_UNAVAILABLE` when safetyhook cannot place the detour (kiln.log says why) or a table is full.

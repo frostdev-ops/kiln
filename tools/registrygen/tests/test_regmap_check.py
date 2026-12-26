@@ -503,6 +503,18 @@ class Checks(unittest.TestCase):
             change(bad)
             errs = self.run_check(bad, s, types).errors
             self.assertTrue(any(word in e for e in errs), (word, errs))
+
+        # 1.0: creatures.visibilityRange (conv visibilityRange) is Kiln-valued on creatures only (no paths, float, live)
+        cs = copy.deepcopy(SCHEMA)
+        cs["registry"] = "creatures"
+        cs["fields"]["other"]["registry"] = "creatures"
+        cs["fields"]["visibilityRange"] = {"type": "float", "min": 0, "max": 3.4028234663852886e+38, "applies": "now", "ops": "number"}
+        crows = copy.deepcopy(ROWS)
+        crows["visibilityRange"] = {"conv": "visibilityRange", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(crows, cs, types).errors, [])
+        bad_vr = copy.deepcopy(crows)
+        bad_vr["visibilityRange"]["paths"] = ["size"]
+        self.assertTrue(any("Kiln's value of creatures" in e for e in self.run_check(bad_vr, cs, types).errors))
         s2 = copy.deepcopy(s)
         s2["registry"] = "things"  # a tooltip row is an item field's only
         s2["fields"]["other"]["registry"] = "things"
@@ -1474,8 +1486,16 @@ class ClientLooks(unittest.TestCase):
         for n in names:
             shutil.copy(REPO / "schema" / "registry" / f"{n}.json", root / "schema" / "registry")
             shutil.copy(REPO / "regmap" / "common" / f"{n}.json", root / "regmap" / "common")
+            for mig in (REPO / "schema" / "registry" / "migrations").glob(f"{n}-*.json"):  # its lock record names their steps
+                (root / "schema" / "registry" / "migrations").mkdir(exist_ok=True)
+                shutil.copy(mig, root / "schema" / "registry" / "migrations")
         sys.path.insert(0, str(HERE.parent))
         import registrygen
+        # the names' own records of the repository's lock, in its format: a stable 1.x registry has no place in a new format-1 lock
+        lock = json.loads((REPO / "schema" / "registry" / "ids.lock.json").read_text(encoding="utf-8"))
+        lock["registries"] = {n: r for n, r in lock["registries"].items() if n in names}
+        lock.pop("declared", None)  # format 2 records them too; this root has no declared schema
+        (root / "schema" / "registry" / "ids.lock.json").write_text(json.dumps(lock))
         registrygen.update_lock(root)
         return root
 
@@ -1523,10 +1543,15 @@ FOG = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32")
        T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, inner="keen::VolumetricFog3Material", fields=[("noiseBlend", "keen::float", 12)]),
        T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 19, 80, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=5),
        T("keen::VolumetricFog3BarrierMaterial", 18, 24, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4)]),
+       T("keen::Vector3f", 18, 12, fields=[("x", "keen::float", 0), ("y", "keen::float", 4), ("z", "keen::float", 8)]),
        T("keen::VolumetricFog3Resource", 18, 280, fields=[
            ("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), ("rainExtinction", "keen::float", 0x80),
            ("snowExtinction", "keen::float", 0x84), ("blizzardExtinction", "keen::float", 0x88), ("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c),
-           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)])]
+           ("detailNoiseScale", "keen::Vector3f", 0x10), ("detailNoiseMorphSpeed", "keen::float", 0x1c),
+           ("cloudDetailNoiseTiling", "keen::float", 0xc4), ("cloudDetailNoiseWindScale", "keen::float", 0xc8),
+           ("cameraFadeOutScale", "keen::float", 0xd0), ("cameraFadeOutEnd", "keen::float", 0xd4), ("cameraFadeOutPower", "keen::float", 0xd8),
+           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8),
+           ("barrierDetailNoiseScale", "keen::float", 0x110), ("barrierDetailNoiseMorphSpeed", "keen::float", 0x114)])]
 
 
 class ClientLooksFog(ClientLooks):
@@ -1535,7 +1560,7 @@ class ClientLooksFog(ClientLooks):
         # a material named past the game's five is refused, never wrapped onto another
         fewer = copy.deepcopy(FOG)
         fewer[6] = T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,4>", 19, 64, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=4)
-        fewer[8]["fields"][0]["type"] = fewer[6]["name"]
+        fewer[9]["fields"][0]["type"] = fewer[6]["name"]
         bad = rc.check(root, rc.TypeDb.from_refl({"types": fewer, "side": "client"}))
         self.assertTrue(any("fog.trees" in e for e in bad.errors), bad.errors)
 

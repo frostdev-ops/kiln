@@ -148,6 +148,8 @@ internal sealed class Manifest
     public IReadOnlyList<ManifestDependency> Dependencies { get; init; } = [];
     public LibraryManifest? Libraries { get; init; }
     public (string Engine, string Id)? SettingsFor { get; init; }
+    /// <summary>The manifest has a <c>"settingsFor"</c> at all, readable or not: such a mod is nobody's gameplay part.</summary>
+    public bool DeclaresSettingsFor { get; init; }
 
     // Same qualified identity as kiln-manage's profile. Ignore ambiguity even when a JSON parser accepts duplicate keys.
     private static (string, string)? ParseSettingsFor(JsonElement root, string owner)
@@ -401,6 +403,7 @@ internal sealed class Manifest
             {
                 Id = id,
                 SettingsFor = settingsFor,
+                DeclaresSettingsFor = root.TryGetProperty("settingsFor", out _),
                 Boot = boot,
                 Name = Str(root, "name") ?? id,
                 Version = version,

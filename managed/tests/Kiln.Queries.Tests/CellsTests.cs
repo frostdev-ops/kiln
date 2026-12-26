@@ -82,9 +82,151 @@ public sealed unsafe class CellsTests
         finally { Backend.Current = previous; QueriesNative.Forget(); }
     }
 
+    private static QueriesNative.BoxRequest LastBox;
+    private static int Boxes;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int BoxCells(ulong owner, QueriesNative.BoxRequest* request, ushort* cells, uint capacity, QueriesNative.BoxResult* result)
+    {
+        LastBox = *request;
+        Boxes++;
+        if (Refusal.Length > 0) result->Reason = Text(Refusal);
+        else
+        {
+            result->Ok = 1;
+            result->Cell = 0.5;
+            result->Origin = new(new WorldPosition(1000, 40, 2000));
+            for (uint i = 0; i < capacity; i++) cells[i] = (ushort)i;
+        }
+        return Answer;
+    }
+
+    // the table of 1.0, with its third entry
+    private static void WithBoxTable(Action<KilnHarness> test)
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        var table = new QueriesNative.CellsTableWithBox
+        {
+            Base = new QueriesNative.CellsTable
+            {
+                Header = new ServiceHeader { Size = (uint)sizeof(QueriesNative.CellsTableWithBox), Version = QueriesNative.Version },
+                Ground = &Ground,
+                Cast = &Cast,
+            },
+            Box = &BoxCells,
+        };
+        var previous = Backend.Current;
+        try
+        {
+            Backend.Current = new CellsBackend(previous, (nint)(&table));
+            QueriesNative.Forget();
+            (Answer, Refusal, Boxes) = (QueriesNative.Ok, "", 0);
+            kiln.Run(() => Capabilities.Report(QueriesCaps.Cells, CapabilityState.Available));
+            test(kiln);
+        }
+        finally { Backend.Current = previous; QueriesNative.Forget(); }
+    }
+
+    [Fact]
+    public void A_box_of_cells_reads_x_first_then_y_then_z_and_all_or_nothing()
+    {
+        WithBoxTable(_ =>
+        {
+            var read = Queries.ReadCells(WorldKind.Client, A, 3, 2, 2);
+            Assert.Equal((2u, 3u, 2u, 2u), (LastBox.World, LastBox.SizeX, LastBox.SizeY, LastBox.SizeZ));
+            Assert.Equal((1000.0, 40.0, 2000.0), (LastBox.From.X, LastBox.From.Y, LastBox.From.Z));
+            Assert.Equal((true, 0.5, 3, 2, 2, 12), (read.Ok, read.CellSize, read.SizeX, read.SizeY, read.SizeZ, read.Cells.Length));
+            Assert.Equal((ushort)0, read[0, 0, 0]);
+            Assert.Equal((ushort)2, read[2, 0, 0]);
+            Assert.Equal((ushort)3, read[0, 1, 0]);
+            Assert.Equal((ushort)11, read[2, 1, 1]);
+            Assert.Throws<ArgumentOutOfRangeException>(() => read[3, 0, 0]);
+            Assert.Throws<ArgumentOutOfRangeException>(() => read[0, -1, 0]);
+
+            // not loaded is not "empty": no cells at all
+            Refusal = "NotLoaded";
+            var far = Queries.ReadCells(WorldKind.Client, A, 3, 2, 2);
+            Assert.Equal((false, "NotLoaded", 0, 0), (far.Ok, far.Reason, far.SizeX, far.Cells.Length));
+            Assert.Throws<ArgumentOutOfRangeException>(() => far[0, 0, 0]);
+
+            Assert.Throws<ArgumentException>(() => Queries.ReadCells(WorldKind.Client, A, 0, 1, 1));
+            Assert.Throws<ArgumentException>(() => Queries.ReadCells(WorldKind.Client, A, 1, Queries.MaxCellsPerSide + 1, 1));
+            Assert.Throws<InvalidOperationException>(() => Queries.ReadCells(WorldKind.Server, A, 1, 1, 1));
+        });
+    }
+
+    [Fact]
+    public void A_large_box_that_is_not_loaded_makes_no_room_for_its_cells()
+    {
+        WithBoxTable(_ =>
+        {
+            const int side = Queries.MaxCellsPerSide;
+            var read = Queries.ReadCells(WorldKind.Client, A, side, side, side);
+            Assert.Equal((true, side * side * side, 2), (read.Ok, read.Cells.Length, Boxes));
+            Assert.Equal(ushort.MaxValue, read.Cells.Span[^1]);
+
+            Refusal = "NotLoaded";
+            Queries.ReadCells(WorldKind.Client, A, side, side, side);  // its reason's text is made once
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var far = Queries.ReadCells(WorldKind.Client, A, side, side, side);
+            var made = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal((false, "NotLoaded", 0), (far.Ok, far.Reason, far.Cells.Length));
+            Assert.True(made < 100_000, $"{made} bytes for a no");
+        });
+    }
+
+    [Fact]
+    public void Whether_an_area_is_loaded_is_yes_no_or_not_known()
+    {
+        WithBoxTable(_ =>
+        {
+            Assert.True(Queries.IsAreaLoaded(WorldKind.Client, A));
+            Assert.Equal((1, 65u, 1u, 65u), (Boxes, LastBox.SizeX, LastBox.SizeY, LastBox.SizeZ));
+            Assert.Equal((984.0, 40.0, 1984.0), (LastBox.From.X, LastBox.From.Y, LastBox.From.Z));
+            Boxes = 0;
+            Assert.True(Queries.IsAreaLoaded(WorldKind.Client, A, Queries.MaxLoadedRadius));
+            Assert.Equal((9, 1u, 1u), (Boxes, LastBox.SizeX, LastBox.SizeZ));  // cut into boxes the table takes
+
+            Refusal = "NotLoaded";
+            Assert.False(Queries.IsAreaLoaded(WorldKind.Client, A));
+            Refusal = "WorldNotReady";
+            Assert.Null(Queries.IsAreaLoaded(WorldKind.Client, A));
+            Refusal = "OutOfGrid";
+            Assert.Null(Queries.IsAreaLoaded(WorldKind.Client, A));
+            (Answer, Refusal) = (QueriesNative.Unavailable, "");
+            Assert.Null(Queries.IsAreaLoaded(WorldKind.Client, A));
+
+            Assert.Throws<ArgumentException>(() => Queries.IsAreaLoaded(WorldKind.Client, A, -1));
+            Assert.Throws<ArgumentException>(() => Queries.IsAreaLoaded(WorldKind.Client, A, Queries.MaxLoadedRadius + 1));
+        });
+    }
+
+    [Fact]
+    public void An_older_service_has_no_box_so_an_area_is_not_known()
+    {
+        WithTable(_ =>
+        {
+            Assert.Null(Queries.IsAreaLoaded(WorldKind.Client, A));
+            Assert.Equal("queries.cells", Assert.Throws<KilnUnavailableException>(() => Queries.ReadCells(WorldKind.Client, A, 1, 1, 1)).Capability);
+            Assert.True(Queries.GroundHeight(WorldKind.Client, A).Found);  // what it has still works
+        });
+    }
+
+    [Fact]
+    public void Without_the_table_an_area_is_not_known()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        Assert.Null(Queries.IsAreaLoaded(WorldKind.Client, A));
+    }
+
     [Fact]
     public void The_mirror_is_the_headers_records()
     {
+        Assert.Equal(48, sizeof(QueriesNative.BoxRequest));
+        Assert.Equal(56, sizeof(QueriesNative.BoxResult));
+        Assert.Equal(32, sizeof(QueriesNative.CellsTableWithBox));
         Assert.Equal(40, sizeof(QueriesNative.GroundRequest));
         Assert.Equal(48, sizeof(QueriesNative.GroundResult));
         Assert.Equal(96, sizeof(QueriesNative.CastRequest));

@@ -175,6 +175,52 @@ int main() {
               "visit: a cancelled press is still released at the next step");
     }
 
+    // The visit's order (a regression): the game input consumer first (it reads the game's own record), the skill
+    // consumer, building input (observe()), and the aim consumer (kiln.internal.client.aim) last, each for the selected
+    // player only. The aim consumer sees building input's press; the game input consumer sees the record untouched.
+    {
+        static char order[8];
+        static int n = 0;
+        static uint64_t game_saw = ~0ull, aim_saw = 0;
+        const ci::Site site{8, 0x6c0};
+        uint8_t* input = page(PAGE_READWRITE);
+        uint8_t* world = page(PAGE_READWRITE);
+        uint8_t* rec = page(PAGE_READWRITE);
+        check(input && world && rec, "order: pages");
+        const uintptr_t wp = reinterpret_cast<uintptr_t>(world);
+        std::memcpy(input + 8, &wp, sizeof wp);
+        const uint32_t step = 90;
+        std::memcpy(world + 0x6c0, &step, 4);
+        bi::reset_for_tests();
+        bi::bind(&kLayout);
+        ci::publish(kPlayer, kSession);
+        id = submit(KILN_BUILDING_ACTION_PLACE);
+        ci::set_consumer(+[](uintptr_t r, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) {
+            if (n < 7) order[n++] = 'g';
+            std::memcpy(&game_saw, reinterpret_cast<const uint8_t*>(r) + kLayout.digital, 8);
+        });
+        ci::set_skill_consumer(+[](uintptr_t, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) {
+            if (n < 7) order[n++] = 's';
+        });
+        ci::set_aim_consumer(+[](uintptr_t r, uintptr_t, uintptr_t, KilnEntity e, uint32_t session, uint32_t) {
+            if (n < 7) order[n++] = e == kPlayer && session == kSession ? 'a' : 'x';
+            std::memcpy(&aim_saw, reinterpret_cast<const uint8_t*>(r) + kLayout.digital, 8);
+        });
+        ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer, site);
+        check(std::strcmp(order, "gsa") == 0 && game_saw == 0 && aim_saw == 3 && state(id) == KILN_BUILDING_INPUT_PRESSED,
+              "order: game input, skill input, building input, then aim (the aim consumer sees building's press, the game "
+              "input consumer the writer's own record)");
+        n = 0;
+        std::memset(order, 0, sizeof order);
+        ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer + 1, site);
+        check(n == 0, "order: another entity's visit reaches none of the consumers");
+        ci::set_consumer(nullptr);
+        ci::set_skill_consumer(nullptr);
+        ci::set_aim_consumer(nullptr);
+        ci::visit(reinterpret_cast<uintptr_t>(input), reinterpret_cast<uintptr_t>(rec), kPlayer, site);
+        check(n == 0, "order: no consumer given, none called");
+    }
+
     // The lazy producer on Windows threads: a stand-in game thread observes the input only once the installer has
     // hooked it (a link runs only once placed), all the time; a mod thread's first submit installs, binds, and its
     // request is pressed and released by that thread's visits.

@@ -108,8 +108,10 @@ enum {
     KILN_VFX_INFO_UNMATCHED = 2u, /* VERIFY failed: played at `position` without attaching */
 };
 
+#define KILN_VFX_INFO_V1_SIZE 88u /* the struct before 1.0 (up to lifetime_ns): info() takes any size from this one up */
+
 typedef struct KilnVfxInfo {
-    uint32_t size;       /* set by the caller: sizeof(KilnVfxInfo) */
+    uint32_t size;       /* set by the caller: sizeof(KilnVfxInfo), or KILN_VFX_INFO_V1_SIZE. info() sets it to what it wrote */
     uint32_t state;      /* KILN_VFX_* */
     uint32_t reason;     /* KILN_VFX_END_* */
     uint32_t flags;      /* KILN_VFX_INFO_* */
@@ -120,6 +122,16 @@ typedef struct KilnVfxInfo {
     uint64_t queued_ms, started_ms, ended_ms; /* GetTickCount64 style */
     KilnVec3 position;
     int64_t lifetime_ns; /* what the play settled on: < 0 until stop; 0 before it started */
+    /* ---- since 1.0: the play's own values, as KilnVfxPlay gave them (move's rotation replaces rotation). Only for a caller
+       struct of sizeof(KilnVfxInfo); the effect plays with them sanitized (a rotation normalized, scale 0 as 1) ---- */
+    uint32_t play_flags;      /* 88  KilnVfxPlay.flags: KILN_VFX_AT, KILN_VFX_ON, ... */
+    uint32_t slot;            /* 92  ON: KilnVfxPlay.slot */
+    float rotation[4];        /* 96  AT: KilnVfxPlay.rotation, then the last move's rotation; all zero = none given */
+    float scale;              /* 112 AT: KilnVfxPlay.scale */
+    float local_offset[3];    /* 116 ON: KilnVfxPlay.local_offset */
+    float world_offset[3];    /* 128 ON: KilnVfxPlay.world_offset */
+    float offset_rotation[4]; /* 140 ON: KilnVfxPlay.offset_rotation; all zero = none given */
+    uint32_t pad;             /* 156 0. A later field goes at 160 */
 } KilnVfxInfo;
 
 /* KilnVfxStatus.flags */
@@ -159,6 +171,16 @@ typedef struct KilnVfxUsage {
     uint32_t simulating, simulating_max, simulating_peak;
 } KilnVfxUsage;
 
+/* Since 1.0. Client VfxResource culling distances in metres. The game pair is the baseline before
+ * any hold. The shown pair changes on the renderer. wanted and mine require held and own respectively. */
+typedef struct KilnVfxDistance {
+    float min_m, max_m;
+} KilnVfxDistance;
+typedef struct KilnVfxCullingInfo {
+    uint32_t size, held, own;
+    KilnVfxDistance game, shown, wanted, mine;
+} KilnVfxCullingInfo;
+
 typedef struct KilnVfxApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnVfxStatus* out);
@@ -168,14 +190,29 @@ typedef struct KilnVfxApi {
     KilnResult(KILN_CALL* stop)(KilnVfx vfx, int immediate);
     /* A named parameter of the effect: name_hash = FNV-1a of the name, type_id = keen::DsTypeId, at most 16 B. Set before the start
        (KILN_VFX_WAIT_GUID holds a play until bind_guid), a value the VFX describes goes into the block it starts with; anything else
-       is applied with the game's setter once the instance exists. A name or type the VFX does not have is ignored by the game. */
+       is applied with the game's setter once the instance exists. A name or type the VFX does not have is ignored by the game.
+       Since 1.0, once the VFX's parameters are known (the effect started and kiln.vfx read them on this build): a size other than
+       the parameter's of that name and type is refused with KILN_ERR_INVALID_ARGUMENT and never reaches the game, whose setter
+       copies the size it is given and would write past the parameter. A queued value of such a size is dropped at the start (a
+       warning in kiln.log). Before the start, or where the parameters are not readable, it is taken as before.
+       KILN_ERR_NOT_FOUND: no such handle. KILN_ERR_BUFFER_TOO_SMALL: 16 names already wait for the instance. KILN_OK for an
+       effect that has ended (nothing to set). */
     KilnResult(KILN_CALL* set_param)(KilnVfx vfx, uint32_t name_hash, uint32_t type_id, const void* data, size_t size);
     uint32_t(KILN_CALL* state)(KilnVfx vfx);
+    /* out->size set first. Writes sizeof(KilnVfxInfo) bytes when out->size is at least that, else KILN_VFX_INFO_V1_SIZE without
+       the play's values (1.0), and that size into out->size. Nothing past out->size is ever written. KILN_ERR_INVALID_ARGUMENT: out
+       NULL or out->size below KILN_VFX_INFO_V1_SIZE. KILN_ERR_NOT_FOUND: no such handle (or it expired, 60 s after it ended).
+       A kiln.vfx older than 1.0 writes its 88 bytes and leaves out->size as given: zero the struct before the call, and
+       play_flags 0 then says the play's values were not written. */
     KilnResult(KILN_CALL* info)(KilnVfx vfx, KilnVfxInfo* out);
     uint32_t(KILN_CALL* stop_owner)(KilnOwner owner, int immediate);
     /* 1 registered, 0 not, -1 the VFX system is not known or not ready yet */
     int32_t(KILN_CALL* is_registered)(const uint8_t guid[16]);
-    /* Holds a reference on the VFX, for the session, so its first real play does not start late. Queued like play. */
+    /* Holds a reference on the VFX, for the session, so its first real play does not start late; where the game's effect textures or
+       effect data have no room for it, it is not held and loads when it first plays. Queued like play, until the VFX
+       system is ready. Taken once per VFX for the process and never released (it has no owner: a mod's unload keeps it); a request
+       of one already taken or waiting is KILN_OK and nothing more. KILN_ERR_BUFFER_TOO_SMALL (since 1.0; before, KILN_OK): 4,096 VFX
+       already wait, and this one is not taken. KILN_ERR_UNAVAILABLE: kiln.vfx cannot reach the game. */
     KilnResult(KILN_CALL* preload)(const uint8_t guid[16]);
     KilnResult(KILN_CALL* status_json)(char* buf, size_t cap, size_t* out_len); /* status + recent handles */
     /* A VFX defined from code: {"format": 1, "mod": id, "dir": folder, "vfx": {...}}, the same blocks as a JSON file in a mod's blocks folder.
@@ -250,8 +287,10 @@ typedef struct KilnVfxApi {
      * parameters or set_param gave it, else the VFX's default. kiln.vfx keeps its own copy of the 64-byte block each effect it played
      * plays with: the block it starts with (the play's values over the VFX's defaults), then each set_param value the VFX takes. Only
      * Kiln writes that block after the start (docs/re/vfx.md 2.6), and a new instance the game makes of the effect gets the later
-     * values again. size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
-     * yet): the last value set_param gave under that name, type and size, as its block is not known before the start.
+     * values again. A set_param whose size is not the parameter's is refused once the parameters are known, and dropped at the start
+     * before that, so it is never in the copy nor in the game (since 1.0). size is the parameter's size in the VFX (4 for a float, 12 for
+     * three). While the effect is pending (not started yet): the last value set_param gave under that name, type and size, as its block is
+     * not known before the start.
      * KILN_OK: out holds size bytes. KILN_ERR_NOT_FOUND: no such handle, it has ended or a stop was asked for, the VFX has no
      * parameter of that name, type and size, nothing set under it yet while pending, or kiln.vfx could not read the VFX's
      * parameters on this build. KILN_ERR_INVALID_ARGUMENT: out NULL, size 0 or above 16. Any thread, as set_param. */
@@ -266,6 +305,13 @@ typedef struct KilnVfxApi {
      * pools are not found, no client world, or none has updated for two seconds (a server, the main menu); out is untouched.
      * A snapshot the update thread keeps: never a read of game memory. Any thread. */
     KilnResult(KILN_CALL* usage)(KilnVfxUsage* out);
+
+    /* Since 1.0. Check header.size. get takes out->size and returns NOT_FOUND until the resource loads.
+     * set queues a hold for every instance, including future instances. The latest owner wins until
+     * clear, owner retirement or world exit. Requires finite 0 <= min_m <= max_m. Any thread. */
+    KilnResult(KILN_CALL* get_culling)(KilnOwner owner, const uint8_t guid[16], KilnVfxCullingInfo* out);
+    KilnResult(KILN_CALL* set_culling)(KilnOwner owner, const uint8_t guid[16], float min_m, float max_m);
+    KilnResult(KILN_CALL* clear_culling)(KilnOwner owner, const uint8_t guid[16]);
 } KilnVfxApi;
 
 #ifdef __cplusplus

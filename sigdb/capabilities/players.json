@@ -698,6 +698,24 @@
       "confidence": "checked",
       "note": "Typed held Sneak in a dedicated or hosted server world."
     },
+    "players.input.secondary_button": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp#Buttons"
+      ],
+      "confidence": "checked",
+      "note": "The right mouse button (with keyboard and mouse) or the aim trigger (controller) of a player, held, in a dedicated or hosted server world (since 1.0)."
+    },
     "players.jump_selection": {
       "kind": "managed-row",
       "sides": [
@@ -1249,7 +1267,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py"
+        "native/services/players/tests/action_holds_sigdb_test.py#test"
       ],
       "confidence": "checked"
     },
@@ -1271,7 +1289,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py"
+        "native/services/players/tests/action_holds_sigdb_test.py#test"
       ],
       "confidence": "checked"
     },
@@ -1367,10 +1385,179 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py"
+        "native/services/players/tests/action_holds_sigdb_test.py#test"
       ],
       "confidence": "checked",
       "note": "This row identifies the hint hook; logical Glider input suppression in playerHolds/Frame prevents deployment and stamina cost (verified by mods/tests/action-holds-test)."
+    },
+    "players.action_hold_attack": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "skip melee, bow, tool, unarmed and special-ability attack starts and suppress bow state-machine inputs in server and prediction worlds",
+          "via": [
+            "playerHolds/RangedUpdate",
+            "playerHolds/WeaponStart",
+            "playerHolds/SpecialAbility"
+          ],
+          "constants": [
+            "playerHolds/pcas.ctx"
+          ],
+          "layouts": [
+            "keen::ranged_weapon::WeaponParameters.weaponType",
+            "keen::ItemInfo.equipment"
+          ],
+          "enums": [
+            "keen::ranged_weapon::WeaponType.Bow",
+            "keen::ranged_weapon::State.Holster",
+            "keen::ranged_weapon::State.Aim",
+            "keen::ranged_weapon::State.Fire",
+            "keen::EquipmentSlotType.MeleeWeapon",
+            "keen::EquipmentSlotType.RangeWeapon"
+          ],
+          "at": "native/services/players/action_holds.cpp#on_ranged"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "checked"
+    },
+    "players.action_hold_cast": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "skip spell, staff and wand casts and suppress staff/wand state-machine inputs in server and prediction worlds",
+          "via": [
+            "playerHolds/RangedUpdate",
+            "playerHolds/WeaponStart",
+            "playerHolds/SpecialAbility"
+          ],
+          "constants": [
+            "playerHolds/pcas.ctx"
+          ],
+          "layouts": [
+            "keen::ranged_weapon::WeaponParameters.weaponType",
+            "keen::ItemInfo.equipment"
+          ],
+          "enums": [
+            "keen::ranged_weapon::WeaponType.Staff",
+            "keen::ranged_weapon::WeaponType.Wand",
+            "keen::EquipmentSlotType.Spell",
+            "keen::EquipmentSlotType.MidRangeWeapon"
+          ],
+          "at": "native/services/players/action_holds.cpp#on_ranged"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "checked"
+    },
+    "players.action_hold_block": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "suppress PlayerInputType::Block in logicalStates (respecting an active block under LetFinish and dropping it under Cut)",
+          "via": [
+            "playerHolds/Frame",
+            "playerHolds/ActionCut"
+          ],
+          "constants": [
+            "playerHolds/pcas.ctx",
+            "playerHolds/pcas.actor",
+            "playerHolds/pcas.consumed",
+            "playerHolds/block.actor_slot"
+          ],
+          "enums": [
+            "keen::ecs::PlayerInputType.Block",
+            "keen::actor::ActionSequenceTrigger.Block",
+            "keen::actor::ActionSequenceTrigger.Parry"
+          ],
+          "at": "native/services/players/action_holds.cpp#on_action_cut"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "checked"
+    },
+    "players.action_hold_use_item": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "skip consumable item starts (hotbar, quick-use and inventory use) in player_control_action_sequence before cost or buff execution",
+          "via": [
+            "playerHolds/ConsumableStart"
+          ],
+          "constants": [
+            "playerHolds/pcas.ctx"
+          ],
+          "at": "native/services/players/action_holds.cpp"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "checked"
+    },
+    "players.action_hold_cut": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 3,
+      "writes": [
+        {
+          "what": "cancel a held player's already-running action sequence via ExternalAbortAndOverride when acquired with Cut (leaving HitReaction, Death and Respawn intact)",
+          "via": [
+            "playerHolds/ActionCut",
+            "playerHolds/ActorSlotGet",
+            "playerHolds/ActorInputWrite",
+            "playerHolds/CancelAction"
+          ],
+          "constants": [
+            "playerHolds/pcas.ctx",
+            "playerHolds/pcas.actor",
+            "playerHolds/pcas.actor_input",
+            "playerHolds/pcas.item_reg"
+          ],
+          "layouts": [
+            "keen::ecs::Actor.currentAction"
+          ],
+          "at": "native/services/players/action_holds.cpp#on_action_cut"
+        }
+      ],
+      "evidence": [
+        "native/services/players/tests/action_holds_sigdb_test.py"
+      ],
+      "confidence": "checked"
     },
     "kiln.player_action_holds": {
       "kind": "service",
@@ -1388,12 +1575,15 @@
       "writes": [
         {
           "what": "owner-scoped holds take effect at the corresponding game action gate",
-          "at": "native/services/players/action_holds.cpp#acquire"
+          "at": "native/services/players/action_holds.cpp#acquire_ex"
         }
       ],
       "api": [
         "Player.HoldActions",
+        "Player.HoldActionsWith",
         "Player.GetActionHoldAvailability",
+        "PlayerActionHold.Actions",
+        "PlayerActionHold.InProgress",
         "PlayerActionHold.IsInstalled"
       ],
       "evidence": [

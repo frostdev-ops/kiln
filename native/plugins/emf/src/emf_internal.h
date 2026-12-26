@@ -70,9 +70,6 @@
 #include "services/kiln_ui.h"
 #include "services/kiln_world.h"
 #include "kiln_progression.h"
-// kiln.world's Kiln-internal world-slots bit and capability (33.x; 1.0's public KILN_PROGRAM_WORLD_SLOTS and
-// KILN_WORLD_CAP_WORLD_SLOTS): api_events.cpp, kiln#376
-#include "../../../services/world/kiln_world_slots_internal.h"
 
 namespace kemf {
 
@@ -386,6 +383,10 @@ void wheel_world_stopping(uint8_t kind);           // closes a wheel of that kin
 void wheel_world_started(uint8_t kind);
 void wheel_shutdown();
 bool wheel_is_open();                              // a wheel is open (any mod's): window_open is refused meanwhile
+// the Lua host's private wheel table (lua_host/wheel_api.h, an emf::lua::WheelTreeApi): mods.cpp hands it to lua.dll
+const void* wheel_tree_api();
+const void* window_look_api();  // kiln.emf.window, the Lua host's table (lua_host/window_api.h): api_windows.cpp
+const void* script_start_mark_api();  // kiln.emf.start_mark, the crash guard around a script's load: mods.cpp
 void components_world_stopping();
 void components_world_started();
 bool server_requests_allowed();
@@ -462,6 +463,14 @@ bool post_tick(std::function<void()> f, uintptr_t world, uint32_t session, std::
 inline bool ui_has_wheel() {
     return S.ui && S.ui->header.size >= offsetof(KilnUiApi, wheel_active) + sizeof(void*) && S.ui->wheel_open && S.ui->wheel_close &&
            S.ui->wheel_active;
+}
+// kiln.ui's wheel with sub-entries (kiln#407): a slot at the table's tail
+inline bool ui_has_wheel_tree() {
+    return ui_has_wheel() && S.ui->header.size >= offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*) && S.ui->wheel_open_tree;
+}
+// the player's switch for the outer rings: the slot after wheel_open_tree
+inline bool ui_has_wheel_rings_shown() {
+    return ui_has_wheel_tree() && S.ui->header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*) && S.ui->wheel_rings_shown;
 }
 inline bool ui_has_item_clicked() {
     return S.ui && S.ui->header.size >= offsetof(KilnUiApi, is_item_clicked) + sizeof(void*) && S.ui->is_item_clicked;

@@ -178,7 +178,10 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   its first `runImpact` is skipped until the handlers ran in the next Pre (one step: 17 ms at best, longer on a slow or
   empty server).
   `Abilities.HoldPrograms(ids)` narrows that to some programs (the union over all mods; no filter = every new
-  instance is held). Lab: `held: the instance had not run when the handler saw it (flags 0x1)`, then `after release it
+  instance is held). Since 1.0 `Abilities.HeldPrograms` reads that union back (any thread, each id once; empty = no
+  filter, so every new instance is held while anyone subscribes; a filter leaves it when its handle is disposed or its
+  mod unloads, and a call of a mod that already unloaded adds none).
+  Lab: `held: the instance had not run when the handler saw it (flags 0x1)`, then `after release it
   ran with the handler's value: NoiseRange 33, flags 0x3`. Whether a held projectile or explosion still gets its
   first-step collision events is on the client checklist.
 - **Observe only**: `ImpactStartedEvent` (the same moment, no hold), `ImpactEndedEvent`.
@@ -264,11 +267,15 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
     played the same way, `4 steps without the hold, 18 with it`, until Kiln began to refuse sequences that consume the
     used item: `PlaySequence` gives the game none, and the lab now checks the refusal.) For food, drinks and potions use
     `UseItem` ([Using an item](#using-an-item-since-020-dev303-mod-api-0213)): it gives the game the used item.
-  - **Trigger requirements**: a sequence's `triggerRequirements` (actor states it requires or forbids) are the game's
-    check when it starts the sequence in the actor's next step, not `PlaySequence`'s. On an actor that does not meet them
-    it returns `true` and nothing plays: `SequenceOf` never names it. Lab (12-14, server 27235125): the game did not set
-    `Grounded` on a villager (standing, idle or on Hold), so `Mine_Chop_Tree_Interaction1` (requires `Grounded`) ran 0
-    steps on him, and 40 with `Grounded` written on him.
+  - **Did it start?** Since 1.0, if no sub-sequence accepts the actor's state, `TryPlaySequence` returns
+    `RequirementsNotMet` and `PlaySequence` returns `false`. A successful call means the game received the trigger.
+    Check `Abilities.LastSequencePlay(actor)` after the next step for `Pending`, `Started` or `Dropped` and a reason.
+    `SequenceDroppedEvent` also gives the original actor, sequence and trigger time when the actor leaves or the
+    trigger clears, changes or waits six steps without a visible start. The server keeps the latest 256 drops
+    between drains. A timeout neither cancels a trigger nor refunds a payment made when the call succeeded.
+    A replacement can arrive in the same step. Match the sequence as well as the actor.
+    Tracking needs the server's 1.0 abilities service and the game's actor layout. Older services and plain calls
+    inside a native handler use the original trigger path. They leave no new record. Call from Pre or Post for tracking.
   - C: `sequence_play(entity, id, trigger | 0x10000)` holds (the flag is a Kiln extension; older services answer
     `INVALID_ARGUMENT` and the managed API retries without it).
   - **In a vanilla client joined to a lab, the player's own character:** the Greet and Dance emotes (`queue`, trigger 22) animate on the player's own screen
@@ -510,7 +517,8 @@ using var mine = BuffTags.Add(GameBuffs.Ids.Punctured_01df5ec0, BuffTag.Bleed);
 handler for each hit dealt by whoever has the buff (a player, a creature, an NPC), from kiln.combat's
 `EntityDamagedEvent`: `BuffHitDealt` gives `Holder`, `Buff`, `Target`, the `Hit` itself (its amount and `Attacks`),
 `Count` (1 for the first hit of this application) and `Last`. `HitDealtOptions`: `Hits` (the next N hits of each
-application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Consume` (the buff is taken off
+application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Targets` (`TriggerTargets`:
+`All`, `Creatures` or `Objects`, since 1.0, using the game's `Movement` component), `Consume` (the buff is taken off
 through the game's removeBuff with the last hit; the game's buffs have no stacks, so it goes whole).
 - What counts: a game hit (not `Combat.Damage` or `Combat.DamageOfKind`, not a hit of the building blocks' triggered
   effects, statuses or abilities, which carry `AttackCategories.Other`, so an effect or a handler's own damage never counts) that took health from another
@@ -625,8 +633,8 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   with the attachment on, applyBuff never gives it to them, and the paths that do are not seen by any native call, so
   there is nothing to observe; where the attachment is refused an observer is refused too.)
 
-**What a buff's game data lets a mod change** (the `buffs` registry, [registries/buffs.md](../modding/registries/buffs.md),
-KILNX031): `duration` (the time of an application that gives none), `stacking` (keep, refresh, replace), `magnitude` (its
+**What a buff's game data lets a mod change** (the `buffs` registry, [registries/buffs.md](../modding/registries/buffs.md)):
+`duration` (the time of an application that gives none), `stacking` (keep, refresh, replace), `magnitude` (its
 one amount: a burn's or poison's damage per tick, a slow's share, a regeneration's points), `tick.interval` (a ticking
 buff's wait between ticks) and the raw `configs` map; `kind` and `saved` read only. A BuffType record also holds
 `factionExcludeMask` and `despawnOnDeath` (docs/re/abilities.md section 10), not registry fields yet. Immunity is the
@@ -666,7 +674,7 @@ public sealed class Hardy : Mod
     // 3. A cleanse of your own (a command, an item use): every debuff off, through the game's removal
     public Task<IReadOnlyList<BuffRemoveResult>> Cleanse(Player p) => Abilities.RemoveBuffs(p.Entity, BuffSlots.Debuff);
 
-    // 4. Change the debuffs instead of blocking them: the registry (KILNX031)
+    // 4. Change the debuffs instead of blocking them: the registry
     public override void OnRegistry(RegistryContext context)
     {
         if (!Kiln.Registry.Registries.Available) return;
@@ -1233,18 +1241,16 @@ and `Tool_T7_Pickaxe_Celesthium_Ancientlands` answered the same two swings as T1
 harvest states into it with his combat states ([the harvest swing](villager-moves.md#the-harvest-swing)), in a start
 where a mod's `VillagerCombatBlock` gives villagers a combat body. The 39 villager templates on the player's skeleton
 share that one graph, so in such a start every one of them has the states, not only the villagers with a combat body.
-What a villager shows, in a lab (12-14, server 27235125; the lab read the server's animation state, no client watched):
+The December 14 lab (server 27235125) saw `Mine_Chop_Tree_Interaction3` change the server's animation state.
 
-- **The chop: play `Mine_Chop_Tree_Interaction3`** (`cb26ff73-c687-4292-871b-891860e030ca`). His graph goes to
-  `Mine_Wood_Loop`, then `Mine_Wood_End` (the sequence's own switch at 0.85 s), and back to `Idle` when the sequence
-  ends (1.8 s).
-- The axe's answer, `Mine_Chop_Tree_Interaction1`, does not start on a villager: it requires the actor state `Grounded`,
-  which the game did not set on him in the lab ([trigger requirements](#running-impacts-programs-and-sequences)).
-  `PlaySequence` returns `true` and nothing plays. `Mine_Chop_Tree_Interaction2` requires `Grounded` too.
-- The pickaxe's answer runs (`SequenceOf` names it for its 0.87 s) and shows nothing: the swing sets no animation state
-  of its own, and his state stays `Idle`, also with the actor state `Mining` written on him. The player's ore look
-  (`MineOre`) has no route to a villager in this build. For a pickaxe look, the tools' combat swing
-  (`Attack_Player_2H_Tool_Combat_Chain_1`, the axe's and the pickaxe's) animates on a combat villager (Gaby saw it).
+Since 1.0, play the axe or pickaxe sequence returned by `HarvestSequenceOf` directly on a villager.
+Kiln supplies `Grounded` for the axe's first two chops and asks the animation service to hold `MineOre`
+for the pickaxe. It releases what it added on completion, interruption, death, removal or a dropped trigger.
+These are animation calls. Use `Harvest` separately for the blow. The new swings still need a client viewing test.
+
+A 1.0 server sends the game's usual states. A [33.x client with the matching merge](villager-moves.md#playing-across-versions)
+can show those swings. It lacks the moving pickaxe overlay.
+Joining a 33.x server with a 1.0 client leaves the old server's trigger rules in force.
 
 In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
 swing on a villager, a creature or a player:
@@ -1309,8 +1315,8 @@ else if (p.Ok)
 |---|---|---|
 | `CombatPreview.Context(actor)` → `CombatPreviewContext?` | `[ServerOnly][TickThreadOnly]` | `Revision` (64-bit) of: each worn item (its entity, stamp, level, unlocked enhancements, gem), the held item, the unlocked talents (node and level: talents re-spent with the same points are another revision), the effects on the caster (buff and level). Null for an entity that is not a player character |
 | `CombatPreview.PreviewSpell(actor, staff, spell, spellRank, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly]` | the preview; a refusal is a result: `StaleContext` (with the current revision), `StaleStaff` (the ref names no item or another one now), `NotOwned` (not in the caster's inventories or storages), `NotAStaff`, `NotASpell`, `NotAPlayer`. Auto-resolves unlocked perks for an owned spell in the spell slot, backpack, or a mod storage (`Items.RegisterPlayerStorage`) when all owned copies agree |
-| `CombatPreview.PreviewSpellInstance(actor, staff, spell, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly][KILNX034]` | same read-only preview taking an owned spell's `ItemInstanceRef` (equipped, in backpack, or in a mod storage), using its exact `Level` and `PerksUnlocked`; refuses a stale spell ref with `SpellPreviewStatus.StaleSpell` (or `NotOwned` / `NotASpell`) |
-| `SpellCombatPreview` (`IKilnResult`) | value | `HitDamage` (per kind), `BaseHitDamage`, `CritProbability`, `CritFactor`, `CritDamage`, `ExpectedDamagePerCycle`, `CastInterval` (each a `PreviewValue`: `Value`, `Unit`, `Gap`, `Why`; since KILNX034 follow-up `Min`, `Max`, `HasBounds` for proven bounds on gaps), the staff's and spell's levels and powers, their names (`DisplayName`, `DisplayNameSource`), `Effects` (every input: `Included` or named as left out, with `DisplayName`); since 0.2.0-dev.32.25 (KILNX034) `Hit`, `HitMax`, `CritDamageMax`, `HitsPerCast`, `ChargeTime`, `FireTime`, `DamagePerSecond`, `Applied` (below) |
+| `CombatPreview.PreviewSpellInstance(actor, staff, spell, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly]` | same read-only preview taking an owned spell's `ItemInstanceRef` (equipped, in backpack, or in a mod storage), using its exact `Level` and `PerksUnlocked`; refuses a stale spell ref with `SpellPreviewStatus.StaleSpell` (or `NotOwned` / `NotASpell`) |
+| `SpellCombatPreview` (`IKilnResult`) | value | `HitDamage` (per kind), `BaseHitDamage`, `CritProbability`, `CritFactor`, `CritDamage`, `ExpectedDamagePerCycle`, `CastInterval` (each a `PreviewValue`: `Value`, `Unit`, `Gap`, `Why`; since 0.2.0-dev.32.26 `Min`, `Max`, `HasBounds` for proven bounds on gaps), the staff's and spell's levels and powers, their names (`DisplayName`, `DisplayNameSource`), `Effects` (every input: `Included` or named as left out, with `DisplayName`); since 0.2.0-dev.32.25 `Hit`, `HitMax`, `CritDamageMax`, `HitsPerCast`, `ChargeTime`, `FireTime`, `DamagePerSecond`, `Applied` (below) |
 
 What the preview maps:
 - **The hit's damage per kind**, as the game writes a cast's `Damage` config (docs/re/abilities.md section 2): the staff's
@@ -1323,14 +1329,13 @@ What the preview maps:
 - Since 0.2.0-dev.32.25: the hit, the critical hit, the hits per cast, the cast times and the effects the hit puts on
   (below).
 
-### The hit, the critical hit, the cast times and the effects (since 0.2.0-dev.32.25, KILNX034)
+### The hit, the critical hit, the cast times and the effects (since 0.2.0-dev.32.25)
 
 The preview now runs the rest of the game's damage code (`ApplyDamage`) on the hit, against the neutral target, with the
-caster's own attributes and the previewed staff swapped in. The new members are `[Experimental("KILNX034")]`
-([analyzers.md](../modding/analyzers.md#kilnx034)); the older ones keep their names and meaning.
+caster's own attributes and the previewed staff swapped in. The new members are normal API since
+1.0.0 ([analyzers.md](../modding/analyzers.md#kilnx034)); the older ones keep their names and meaning.
 
 ```csharp
-#pragma warning disable KILNX034
 var p = CombatPreview.PreviewSpell(player, staffRef, fireball, 0, SpellTargetProfile.Neutral, ctx.Revision);
 if (p.Ok && p.Hit.Known)
     label.Text = p.HitMax.Value == p.Hit.Value ? $"{p.Hit.Value:0}" : $"{p.Hit.Value:0}-{p.HitMax.Value:0}";  // a bolt's spread: a range
@@ -1347,7 +1352,7 @@ foreach (var e in p.Applied)                                     // a burn, a sl
 | `ExpectedDamagePerCycle` | `HitsPerCast x ((1 - p) x Hit + p x CritDamage)` (existed; it now has a number when all its parts are known and nothing reacts to the hit; bounded zones, multi-spawns and random-spread bolts carry proven `Min` / `Max` bounds) |
 | `ChargeTime`, `FireTime` | how long the cast charges and fires, in s: the larger of the staff's and the spell's time, times the caster's `RangedCombat_Spell_ChargeDurationMod` / `_FireDurationMod`, in the game's float steps |
 | `CastInterval`, `DamagePerSecond` | gaps (exact timing depends on simulation step rounding and input timing); for non-channelled spells, `CastInterval.Min` is the proven lower bound `ChargeTime + FireTime` (non-channelled spells skip `FireEaseOut` and re-enter `AimAndCharge` after `Fire`) and `DamagePerSecond.Max` is the proven upper bound `(ExpectedDamagePerCycle.Value ?? ExpectedDamagePerCycle.Max) / CastInterval.Min` |
-| `PreviewValue.Min`, `Max`, `HasBounds` | `[KILNX034]` optional exact proven bounds alongside a `NotMapped` gap (null when no bound is proven) |
+| `PreviewValue.Min`, `Max`, `HasBounds` | optional exact proven bounds alongside a `NotMapped` gap (null when no bound is proven) |
 | `Applied` | `SpellAppliedEffect` per effect the hit puts on: `Kind` (`Periodic` damage, `Debuff`, `Buff` on the caster; since the next release from the effect's own program, see below), `Duration`, and for periodic damage `TickInterval` and `DamagePerTick` (gaps, with the reason read from the program); `Id`, `DisplayName`, `DisplayNameSource` |
 
 How the numbers are made:
@@ -1810,6 +1815,28 @@ kiln.ZoneLine was not registered: ...`.
   reach. The surface that ray finds is the top of the ground the line runs into, not a roof, a ceiling or an overhang
   above it. `NotLoaded` is asked again next step, `BudgetExceeded` waits for the next step, other refusals leave the
   stretch at the line's height.
+
+### kiln.HasMovement (since 1.0)
+`kiln.HasMovement(entity)` (argc 1) is Kiln's synchronous native used by `OnHit`/`OnKill`/`OnHitTaken` blocks with
+`TriggerTargets.Creatures` or `TriggerTargets.Objects` ([Choosing what hit and kill triggers count](../modding/blocks.md#choosing-what-hit-and-kill-triggers-count-since-10)).
+It pushes `1` when the entity is a player or carries the game's `Movement` component (checked concurrently via
+`WorldConcurrent` with no tick-thread hop) and `0` otherwise (chests, props, furniture, traps, training dummies). If
+`world.concurrent` is off at runtime on a degraded build, registration logs a warning and non-player entities evaluate
+as `0`.
+
+### kiln.AreaProps and kiln.AreaPropNext (since 1.0)
+`kiln.AreaProps(caster, place, damage, attackMod, specId)` (argc 5) and `kiln.AreaPropNext(batchId, outTarget,
+outDamage, outAttackMod, outScaleAttr, outAttackCategory, outPushBack, outHitReaction)` (argc 8) are Kiln's
+synchronous natives used by `Kiln.Blocks` area effects and deliveries with `HitProps` ([Area effects hitting props](../modding/blocks.md#area-effects-hitting-props-since-10)).
+`kiln.AreaProps` runs on the Impact job thread and enqueues the area burst (caster, transform, live 52-byte `DamageSetup`,
+`attackMod` and shape spec) without touching tick-thread state. On the next server `Pre`, `Kiln.Blocks` queries
+overlapping colliders through `Queries.CollidersInBox` (`queries.collider_volume`), filters to unprotected breakable
+props inside the exact shape (excluding containers with `InventorySetup`/`Inventory`, `DisableDestructible`, Kiln
+`GameplayActions.Break` zones/objects, and active vanilla bases for non-player casters), enforces at most one hit per
+prop per step and a 64-hit/step work cap (deferring excess hits to the next step), and starts Kiln's prop-hit program
+with `Root = caster`. That program validates caster and each target with `isValidEntity`, loops over
+`kiln.AreaPropNext`, and calls vanilla `applyDamage`, preserving Flame Altar base permissions and destructible material
+rules.
 
 ## Impact program and native contract (runtime side)
 

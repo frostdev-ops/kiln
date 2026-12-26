@@ -46,6 +46,15 @@ struct TooltipValue {
     bool percent;
 };
 
+struct NodeIcon {
+    uint8_t guid[16] = {};
+    std::string file;
+    bool given = false;  // a missing inactive PNG still requests the donor's inactive picture
+    bool ready = false;
+    bool registered = false;
+    void check_cache(int32_t state);
+};
+
 struct NodeDef {
     uint8_t guid[16] = {};
     uint32_t id = 0;
@@ -69,9 +78,7 @@ struct NodeDef {
     bool has_program = false;
     uint8_t program[16] = {};
     std::vector<std::pair<uint32_t, double>> configs, scales;
-    bool has_icon = false;
-    uint8_t icon[16] = {};
-    std::string icon_file;   // resolved by the service (kiln.assets); then has_icon/icon are set
+    NodeIcon icon, icon_inactive;
     json texts;              // {"en": {"name", "description", "perLevel"}, ...} or null
     std::vector<TooltipValue> tooltip_values;  // kiln#289, %k in the mod's texts only
     bool has_ability = false;
@@ -88,6 +95,8 @@ struct NodeDef {
     // never in the resource). An entry node's colour is its section's.
     json color;
     json link_color;  // incoming links only, on the SKILLS page
+    // kiln#393: named point pool that pays for this node instead of vanilla skill points (empty = game skill points).
+    std::string pool;
 };
 
 enum DefState { kDefined = 0, kInTree = 1, kError = 2, kOrphaned = 3, kPending = 4 };
@@ -135,9 +144,7 @@ struct EditDef {
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> refs;
     bool attribute_effect = false;
     json texts;  // own texts (or null)
-    bool has_icon = false;
-    uint8_t icon[16] = {};
-    std::string icon_file;  // resolved by the service (kiln.assets); then has_icon/icon are set
+    NodeIcon icon, icon_inactive;
     int ability = -1;       // -1 unchanged, 0 none, 1 `ability_guid`
     uint8_t ability_guid[16] = {};
     bool has_links = false;  // "links": the node's game links become exactly these (from each of them to the node)
@@ -145,6 +152,8 @@ struct EditDef {
     int hidden = -1;  // -1 unchanged, 1 hidden (left out of the tree), 0 shown again (a later mod's edit)
     json color;       // kiln#283: the node's colour on the SKILLS page (look only: an edit with nothing else edits nothing)
     json link_color;  // same, independently for links leading to the node
+    bool has_pool = false;
+    std::string pool;  // kiln#393: named point pool for this game node ("" clears back to vanilla skill points)
     // the service's
     KilnOwner owner = 0;
     std::string owner_id;
@@ -218,7 +227,7 @@ struct Built {
 
 // Derived ids (deterministic from the node GUID): LocaTag ids for name / description / perLevel, link ids, icon GUID.
 uint32_t text_tag(const uint8_t guid[16], int slot);
-void icon_guid(const uint8_t guid[16], uint8_t out[16]);
+void icon_guid(const uint8_t guid[16], uint8_t out[16], bool inactive = false);
 
 // Builds the expanded resource from the game's bytes and the live definitions (state kDefined / kInTree). Sets each
 // definition's state, index, level index and error. force_copy: rebuild the node and link arrays even with no
@@ -239,6 +248,9 @@ json verify(const uint8_t* v, size_t vlen, const uint8_t* n, size_t nlen, const 
 
 // Summary of a resource: {"nodes", "links", "levelMax", "ids": [...]} (for logs and tests).
 json summary(const uint8_t* p, size_t len);
+
+// kiln#389: typed snapshot of a SkillTreeResource: {"nodes":[...],"links":[...],"roots":[...]}.
+json base_tree_snapshot(const uint8_t* p, size_t len);
 
 // kiln#236: the nodes of a resource as the game's join check walks them (save_repair.h): every node but the `shadow` ones (Kiln
 // answers for those), with its links' other ends (outgoing, then incoming, as the game's walk). Empty when `p` does not parse.

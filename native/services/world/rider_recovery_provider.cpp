@@ -621,8 +621,7 @@ void KILN_CALL forget(const KilnAttachmentKey* r) {
 }
 
 bool KILN_CALL on_ground(const KilnAttachmentKey* r, const KilnAttachmentKey* left, bool left_in_air) {
-    if (!r || !phase_ok()) return false;
-    return left ? landing::grounded(*r, left_of(left, left_in_air)) : landing::grounded_flag(*r);
+    return r && phase_ok() && landing::grounded(*r, left_of(left, left_in_air));
 }
 
 kw::recover::Body KILN_CALL look(const KilnAttachmentKey* r, const KilnAttachmentKey* left, const KilnAttachmentKey* others,

@@ -150,14 +150,17 @@ static uint64_t fake_free(const fs::path&) { return g_fake_free; }
 static int g_fail_at = -1;     // the copy hook throws at this file (0-based), -1 never
 static int g_change_at = -1;   // ... appends to the file it is about to copy
 static int g_copied = 0;
+static std::function<void(const fs::path&)> g_on_copy;
 static void copy_hook(const fs::path& src) {
     const int n = g_copied++;
+    if (g_on_copy) g_on_copy(src);
     if (n == g_fail_at) throw std::runtime_error("injected read failure");
     if (n == g_change_at) std::ofstream(src, std::ios::binary | std::ios::app) << "more";
 }
 static void reset_hooks() {
     g_fail_at = g_change_at = -1;
     g_copied = 0;
+    g_on_copy = nullptr;
     g_fake_free = uint64_t{1} << 50;
 }
 
@@ -216,7 +219,7 @@ static Client client_fixture(const std::string& name) {
     put(c.saved / "keen games" / "Enshrouded" / "default" / "world2.ksd", "a local world");
     put(c.saved / "keen games" / "Enshrouded" / "settings.json", "{}");
     put(c.game / "kiln" / "data" / "characters" / "c1.json", "character sidecar");
-    put(c.game / "kiln" / "data" / "characters" / "sub" / "skip.json", "not walked (top only)");
+    put(c.game / "kiln" / "data" / "characters" / "items" / "c1.json", "its item values");
     put(c.game / "kiln" / "data" / "worlds" / "0a1b2c3d" / "manifests" / "7.json", "gen 7");
     put(c.game / "kiln" / "data" / "worlds" / "0a1b2c3d" / "blobs" / "ab" / "abcd", "blob");
     put(c.game / "kiln" / "data" / "worldtables" / "worlds" / "0a1b2c3d.json", "materials");
@@ -267,7 +270,7 @@ static void test_folders() {
     CHECK(!find(c.folders, "steam-111")->recursive);
     CHECK(find(c.folders, "local")->recursive);
     CHECK(find(c.folders, "local")->path == (c.saved / "keen games" / "Enshrouded").lexically_normal());
-    CHECK(!find(c.folders, "kiln-characters")->recursive);
+    CHECK(find(c.folders, "kiln-characters")->recursive);
     CHECK(find(c.folders, "kiln-worlds")->recursive);
     CHECK(!find(c.folders, "kiln-worldtables")->recursive);
     CHECK(find(c.folders, "kiln-terrain")->recursive);
@@ -328,6 +331,7 @@ static void test_first_start_copies_once() {
         {"local/default/world2.ksd", "a local world"},
         {"local/settings.json", "{}"},
         {"kiln-characters/c1.json", "character sidecar"},
+        {"kiln-characters/items/c1.json", "its item values"},
         {"kiln-worlds/0a1b2c3d/manifests/7.json", "gen 7"},
         {"kiln-worlds/0a1b2c3d/blobs/ab/abcd", "blob"},
         {"kiln-worldtables/0a1b2c3d.json", "materials"},
@@ -353,9 +357,8 @@ static void test_first_start_copies_once() {
     const json mk = json::parse(read(e.root / "builds" / (kSha1 + ".json")));
     CHECK(mk["format"] == 1 && mk["build"] == kSha1 && mk["side"] == "client" && mk["outcome"] == "made");
     CHECK(mk["backup"] == "20261204T120000Z-aaaaaaaaaaaa" && mk["kiln"] == "0.2.0-test");
-    CHECK(log.has("20261204T120000Z-aaaaaaaaaaaa") && log.has("10 files"));
+    CHECK(log.has("20261204T120000Z-aaaaaaaaaaaa") && log.has("11 files"));
     CHECK(!fs::exists(made[0] / "steam-111" / "backup"));
-    CHECK(!fs::exists(made[0] / "kiln-characters" / "sub"));
 
     // the next start of this build: nothing copied, the backup named
     g_now += 60;
@@ -413,7 +416,7 @@ static void test_too_big_and_no_room() {
     Result r = run(e);
     CHECK(r.outcome == Outcome::TooBig);
     CHECK(backups_in(e.root).empty());
-    CHECK(r.bytes > 20 && r.files == 10);
+    CHECK(r.bytes > 20 && r.files == 11);
     CHECK(log.has("max_mib"));
     CHECK(json::parse(read(e.root / "builds" / (kSha1 + ".json")))["outcome"] == "too-big");
     CHECK(run(e).outcome == Outcome::Done);  // said once; deleting the marker tries again
@@ -623,6 +626,44 @@ static Modded modded_fixture(const std::string& name, Log* log) {
     m.env = env_for(m.c.game, m.c.folders, kSha1, log);
     return m;
 }
+// A start without a mod (the crash guard asks before it skips one): only things the game would drop count.
+static void test_what_a_start_without_a_mod_would_cost() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("would-lose", &log);
+    CHECK(would_lose(m.env, {"forges"}, true).empty());  // A: items only; B: nothing; C: the game saved it without Kiln since
+    const auto placed = [](json things) { return json{{"Format", 1}, {"Clones", json::object()}, {"Placed", std::move(things)}, {"PlacedAt", 40}}; };
+    const json forge{{"Name", "big_forge"}, {"Mod", "forges"}, {"DisplayName", "Big Forge"}, {"Family", "Factory"}, {"CanStandIn", false}};
+    const json chest{{"Name", "chest"}, {"Mod", "forges"}, {"Family", "Container"}, {"CanStandIn", true}};
+    const json native_well{{"Name", "well"}, {"Mod", nullptr}, {"Family", "Water"}, {"CanStandIn", false}};
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g1", forge}, {"g2", chest}}));
+    auto lost = would_lose(m.env, {"forges"}, false);
+    CHECK_MSG(lost.size() == 1 && lost[0].world == "world0.ksd" && lost[0].things == std::vector<std::string>{"Big Forge"}, loss_text(lost));
+    CHECK(would_lose(m.env, {"another"}, true).empty());
+    CHECK(loss_text(lost) == "world0.ksd: Big Forge" && loss_text({}).empty());
+    // a chest, a sign or a bed stays as a stand-in: no loss; from a save before 1.0 nobody knows, so it is one
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g2", chest}}));
+    CHECK(would_lose(m.env, {"forges"}, true).empty());
+    json older = chest;
+    older.erase("CanStandIn");
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g2", older}}));
+    lost = would_lose(m.env, {"forges"}, true);
+    CHECK(lost.size() == 1 && lost[0].things == std::vector<std::string>{"chest"});
+    // a native mod's thing names no mod
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g3", native_well}}));
+    CHECK(would_lose(m.env, {"wells"}, false).empty() && would_lose(m.env, {"wells"}, true).size() == 1);
+    // two worlds, many things
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g1", forge}, {"g4", forge}, {"g5", forge}, {"g6", forge}}));
+    record(m.data / "worlds", kWorldB, 7, 2000, kNoItems, placed({{"g1", forge}}));
+    CHECK_MSG(loss_text(would_lose(m.env, {"forges"}, false)) == "world0.ksd: Big Forge, Big Forge, Big Forge and 1 more; and in 1 more world",
+              loss_text(would_lose(m.env, {"forges"}, false)));
+    // a world that is not in the saves any more, and a record that cannot be read, hold nobody back
+    fs::remove(m.remote / "world1.ksd");
+    put(m.data / "worlds" / kWorldA / "manifests" / "0000000040-1000.json", "{ broken");
+    CHECK(would_lose(m.env, {"forges"}, true).empty());
+    CHECK(backups_in(m.env.root).empty());  // it only reads
+}
+
 static std::set<std::string> copied(const fs::path& backup) {
     std::set<std::string> out;
     const json m = json::parse(read(backup / "backup.json"));
@@ -659,7 +700,7 @@ static void test_idle_start_copies_modded_worlds() {
         else ++it;
     }
     // A with Kiln's records of it, the characters beside it; not B, not C, no rolling copy, no other world's records
-    const std::set<std::string> want{"steam-111/world0.ksd", "steam-111/character0.ksd", "local/settings.json", "kiln-characters/c1.json",
+    const std::set<std::string> want{"steam-111/world0.ksd", "steam-111/character0.ksd", "local/settings.json", "kiln-characters/c1.json", "kiln-characters/items/c1.json",
                                      "kiln-worldtables/" + std::string(kWorldA) + ".json", "kiln-terrain/" + std::string(kWorldA) + "/mod.json",
                                      "kiln-terrain/w/witness.bin", "kiln-worldtables/0a1b2c3d.json"};  // the last two: no world's id, so kept
     CHECK_MSG(got == want, join(got));
@@ -1311,6 +1352,196 @@ static void test_a_start_kiln_could_not_judge_has_a_copy_of_its_own() {
     }
 }
 
+// Per-world files (`kiln.build/transient/<world>.bin/.log` and `spawn/<world>.json`) travel under `worldFiles`
+// in run(), run_idle(), and run_world(), never inside `entries`, with temp/broken/unknown files excluded, pair-change
+// detection, and disk-full/write-failure cleanup.
+static void test_world_files_copied_filtered_and_checked() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("world-files", &log);
+    const fs::path tr = m.data / "kiln.build" / "transient";
+    const fs::path sp = m.data / "spawn";
+    put(tr / (std::string(kWorldA) + ".bin"), "A-snap");
+    put(tr / (std::string(kWorldA) + ".log"), "A-log");
+    put(sp / (std::string(kWorldA) + ".json"), R"({"a":1})");
+    put(tr / (std::string(kWorldB) + ".bin"), "B-snap");
+    put(sp / (std::string(kWorldB) + ".json"), R"({"b":1})");
+    // Must be ignored:
+    put(tr / (std::string(kWorldA) + ".bin.tmp"), "tmp");
+    put(tr / (std::string(kWorldA) + ".bin.bad"), "bad");
+    put(tr / (std::string(kWorldA) + ".bin.before-restore-20261224T000000Z"), "aside");
+    put(sp / (std::string(kWorldA) + ".json.broken"), "broken");
+    put(sp / "unknown-world.json", R"({"u":1})");
+
+    const auto wf_map = [](const fs::path& backup) {
+        std::map<std::string, std::string> out;
+        const json j = json::parse(read(backup / "backup.json"));
+        CHECK(j.contains("worldFiles") && j["worldFiles"].is_array());
+        for (const auto& e : j["entries"]) {
+            CHECK(e["dir"] != "kiln-transient" && e["dir"] != "kiln-spawn");
+        }
+        for (const auto& e : j["worldFiles"]) {
+            const std::string key = e["dir"].get<std::string>() + "/" + e["rel"].get<std::string>();
+            const std::string text = read(backup / e["dir"].get<std::string>() / e["rel"].get<std::string>());
+            CHECK_MSG(e["size"] == text.size() && e["sha256"] == sha(text), key);
+            out[key] = text;
+        }
+        return out;
+    };
+
+    // 1. run() copies all valid world files for all worlds and excludes temp/broken/unknown files.
+    const Result r_all = run(m.env);
+    CHECK_MSG(r_all.outcome == Outcome::Made, log.all());
+    const std::map<std::string, std::string> want_all{
+        {"kiln-transient/" + std::string(kWorldA) + ".bin", "A-snap"},
+        {"kiln-transient/" + std::string(kWorldA) + ".log", "A-log"},
+        {"kiln-transient/" + std::string(kWorldB) + ".bin", "B-snap"},
+        {"kiln-spawn/" + std::string(kWorldA) + ".json", R"({"a":1})"},
+        {"kiln-spawn/" + std::string(kWorldB) + ".json", R"({"b":1})"},
+    };
+    CHECK(wf_map(r_all.folder) == want_all);
+
+    // 2. run_idle() copies ONLY modded world A's world files, not world B's.
+    g_now += 60;
+    const Result r_idle = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r_idle.outcome == Outcome::Made, log.all());
+    const std::map<std::string, std::string> want_a{
+        {"kiln-transient/" + std::string(kWorldA) + ".bin", "A-snap"},
+        {"kiln-transient/" + std::string(kWorldA) + ".log", "A-log"},
+        {"kiln-spawn/" + std::string(kWorldA) + ".json", R"({"a":1})"},
+    };
+    CHECK(wf_map(r_idle.folder) == want_a);
+
+    // 3. run_world() copies ONLY world A's world files, and retries when a transient .bin/.log pair mutates once mid-copy.
+    g_now += 60;
+    WorldCopy wc;
+    wc.world = kWorldA;
+    wc.revision = 40;
+    wc.unix_s = 1000;
+    wc.file = m.remote / "world0.ksd";
+    wc.missing = {"amod:chest"};
+    int mut_once = 0;
+    g_on_copy = [&](const fs::path& src) {
+        if (src == tr / (std::string(kWorldA) + ".log") && mut_once++ == 0) {
+            // Mutate .bin after it was already copied so verify_transient_pairs catches the torn generation.
+            put(tr / (std::string(kWorldA) + ".bin"), "A-snap-gen2");
+        }
+    };
+    const Result r_world = run_world(m.env, wc);
+    g_on_copy = nullptr;
+    CHECK_MSG(r_world.outcome == Outcome::Made && mut_once == 2, log.all());
+    auto got_w = wf_map(r_world.folder);
+    CHECK(got_w["kiln-transient/" + std::string(kWorldA) + ".bin"] == "A-snap-gen2");
+    CHECK(got_w.count("kiln-transient/" + std::string(kWorldB) + ".bin") == 0);
+
+    // 4. Disk-full / write failure while copying a worldFile leaves no .partial and touches no source files.
+    g_now += 60;
+    const Snapshot before = client_sources(m.c);
+    const size_t before_count = backups_in(m.env.root).size();
+    wc.missing = {"bmod:lamp"};
+    g_on_copy = [&](const fs::path& src) {
+        if (src == sp / (std::string(kWorldA) + ".json")) throw std::runtime_error("disk full writing worldFile");
+    };
+    const Result r_fail = run_world(m.env, wc);
+    g_on_copy = nullptr;
+    CHECK(r_fail.outcome == Outcome::Failed);
+    CHECK(backups_in(m.env.root).size() == before_count);
+    CHECK(client_sources(m.c) == before);
+    for (const auto& entry : fs::directory_iterator(m.env.root)) {
+        const std::string fn = entry.path().filename().string();
+        CHECK(fn.size() < 8 || fn.substr(fn.size() - 8) != ".partial");
+    }
+}
+
+static std::string make_tj_snap(uint64_t gen) {
+    auto fnv64 = [](const void* p, size_t n) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        return h;
+    };
+    std::string s("KLNTRJ02", 8);
+    const uint32_t fmt = 2, count = 0;
+    s.append(reinterpret_cast<const char*>(&fmt), 4);
+    s.append(reinterpret_cast<const char*>(&count), 4);
+    s.append(reinterpret_cast<const char*>(&gen), 8);
+    const uint64_t sum = fnv64(s.data(), s.size());
+    s.append(reinterpret_cast<const char*>(&sum), 8);
+    return s;
+}
+
+static std::string make_tj_log(uint64_t gen) {
+    auto fnv64 = [](const void* p, size_t n) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        return h;
+    };
+    std::string s("KLNTRL02", 8);
+    s.append(reinterpret_cast<const char*>(&gen), 8);
+    const uint64_t sum = fnv64(s.data(), s.size());
+    s.append(reinterpret_cast<const char*>(&sum), 8);
+    return s;
+}
+
+static void test_world_files_dedup_and_torn_pair_headers() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("world-files-dedup", &log);
+    const fs::path tr = m.data / "kiln.build" / "transient";
+    const fs::path sp = m.data / "spawn";
+    put(tr / (std::string(kWorldA) + ".bin"), make_tj_snap(2));
+    put(tr / (std::string(kWorldA) + ".log"), make_tj_log(2));
+    put(sp / (std::string(kWorldA) + ".json"), R"({"a":1})");
+
+    // 1. First run_idle makes a backup with worldFiles; second with identical files is Done.
+    const Result r1 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r1.outcome == Outcome::Made, log.all());
+    g_now += 60;
+    const Result r2 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r2.outcome == Outcome::Done, log.all());
+
+    // 2. Changing ONLY spawn/<world>.json must invalidate copied_before and make a fresh backup.
+    put(sp / (std::string(kWorldA) + ".json"), R"({"a":2})");
+    g_now += 60;
+    const Result r3 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r3.outcome == Outcome::Made, log.all());
+
+    // 3. An older pre-1.0 backup without worldFiles must NOT count as covering the world in run_world.
+    WorldCopy wc;
+    wc.world = kWorldA;
+    wc.revision = 40;
+    wc.unix_s = 1000;
+    wc.file = m.remote / "world0.ksd";
+    wc.missing = {"amod:chest"};
+    g_now += 60;
+    const Result r4 = run_world(m.env, wc);
+    CHECK_MSG(r4.outcome == Outcome::Made, log.all());
+    g_now += 60;
+    CHECK_MSG(run_world(m.env, wc).outcome == Outcome::Done, log.all());
+    for (const auto& entry : fs::directory_iterator(m.env.root)) {
+        if (!entry.is_directory() || entry.path().filename() == "builds") continue;
+        const fs::path bj = entry.path() / "backup.json";
+        if (!fs::exists(bj)) continue;
+        json j = json::parse(read(bj));
+        j.erase("worldFiles");
+        put(bj, j.dump(2) + "\n");
+    }
+    g_now += 60;
+    const Result r4b = run_world(m.env, wc);
+    CHECK_MSG(r4b.outcome == Outcome::Made, log.all());
+
+    // 4. An already-torn .bin(gen 2) + .log(gen 3) pair on disk must warn and STILL make the safety backup
+    //    (Journal::load() replays it; refusing would leave the player without a safety copy before a new build/mods-off start).
+    put(tr / (std::string(kWorldA) + ".bin"), make_tj_snap(2));
+    put(tr / (std::string(kWorldA) + ".log"), make_tj_log(3));
+    log.lines.clear();
+    g_now += 60;
+    const Result r5 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r5.outcome == Outcome::Made, log.all());
+    CHECK_MSG(log.has("newer than its snapshot"), log.all());
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -1333,6 +1564,7 @@ int main() {
     test_restore_lock();
     test_idle_start_copies_modded_worlds();
     test_idle_start_edges();
+    test_what_a_start_without_a_mod_would_cost();
     test_one_loaded_world();
     test_a_disk_that_fills_up();
     test_the_two_kinds_keep_their_own();
@@ -1343,6 +1575,8 @@ int main() {
     test_a_loss_has_a_copy_of_its_own();
     test_each_mod_keeps_the_first_copy_of_its_loss();
     test_a_start_kiln_could_not_judge_has_a_copy_of_its_own();
+    test_world_files_copied_filtered_and_checked();
+    test_world_files_dedup_and_torn_pair_headers();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

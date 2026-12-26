@@ -1,22 +1,5 @@
 # Abilities (Kiln.Abilities): part 2 of 3
 
-## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
-enum: Socket, Unsocket, Upgrade, Recycle
-
-## GemCraftedEvent `0.2.5` — A forge action happened: a player's own (after the game committed it) or one of `Gems`' calls, `Gems.ReturnSocketedGems` included (Unsocket, no forge).
-- `Action { get; } -> GemCraftAction` — The action.
-- `ByCode { get; } -> bool` — True for a call of `Gems`, false for a player's own forge action.
-- `Carrier { get; } -> ItemInstanceRef` — The item with the socket; none for a loose gem.
-- `Forge { get; } -> EntityId` — The forge; none for `Gems.ReturnSocketedGems`' forgeless return.
-- `Gem { get; } -> ItemInstanceRef` — The gem.
-- `Involves(EntityId entity) -> bool` — Whether the event is about `entity`: the player, the forge, the carrier or the gem.
-- `LevelAfter { get; } -> int` — The gem's level after (Recycle: 0).
-- `LevelBefore { get; } -> int` — The gem's level before.
-- `Paid { get; } -> GemCost` — What the player paid.
-- `Player { get; } -> EntityId` — The player.
-- `Received { get; } -> GemCost` — What the player got (Recycle).
-- `Result { get; } -> GemCraftResult` — What happened.
-
 ## GemCraftingEvent `0.2.5` — A player is about to run a forge action: socket, unsocket, upgrade or recycle a gem at a Shroud Forge.
 - `GemCraftingEvent(EntityId player, EntityId forge, GemCraftAction action, ItemInstanceRef carrier, ItemInstanceRef gem, int gemLevel, GemCost cost, GemCost yield, uint version)` — Makes the event (Kiln posts it; a mod has no reason to).
 - `Action { get; } -> GemCraftAction` — What the player asked for.
@@ -333,6 +316,7 @@ enum: Unknown, Direct, Summon, DoT, Proc, Skill, Gem, Mod
 - `Consume { get; init; } -> bool` — True: the buff is taken off its holder (the game's own removeBuff) when its last hit is used: after...
 - `CountKilnHits { get; init; } -> bool` — True: Kiln's own hits count too: `Combat.Damage` hits with the holder as attacker, and the hits of the building...
 - `Hits { get; init; } -> int?` — How many hits each application of the buff gives: the next N hits its holder deals, then none until it is applied...
+- `Targets { get; init; } -> TriggerTargets` `1.0.0` — Which targets count: everything (`TriggerTargets.All`, the default), creatures and players only...
 
 ## ImpactBuffEvent — applyBuff ran (args: 0 buff type, 1 target, 2 damage setup, 4 duration).
 - `Buff { get; } -> Guid` — The buff type's GUID (argument 0); empty when it is not connected.
@@ -518,3 +502,42 @@ enum: None, EntityGone, ImpactGone, Replaced
 - `StackSize { get; init; } -> int` — The program's stack size.
 - `Streams { get; init; } -> int` — The streams the program uses, as bits: OnCollision 1, OnHit 2, OnParry 4, EntityInRange 8.
 - `Variables { get; init; } -> int` — The number of variables.
+
+## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
+- `ImpactRef()`
+- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
+- `ImpactId { get; init; } -> uint` — The game's id of the instance.
+- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
+- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
+- `Self { get; init; } -> EntityId` — The entity the program runs on.
+
+## ImpactReleasedEvent `0.2.56` — Kiln put an instance on the game's end list for a mod: a track's clean-up (`ImpactReleasedEvent.Track` is that tracker) or a mod's `Impacts.Release`...
+- `Instance { get; } -> ImpactInstanceInfo` — The instance when Kiln ended it.
+- `Step { get; } -> ulong` — The step it was ended in.
+- `Track { get; } -> ImpactTracker?` — The tracker whose clean-up ended it; null for a `Impacts.Release`.
+
+## ImpactReleaseResult `0.2.56` — What `Impacts.Release` did.
+enum: Released, AlreadyEnding, Owned, EntityAlive, NotSetUp, NotFound
+
+## ImpactSignalEvent — A program called kiln.Signal(value, tag): Kiln's bridge from Impact programs to mods (fire and forget; posted in the next Pre).
+- `AsEntity { get; } -> EntityId` — `ImpactSignalEvent.Value` as an entity id (its first 4 bytes).
+- `AsFloat { get; } -> float` — `ImpactSignalEvent.Value` as a float (its first 4 bytes); 0 when it is shorter.
+- `AsInt { get; } -> int` — `ImpactSignalEvent.Value` as an int: its first 4 bytes, or a 1-byte value as that byte; 0 otherwise.
+- `Impact { get; } -> ImpactRef` — The instance whose program signalled.
+- `Site { get; } -> uint` — The call-site id of the signal in the program.
+- `Step { get; } -> ulong` — The step the program signalled in.
+- `Tag { get; } -> uint` — The tag the program passed (the second argument of `kiln.Signal`).
+- `Value { get; } -> byte[]` — The bytes of the value argument: a variable's bytes, or the raw 32-bit value.
+- `ValueTypeHash { get; } -> uint` — The value variable's type hash (0 = a raw u32).
+
+## ImpactSpawnEvent — spawnEntity ran (args: 0 the spawned entity (when connected), 5 template, 6 transform).
+- `Position { get; } -> WorldPosition` — Position of the transform argument (32.32 fixed point in the engine).
+- `Spawned { get; } -> EntityId` — The spawned entity (argument 0); none when it is not connected.
+- `Template { get; } -> Guid` — The template's GUID (argument 5); empty when it is not connected.
+- `TemplateName { get; } -> string?` — The template's name; null when there is no template or Kiln does not know it.
+
+## ImpactStartedEvent — An Impact instance was created and the game copied its config values in (observe only; one step later).
+- `Impact { get; } -> ImpactRef` — The instance that was created.
+- `Instance { get; } -> ImpactInstance` — The live instance, to read or write its variables while it exists.
+- `Step { get; } -> ulong` — The step the instance was created in.
+- `TemplateName { get; } -> string?` — The entity's template name (looked up now; null when the entity is gone).

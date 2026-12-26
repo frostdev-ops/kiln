@@ -240,10 +240,14 @@ public sealed class BakeUnitTests
     {
         var dir = Path.Combine(Path.GetTempPath(), "kiln-mod-" + Guid.NewGuid().ToString("N"));
         var inside = (JsonObject)JsonNode.Parse($$"""{"guid":"{{Guid.NewGuid()}}","name":"n","iconFile":{{System.Text.Json.JsonSerializer.Serialize(Path.Combine(dir, "icons", "a.png"))}},"mod":"m"}""")!;
+        inside["iconInactiveFile"] = Path.Combine(dir, "icons", "grey.png");
         var portable = GameTree.Portable(inside, dir, Path.GetTempPath())!;
+        Assert.Equal("icons/grey.png", (string?)portable["iconInactiveFile"]);
         Assert.Equal("icons/a.png", (string?)portable["iconFile"]);
         Assert.Null(portable["mod"]);
         Assert.True(GameTree.SameAsBaked(inside, portable, dir, Path.GetTempPath()));
+        inside["iconInactiveFile"] = Path.Combine(dir, "..", "grey.png");
+        Assert.Null(GameTree.Portable(inside, dir, Path.GetTempPath()));
         var outside = (JsonObject)JsonNode.Parse($$"""{"guid":"{{Guid.NewGuid()}}","name":"n","iconFile":{{System.Text.Json.JsonSerializer.Serialize(Path.Combine(Path.GetTempPath(), "elsewhere.png"))}}}""")!;
         Assert.Null(GameTree.Portable(outside, dir, Path.GetTempPath()));
         // a relative path in a definition from code is the kiln folder's (kiln.skills resolves code definitions there)
@@ -338,6 +342,101 @@ public sealed class BakeUnitTests
         {
             VfxNative.Baking = false;
             VfxNative.ForgetBaked("vfx-doc");
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"materials":{"veil":{}},"materials":{"steel":{}}}""")]
+    [InlineData("""{"materials":{"steel":{"kind":"cloth"},"steel":{}}}""")]
+    public void RepeatedMaterialKeysKeepTheSameAuthoredNamesAsBoot(string json)
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+            File.WriteAllText(Path.Combine(dir, "blocks", "glass.json"), json);
+            VfxNative.Baking = true;
+            VfxNative.DefineJson("""{"format":1,"mod":"glass-sdk","dir":"x","materials":{"steel":{},"veil":{"kind":"transparent","shader":"veil.spv"}}}""", 0);
+            var doc = Baker.VfxDocument("glass-sdk", dir)!;
+            Assert.Equal(["veil"], ((JsonObject)doc["materials"]!).Select(kv => kv.Key));
+        }
+        finally
+        {
+            VfxNative.Baking = false;
+            VfxNative.ForgetBaked("glass-sdk");
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // schema/fixtures/material-readers.json, which every reader of a mod's materials is held to: the bake writes no material from code that a data file defines.
+    [Fact]
+    public void TheBakeKnowsTheMaterialsOfADataFileAsTheGamesStartReadsThem()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Self())!, "../../.."));
+        foreach (var c in JsonNode.Parse(File.ReadAllText(Path.Combine(root, "schema/fixtures/material-readers.json")))!["cases"]!.AsArray())
+        {
+            var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+                var files = c!["files"]!.AsObject().Where(f => !f.Key.Contains('/')).ToArray();
+                foreach (var (file, text) in files) File.WriteAllText(Path.Combine(dir, "blocks", file), (string)text!);
+                var want = c["serves"]!.AsObject().Select(m => m.Key).Concat(c["refused"]?.AsArray().Select(n => (string)n!) ?? [])
+                    .Where(n => files.Any(f => ((string)f.Value!).Contains($"\"{n}\"")));
+                Assert.Equal(want.Select(n => "materials/" + n).Order(StringComparer.Ordinal), Baker.DataBlockNames(dir).Order(StringComparer.Ordinal));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+        static string Self([System.Runtime.CompilerServices.CallerFilePath] string self = "") => self;
+    }
+
+    // The bake reads only vfx and materials, but a repeated key of any kind in the file used to stop it.
+    [Theory]
+    [InlineData("""{"weapons":{"axe":{}},"weapons":{"bow":{}},"vfx":{"from_data":{}}}""")]
+    [InlineData("""{"vfx":{"from_data":{"a":1},"from_data":{}},"statuses":{"chill":{},"chill":{}}}""")]
+    [InlineData("""{"vfx":{"from_code":{}},"vfx":{"from_data":{}}}""")]
+    public void ARepeatedKeyOfAnotherKindDoesNotStopTheBake(string json)
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+            File.WriteAllText(Path.Combine(dir, "blocks", "all.json"), json);
+            Assert.Equal(["vfx/from_data"], Baker.DataBlockNames(dir));
+            VfxNative.Baking = true;
+            VfxNative.DefineJson("""{"format":1,"mod":"vfx-repeat","dir":"x","vfx":{"from_data":{},"from_code":{}}}""", 0);
+            var doc = Baker.VfxDocument("vfx-repeat", dir)!;
+            Assert.Equal(["from_code"], ((JsonObject)doc["vfx"]!).Select(kv => kv.Key));
+        }
+        finally
+        {
+            VfxNative.Baking = false;
+            VfxNative.ForgetBaked("vfx-repeat");
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void AnAuthorsFileWithARepeatedKeyWhereTheBakeWritesIsLeftAlone()
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "kiln.mod.json"), """{"id":"plain","name":"Plain","version":"1.0.0","apiVersion":"0.2"}""");
+            var own = Path.Combine(dir, Baker.VfxFile("plain"));
+            Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+            const string Text = """{"format":1,"materials":{"steel":{}},"materials":{"steel":{"kind":"metal"}}}""";
+            File.WriteAllText(own, Text);
+            Assert.False(Baker.IsBaked(own));
+            Assert.Empty(Baker.Run(dir).Removed);
+            Assert.Equal(Text, File.ReadAllText(own));
+        }
+        finally
+        {
             Directory.Delete(dir, true);
         }
     }

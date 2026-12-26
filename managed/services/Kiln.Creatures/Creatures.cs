@@ -211,7 +211,19 @@ public static unsafe partial class Creatures
     // ------------------------------------------------------------------------------------------------ entities ----
 
     /// <summary>A handle on one creature (any entity id; check <see cref="CreatureRef.Exists"/>).</summary>
-    public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller);
+    public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller("Creatures.Of", LateCallKind.StillReads));
+
+    /// <summary>What carries a body right now: the ground, nothing, or water. For a creature, an NPC or a player, on the
+    /// server and on a player's own game (there by the id this game knows the body by, from the flags the server sends, so
+    /// about one step behind). One read; nothing is installed and nothing runs until you ask. Since 1.0.</summary>
+    /// <remarks><see cref="BodyFooting.Unknown"/> rather than a guess: no such body here, a call that isn't on the world's
+    /// thread, a body the game isn't simulating yet, a dead one, a climbing or hanging one, one that rides something, a
+    /// villager who stands (the game raises no flag for that on one), or a Kiln whose player-state service is off. A body in
+    /// a pose an animation gives it (a jump clip of an ability) reads by what the game's own flags say. A creature the server
+    /// isn't moving (nobody near) keeps the flags of its last step, and one Kiln walks along the ground in flight
+    /// (<c>FlightVelocity.StayOnGround</c>) flies to the game.</remarks>
+    [TickThreadOnly]
+    public static BodyFooting FootingOf(EntityId body) => PlayerStates.FootingOf(body);
 
     /// <summary>Creatures (enemy AI, villagers and animals of the catalog) within <paramref name="radius"/> metres of
     /// <paramref name="center"/>, nearest first. Tick thread.</summary>
@@ -264,17 +276,26 @@ public static unsafe partial class Creatures
     // ------------------------------------------------------------------------------------------------ owners ----
 
     /// <summary>Who a layer belongs to: a mod (its native owner) or a named owner such as a data pack.</summary>
-    internal readonly record struct OwnerKey(ulong Native, ModContext? Mod, string Name)
+    internal readonly record struct OwnerKey(ulong Native, ModContext? Mod, string Name, bool Late = false)
     {
-        public static OwnerKey Caller
+        /// <summary>The calling mod's key (its unload cleanup is subscribed), or the key of no one (<see cref="IsNone"/>)
+        /// for Kiln's own call outside a mod. A late call (code of a mod that already unloaded: its dead instance, or its
+        /// own thread, timer or await with no mod on it) gets a key marked <see cref="Late"/>: every change made through it
+        /// does nothing (<see cref="TryOwner"/>), and nothing is subscribed on the retired mod.</summary>
+        /// <param name="api">The member, for the log line.</param>
+        /// <param name="kind">How the log line reads (<see cref="ModContext.LateCall"/>).</param>
+        /// <param name="retiredChecks">The member goes on to <see cref="TryOwner"/> with its 33.23 checks. The retired
+        /// instance's own call then passes here without a log line: those checks run first and <see cref="TryOwner"/> logs
+        /// after them, so a call one of them throws for leaves no "did nothing" line.</param>
+        public static OwnerKey Caller(string api, LateCallKind kind = LateCallKind.DidNothing, bool retiredChecks = false)
         {
-            get
-            {
-                var mod = ModContext.CurrentMod;
-                if (mod is null) return default;
-                Watch(mod);
-                return new OwnerKey(mod.Owner, mod, mod.Info.Id);
-            }
+            ModContext? mod;
+            var passed = retiredChecks ? ModContext.TryCallerOrRetired(api, out mod, kind) : ModContext.TryCaller(api, out mod, kind);
+            if (!passed) return new OwnerKey(0, mod, mod?.Info.Id ?? "", Late: true);
+            if (mod is null) return default;
+            // the retired instance (retiredChecks), or the mod went meanwhile
+            if (!mod.Alive || !Watch(mod)) return new OwnerKey(0, mod, mod.Info.Id, Late: true);
+            return new OwnerKey(mod.Owner, mod, mod.Info.Id);
         }
 
         public bool IsNone => Native == 0;
@@ -291,16 +312,59 @@ public static unsafe partial class Creatures
     internal static OwnerKey RequireOwner(OwnerKey o, string api) =>
         o.IsNone ? throw new InvalidOperationException($"{api}: call it from mod code (changes belong to a mod)") : o;
 
+    /// <summary>A change through <paramref name="o"/> must do nothing: the key is a late call's (<see cref="OwnerKey.Caller"/>),
+    /// or the mod it belongs to is gone (a handle the mod kept, used by its code after the unload). Logged once per mod and
+    /// <paramref name="api"/>. Kiln's own keys (a named owner, or none) never are. Only public members ask: Kiln's own
+    /// cleanups use the internal writes, which take any key.</summary>
+    /// <param name="o">The key the member acts through.</param>
+    /// <param name="api">The member, for the log line.</param>
+    /// <param name="retired">The member's 33.23 checks that came before it acted (its tick check, its argument checks), run
+    /// for the retired instance's own call only (Kiln running the mod's code as it unloads: the instance, no longer alive, on
+    /// the thread; <see cref="ModContext.TryCallerOrRetired(string, out ModContext?, LateCallKind)"/>): they throw for it as in
+    /// 33.23 (on a worker, the tick refusal), and then it does nothing. 33.23 acted there (a Retiring handler runs before the
+    /// mod's native owner is revoked, so kiln.creatures took the call), and 1.0 makes no retired mod act again (1.0, DECISIONS
+    /// "the retired instance keeps its 33.23 throw everywhere"). Null: a member that threw nothing before it acted.</param>
+    internal static bool IsLate(OwnerKey o, string api, Action? retired = null)
+    {
+        if (o.Mod is { } mod)
+        {
+            if (!mod.Gone && !o.Late) return false;
+            if (retired is not null && ModContext.TryCallerOrRetired(api, out var current) && current is { Alive: false } && ReferenceEquals(current, mod))
+                retired();
+            ModContext.LateCall(api, mod);
+            return true;
+        }
+        if (!o.Late) return false;
+        ModContext.LateCall(api, null);  // the log line, when this thread is the late code's
+        return true;
+    }
+
+    /// <summary><see cref="RequireOwner"/> for a public member that changes something: false for a late call
+    /// (<see cref="IsLate"/>, the retired instance's own call after <paramref name="retired"/>), and the member does nothing;
+    /// else the owner (Kiln's own call outside a mod still throws, as before).</summary>
+    internal static bool TryOwner(OwnerKey o, string api, out OwnerKey owner, Action? retired = null)
+    {
+        owner = o;
+        if (IsLate(o, api, retired)) return false;
+        RequireOwner(o, api);
+        return true;
+    }
+
     private static readonly HashSet<ModContext> WatchedMods = [];
 
     // Subscribes Kiln.Creatures' unload cleanup (Retire) once per loaded mod instance (a reload's new context gets its
-    // own): OwnerKey.Caller and a DespawnOnUnload spawn.
-    internal static void Watch(ModContext mod)
+    // own): OwnerKey.Caller and a DespawnOnUnload spawn. False when the mod is gone: then nothing is subscribed (it would
+    // never run) and the caller backs out. Checked and subscribed under one lock, so a second caller that finds the mod
+    // watched knows its cleanup is in place.
+    internal static bool Watch(ModContext mod)
     {
         lock (WatchedMods)
-            if (!WatchedMods.Add(mod))
-                return;
-        mod.Retiring += () => Retire(mod);
+        {
+            if (WatchedMods.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+            WatchedMods.Add(mod);
+            return true;
+        }
     }
 
     // The mod unloads: its layers and private copies, variants, spawn rules and DespawnOnUnload spawns go.
@@ -323,6 +387,10 @@ public static unsafe partial class Creatures
         Services.RequireTickThread(api);
         return t;
     }
+
+    // Tick's checks alone (kiln.creatures loaded, the tick thread), for code outside an unsafe context: the checks the
+    // unloading instance's own call reaches before it does nothing.
+    internal static void RequireTick(string api) => Tick(api);
 
     // One key per value of one creature changed by one mod: a handler that writes again waits for the next step.
     internal static readonly ChangeNotices<CreatureChangedEvent, (EntityId, string, string)> Notices = new("kiln.creatures");

@@ -106,6 +106,52 @@ const std::vector<LayoutExpect>& material_layouts() {
     return k;
 }
 
+const std::vector<LayoutExpect>& surface_layouts() {
+    // Client 27410447 (docs/re/shaders.md 2; the enums as tools/modelcook/tests/fixtures/types-rendermodel.json).
+    static const std::vector<LayoutExpect> k = [] {
+        const std::vector<std::pair<const char*, uint32_t>> list = {
+            {"keen::GridRfxRenderMaterial", 0x81ea927au},     // what a transparent material's data is
+            {"keen::RenderMaterialResource", 0x7804bc58u},   // and the resource it is in
+            {"keen::RenderModel", 0x0a4db420u},              // the model modelcook writes
+            {"keen::RenderModelMaterial", 0x8a5797d6u},      // effect +0x10, flags +0x11: what pipelineBits is made of
+            {"keen::RenderModelMesh", 0xb24276acu},          // format, stride, quantization
+            {"keen::RenderMeshDrawData2", 0x13b47277u},      // pipelineBits +0x1c, what Culling2_Instanced reads
+            {"keen::RenderEffectId", 0x33988326u},           // Grid 6
+            {"keen::RenderVertexFormat", 0x24781e8cu},       // P 0
+            {"keen::VertexPositionQuantization", 0x11dcc037u},  // none 0
+            {"keen::GpuCulling2PassType", 0xcd959817u},      // transparent 4
+        };
+        std::vector<LayoutExpect> v;
+        for (const auto& [name, layout] : list) v.push_back({name, fnv1a(name), layout});
+        return v;
+    }();
+    return k;
+}
+
+const std::vector<LayoutExpect>& decal_layouts() {
+    // The same on the client builds 26430625 .. 27410447 (docs/re/vfx.md 3.9).
+    static const std::vector<LayoutExpect> k = [] {
+        const std::vector<std::pair<const char*, uint32_t>> list = {
+            {"keen::RenderDecal", 0x3da209d5u},                        // the resource kiln-vfx cooks
+            {"keen::RenderDataBlock", 0xd77ef542u},                    // what it is
+            {"keen::RenderDataBlockPatchPoint", 0x18b8654eu},
+            {"keen::RenderDataBlockPatchPointType", 0x3b6a24a4u},      // Texture 0, TextureFeedback 1
+            {"keen::RenderDataBlockTextureParameter", 0xb595cd1bu},
+            {"keen::RenderDataBlockTextureFeedback", 0x57012310u},
+            {"keen::RenderStreamedTexture", 0x37063ad9u},
+            {"keen::TextureStreamingCategory", 0xeee64ad7u},           // Decal 5
+            {"keen::DecalMaterialData", 0xfd52f8efu},                  // its data block, and its typeSignatureHash
+            {"keen::ForwardDecalData", 0xc7d2b3fdu},                   // the record kiln_decal appends to the decal list
+            {"keen::DecalLayer", 0xc3fcc1d1u},                         // the surface bits
+            {"keen::VfxDecalPatchPoint", 0x520fce8du},                 // how a VFX names its RenderDecal
+        };
+        std::vector<LayoutExpect> v;
+        for (const auto& [name, layout] : list) v.push_back({name, fnv1a(name), layout});
+        return v;
+    }();
+    return k;
+}
+
 Guid vfx_gpc_guid() {
     // vfx/vfx.gpc: ad606c3f-f737-51b2-9617-e0c5aba82b11, in the game's byte order
     return Guid{{0x3f, 0x6c, 0x60, 0xad, 0x37, 0xf7, 0xb2, 0x51, 0x96, 0x17, 0xe0, 0xc5, 0xab, 0xa8, 0x2b, 0x11}};
@@ -213,6 +259,40 @@ bool read_kfc_bundles(const std::string& path, std::map<uint32_t, KfcBundle>* ou
     return true;
 }
 
+// Read only the original material keys. Looking through kiln.assets here would also find mod-defined and even unbound overrides.
+// Keep allocation bounded and reject truncated tables before accepting any keys. Layout: tools/kfc/kfc/archive.py.
+bool read_game_materials(const std::string& path, std::set<Guid>* out) {
+    out->clear();
+    std::ifstream f(to_path(path), std::ios::binary | std::ios::ate);
+    if (!f) return false;
+    const auto size = f.tellg();
+    if (size < 0x70) return false;
+    f.seekg(0);
+    uint8_t head[0x70];
+    if (!f.read(reinterpret_cast<char*>(head), sizeof head) || std::memcmp(head, "KFC4", 4)) return false;
+    uint32_t rel, count;
+    std::memcpy(&rel, head + 0x60, 4);
+    std::memcpy(&count, head + 0x64, 4);
+    const uint64_t first = 0x60ull + rel, length = static_cast<uint64_t>(size);
+    if (first > length || count > (length - first) / 32) return false;
+    f.seekg(static_cast<std::streamoff>(first));
+    std::set<Guid> keys;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t key[32];
+        if (!f.read(reinterpret_cast<char*>(key), sizeof key)) return false;
+        uint32_t type, part;
+        std::memcpy(&type, key + 16, 4);
+        std::memcpy(&part, key + 20, 4);
+        if (type == kTypeMaterial && part == 0) {
+            Guid g;
+            std::memcpy(g.b, key, 16);
+            keys.insert(g);
+        }
+    }
+    *out = std::move(keys);
+    return true;
+}
+
 bool kfc_has_content(const std::string& path, const ContentHash& hash) {
     std::ifstream f(to_path(path), std::ios::binary);
     if (!f) return false;
@@ -236,6 +316,7 @@ GameCounts game_counts_from(const std::map<uint32_t, KfcBundle>& bundles) {
     take(kTypeVfx, &c.vfx);
     take(kTypeMesh, &c.meshes);
     take(fnv1a("keen::VfxCurveResource"), &c.curves);
+    take(kTypeDecal, &c.decals);
     uint32_t materials = 0;
     take(kTypeMaterial, &materials);
     if (materials > kOtherEffectMaterials) c.materials = materials - kOtherEffectMaterials;

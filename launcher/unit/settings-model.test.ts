@@ -1,11 +1,12 @@
 // Settings' map and search (pages/settings/model.ts, searchIndex.ts): every deep link in use resolves to its section and
 // group, /settings picks the right section, search matches names, help, More text and keywords (accents folded), and
 // every row a section draws has its words in the index (a row without them would not show).
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppInfo, SchemaSnapshot } from "../src/api/commands";
 import snapshot from "../src/data/kiln-json.snapshot.json";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 import { GROUPS, SECTIONS, bestHit, countBySection, fold, keyWords, markParts, matchItem, queryWords, resolveAnchor, search, sectionFor, snippet, type SettingsCtx } from "../src/pages/settings/model";
 import { KILN_GAME_PATHS, buildIndex, desktopHint, forceHint, kilnGroupOf, kilnLabels, kilnSchema } from "../src/pages/settings/searchIndex";
 
@@ -20,10 +21,10 @@ function files(dir: string): string[] {
 test("every /settings#<anchor> the launcher links to opens its section at its group", () => {
   const anchors = new Set<string>();
   for (const f of files(SRC)) for (const m of readFileSync(f, "utf8").matchAll(/["'`]\/settings#([a-z-]+)/g)) anchors.add(m[1]);
-  expect([...anchors].sort()).toEqual(["drawing", "games", "nexus", "profiles"]);
+  expect([...anchors].sort()).toEqual(["drawing", "games", "nexus", "profiles", "updates"]);
   // and the ones the old page had (Card ids) and the README's map
   for (const [a, section] of [["profiles", "mods"], ["crucible", "mods"], ["library", "mods"], ["nexus", "online"], ["graphics", "graphics"],
-    ["upscalers", "graphics"], ["shroudforge", "game"], ["data-folder", "mods"], ["kiln-json", "advanced"], ["games", "game"], ["drawing", "advanced"]] as const) {
+    ["upscalers", "graphics"], ["shroudforge", "game"], ["data-folder", "mods"], ["kiln-json", "advanced"], ["games", "game"], ["drawing", "advanced"], ["updates", "online"]] as const) {
     expect(resolveAnchor(a)?.section, a).toBe(section);
     expect(resolveAnchor(a)?.group, a).not.toBeNull();
   }
@@ -126,6 +127,18 @@ test("kiln.json ui.chatLinks: the links-in-chat switch after offline chat, on by
   expect(managed).toContain('TryGetProperty("chatLinks"');
 });
 
+test("kiln.json ui.wheelRings: the wheel's outer rings after the chat log, on by default, applied without a restart", () => {
+  // GitHub #407: kiln.ui reads "ui": {"wheelRings": false} again when kiln.json changed (native/services/ui/wheel.cpp)
+  const e = schema.entries.find((x) => x.path === "ui.wheelRings");
+  expect(e).toBeDefined();
+  expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, false]);
+  expect(kilnGroupOf("ui.wheelRings")).toBe("kiln");
+  expect(KILN_GAME_PATHS[KILN_GAME_PATHS.indexOf("ui.chatLog") + 1]).toBe("ui.wheelRings");
+  expect(kilnLabels()["ui.wheelRings"]).toBe("Wheel rings");
+  const wheel = readFileSync(join(import.meta.dirname, "..", "..", "native", "services", "ui", "wheel.cpp"), "utf8");
+  expect(wheel).toContain('LiveSetting setting("wheelRings", true)');
+});
+
 test("kiln.json ui.chatClicks and ui.chatLog: Kiln-in-the-game switches after links in chat, on by default, from the next start", () => {
   // #44 phase 3 (merge-chat-click): kiln.ui reads both at the game's start (native/services/ui/chat_click.cpp, chat_log.cpp)
   for (const [path, label] of [["ui.chatClicks", "Clickable chat lines"], ["ui.chatLog", "Chat log"]]) {
@@ -192,4 +205,27 @@ test("Force GPU drawing on NVIDIA: found by NVIDIA, off by default, and it says 
   // the launcher's note says why it turned the switch off, while the switch is off
   expect(hints.turnedOff).toContain(`${turnedOff}.`);
   expect(forceHint({ on: true, step: "shm", why: "on", blocked: false, failedWhy: turnedOff })).not.toContain(turnedOff);
+});
+
+afterAll(() => {
+  setLanguage("en");
+  resetLocalesForTests();
+});
+
+test("in every language a search finds each row by its translated name and by its English one", () => {
+  const english = buildIndex(full);
+  const dir = join(SRC, "i18n");
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json") && x !== "en.json")) {
+    const lang = f.slice(0, -".json".length);
+    registerLocale(lang, JSON.parse(readFileSync(join(dir, f), "utf8")));
+    setLanguage(lang);
+    const index = buildIndex(full);
+    expect(index.map((i) => i.id), lang).toEqual(english.map((i) => i.id));
+    for (const [n, item] of index.entries()) {
+      for (const name of [item.label, english[n].label])
+        expect(search(index, name).some((h) => h.id === item.id), `${lang} ${item.id}: "${name}"`).toBe(true);
+    }
+    // looking the English names up leaves the language as it was
+    expect(t("common.save"), lang).not.toBe("Save");
+  }
 });

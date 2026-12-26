@@ -29,17 +29,27 @@ internal static class OwnedEntityRuntime
             !(definition.HalfWidth is >= 0.05 and <= 8) || !(definition.HalfDepth is >= 0.05 and <= 8) ||
             !(definition.Height is >= 0.05 and <= 16))
             throw new ArgumentException("the owned body needs the mod's own definition ID, a template, a payload version and valid bounds", nameof(definition));
-        var entry = new Definition(definition, mod, scope, ++_nextDefinition);
-        if (!Definitions.TryAdd(definition.Id, entry))
+        if (Definitions.ContainsKey(definition.Id))
             throw new ArgumentException($"owned body '{definition.Id}' is already registered", nameof(definition));
-        mod.Retiring += () =>
+        if (ModContext.LateCall("OwnedEntityRecords.DefineBody", mod)) return;  // the retired instance, after the checks (R6, rule (b))
+        var entry = new Definition(definition, mod, scope, ++_nextDefinition);
+        Definitions.Add(definition.Id, entry);
+        void Forget()
         {
             if (Definitions.GetValueOrDefault(definition.Id) == entry)
                 Definitions.Remove(definition.Id);
             foreach (var key in Active.Where(kv => kv.Value.Definition == definition.Id).Select(kv => kv.Key).ToArray())
                 Claims.Reconcile(key);
-        };
+        }
+        if (!mod.TryOnRetiring(Forget)) Forget();  // gone meanwhile: the definition goes at once
     }
+
+    // OwnedEntityRecords.Body and Bodies (since 1.0, tick thread): the calling mod's own definitions, as given.
+    internal static OwnedEntityBodyDefinition? BodyOf(ModContext mod, string id) =>
+        Definitions.TryGetValue(id, out var def) && ReferenceEquals(def.Mod, mod) ? def.Spec : null;
+
+    internal static IReadOnlyList<OwnedEntityBodyDefinition> BodiesOf(ModContext mod) =>
+        Definitions.Values.Where(d => ReferenceEquals(d.Mod, mod)).Select(d => d.Spec).OrderBy(d => d.Id, StringComparer.Ordinal).ToArray();
 
     internal static OwnedEntityRestoreResult Restore(OwnedEntityRecord record, WorldPosition feet)
     {

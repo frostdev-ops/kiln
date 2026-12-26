@@ -170,7 +170,8 @@ public readonly record struct UiValueContext(UiValueKind Kind, ulong Session, ul
 public delegate UiProviderDecision UiBarProvider(in UiValueContext context, in UiItemView item, UiBarValue accumulated);
 
 /// <summary>A registration of <see cref="Ui.Values"/>. Ok false with a <see cref="Reason"/> when it was refused (the mod
-/// holds 128 registrations). Dispose removes it; so does the mod's unload.</summary>
+/// holds 128 registrations; a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload),
+/// since 1.0). Dispose removes it; so does the mod's unload.</summary>
 public sealed class UiValueRegistration : IDisposable, IKilnResult
 {
     internal UiValueRegistration(bool ok, string? reason, ulong handle, Action<UiValueRegistration>? remove)
@@ -216,6 +217,8 @@ public static partial class Ui
         /// the bar. A label edit replaces the bar's label. The provider knows the item's type, not which exact item it is:
         /// <see cref="UiItemView.ServerEntity"/> is always <see cref="EntityId.None"/> here (see
         /// <see cref="InstanceItemBar(ItemId, UiBarProvider)"/>).</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(DetailCapability)]
         public static UiValueRegistration ItemBar(ItemId item, UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Detail, item, provider);
@@ -230,6 +233,8 @@ public static partial class Ui
         /// Kiln's slot capture (row <c>ui.slots.inspect</c>: a little work in every UI frame from then on), and without that
         /// row, or on a Kiln older than this call, the provider works and <c>ServerEntity</c> stays None. A slot bar
         /// (<see cref="SlotBar(ItemId, UiBarProvider)"/>) is never given the entity. New in the next release.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(DetailCapability)]
         public static UiValueRegistration InstanceItemBar(ItemId item, UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Detail, item, provider, instance: true);
@@ -238,18 +243,24 @@ public static partial class Ui
         /// drawn; Current/Max are raw fuel units. A slot whose water is 0/0 is drawn full by the game and stays full
         /// when the providers pass. The provider knows the item's type only (<see cref="UiItemView.ServerEntity"/> is
         /// always <see cref="EntityId.None"/>).</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(SlotCapability)]
         public static UiValueRegistration SlotBar(ItemId item, UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Slot, item, provider);
 
         /// <summary>Replaces the held item's indicator pair (raw fuel units; Max above 0). Not called while nothing with
         /// fuel is held or the game's maximum is 0.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(HeldCapability)]
         public static UiValueRegistration HeldBar(UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Held, default, provider);
 
         /// <summary>Replaces one of the local player's HUD pairs (Current/Max in the vital's units; Max above 0). The
         /// stamina pair's bar on screen is not identified yet.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(HudCapability)]
         public static UiValueRegistration Hud(HudValue vital, UiBarProvider provider)
         {
@@ -283,7 +294,8 @@ internal static unsafe class UiValueBridge
         public ulong Handle;
         public int Faults;
         public string? LastRefusal;
-        public UiValueRegistration? Public;
+        // The callback entry precedes native registration. Publish its accepted handle to the Gate only afterwards.
+        public volatile UiValueRegistration? Public;
     }
 
     private static readonly ConcurrentDictionary<long, Reg> Regs = new();
@@ -325,11 +337,19 @@ internal static unsafe class UiValueBridge
     internal static UiValueRegistration Register(UiValueKind kind, ItemId item, UiBarProvider provider, bool instance = false)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        // a late call: a refused registration, never one filed as Kiln's own
+        var api = kind switch
+        {
+            UiValueKind.Detail => instance ? "Ui.Values.InstanceItemBar" : "Ui.Values.ItemBar",
+            UiValueKind.Slot => "Ui.Values.SlotBar",
+            UiValueKind.Held => "Ui.Values.HeldBar",
+            _ => "Ui.Values.Hud",
+        };
+        if (!UiModCalls.TryCaller(api, provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         var row = RowOf(kind);
         RequireCapability(row);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(row, Capabilities.Why(UiValuesNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(provider);
         UiModCalls.RequireAlive(mod);
         var reg = new Reg
         {
@@ -353,7 +373,8 @@ internal static unsafe class UiValueBridge
             case UiValuesNative.InvalidArgument:
                 throw new ArgumentException($"kiln.ui.values refused the arguments of a {kind} provider");
             case UiValuesNative.Revoked:
-                throw new InvalidOperationException("the mod is unloading");
+                UiModCalls.Refuse(mod);
+                return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
             case UiValuesNative.Unavailable:
                 throw new KilnUnavailableException(row, Capabilities.Is(row)
                     ? "kiln.ui.values could not hook the game for it (see kiln.log)"
@@ -364,6 +385,7 @@ internal static unsafe class UiValueBridge
         reg.Handle = r.Handle;
         reg.Public = new UiValueRegistration(true, null, r.Handle, Remove);
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Added);
+        UiGateRemoval.EnsureBound();  // localUi.provider: Kiln.Ui's disposer, bound once per process
         Watch(mod);
         return reg.Public;
     }
@@ -398,9 +420,9 @@ internal static unsafe class UiValueBridge
     private static void Watch(ModContext? mod)
     {
         if (mod is null) return;
-        lock (Watched)
-            if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);  // its retirement may have run before the handler was attached
+        bool gone;
+        lock (Watched) gone = Watched.Add(mod) && !mod.TryOnRetiring(() => Retire(mod));
+        if (gone || !mod.Alive) Retire(mod);  // its retirement may have run before the handler was attached
     }
 
     private static void Retire(ModContext mod)
@@ -411,6 +433,11 @@ internal static unsafe class UiValueBridge
     }
 
     internal static int Count => Regs.Count;
+
+    /// <summary>The registrations held now (Ui.Values.Providers reads them; a live view of the concurrent table).</summary>
+    internal static IEnumerable<Reg> Registered => Regs.Values;
+
+    internal static Reg? GateFind(ulong handle) => UiGateRemoval.Find(Regs, handle);
 
     internal static void ResetForTests()
     {

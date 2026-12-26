@@ -260,6 +260,10 @@
           "members": 1
         },
         {
+          "name": "blocks.animated_furniture",
+          "members": 1
+        },
+        {
           "name": "blocks.animated_held",
           "members": 1
         },
@@ -328,8 +332,16 @@
           "members": 1
         },
         {
+          "name": "routines.anchors",
+          "members": 3
+        },
+        {
           "name": "routines.decisions",
           "members": 4
+        },
+        {
+          "name": "routines.jobs",
+          "members": 3
         },
         {
           "name": "saves.instance_data.sync",
@@ -337,7 +349,7 @@
         },
         {
           "name": "stationmenus.store",
-          "members": 2
+          "members": 3
         },
         {
           "name": "stations.client_view",
@@ -394,6 +406,10 @@
         {
           "name": "world.places",
           "members": 4
+        },
+        {
+          "name": "world.relevance_range",
+          "members": 1
         },
         {
           "name": "worldtables.budgets",
@@ -477,7 +493,7 @@
         },
         {
           "name": "build.placement",
-          "members": 2
+          "members": 3
         },
         {
           "name": "build.read",
@@ -493,7 +509,7 @@
         },
         {
           "name": "build.transactions",
-          "members": 2
+          "members": 4
         },
         {
           "name": "build.water",
@@ -505,7 +521,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 49
+          "members": 55
         },
         {
           "name": "queries.water_lakes",
@@ -561,8 +577,12 @@
       ],
       "capabilities": [
         {
+          "name": "chat.hidden",
+          "members": 1
+        },
+        {
           "name": "kiln.chat",
-          "members": 9
+          "members": 10
         }
       ],
       "samples": [
@@ -593,6 +613,7 @@
         "NewItems",
         "NpcSample",
         "OreVein",
+        "OverlaySample",
         "Paperwing",
         "PetsSample",
         "QuietServer",
@@ -704,6 +725,7 @@
         "CritMultiplies",
         "Decisions",
         "EliteVukah",
+        "OverlaySample",
         "RuleVukah",
         "SampleClientLoad",
         "WeaponSpeeds"
@@ -836,7 +858,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 72
+          "members": 80
         },
         {
           "name": "kiln.gamedata",
@@ -861,6 +883,10 @@
         {
           "name": "visuals.creature_model",
           "members": 1
+        },
+        {
+          "name": "world.relevance_range",
+          "members": 2
         }
       ],
       "samples": [
@@ -997,7 +1023,7 @@
         },
         {
           "name": "kiln.hooks",
-          "members": 8
+          "members": 9
         }
       ],
       "samples": [
@@ -1022,6 +1048,10 @@
         "docs/kiln/services/item-costs.md"
       ],
       "capabilities": [
+        {
+          "name": "fishing.catch_count",
+          "members": 1
+        },
         {
           "name": "items.client_equip",
           "members": 1
@@ -1091,6 +1121,14 @@
           "members": 1
         },
         {
+          "name": "items.loot.filter",
+          "members": 1
+        },
+        {
+          "name": "items.loot.knowledge",
+          "members": 1
+        },
+        {
           "name": "items.move",
           "members": 10
         },
@@ -1104,6 +1142,10 @@
         },
         {
           "name": "items.rename",
+          "members": 1
+        },
+        {
+          "name": "items.salvage",
           "members": 1
         },
         {
@@ -1124,7 +1166,7 @@
         },
         {
           "name": "kiln.items",
-          "members": 10
+          "members": 11
         }
       ],
       "samples": [
@@ -1180,6 +1222,10 @@
         {
           "name": "markers.game_rules",
           "members": 2
+        },
+        {
+          "name": "markers.map_pin_size",
+          "members": 1
         }
       ],
       "samples": [
@@ -1205,6 +1251,10 @@
         {
           "name": "markers.catalog",
           "members": 3
+        },
+        {
+          "name": "markers.compass",
+          "members": 2
         },
         {
           "name": "markers.local",
@@ -1258,7 +1308,7 @@
       "capabilities": [
         {
           "name": "net.entity_hold",
-          "members": 3
+          "members": 4
         },
         {
           "name": "players.kick",
@@ -1375,7 +1425,7 @@
         },
         {
           "name": "kiln.players",
-          "members": 13
+          "members": 15
         },
         {
           "name": "kiln.progression",
@@ -1383,7 +1433,7 @@
         },
         {
           "name": "labbot.join",
-          "members": 5
+          "members": 6
         },
         {
           "name": "players.aim",
@@ -1436,6 +1486,10 @@
         {
           "name": "queries.voxel_ray",
           "members": 2
+        },
+        {
+          "name": "world.resend",
+          "members": 1
         }
       ],
       "samples": [
@@ -1474,7 +1528,11 @@
       "capabilities": [
         {
           "name": "queries.cells",
-          "members": 2
+          "members": 3
+        },
+        {
+          "name": "queries.collider_volume",
+          "members": 4
         },
         {
           "name": "queries.crops",
@@ -1494,7 +1552,7 @@
         },
         {
           "name": "queries.overlap_origins",
-          "members": 2
+          "members": 3
         },
         {
           "name": "queries.path",
@@ -1875,7 +1933,7 @@
         },
         {
           "name": "kiln.skills",
-          "members": 8
+          "members": 10
         },
         {
           "name": "skills.canvas",
@@ -2058,12 +2116,16 @@
           "members": 1
         },
         {
+          "name": "time.client_weather",
+          "members": 1
+        },
+        {
           "name": "time.speed",
-          "members": 2
+          "members": 3
         },
         {
           "name": "time.weather_choose",
-          "members": 5
+          "members": 6
         },
         {
           "name": "time.wind",
@@ -2145,6 +2207,10 @@
         },
         {
           "name": "ui.item_detail",
+          "members": 2
+        },
+        {
+          "name": "ui.native_pass",
           "members": 2
         },
         {
@@ -2307,10 +2373,15 @@
         {
           "name": "visuals.model_ref",
           "members": 1
+        },
+        {
+          "name": "visuals.overlay",
+          "members": 2
         }
       ],
       "samples": [
-        "CharacterLooks"
+        "CharacterLooks",
+        "OverlaySample"
       ]
     },
     {
@@ -2336,6 +2407,10 @@
         },
         {
           "name": "world.program_budget",
+          "members": 1
+        },
+        {
+          "name": "world.relevance_range",
           "members": 1
         },
         {

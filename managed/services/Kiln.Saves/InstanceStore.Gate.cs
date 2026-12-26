@@ -59,11 +59,7 @@ internal sealed partial class InstanceStore
             SlotOf(live, GateKey, create: true)!.Json ??= "{}";
             return live.RecordId;
         }
-        if (live.Values.IsEmpty)  // made for the mark alone: nothing to keep
-        {
-            _live.Remove(live.Ref.Entity.Id.Value);
-            Unfollow(live);
-        }
+        if (live.Values.IsEmpty) DropEmptied(live);  // made for the mark alone: nothing to keep
         return null;
     }
 
@@ -197,7 +193,7 @@ internal sealed partial class InstanceStore
         var key = GateKey;
         if (!values.ByMod.TryGetValue(key.ModId, out var keys))
             values.ByMod[key.ModId] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
-        if (!keys.TryGetValue(key.Name, out var slot)) keys[key.Name] = slot = new InstanceSlot { Session = key.Persist == Persist.Session };
+        if (!keys.TryGetValue(key.Name, out var slot)) keys[key.Name] = slot = InstanceSlot.For(key);
         slot.Json ??= "{}";
     }
 

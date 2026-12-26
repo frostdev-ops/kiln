@@ -44,7 +44,11 @@
  * Threads: catalog_count, catalog_at, catalog_resolve, world_epoch, release_anchor, the local mutations
  * (set_local, remove_local, clear_local), subscribe, unsubscribe, bind_owner and release_owner: any thread.
  * capture_anchor: the requested world's thread (between its steps). send, unsend, clear_sent, suppress_sent: the server
- * tick thread. Events: see subscribe.
+ * tick thread. The reads (since 1.0: get_local, list_client, list_sent): any thread. Events: see subscribe.
+ *
+ * Read it back (since 1.0). What set_local and the server layers hold reads back by the same key: get_local (an owner's
+ * local record), list_client (every local and received record of a client) and list_sent (one of an owner's sent layers,
+ * its suppressions included), each as a KilnMarkerRecord.
  *
  * Capabilities (kiln.caps rows): "kiln.markers" (this table), "markers.local" (the local store; needs
  * world.lifecycle; client side), "markers.catalog" (the icon catalog; readiness is catalog_count's generation),
@@ -173,19 +177,27 @@ typedef struct KilnMarkerSpec {
     uint8_t show_icon;       /* 0: hide the world diamond; 1: show it (default) */
 } KilnMarkerSpec;
 
-/* Optional appearance API (0.2.0-dev.32.23). Existing specs and slots keep their layout.
+/* Optional appearance API (0.2.0-dev.32.23; SCALE since 1.0, kiln#427). Existing specs and slots keep their layout.
  * Images are borrowed kiln.ui image_load handles: keep them alive while a local marker uses them. A process-local
  * image is never put on the wire. DISTANCE and BAR draw below the world label; SHAPE selects the glyph instead of
- * the legacy diamond (0 diamond, 1 circle, 2 square, 3 none). MINIMAP is retained for canvas renderers; no built-in
- * minimap is supplied by this service. Other surfaces retain their existing presentation. */
+ * the legacy diamond (0 diamond, 1 circle, 2 square, 3 none); SCALE multiplies the drawn size of this marker's glyph
+ * and text on Kiln's compass strip and in the world (normalized with a warning into [0.1, 8.0], with <= 0 / NaN
+ * falling back to 1.0; 0 without APPEAR_SCALE). MINIMAP is retained for
+ * canvas renderers; no built-in minimap is supplied by this service. Other surfaces retain their existing presentation.
+ * MAP_SCALE (since 1.0, kiln#330) sizes the marker's icon on the game's map, as a multiple of the game's size for it;
+ * it needs the 136-byte record (map_scale). A value that is no positive finite number draws at the game's size (1.0,
+ * with a warning); any other is used as given. The icon's hover and click area keep the game's size. */
 enum { KILN_MARKER_APPEAR_DISTANCE = 1, KILN_MARKER_APPEAR_BAR = 2, KILN_MARKER_APPEAR_SHAPE = 4,
-       KILN_MARKER_APPEAR_MINIMAP = 8 };
+       KILN_MARKER_APPEAR_MINIMAP = 8, KILN_MARKER_APPEAR_SCALE = 16, KILN_MARKER_APPEAR_MAP_SCALE = 32 };
 typedef struct KilnMarkerSpecEx {
     KilnMarkerSpec base; /* base.size = sizeof(KilnMarkerSpecEx) */
     uint32_t appearance;
     float bar;          /* finite [0,1] when BAR is set */
     KilnHandle image;    /* world glyph: 0 = shape; local only (send_ex requires 0) */
     uint32_t shape;
+    float scale;         /* since 1.0 (was reserved, 0): when APPEAR_SCALE is set, normalized to [0.1, 8.0] (<= 0 / NaN -> 1.0); 0 otherwise */
+    /* Since 1.0 (kiln#330): read only when base.size >= 136, so a 128-byte producer keeps working. */
+    float map_scale;     /* with APPEAR_MAP_SCALE; 0 otherwise */
     uint32_t reserved;   /* 0 */
 } KilnMarkerSpecEx;
 
@@ -204,7 +216,7 @@ typedef struct KilnMarkerAnchorResult {
     uint32_t size;          /* set by the caller */
     uint32_t status;        /* ACCEPTED, NOT_FOUND (no such entity or transform: no lease), NOT_READY (epoch mismatch) */
     KilnMarkerAnchor anchor; /* the caller's lease (release it with release_anchor); 0 unless accepted */
-    uint64_t world_epoch, incarnation; /* diagnostic */
+    uint64_t world_epoch, incarnation; /* diagnostic; since 1.0 also KilnMarkerRecord.follow of a record set with it */
     uint32_t world_kind;    /* KILN_WORLD_SERVER or KILN_WORLD_CLIENT */
     uint32_t entity;        /* diagnostic: the entity of that world */
     KilnVec3 position;      /* where it was at capture */
@@ -251,6 +263,71 @@ typedef struct KilnMarkerCatalogChange {
     uint64_t generation;
     char reason[256];    /* empty, or why native map icons stay off with a ready catalog */
 } KilnMarkerCatalogChange;
+
+/* KilnMarkerRecord.flags (since 1.0) */
+enum {
+    KILN_MARKER_RECORD_FOLLOWS = 1,    /* the record follows an entity (set or sent with a follow lease): position is not
+                                          its place (see position) */
+    KILN_MARKER_RECORD_SUPPRESSED = 2, /* list_sent: a suppression in a player's layer (suppress_sent, or that player's own
+                                          map Remove): it hides the key from that player and has no value (every value
+                                          field 0, text empty) */
+};
+
+/* One marker record read back (since 1.0; get_local, list_client, list_sent): whose it is and its value as the store
+ * keeps it (validated and normalized: -0 as +0, a followed record's position as below). Strings are NUL-terminated
+ * UTF-8 and never cut (the store keeps at most 64 bytes of a namespace or key and 128 of text). The values are those of
+ * KilnMarkerSpec / KilnMarkerSpecEx with the same names and units. Growth: the 1.0 record is 392 bytes and a later
+ * field goes after pad, at 392 or above; the service writes only the caller's size of it and takes any size >= 392. */
+typedef struct KilnMarkerRecord {
+    uint32_t size;                 /*   0  set by the caller: sizeof(KilnMarkerRecord) (>= 392); a list's out[0].size is its
+                                    *      stride, and each written record keeps it */
+    uint32_t source;               /*   4  KILN_MARKER_LOCAL, _SERVER_BROADCAST, _SERVER_TARGET or _RECEIVED */
+    uint32_t recipient;            /*   8  SERVER_TARGET: the player whose layer holds it; 0 otherwise */
+    uint32_t flags;                /*  12  KILN_MARKER_RECORD_* */
+    KilnOwner owner;               /*  16  the publisher's owner; 0 for a RECEIVED record (the server's) */
+    uint64_t publisher_generation; /*  24  as KilnMarkerChange.publisher_generation (RECEIVED: the receiver's virtual one) */
+    uint64_t follow;               /*  32  FOLLOWS on this process's side: the followed incarnation, as the
+                                    *      KilnMarkerAnchorResult.incarnation of the lease it was set or sent with; else 0 */
+    uint32_t follow_entity;        /*  40  that incarnation's entity in its world (KilnMarkerAnchorResult.entity); 0 when
+                                    *      fixed, RECEIVED, or the incarnation is no longer watched */
+    uint32_t surfaces;             /*  44  KILN_MARKER_MAP | _COMPASS | _WORLD; 0 for a suppression */
+    KilnVec3 position;             /*  48  fixed: where it was set; FOLLOWS: 0 for a local or sent record (it follows its
+                                    *      entity), the last position the server sent for a RECEIVED one */
+    float height, max_distance;    /*  72 */
+    uint32_t icon_type, rgba;      /*  80 */
+    int32_t priority;              /*  88 */
+    uint32_t map_label_mode;       /*  92  KILN_MARKER_LABEL_* */
+    uint32_t text_style;           /*  96 */
+    uint32_t show_icon;            /* 100  0 or 1 */
+    uint32_t appearance;           /* 104  KILN_MARKER_APPEAR_* (0 when set without the appearance tail) */
+    float bar;                     /* 108  with APPEAR_BAR; else 0 */
+    KilnHandle image;              /* 112  set_local_ex's image; else 0 */
+    uint32_t shape;                /* 120  with APPEAR_SHAPE; else 0 */
+    float scale;                   /* 124  with APPEAR_SCALE; else 0 (was reserved) */
+    char ns[65];                   /* 128  the publisher's namespace (a mod's id) */
+    char key[65];                  /* 193  the key */
+    char text[129];                /* 258  the text, at most 128 bytes */
+    uint8_t pad[5];                /* 387  0 */
+    float map_scale;               /* 392  with APPEAR_MAP_SCALE; else 0 (since 1.0, kiln#330) */
+    uint8_t pad2[4];               /* 396  0 */
+} KilnMarkerRecord;                /* 400 bytes (a caller with 392 bytes gets the fields up to pad) */
+
+/* KilnMarkerCompassLimit.flags (since 1.0, kiln#427): applies to Kiln's own drawn compass strip only, never the
+ * game's own compass. */
+enum {
+    KILN_MARKER_COMPASS_MAX_COUNT = 1u,      /* show at most max_count non-exempt markers on the strip (priority, then nearest) */
+    KILN_MARKER_COMPASS_MAX_DISTANCE = 2u,   /* hide non-exempt markers farther than max_distance metres from the camera */
+    KILN_MARKER_COMPASS_KEEP_PRIORITY = 4u,  /* markers with priority >= keep_priority_at_least bypass max_count and max_distance */
+};
+
+typedef struct KilnMarkerCompassLimit {
+    uint32_t size;                  /* set by caller: sizeof(KilnMarkerCompassLimit) (24) */
+    uint32_t flags;                 /* KILN_MARKER_COMPASS_* */
+    uint32_t max_count;             /* with MAX_COUNT: non-exempt limit (0 = hide all non-exempt markers) */
+    float max_distance;             /* with MAX_DISTANCE: finite > 0, metres from camera */
+    int32_t keep_priority_at_least; /* with KEEP_PRIORITY: [-32768, 32767] */
+    uint32_t reserved;              /* 0 */
+} KilnMarkerCompassLimit;           /* 24 bytes */
 
 typedef void(KILN_CALL* KilnMarkerChangedFn)(const KilnMarkerChange* change, void* user);
 typedef void(KILN_CALL* KilnMarkerVisibilityFn)(const KilnMarkerVisibility* visibility, void* user);
@@ -303,7 +380,10 @@ typedef struct KilnMarkersApi {
      * delivered before the stop returns, on the stopping thread: do not call game code then. No callback runs under a
      * lock of the service. A callback that faults is unsubscribed. Catalog changes: once when it becomes ready; not
      * replayed for a later subscriber (read catalog_count first).
-     * unsubscribe: from outside the callback it waits for a running one; from inside it returns at once.
+     * A callback must return: while one hangs, the other world's changes wait too (a stopping world waits 2 s) and
+     * arrive later, in order, at a step of their world or of the next one (since 1.0; before, its thread waited).
+     * unsubscribe, release_owner: from outside the callback they wait for a running one (from inside they return at
+     *   once), so do not call them while you hold a lock the callback takes.
      * subscribe answers KILN_ERR_REVOKED (since 0.2.0-dev.32.24, bugs-1206) once the core revoked `owner`. */
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, KilnMarkerChangedFn changed, KilnMarkerVisibilityFn visibility,
                                      KilnMarkerCatalogFn catalog, void* user, KilnHandle* out);
@@ -314,6 +394,41 @@ typedef struct KilnMarkersApi {
      * Network schema 3 carries appearance/bar/shape; older peers retain their legacy presentation. */
     KilnResult(KILN_CALL* set_local_ex)(KilnOwner owner, const KilnMarkerSpecEx* spec, KilnMarkerResult* result);
     KilnResult(KILN_CALL* send_ex)(KilnOwner owner, KilnEntity recipient, const KilnMarkerSpecEx* spec, KilnMarkerResult* result);
+
+    /* ---- since 1.0: the records read back (appended; a reader checks header.size >= 184, offsetof(KilnMarkersApi,
+     * list_sent) + sizeof(void*), and uses none of these with a smaller table: an older kiln.markers has no read) ----
+     * Any thread: each takes the store's or the link's lock only, never calls a game function or a callback, and copies
+     * what it answers. An owner the core revoked reads as having nothing from the moment the revoke began (also before
+     * the release it starts has finished). A list answers KILN_OK with *count the records there are and min(capacity,
+     * *count) of them written at stride out[0].size (the caller's tail of each stays); a smaller capacity is no error.
+     * Each answer is one snapshot (one hold of the lock), so the records written are all of one moment; the list can grow
+     * or shrink before the next call: call again with a capacity of at least the *count answered (a reader that wants
+     * the whole list loops while *count > capacity). KILN_ERR_INVALID_ARGUMENT: count NULL, or capacity > 0 with out
+     * NULL or out[0].size smaller than 392 (the 1.0 KilnMarkerRecord).
+     * get_local: the owner's local record of key (set_local, set_local_ex). KILN_OK with *out filled (out->size kept);
+     *   KILN_ERR_NOT_FOUND: there is none (never set, removed, cleared, the player removed it with the map's Remove, the
+     *   client world stopped, the owner was released, revoked or never bound, or no local store here: a dedicated
+     *   server); KILN_ERR_INVALID_ARGUMENT: owner 0, a key outside the grammar, out NULL or out->size too small.
+     * list_client: every record of this client's store: the local ones of every publisher (by namespace, then key), then
+     *   the received ones (by namespace, then key; owner 0, source RECEIVED). Count 0 without a client world.
+     * list_sent: one of the owner's sent layers (send, send_ex, unsend, clear_sent, suppress_sent), by key: recipient 0
+     *   the broadcast layer (source SERVER_BROADCAST); a player, that player's own layer on their current connection
+     *   (source SERVER_TARGET, recipient the player): the values sent to them alone and, flagged SUPPRESSED, the keys
+     *   hidden from them. Count 0 when nothing is stored there: no server world, the player is not connected (a layer
+     *   ends with its connection), the owner is not bound. KILN_ERR_INVALID_ARGUMENT also for owner 0. */
+    KilnResult(KILN_CALL* get_local)(KilnOwner owner, KilnStr key, KilnMarkerRecord* out);
+    KilnResult(KILN_CALL* list_client)(KilnMarkerRecord* out, uint32_t capacity, uint32_t* count);
+    KilnResult(KILN_CALL* list_sent)(KilnOwner owner, KilnEntity recipient, KilnMarkerRecord* out, uint32_t capacity, uint32_t* count);
+
+    /* ---- since 1.0 (kiln#427): compass strip scale and limit (appended; header.size >= 216) ----
+     * Client only (KILN_ERR_UNAVAILABLE on a dedicated server or while markers.compass is off). Applies to Kiln's own
+     * drawn compass strip only, never the game's own compass. Newest-set hold wins across owners; scale 0 (or limit
+     * NULL) drops the owner's hold; negative/NaN/tiny/huge scale values log a warning and normalize into [0.1, 8.0]
+     * (negative/NaN -> 1.0); release_owner and owner retirement drop holds too. */
+    KilnResult(KILN_CALL* set_compass_scale)(KilnOwner owner, double scale);
+    KilnResult(KILN_CALL* get_compass_scale)(double* scale, KilnOwner* holder);
+    KilnResult(KILN_CALL* set_compass_limit)(KilnOwner owner, const KilnMarkerCompassLimit* limit);
+    KilnResult(KILN_CALL* get_compass_limit)(KilnMarkerCompassLimit* out, KilnOwner* holder, uint32_t* hidden_count);
 } KilnMarkersApi;
 
 /* Internal bridge of the built-in receiver (Kiln.Markers). No public managed member exposes this table. All bytes are
@@ -323,8 +438,8 @@ typedef struct KilnMarkersApi {
 typedef struct KilnMarkerPeer {
     uint32_t size, role, peer, route, entity, max_message_bytes, flags, reserved;
     uint64_t generation;
-    /* Since 0.2.0-dev.32.2: peer's markersSchema handshake property (clamped to 1..3). New receivers advertise 3.
-     * Size below this field defaults to 1. Hosted loopback uses 3. Older consumers ignore this tail. */
+    /* Since 0.2.0-dev.32.2 (schema 4 since 1.0): peer's markersSchema handshake property (clamped to 1..4). New receivers
+     * advertise 4. Size below this field defaults to 1. Hosted loopback uses 4. Older consumers ignore this tail. */
     uint32_t record_schema;
 } KilnMarkerPeer;
 
@@ -362,8 +477,10 @@ KILN_MARKERS_SIZE(KilnMarkerIcon, 304);
 KILN_MARKERS_SIZE(KilnMarkerChange, 192);
 KILN_MARKERS_SIZE(KilnMarkerVisibility, 208);
 KILN_MARKERS_SIZE(KilnMarkerCatalogChange, 280);
-KILN_MARKERS_SIZE(KilnMarkersApi, 160);
-KILN_MARKERS_SIZE(KilnMarkerSpecEx, 128);
+KILN_MARKERS_SIZE(KilnMarkersApi, 216);  /* 160 before 1.0; 184 reads; 216 compass strip controls (kiln#427) */
+KILN_MARKERS_SIZE(KilnMarkerSpecEx, 136);
+KILN_MARKERS_SIZE(KilnMarkerRecord, 400);
+KILN_MARKERS_SIZE(KilnMarkerCompassLimit, 24);
 KILN_MARKERS_SIZE(KilnMarkerPeer, 48);
 KILN_MARKERS_SIZE(KilnMarkerEnvelope, 40);
 KILN_MARKERS_SIZE(KilnMarkersBridgeApi, 48);

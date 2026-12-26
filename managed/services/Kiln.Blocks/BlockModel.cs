@@ -179,6 +179,12 @@ public sealed record AreaBlock
     public required float Radius { get; init; }
     /// <summary>Whom the area reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props in the area also take its damage: <see cref="PropTargets.None"/> (default, creatures only),
+    /// <see cref="PropTargets.Props"/> (crates, barrels, pots, furniture; leaves crops and wild plants alone), or
+    /// <see cref="PropTargets.PropsAndPlants"/>. Hits run through the game's own damage path credited to the caster, so Flame Altar
+    /// base permissions and destructible rules apply as they do for a player's own swing. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>What each one in the area gets.</summary>
     public required IReadOnlyList<EffectRef> Effects { get; init; }
     /// <summary>A VFX where the area is, once. A game VFX with a <c>radius</c> parameter draws at <see cref="Radius"/> unless its parameters say otherwise (since 0.2.0-dev.32.37; by name only when
@@ -186,6 +192,33 @@ public sealed record AreaBlock
     /// <see cref="VfxRef.Size"/> and <see cref="VfxRef.Tint"/> change any VFX that has a size or a colour.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
+}
+
+/// <summary>Which destructible props an area effect also hits in addition to creatures (since 1.0). Default:
+/// <see cref="None"/> (creatures only, preserving prior behaviour). Hits run through the game's own damage path credited
+/// to the caster, so Flame Altar base permissions and destructible rules match a player's own tool or weapon swing.</summary>
+public enum PropTargets
+{
+    /// <summary>Do not hit props (creatures only). The default.</summary>
+    None = 0,
+    /// <summary>Hit breakable props (crates, barrels, pots, furniture) while leaving crops and wild plants
+    /// (templates carrying <c>SpawnTime</c>) untouched.</summary>
+    Props = 1,
+    /// <summary>Hit breakable props, crops and wild plants alike.</summary>
+    PropsAndPlants = 2,
+}
+
+/// <summary>Plain-English display names for <see cref="PropTargets"/>. Since 1.0.</summary>
+public static class PropTargetNames
+{
+    /// <summary>Plain-English label for <paramref name="targets"/> (never null or empty).</summary>
+    public static string DisplayName(this PropTargets targets) => targets switch
+    {
+        PropTargets.None => "None",
+        PropTargets.Props => "Props",
+        PropTargets.PropsAndPlants => "Props and plants",
+        _ => targets.ToString(),
+    };
 }
 
 /// <summary>Who an <see cref="EffectBlock"/> is for.</summary>
@@ -488,8 +521,15 @@ public sealed record StatusBlock : IBlock, ITweakable
     public AbsorbBlock? Absorbs { get; init; }
 
     /// <summary>What it stops whoever has it doing: <see cref="StatusControl.Root"/> (no moving) or <see cref="StatusControl.Stun"/> (a creature stands and does
-    /// nothing; a player is rooted). Since 0.2.0-dev.32.37.</summary>
+    /// nothing; a player also has their actions held and cut after the game's player stun stagger unless <see cref="StunPlayers"/> is false). Since 0.2.0-dev.32.37.</summary>
     public StatusControl Controls { get; init; } = StatusControl.None;
+
+    /// <summary>With <see cref="Controls"/> = stun: whether the stun also holds a player's actions. True: full player stun.
+    /// As it starts, the player plays the game's trap stagger (<see cref="Flinch.TrapStun"/>, about 1.1 s); for as long as
+    /// the status lasts they can't move, glide, dodge, build, attack, cast, block or use items, and whatever of these they
+    /// were doing is cut (a glide too, so a player stunned in the air falls). False: roots players only, as before 1.0.
+    /// Null: true in a mod made for mod API 1.0.0 or later, false in one made for 0.x (kiln.log says so). Since 1.0.0.</summary>
+    public bool? StunPlayers { get; init; }
 
     /// <summary>A player who has it is invisible while it lasts: the game's own invisibility (<c>Players.SetInvisible</c>), so every client sees
     /// the player disappear, including their own. This hides the body, armour, weapons and attached effects and mutes player sounds.
@@ -569,7 +609,9 @@ public enum StatusControl
     /// <summary>No moving: the holder's movement speed goes down by all of it (<c>move-speed: -1</c>). It can still turn, attack and cast.</summary>
     Root = 1,
     /// <summary>A creature stands and does nothing while it lasts: its AI is held off through Kiln.CreatureControl (a hold starts once its current action has
-    /// ended), after the game's long stun as it starts. A player is rooted (the game has no hold for a player's input yet).</summary>
+    /// ended), after the game's long stun as it starts. A player (since 1.0.0, when <see cref="StatusBlock.StunPlayers"/> is on) plays the game's trap stagger
+    /// instead and has all their <see cref="PlayerActions"/> held, the running ones cut, until the status ends; with
+    /// <see cref="StatusBlock.StunPlayers"/> off (the 0.x default) a player is rooted only.</summary>
     Stun = 2,
 }
 
@@ -595,6 +637,11 @@ public sealed record HitsDealtBlock
     /// statuses and abilities, these included): <c>HitDealtOptions.CountKilnHits</c>. Then the trigger's own damage counts as a hit dealt, so bound it with
     /// <see cref="Hits"/> or <see cref="Consume"/>. JSON <c>"countKilnHits": true</c>.</summary>
     public bool CountKilnHits { get; init; }
+    /// <summary>Which targets count: everything (<see cref="TriggerTargets.All"/>, the default), creatures and players only
+    /// (<see cref="TriggerTargets.Creatures"/>), or objects only (<see cref="TriggerTargets.Objects"/>). Checked via the
+    /// game's <c>Movement</c> component. JSON <c>"targets": "creatures"</c>. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TriggerTargets Targets { get; init; } = TriggerTargets.All;
 }
 
 /// <summary>Whether a status is a buff or a debuff.</summary>
@@ -859,7 +906,11 @@ public sealed record CastBlock
     public CastAnimation? Animation { get; init; }
     /// <summary>Seconds into the animation the spell leaves the staff (cost, sound and effects move with it). Null: the animation's own.</summary>
     public double? ReleaseAt { get; init; }
-    /// <summary>A VFX on the caster's hand, when the animation has its own: it takes that one's place and moment.</summary>
+    /// <summary>A VFX on the caster's hand, when the animation has its own: it takes that one's place and moment. On a held cast
+    /// (<see cref="Channel"/>, since 1.0.0) it is the charge-up instead: it replaces what the game shows on the caster while the cast charges, on a
+    /// copy of the object the game shows there, so it lasts from the charge's start until the beam has come (give it a VFX that lasts that long),
+    /// others see it too, and the game writes the charge's time into its <c>spell_charge_duration</c> parameter when it has one. A tint needs a
+    /// VFX with a colour (the Shroud Beam's and the Fireball's own have none).</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
     /// <summary>Hold to cast: the spell plays the game's channel motion (<see cref="CastAnimation.Channel"/>), its delivery lasts for as long as the
@@ -889,12 +940,18 @@ public enum CastAim
     Ground = 1,
 }
 
-/// <summary>A held cast (<see cref="CastBlock.Channel"/>): the game's own channel, as its Shroud Beam's. Since 0.2.0-dev.32.37.</summary>
+/// <summary>A held cast (<see cref="CastBlock.Channel"/>): the game's own channel, as its Shroud Beam's. Since 0.2.0-dev.32.37.
+/// What shows on the caster while the cast charges is the Shroud Beam's own effect; the cast's <see cref="CastBlock.Vfx"/> replaces it (since 1.0.0).</summary>
 public sealed record ChannelBlock
 {
     /// <summary>Mana each second the cast is held, 0 or more. The game's channel pays twice a second, half each time (an odd number's larger half first;
     /// the tooltip's Mana Cost is that half, as on the game's own channel spells), and the cast stops when the player can't pay.</summary>
     public int ManaPerSecond { get; init; }
+    /// <summary>Whether holding the cast brings Shroud Fatigue (the game takes Time in the Shroud from the caster). True: as the game's Shroud Beam, which
+    /// puts it on with its cast, with its item and with the item's Time in the Shroud number. False: none of the three; a
+    /// <see cref="SpellBlock.Bonus"/> of the spell's own on <see cref="EquipBonus.ShroudTime"/> still applies. Null: false in a mod made for mod API
+    /// 1.0.0 or later, true in one made for 0.x, which so casts as it did before (kiln.log says it once). Since 1.0.0.</summary>
+    public bool? ShroudFatigue { get; init; }
 }
 
 /// <summary>A cast animation with its timing. Premade instances; <c>CastAnimation.Lob with { Animation = …, HitAt = 1.2 }</c> plays another state or moves the release

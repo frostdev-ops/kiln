@@ -43,8 +43,14 @@ internal static unsafe class BlocksBridge
         finally { outer.Restore(); }
     }
 
-    /// <summary>The calling mod's owner: its layers come off with it.</summary>
-    public static ulong CallerOwner() => Content.Owner();
+    /// <summary>The calling mod's owner: its layers come off with it. A late caller (code of a mod that already unloaded)
+    /// gets its revoked owner, untracked (Blocks.Define's ledger, whose late call the log names; StationMenus.Define asks
+    /// <see cref="TryCallerOwner"/>).</summary>
+    public static ulong CallerOwner() => Content.Owner("Blocks.Define");
+
+    /// <summary>The calling mod's owner, tracked: false for a late call (code of a mod that already unloaded; logged once),
+    /// and the caller does nothing. Kiln's own call outside a mod throws.</summary>
+    public static bool TryCallerOwner(string api, out ulong owner) => Content.TryOwner(api, out owner);
 
     /// <summary>An owner of Kiln's for a data-only mod's blocks.</summary>
     public static ulong ServiceOwner(string label)

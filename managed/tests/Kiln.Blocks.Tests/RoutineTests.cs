@@ -123,8 +123,9 @@ public sealed class RoutineTests : IDisposable
         Assert.Contains("owner", Bad(GoldenWire.Replace("\"format\":1,", "\"format\":1,\"owner\":\"x\",")));
         Assert.Contains("twice", Bad(GoldenWire.Replace("\"format\":1,", "\"format\":1,\"format\":1,")));
         Assert.Contains("duration", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"inspect\",\"duration\":5}")));
-        Assert.Contains("routines.anchors", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}")));
-        Assert.Contains("routines.jobs", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}")));
+        // since 1.0 a goTo or a job names its place and measure, all of them (RoutineTravelTests: the whole documents)
+        Assert.Contains("a goTo takes kind, place, radiusMm and heightMm", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}")));
+        Assert.Contains("a job takes kind, station, radiusMm, heightMm and workMinutes", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}")));
         Assert.Contains("priority", Bad(GoldenWire.Replace("\"priority\":0,", "")));
         Assert.Contains("whole number", Bad(GoldenWire.Replace("\"startMinute\":360", "\"startMinute\":360.5")));
         Assert.Contains("key", Bad(GoldenWire.Replace("routine-test:day", "day")));
@@ -137,13 +138,15 @@ public sealed class RoutineTests : IDisposable
     [InlineData("""{ "kind": "idle", "duration": 5 }""", "duration")]
     [InlineData("""{ "kind": "roam", "radius": 20 }""", "radius")]
     [InlineData("""{ "kind": "nap" }""", "is not a task")]
-    [InlineData("""{ "kind": "goTo" }""", "routines.anchors")]
-    [InlineData("""{ "kind": "job" }""", "routines.jobs")]
+    [InlineData("""{ "kind": "goTo" }""", "a goTo takes kind, place, radius and height")]
+    [InlineData("""{ "kind": "job" }""", "a job takes kind, station, radius, height (metres) and minutes")]
+    [InlineData("""{ "kind": "goTo", "place": "market", "radius": 3, "height": 1, "minutes": 5 }""", "a goTo takes kind, place, radius and height")]
+    [InlineData("""{ "kind": "idle", "place": "market" }""", "a task takes no \"place\"")]
     [InlineData("""{ "kind": "idle", "note": "x" }""", "not part of a task")]
     [InlineData("""{ }""", "needs a kind")]
     [InlineData("\"idle\"", "a task is an object")]
     [InlineData("""{ "kind": 3 }""", "kind is a name")]
-    public void A_task_in_a_data_file_takes_a_kind_and_nothing_else(string task, string says)
+    public void A_task_in_a_data_file_takes_a_kind_and_only_its_own_values(string task, string says)
     {
         var e = Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<RoutineBlock>($$"""{ "windows": [ { "allDay": true, "task": {{task}} } ] }"""));
         Assert.Contains(says, e.Message);
@@ -475,13 +478,22 @@ public sealed class RoutineTests : IDisposable
         var down = RoutineStore.Decide(saved, true, Plan(Day with { Version = 1 }));
         Assert.Equal((RoutineRestore.Downgrade, RoutineAssignmentState.VersionMismatch, false, "Downgrade"), (down.Action, down.State, down.NewRevision, down.Reason));
         Assert.Null(down.Plan);
-        // the owner is not loaded, or the plan is not defined: removed
+        // the owner is not loaded: it waits, and nobody is told
         var gone = RoutineStore.Decide(saved, false, Plan(Day));
-        Assert.Equal((RoutineRestore.Remove, RoutineAssignmentState.Removed, true, "OwnerMissing"), (gone.Action, gone.State, gone.NewRevision, gone.Reason));
+        Assert.Equal((RoutineRestore.Wait, RoutineAssignmentState.PendingSpawn, false, false, "OwnerMissing"), (gone.Action, gone.State, gone.NewRevision, gone.Announced, gone.Reason));
         Assert.Null(gone.Plan);
-        Assert.Equal("DefinitionMissing", RoutineStore.Decide(saved, true, null).Reason);
+        // the plan is not defined: refused, stays saved and suspended
+        var undefined = RoutineStore.Decide(saved, true, null);
+        Assert.Equal((RoutineRestore.NotDefined, RoutineAssignmentState.VersionMismatch, false, true, "DefinitionMissing"),
+            (undefined.Action, undefined.State, undefined.NewRevision, undefined.Announced, undefined.Reason));
+        // its mod could not make all its blocks in this start: it waits too, and nobody is told
+        var left = RoutineStore.Decide(saved, true, null, blocksMissing: true);
+        Assert.Equal((RoutineRestore.LeftOut, RoutineAssignmentState.PendingSpawn, false, false, "DefinitionMissing"), (left.Action, left.State, left.NewRevision, left.Announced, left.Reason));
+        Assert.Null(left.Plan);
+        Assert.Equal(RoutineRestore.Wait, RoutineStore.Decide(saved, false, null, blocksMissing: true).Action);      // no mod at all
+        Assert.Equal(RoutineRestore.Rebind, RoutineStore.Decide(saved, true, Plan(Day), blocksMissing: true).Action);  // this plan is there
         // a plan of another key cannot stand in
-        Assert.Equal(RoutineRestore.Remove, RoutineStore.Decide(saved, true, Plan(Day, "night")).Action);
+        Assert.Equal(RoutineRestore.NotDefined, RoutineStore.Decide(saved, true, Plan(Day, "night")).Action);
     }
 
     [Fact]
@@ -502,9 +514,10 @@ public sealed class RoutineTests : IDisposable
             ["routine-test:edited"] = Plan(new RoutineBlock { Fallback = new RoamTask() }, "edited"),
         };
         var results = RoutineStore.Restore(book, "world-1", owner => owner == Mod, key => now.GetValueOrDefault(key));
-        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Migrate, RoutineRestore.Remove, RoutineRestore.Remove, RoutineRestore.VersionNotBumped], results.Select(r => r.Decision.Action));
-        Assert.Equal(["OwnerMissing", "DefinitionMissing"], results.Where(r => r.Decision.Action == RoutineRestore.Remove).Select(r => r.Decision.Reason));
-        Assert.Equal([1u, 2u, 5u], book.Assignments.Select(a => a.NpcId));
+        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Migrate, RoutineRestore.Wait, RoutineRestore.NotDefined, RoutineRestore.VersionNotBumped], results.Select(r => r.Decision.Action));
+        Assert.Equal([1u, 2u, 3u, 4u, 5u], book.Assignments.Select(a => a.NpcId));  // no row of this world goes
+        Assert.Equal(("gone-mod", 3ul), (book.Find(3)!.Owner, book.Find(3)!.Revision));  // as it was saved
+        Assert.Equal(4ul, book.Find(4)!.Revision);
         Assert.Equal(1ul, book.Find(1)!.Revision);                              // the same revision
         var migrated = book.Find(2)!;
         Assert.Equal((2u, now[night.Key].ContentHash, true), (migrated.PlanVersion, migrated.ContentHash, migrated.ManualSuspended));
@@ -512,12 +525,12 @@ public sealed class RoutineTests : IDisposable
         Assert.Equal(1u, results[1].Saved.PlanVersion);                         // what was saved, for the event's Before
         var kept = book.Find(5)!;
         Assert.Equal((1u, 5ul), (kept.PlanVersion, kept.Revision));             // refused: never silently changed
-        Assert.Equal(8ul, book.LastRevision);                                   // 5 saved, one migration, two removals
+        Assert.Equal(6ul, book.LastRevision);                                   // 5 saved, one migration
 
         // a second restart with the same definitions changes nothing
         var again = RoutineStore.Restore(book, "world-1", owner => owner == Mod, key => now.GetValueOrDefault(key));
-        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Rebind, RoutineRestore.VersionNotBumped], again.Select(r => r.Decision.Action));
-        Assert.Equal(8ul, book.LastRevision);
+        Assert.Equal([RoutineRestore.Rebind, RoutineRestore.Rebind, RoutineRestore.Wait, RoutineRestore.NotDefined, RoutineRestore.VersionNotBumped], again.Select(r => r.Decision.Action));
+        Assert.Equal(6ul, book.LastRevision);
 
         // a book of another world keeps nothing
         var other = RoutineStore.Restore(book, "world-2", _ => true, key => now.GetValueOrDefault(key));
@@ -529,10 +542,14 @@ public sealed class RoutineTests : IDisposable
     // ---- capability rows ------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void The_rows_of_later_versions_are_off_and_decisions_need_the_service_and_the_feature()
+    public void The_travel_rows_follow_the_service_and_decisions_need_the_service_and_the_feature()
     {
-        var later = BlockCapabilities.RoutineLaterRow("x");
-        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Policy), (later.State, later.Reason));
+        // since 1.0 routines.anchors and routines.jobs follow kiln.routines' travel_flags (no longer off by policy)
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceMissing), (BlockCapabilities.TravelRow(false, false, false).State, BlockCapabilities.TravelRow(false, false, false).Reason));
+        Assert.Equal(CapabilityReason.ServiceOlder, BlockCapabilities.TravelRow(true, false, false).Reason);
+        Assert.Equal(CapabilityReason.SymbolMissing, BlockCapabilities.TravelRow(true, true, false).Reason);
+        Assert.Contains("kiln.log", BlockCapabilities.TravelRow(true, true, false).Text);
+        Assert.Equal((CapabilityState.Available, CapabilityReason.None, (string?)null), (BlockCapabilities.TravelRow(true, true, true).State, BlockCapabilities.TravelRow(true, true, true).Reason, BlockCapabilities.TravelRow(true, true, true).Text));
         Assert.True(BlockCapabilities.RoutinesOn(service: true, feature: true));
         Assert.False(BlockCapabilities.RoutinesOn(service: false, feature: true));
         Assert.False(BlockCapabilities.RoutinesOn(service: true, feature: false));

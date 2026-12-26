@@ -18,9 +18,15 @@ internal static class AimCacheOff
         SummonRuntime.AutoStart = false;
         ZoneLineRuntime.AutoStart = false;
         MaxHealthShares.AutoStart = false;
+        HitTargetFilter.AutoStart = false;
+        AreaPropRuntime.AutoStart = false;
         // Only in the default context: NpcAiTests loads this assembly again into a collectible context, which runs this
         // initializer again, and a lambda of that copy kept in Kiln.Blocks' static field would keep the copy from unloading.
         if (System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(AimCacheOff).Assembly) == System.Runtime.Loader.AssemblyLoadContext.Default)
+        {
             MaxHealthShares.NativesOff = static () => false;
+            HitTargetFilter.NativesOff = static () => false;
+            AreaPropRuntime.NativesOff = static () => false;
+        }
     }
 }

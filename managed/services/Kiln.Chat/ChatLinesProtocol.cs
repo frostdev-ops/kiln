@@ -286,7 +286,7 @@ internal static class ChatLinesCodec
     /// message sent in one frame keeps that padding (Engine.ReceiveData). Anything else is refused.</summary>
     internal static void End(ref NetReader r)
     {
-        if (r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("chatlines: trailing bytes");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("chatlines: trailing bytes");
     }
 
     // Canonical varuint for this protocol's bounded lengths/counts; never let an overflowing count wrap to zero.

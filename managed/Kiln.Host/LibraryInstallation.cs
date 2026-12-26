@@ -20,22 +20,48 @@ internal static class LibraryInstallation
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    internal static LibraryTarget? Installed { get; } = AttachInstalledHooks(Match(Kiln.Mods.RuntimeApiVersion,
-        ReadPin(typeof(LibraryInstallation).Assembly), ReadPin(typeof(Kiln.Mods).Assembly)));
+    internal static LibraryTarget? Installed { get; } = AttachInstalledHooks(MatchComponents(
+        Kiln.Mods.RuntimeApiVersion, typeof(LibraryInstallation).Assembly, typeof(Kiln.Mods).Assembly));
+
+    internal static LibraryTarget? MatchComponents(string runtimeApi, Assembly host, Assembly api)
+    {
+        var target = Match(runtimeApi, ReadPin(host), ReadPin(api));
+        if (target is null || host.GetName().Version?.Major != target.Api.Major ||
+            api.GetName().Version?.Major != target.Api.Major) return null;
+        if (target.Api.Major == 0) return target;
+        // A later projection can satisfy the CLR reference. Check the product independently of the mod API.
+        return host.GetName().Name == "Kiln.Host" && api.GetName().Name == "Kiln.Api" &&
+            AssemblyLoadContext.GetLoadContext(host) == AssemblyLoadContext.GetLoadContext(api) &&
+            LibraryTarget.SameProduct(host, api) ? target : null;
+    }
 
     internal static LibraryTarget? Select(HostConfig config) => config.CommunityLibraries ? Installed : null;
 
+    // Only live selection has a core. Use the same product as the resolver's Kiln dependency,
+    // independently of the release API and the game build's capability checks.
+    private static unsafe LibraryTarget? Select(HostConfig config, KilnApi* api)
+    {
+        var target = Select(config);
+        if (target is null || target.Api.Major == 0) return target;
+        if (api == null || api->Size < (uint)sizeof(KilnApi) || api->AbiVersion != KilnAbi.Version ||
+            api->Version == null) return null;
+        var text = api->Version().ToString();
+        return SemVersion.TryParse(text, out var core) && core.ToString() == text &&
+            LibraryTarget.ProductVersion(typeof(LibraryInstallation).Assembly) == core ? target : null;
+    }
+
     internal static unsafe LibraryTarget? Select(HostConfig config, KilnApi* api, in KilnBuildInfo build) =>
-        Select(config) is { } target ? AttachHooks(LibraryBlocksService.Attach(target, api, in build), api, in build) : null;
+        Select(config, api) is { } target ? AttachHooks(LibraryBlocksService.Attach(target, api, in build), api, in build) : null;
 
     internal static unsafe LibraryTarget? SelectForPreflight(HostConfig config, KilnApi* api) =>
-        Select(config) is { } target ? AttachHooksForPreflight(LibraryBlocksService.AttachForPreflight(target, api), api) : null;
+        Select(config, api) is { } target ? AttachHooksForPreflight(LibraryBlocksService.AttachForPreflight(target, api), api) : null;
 
     internal static LibraryTarget? Match(string api, string? host, string? projection)
     {
+        // The pins prove the binding. The API only has to be a release that can carry it.
         if (host != LibraryManifest.LocalPin || projection != host ||
-            !SemVersion.TryParse(api, out var version) || version.IsPrerelease || version.Release.ToString() != api ||
-            version.Major != 0 || version < SemVersion.Parse(LibraryManifest.LocalApi)) return null;
+            !SemVersion.TryParse(api, out var version) || version.Release.ToString() != api ||
+            !LibraryManifest.QualifiedRuntimeApi(version)) return null;
         return new(version, 1, 1) { BindingPin = host };
     }
 

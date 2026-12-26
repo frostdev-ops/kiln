@@ -46,6 +46,7 @@
 #include "save_backup.h"
 #include "sigdb.h"
 #include "staged.h"
+#include "start_guard.h"
 #include "stop_facts.h"
 #include "tick.h"
 #include "unverified_prompt.h"
@@ -498,11 +499,9 @@ void exit_call(uint32_t code) {
 // Wherever the link is placed, Kiln's own exit steps run first: the task pool refuses new tasks, kiln.engine closes its
 // write gate and the pool parks, before the process ends the pool's threads (ntdll!RtlExitUserProcess runs the link
 // before the loader lock and before it ends the other threads, on Windows as under Wine); then the plugins' handlers.
-// Those are proven under Wine only (Linux servers, Proton clients, the Steam Deck); on native Windows they are off by
-// default in this release (dev.24 called no handler there either), and the link runs Kiln's own steps only.
-// kiln.json "unloadAtExit": "auto" (the default: every handler under Wine, Kiln's own steps on native Windows), "on"
-// (every handler) or "off" (no link at all, also no step of Kiln's own); case does not matter, and any other value
-// counts as "auto" and is warned about. The block between the markers is pure (no Windows, no Kiln calls):
+// On Windows, Wine and Proton, "unloadAtExit" defaults to "auto". Both "auto" and "on" call the plugins after the park.
+// "off" skips the entire link, including Kiln's own steps. Case does not matter. Any other value gives a warning
+// and counts as "auto". The block between the markers is pure (no Windows, no Kiln calls):
 // native/core/tests/test-unload.sh cuts it out of this file and runs its decision table.
 // unload-policy:begin
 struct UnloadPolicy {
@@ -525,17 +524,10 @@ inline UnloadPolicy unload_policy(std::string_view wine, const std::string* sett
                                      : "kiln.json \"unloadAtExit\": " + (v == "auto" ? v : "\"" + v + "\"");
     if (v == "off") {
         p.says = "off (" + key + ")";
-    } else if (v == "on") {
-        p.armed = p.plugins = true;
-        p.says = wine.empty() ? "on on native Windows (" + key + "; proven under Wine only)"
-                              : "on (Wine " + std::string(wine) + "; " + key + ")";
-    } else if (!wine.empty()) {
-        p.armed = p.plugins = true;
-        p.says = "on (Wine " + std::string(wine) + "; " + key + ")";
     } else {
-        p.armed = true;
-        p.says = "Kiln's own exit steps only on native Windows (plugin on_unload handlers are off there by default, not "
-                 "yet proven; " + key + "); kiln.json \"unloadAtExit\": \"on\" calls them too, \"off\" places no link";
+        p.armed = p.plugins = true;
+        const std::string platform = wine.empty() ? "native Windows" : "Wine " + std::string(wine);
+        p.says = "on (" + platform + "; " + key + ")";
     }
     return p;
 }
@@ -683,6 +675,7 @@ bool wait_for_file_text(const std::filesystem::path& file, const std::string& te
 // first (progress.json "failed", boot.json with the boot section, capabilities.json), then the process ends with the
 // exit code.
 void hold_boot(void* user, const std::string& last_line) {
+    start_guard::abandon();  // Kiln stops this start itself: no mod's start is blamed for it
     auto& f = *static_cast<BootFacts*>(user);
     const std::string why = "the boot mods' content was not published, so Kiln stopped the start before the game's "
                             "entry point (no save loads without it); boot.json \"boot\" says which mod and why";
@@ -701,6 +694,7 @@ FactsBox<BootFacts>& g_facts = *new FactsBox<BootFacts>;
 // kiln.boot's stop after the entry point (a required boot mod whose published content could not be applied,
 // boot_svc b_activation_fault): the same state files as hold_boot, from the facts boot() ended with.
 void late_hold_boot(void*, const std::string& last_line) {
+    start_guard::abandon();
     const std::string why = "a required boot mod's content could not be applied, so Kiln stopped the start (no save loads "
                             "without it); boot.json \"boot\" says which mod and why";
     bool published = false;
@@ -739,6 +733,7 @@ bool wait_for_stop_record(const std::filesystem::path& file, uint32_t code) {
 // says which file it did not see.
 std::atomic<bool> g_stop_before_entry{true};
 void stop_state(void*, const std::string& last_line, const std::string& why, uint32_t code) {
+    start_guard::abandon();
     progress_state::failed(why);
     const bool facts = g_facts.with([&](BootFacts& f) {
         f.errors.push_back(why);
@@ -802,6 +797,7 @@ std::filesystem::path saved_games() {
 save_backup::Env save_backup_env(uint32_t side) {
     save_backup::Env env;
     env.root = paths().kiln / L"backups" / L"new-build";
+    env.data_dir = paths().kiln / L"data";
     env.side = side_name(side);
     env.exe_sha256 = image().sha256;
     std::transform(env.exe_sha256.begin(), env.exe_sha256.end(), env.exe_sha256.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -824,6 +820,12 @@ nlohmann::json save_backup_facts(const save_backup::Result& r) {
             {"files", r.files},
             {"bytes", r.bytes},
             {"reason", r.why.empty() ? nlohmann::json(nullptr) : nlohmann::json(r.why)}};
+}
+
+// A world of this side that would lose things without these mods (save_backup.h would_lose), for the crash guard. Kiln
+// records a thing with the id of its .NET mod; one of a native mod has none.
+std::string kept_by_a_world(uint32_t side, const std::string& kind, const std::vector<std::string>& ids) {
+    return save_backup::loss_text(save_backup::would_lose(save_backup_env(side), ids, kind != "kiln"));
 }
 
 // The first start of a game build with no verified record, on any side and from any start (launcher, Steam's Play
@@ -1033,6 +1035,11 @@ void boot() {
     // Settle any running or crashed background ShroudForge pre-start pass before kiln-eml, safe idle, or the game
     // itself can open .kfc / .kfc_resources.
     early_plugins::settle_prepass();
+    // the crash guard for mods' starts: what the last run left, before any mod's code (a chain DLL, a native mod, a
+    // plugin's mods, .NET)
+    start_guard::init(side == KILN_SIDE_SERVER, [side](const std::string& kind, const std::vector<std::string>& ids) {
+        return kept_by_a_world(side, kind, ids);
+    });
     gates::configure(side, config().preview_all, config().preview);  // before early plugins or any service init
     // after apply_side: kiln.json's side section may switch .NET (clr) off or on, and the plan follows what applies
     progress_state::begin(kiln_build, side_name(side), f.started_ms, started_utc, start_plan());

@@ -28,7 +28,6 @@ from pathlib import Path, PurePosixPath
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 from . import places as P
-
 HELPER = Path(__file__).resolve().parent / "helper.py"
 SAME = None  # in a helper's answer, a blob that is the one it sent last: the looks of one mesh stay one object in the cook
 PER_HELPER = 700 << 20   # the free memory each helper asks for, at least
@@ -577,7 +576,8 @@ def serve(messages, out):
 
 
 def models(game):
-    """A helper's work on model steps: each made as the cook would, the looks of one mesh from one (reuse.Shared)."""
+    """A helper's work on model steps: each made as the cook would, the looks of one mesh from one (reuse.Shared). An answer is what steps.model returns, and
+    the files it adds to `sources`."""
     from . import steps as S
     from .reuse import Shared
     k, t = game
@@ -588,14 +588,15 @@ def models(game):
         last = None
         for args, kwargs, mesh in jobs:
             try:
-                files, entries, report = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
+                read = set()
+                files, entries, report = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
                 for name, data in files.items():
                     if name.endswith(".blob"):
                         if data is last:
                             files[name] = SAME
                         else:
                             last = data
-                answer = files, entries, report
+                answer = files, entries, report, read
             except Exception:  # the cook makes this step itself, and says what is wrong as it always does
                 answer = None
                 last = None  # the cook got nothing: the next blob goes in full

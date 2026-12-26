@@ -69,7 +69,14 @@ pub fn settings_write() -> std::sync::MutexGuard<'static, ()> {
 
 pub fn read_settings() -> Result<crate::commands::app::LauncherSettings, Error> {
     let d = dirs()?;
-    Ok(kiln_manage::util::read_json(&d.settings())?.unwrap_or_default())
+    Ok(with_choices(&d.root, kiln_manage::util::read_json(&d.settings())?.unwrap_or_default()))
+}
+
+/// `settings` as the data folder `root` has them: a switch kept beside the file, too, stays off when the file lost it
+/// ([`crate::usage_counts::turned_off`]).
+pub(crate) fn with_choices(root: &std::path::Path, mut settings: crate::commands::app::LauncherSettings) -> crate::commands::app::LauncherSettings {
+    settings.usage_counts &= !crate::usage_counts::turned_off(root);
+    settings
 }
 
 /// A known game install by id (`<data>/installs/`; ids are stable per folder).
@@ -231,12 +238,12 @@ pub(crate) fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<I
         kiln_manage::game::GameKind::Server => kiln_manage::manifest::RunSide::Server,
         kiln_manage::game::GameKind::Client => kiln_manage::manifest::RunSide::Client,
     };
-    let bundles = if shipped.is_some() { kiln_manage::bundle::list(&d).unwrap_or_default() } else { vec![] };
+    let bundles = if shipped.is_some() { crate::pair::bundles(&d).unwrap_or_default() } else { vec![] };
     runtime_policy(&mut st, side, shipped.as_deref(), beta, &bundles);
     Ok(st)
 }
 
-fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, shipped: Option<&str>, beta: bool,
+pub(crate) fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, shipped: Option<&str>, beta: bool,
                   bundles: &[kiln_manage::bundle::RuntimeBundle]) {
     // Only the shipped runtime is an automatic release update. Other cached
     // bundles remain explicitly selectable on Runtime, including in unbundled builds.
@@ -251,6 +258,9 @@ fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, s
             };
             newer.then(|| to.version.clone())
         });
+    } else if shipped.is_some() {
+        // a test build offers the newest bundle there is, the one it belongs to also before it is downloaded
+        st.upgrade_available = st.receipt.as_ref().and_then(|r| kiln_manage::install::newer_bundle(r, side, bundles));
     }
     st.switch_back = kiln_manage::install::switch_back(st.receipt.as_ref(), side, shipped, beta, bundles);
 }
@@ -294,7 +304,8 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
     // (dev.29.17) how it starts, and whether Kiln knows the exe's build (the game's records, else the runtime Play installs)
     let client = install.kind == kiln_manage::game::GameKind::Client;
     let start = client.then(|| kiln_manage::direct::mode_of(&d, install));
-    let build = kiln_manage::direct::build_check(install, || runtime_to_install(&d, install));
+    let build = kiln_manage::direct::build_check_by(install, |side, sha| crate::pair::knows(side, sha)
+        .or_else(|| kiln_manage::direct::bundle_known(&runtime_to_install(&d, install)?, side, sha)));
     Ok(kiln_manage::game::GameStatus {
         id: install.id.clone(),
         running: proc.is_some(),

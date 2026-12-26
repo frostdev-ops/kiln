@@ -101,6 +101,11 @@ public enum RuleZoneStatus
     NoAltar = 3,
     /// <summary>The world holds 1,024 rule zones already; nothing changed.</summary>
     TooMany = 4,
+    /// <summary>The calling mod has unloaded: the call came from its code that outlived the unload (its own thread, a timer,
+    /// an await that resumed later); nothing changed. A call during the mod's <c>OnUnload</c> still acts, and so does what Kiln
+    /// itself still runs of the mod as it takes it down (the rest of a canceled Kiln task), unless a reload of the mod already
+    /// runs. Since 1.0.</summary>
+    ModUnloaded = 5,
 }
 
 /// <summary>The result of a <see cref="RuleZones"/> call. Since 0.2.0-dev.32.16.</summary>
@@ -245,7 +250,10 @@ public static class RuleZones
     /// <param name="zone">The area, the rules and who is exempt.</param>
     /// <returns>Ok; <see cref="RuleZoneStatus.RuleUnavailable"/> (a rule's mechanism is off here: the reason names it),
     /// <see cref="RuleZoneStatus.NoAltar"/>, <see cref="RuleZoneStatus.TooMany"/>. A rule whose mechanism is being installed
-    /// (the building hooks wait for a safe moment) is set and holds once it is in (<see cref="RuleZoneInfo.Enforced"/>).</returns>
+    /// (the building hooks wait for a safe moment) is set and holds once it is in (<see cref="RuleZoneInfo.Enforced"/>).
+    /// <see cref="RuleZoneStatus.ModUnloaded"/> when the calling mod has unloaded (code of it that outlived the unload; logged once):
+    /// answered at once, before the checks below, and nothing changed. A mod's clean-up that Kiln still runs as it takes the mod
+    /// down changes the zone.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="zone"/> is null.</exception>
     /// <exception cref="ArgumentException">The key, the shape or another value is out of range (the message names it).</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
@@ -255,24 +263,41 @@ public static class RuleZones
     public static RuleZoneResult Set(string key, RuleZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
+        if (!RuleZoneRuntime.TryCaller("RuleZones.Set", out var mod)) return RuleZoneRuntime.ModUnloaded(key);
         var core = RuleZoneRuntime.Require("RuleZones.Set");
-        return core.Set(RuleZoneRuntime.CallerId, key, zone);
+        if (RuleZoneRuntime.MayChange("RuleZones.Set", mod)) return core.Set(RuleZoneRuntime.IdOf(mod), key, zone);
+        core.Check(key, zone);
+        return RuleZoneRuntime.ModUnloaded(key);
     }
 
     /// <summary>Removes the calling mod's zone <paramref name="key"/> (from the world's data too).</summary>
-    /// <returns>Ok, or <see cref="RuleZoneStatus.NotFound"/>.</returns>
+    /// <returns>Ok, or <see cref="RuleZoneStatus.NotFound"/>. <see cref="RuleZoneStatus.ModUnloaded"/> when the calling mod has
+    /// unloaded (code of it that outlived the unload; logged once): answered at once, and the zone stays. A mod's clean-up that
+    /// Kiln still runs as it takes the mod down removes the zone.</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("rules.zones")]
-    public static RuleZoneResult Remove(string key) => RuleZoneRuntime.Require("RuleZones.Remove").Remove(RuleZoneRuntime.CallerId, key);
+    public static RuleZoneResult Remove(string key)
+    {
+        if (!RuleZoneRuntime.TryCaller("RuleZones.Remove", out var mod)) return RuleZoneRuntime.ModUnloaded(key);
+        var core = RuleZoneRuntime.Require("RuleZones.Remove");
+        if (RuleZoneRuntime.MayChange("RuleZones.Remove", mod)) return core.Remove(RuleZoneRuntime.IdOf(mod), key);
+        core.Check(key, null);
+        return RuleZoneRuntime.ModUnloaded(key);
+    }
 
     /// <summary>The calling mod's zone <paramref name="key"/>; null when it has none.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload;
+    /// logged once) reads nothing and answers null, never Kiln's own zone. The service does not start for it.</remarks>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("rules.zones")]
-    public static RuleZoneInfo? Get(string key) => RuleZoneRuntime.Require("RuleZones.Get").Get(RuleZoneRuntime.CallerId, key);
+    public static RuleZoneInfo? Get(string key) =>
+        RuleZoneRuntime.TryCaller("RuleZones.Get", out var mod)
+            ? RuleZoneRuntime.Require("RuleZones.Get").Get(RuleZoneRuntime.IdOf(mod), key)
+            : null;
 
     /// <summary>Every mod's zones, in the order they were made.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>

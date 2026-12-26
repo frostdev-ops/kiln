@@ -241,18 +241,42 @@ A wild dog, cat, goat, bunny, catdeer, turkey, yak, capybara or sanddigger tames
 
 Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, the native events report progress and the
 tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step for a player in game (the game counts
-it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
-still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002. `NativeTaming.PlaceBait`
-(experimental, KILNX002; `taming.native_bait`) places the animal's current favourite bait on the server world's thread
-(a dedicated server or a world you host) and returns the bait entity once the animal's own sensor selects it, or none
-(cleaning up only Kiln's own unclaimed spawn). Lab-proven on server 27410843 and seen in a hosted world with wild dogs;
-your mod decides any item cost, and any player can still pick up the bait. A `NativeStep` in a definition
+it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`
+makes the step with nobody named.
+
+`NativeTaming.PlaceBait` puts the animal's favourite bait in front of it or where you say. You get the bait's id only if
+this animal chooses it. The task can return none, for example if a player picks the bait up first. Your mod decides the
+cost: Kiln takes no item, and any player can pick the bait up. It uses the animal's current favourite and sensor range
+(8.5 m for the dog); an explicit position takes precedence over distance, otherwise Kiln finds ground ahead. Where
+that ground is not loaded yet, Kiln asks again once a step for up to a second, from where the animal is then. It runs
+wherever a server world runs (`taming.native_bait`: a dedicated server, or a world a player hosts) and throws in the
+main menu or a joined game. It is experimental (KILNX002, opt in with `NoWarn`): a server lab has shown it with a dog on
+build 27410843, including a petting step and a player's pickup, and a real game has shown it in the world it hosts. There
+one dog that had made a step then ignored five baits, and the cause is not known. Other animals, several players and many
+baits are not tried live yet. A player can still throw the normal bait item.
+See [native taming](../services/taming.md) for the observation window.
+
+A `NativeStep` in a definition
 follows the game's count, so your taming can be the game's, Kiln's, or both.
 
 **Who made a step.** The game keeps no owner, but Kiln reads who petted from the game's own state while the step happens:
 `NativeTamingProgressEvent.By`, and `NativeTamedEvent.TamedBy` with `StepsBy` for the tame (`taming.native_observe`).
 `NativeTaming.PetStep(creature, player)` makes the server's step that player's. What an owner means is still your mod's
 choice: these say who petted.
+
+**A bait eaten.** `NativeBaitEatenEvent` (your hook's `BaitEaten`) means the game finished the meal: the animal ate the
+bait to the end, or a step took it (`Counted`). A bait a player picks up, or a mod removes, in the middle of a meal gives
+none, so a reward or refund on it is paid only for a real meal. The pickup itself is an `ItemsReceivedEvent` with the
+bait as its `Source`. On a game build where Kiln cannot read the game's mark of a finished meal, any bait gone mid-meal
+still counts, as in 0.2.0-dev.33.22 (kiln.log says so). See [A finished bait](../services/taming.md).
+
+**One animal, not one id.** The game reuses an entity id once its entity is gone. Since 1.0 Kiln's watch checks each
+animal's entity serial, so an animal that takes a gone animal's id is a new animal to it: no step, bait or tame from the
+old one's state, and `TamedBy` and `LastStepBy` start empty. A `NativeTamedEvent` (and your hook's `Tamed`) means the
+watch saw this animal tamed; a farm animal it first meets tamed gets none. The same animal keeps its `TamedBy` while
+nobody listens. Where the serial cannot be read, the watch goes by the id, as before. `TamedBy` is not saved, and an
+animal whose area the server unloads (every player far away) and loads again comes back as a new animal: keep your own
+record if you need it later. See [Which animal](../services/taming.md).
 
 **Your own creature.** `NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = ..., Tamed = ... })` routes the
 game's taming of your creature (a creature block on a tameable wild animal's body, or any creatures registry id or

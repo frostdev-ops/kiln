@@ -8,6 +8,9 @@
 
 #include "emf/emf.hpp"
 #include "lua_host/host.h"
+#include "lua_host/start_mark.h"
+#include "lua_host/wheel_api.h"
+#include "lua_host/window_api.h"
 
 namespace {
 constexpr const char* kMod = "lua";
@@ -54,4 +57,19 @@ extern "C" __declspec(dllexport) bool emf_mod_load(const EmfApi* api) {
 // Optional Kiln-only table. The normal EMF load entry point and the upstream EmfApi layout are unchanged.
 extern "C" __declspec(dllexport) const emf::lua::LibraryApi* kiln_emf_libraries_v1() {
     return g_host ? g_host->library_api() : nullptr;
+}
+
+// Optional Kiln-only table the other way: kiln-emf hands its wheel with sub-entries in, before emf_mod_load.
+// kiln.emf.window v1 (lua_host/window_api.h): kiln-emf's table for windows in the game's look, set the same way.
+extern "C" __declspec(dllexport) void kiln_emf_window_v1(const emf::lua::WindowLookApi* api) {
+    emf::lua::g_window_look.store(api, std::memory_order_release);
+}
+
+// kiln.emf.start_mark v1 (lua_host/start_mark.h): Kiln's crash guard around each script's load, set the same way.
+extern "C" __declspec(dllexport) void kiln_emf_start_mark_v1(const emf::lua::StartMarkApi* api) {
+    emf::lua::g_start_mark.store(api, std::memory_order_release);
+}
+
+extern "C" __declspec(dllexport) void kiln_emf_wheel_v1(const emf::lua::WheelTreeApi* api) {
+    emf::lua::g_wheel_tree.store(api, std::memory_order_release);
 }

@@ -16,6 +16,7 @@
 #include <type_traits>
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
+#include "services/kiln_caps.h"
 #include "../../assets/kiln_assets_internal.h"
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
@@ -30,6 +31,11 @@ namespace kvx::mp {
 void forget() { ++mp_forgets; }
 static std::vector<std::string> served_effects;  // the effects serve() hands on to the check for missing models
 static void served(const std::string&, const std::string& what, const kvb::Guid&, const kvb::Bytes&) { served_effects.push_back(what); }
+}
+static unsigned surface_forgets = 0, surface_offs = 0;
+namespace kvx::surface {  // surface.cpp's row: here only that a failed build says so and a forget clears the module
+void forget() { ++surface_forgets; }
+void publish(const std::vector<uint8_t>& m, uint32_t, uint32_t, uint32_t off_reason, const std::string&) { surface_offs += m.empty() && off_reason != 0; }
 }
 // boot.cpp tells the effect texture pool what it served (texture_pool_hook.h): a taken-back build must clear it
 static unsigned pool_clears = 0;
@@ -66,7 +72,9 @@ static KilnResult KILN_CALL subscribe(KilnOwner, int32_t, KilnTickFn, void*, Kil
 // Exercise the actual late-check/refusal path. The binding decoder has its own fixture tests; here only its verdict is faked.
 enum class ResourceRead { Missing, Null, Throws, Found };
 static ResourceRead resource_read = ResourceRead::Found;
-static bool bindings_ok = true;
+static bool bindings_ok = true, decal_slots_ok = true, grass_slots_ok = true;
+static unsigned decal_rows = 0;  // times the late check reported the vfx.decals row
+static void report_decals_row() { ++decal_rows; }
 static unsigned resource_reads = 0;
 static KilnResult KILN_CALL resource_data(const KilnAssetKey*, const void** p, size_t* n) {
     ++resource_reads;
@@ -80,7 +88,8 @@ namespace kvb {
 Guid vfx_gpc_guid() { return {}; }
 const BindingLayouts& binding_layouts() { static const BindingLayouts layouts; return layouts; }
 BindingCheck check_bindings(const BindingLayouts&, uint32_t, const uint8_t*, size_t) {
-    BindingCheck c; c.ok = bindings_ok; c.why = "fixture verdict"; return c;
+    BindingCheck c; c.ok = bindings_ok; c.why = "fixture verdict"; c.decals_ok = bindings_ok && decal_slots_ok;
+    c.grass_ok = c.decals_ok && grass_slots_ok; return c;
 }
 }
 static void check_own_data() {}
@@ -111,6 +120,7 @@ int main() {
     check(accounted == std::vector<std::string>(2, "required-vfx"), "each serve counts the mod's blob for it, and Kiln's own for none");
     build_serve(r, &required);
     check(refusals == 1, "failed serving reaches the required-participant refusal check");
+    check(surface_offs == 1 && surface_forgets >= 1, "failed serving drops the surface module and its row says why");
     check(resources.empty() && blobs.empty(), "failed serving rolls back before returning");
     const unsigned clears = pool_clears, stores = store_clears;
     build_forget(); check(resources.empty() && blobs.empty(), "rollback removes all served data");
@@ -158,5 +168,23 @@ int main() {
     resource_read = ResourceRead::Found; bindings_ok = true; g_off.store(false); g_late_done.store(false);
     build_on_update(nullptr);
     check(g_late_done && !g_off && !build_refuses(cooked.b), "a verified layout admits Kiln's VFX");
+    check(!g_decals_off && decal_rows == 0, "matching decal slots leave the decal row alone");
+    // only the decal list's slots changed: the effects that draw decals are refused, the others still play
+    kvb::Guid with_decals{}; with_decals.b[0] = 2;
+    g_built[with_decals].decals = true;
+    decal_slots_ok = false; g_late_done.store(false);
+    build_on_update(nullptr);
+    check(!g_off && g_decals_off && decal_rows == 1, "changed decal slots turn off decals alone and report their row");
+    check(build_refuses(with_decals.b) && !build_refuses(cooked.b), "only the effects with decals are refused");
+    check(!g_skip_decals.empty() && g_skip_decals_reason == KILN_CAP_REASON_FAULTED, "the row has its reason");
+    // only the grass list's slots changed: decals stay, the effects whose decals flatten grass are refused,
+    // and vfx.decals refreshes its text to report grass flattening is off
+    kvb::Guid flattening{}; flattening.b[0] = 3;
+    g_built[flattening].decals = g_built[flattening].grass = true;
+    g_decals_off.store(false); g_skip_decals.clear(); decal_slots_ok = true; grass_slots_ok = false; g_late_done.store(false);
+    build_on_update(nullptr);
+    check(!g_off && !g_decals_off && g_grass_off && decal_rows == 2, "changed grass slots turn off flattening alone and refresh the decals row text");
+    check(build_refuses(flattening.b) && !build_refuses(with_decals.b) && !build_refuses(cooked.b), "only the effects that flatten are refused");
+    check(!g_modules.grass_off.empty() && g_skip_decals.empty(), "definitions from code build without flattening");
     std::printf("boot build: %u checks, %u failures\n", checks, failures); return failures ? 1 : 0;
 }

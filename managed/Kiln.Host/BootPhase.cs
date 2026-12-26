@@ -136,7 +136,7 @@ internal static unsafe class BootPhase
         }
         var request = new JsonObject
         {
-            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory,
+            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory, ["builtFor"] = ModApiBuiltFor.Of(m)?.ToString(),
             ["staged"] = new JsonArray(staged.Select(s => (JsonNode)new JsonObject { ["kind"] = s.Kind, ["key"] = s.Key, ["json"] = s.Json }).ToArray()),
         };
         JsonObject answer;
@@ -685,7 +685,15 @@ internal sealed partial class ModManager
         uint gameplayRequested = 0;
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
+        // the crash guard: written down until OnBoot returns; a mod it skips stays out of this boot
+        if (BeginStart(manifest, sourceDirectory, source?.Package, out var startMark) is { } skipped)
+        {
+            // for a required boot mod this is the line the start stops with, so it says what to do too
+            why = $"its OnBoot did not run: the mod is {skipped}. Update it, press Try again in the launcher, or switch it off";
+            return false;
+        }
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
+            GameplayBuildDemand.Demand(_host, GameplayBuildDemand.UsesOf(assembly));
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
             if (demand!=0) {
                 gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
@@ -734,6 +742,7 @@ internal sealed partial class ModManager
         }
         finally
         {
+            EndStart(startMark);
             alc.Unload();
             ModCodeRan();
         }

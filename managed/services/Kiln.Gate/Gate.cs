@@ -5,6 +5,7 @@
 // see. Native table: kiln.gate v1 (native/core/abi/services/kiln_gate.h). Docs: docs/kiln/services/gate.md.
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -19,7 +20,6 @@ namespace Kiln;
 /// <para>A mod built with the Gate's SDK is generation 1: its relative writes and registry edits stack on the value beneath
 /// them. A mod built before it keeps the game's value as its base (its numbers stay what they were).</para>
 /// </remarks>
-[Experimental("KILNX032")]
 public static unsafe class Gate
 {
     private static IGateBackend? _backend;
@@ -54,6 +54,18 @@ public static unsafe class Gate
     // the calling mod's owner (a test's own, when it sets one)
     internal static ulong? TestOwner;
     internal static ulong Owner => TestOwner ?? Services.CallerOwner;
+
+    // the owner of an any-thread call, as its neighbours take it: the mod on this thread, else the mod of the calling code (its
+    // own thread, Task or timer). 0: no mod's code, or a mod that is gone
+    internal static ulong OwnerFor(string api, Assembly calling)
+    {
+        if (TestOwner is { } test) return test;
+        return ModContext.TryCallerOrRetired(api, calling, out var mod) ? mod?.Owner ?? 0 : 0;
+    }
+
+    // a later call through a hold or a transaction: the mod that made it, whichever mod's code this thread is in (a library's
+    // hold ends inside the mod that calls the library). The Gate knows both by their maker alone
+    internal static ulong MakerOr(ulong maker) => maker != 0 ? maker : Owner;
 
     private static string Unavailable => "gate:no_binder: kiln.gate is not in this Kiln (a core without the Gate)";
 
@@ -122,14 +134,14 @@ public static unsafe class Gate
     /// (<see cref="GateOp.Add"/>, <see cref="GateOp.Mul"/>) compute on the value at that turn. A string value is JSON (an enum's
     /// name as <c>"\"rain\""</c>, a list op).</summary>
     /// <returns>Refused at once (a malformed write, no mod calling, a queue bound), or queued: its result comes after the turn.</returns>
-    [AnyThread]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GateTicket Write<T>(GateField<T> field, GateKey key, T value, GateOp op = GateOp.Set, GateRemoval removal = GateRemoval.Default,
-        string? source = null) => WriteIn(field, key, value, op, removal, source, 0);
+        string? source = null) => WriteIn(OwnerFor("Gate.Write", Assembly.GetCallingAssembly()), field, key, value, op, removal, source, 0);
 
-    internal static GateTicket WriteIn<T>(GateField<T> field, GateKey key, T value, GateOp op, GateRemoval removal, string? source, ulong txn)
+    internal static GateTicket WriteIn<T>(ulong owner, GateField<T> field, GateKey key, T value, GateOp op, GateRemoval removal, string? source, ulong txn)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (Owner == 0) return new GateTicket(0, "gate:revoked: a write needs a mod (it is called outside mod code)");
+        if (owner == 0) return new GateTicket(0, "gate:revoked: a write needs a mod (it is called outside mod code)");
         string? reference = null;
         if (!Bind(field, key, out var handle, out var binary, out var why))
         {
@@ -140,15 +152,15 @@ public static unsafe class Gate
         var unsignedInt32 = op == GateOp.Set && GateFieldSchema.IsUnsignedInt32(field.Registry, field.Name);
         var v = json == null ? GateValues.To(value, unsignedInt32) : default;
         var args = new GateWriteArgs(GateNative.Once, handle, (uint)op, reference, binary, v, json, (uint)removal, 0, txn, source ?? field.ToString());
-        return Queue(args);
+        return Queue(owner, args);
     }
 
-    private static GateTicket Queue(in GateWriteArgs args)
+    private static GateTicket Queue(ulong owner, in GateWriteArgs args)
     {
         var b = Backend;
         if (b == null) return new GateTicket(0, Unavailable);
-        GateNotices.Watch(Owner);
-        var rc = b.Write(Owner, args, out var ticket);
+        GateNotices.Watch(owner);
+        var rc = b.Write(owner, args, out var ticket);
         if (rc == GateNative.Ok && ticket != 0) return new GateTicket(ticket, null);
         // a write into a transaction: KILN_ERR_BUFFER_TOO_SMALL is the transaction's bound, NOT_FOUND a transaction not open
         return new GateTicket(0, args.Txn != 0 ? TxnRefusal(rc) : Refusal("write", rc));
@@ -178,85 +190,160 @@ public static unsafe class Gate
     /// or <see cref="GateHoldKind.Max"/> at it, or <see cref="GateHoldKind.Range"/> between it and <paramref name="max"/>. The Gate
     /// re-applies it at the field's cadence until released. One hold per mod per field and key: a second replaces the first.
     /// A field the game acts on inside one step (health) is restored after the step: a min hold does not prevent death.</summary>
-    [AnyThread]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GateHold Hold<T>(GateField<T> field, GateKey key, GateHoldKind kind, T value, T? max = default,
-        GateRemoval removal = GateRemoval.Default, GateCadence cadence = default)
+        GateRemoval removal = GateRemoval.Default, GateCadence cadence = default) =>
+        HoldAs(OwnerFor("Gate.Hold", Assembly.GetCallingAssembly()), field, key, kind, value, max, removal, cadence);
+
+    /// <summary>Holds one number of one key between <paramref name="min"/> and <paramref name="max"/>, both included: a
+    /// <see cref="GateHoldKind.Range"/> hold as <see cref="Hold"/> makes it, with both ends asked for (there a number's
+    /// <c>max</c> left out is 0). A max below the min is refused (<c>gate:range</c>). Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateHold HoldRange<T>(GateField<T> field, GateKey key, T min, T max, GateRemoval removal = GateRemoval.Default,
+        GateCadence cadence = default) =>
+        HoldAs(OwnerFor("Gate.HoldRange", Assembly.GetCallingAssembly()), field, key, GateHoldKind.Range, min, max, removal, cadence);
+
+    private static GateHold HoldAs<T>(ulong owner, GateField<T> field, GateKey key, GateHoldKind kind, T value, T? max,
+        GateRemoval removal, GateCadence cadence)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (Owner == 0) return new GateHold(0, 0, "gate:revoked: a hold needs a mod (it is called outside mod code)");
-        if (!Bind(field, key, out var handle, out var binary, out var why)) return new GateHold(0, 0, why);
+        // what was asked stays readable from the hold, whatever becomes of it (a non-enum text field is not held: it has no value)
+        var unsignedInt32 = GateFieldSchema.IsUnsignedInt32(field.Registry, field.Name);
+        var enumValues = typeof(T) == typeof(string) ? GateFieldSchema.EnumValues(field.Registry, field.Name) : null;
+        var number = typeof(T) != typeof(string);
+        GateHold Made(ulong handle, ulong ticket, string? reason, ulong maker = 0, GateNative.Value loVal = default, GateNative.Value hiVal = default) => new(handle, ticket, reason, maker)
+        {
+            Field = field.ToString(), Key = key, Kind = kind,
+            Value = number ? GateValues.Public(GateValues.To(value, unsignedInt32)) : loVal.Type != 0 ? GateValues.Public(loVal) : default,
+            Max = number && kind == GateHoldKind.Range ? GateValues.Public(GateValues.To(max!, unsignedInt32)) : hiVal.Type != 0 ? GateValues.Public(hiVal) : default,
+        };
+        if (owner == 0) return Made(0, 0, "gate:revoked: a hold needs a mod (it is called outside mod code)");
+        if (!Bind(field, key, out var handle, out var binary, out var why)) return Made(0, 0, why);
         if (field.Info is { } info && (info.Flags & GateNative.FLayered) != 0)
-            return new GateHold(0, 0, $"gate:use_a_layer: {field} is a definitions field; a registry edit already is a layer that stays");
-        GateNative.Value lo, hi;
+            return Made(0, 0, $"gate:use_a_layer: {field} is a definitions field; a registry edit already is a layer that stays");
+        GateNative.Value lo, hi, askedVal = default, askedMax = default;
         if (typeof(T) == typeof(string))
         {
-            // an enum field is held by one of its schema's names; any other text is written, not held
-            if (GateFieldSchema.EnumValues(field.Registry, field.Name) is not { } names)
-                return new GateHold(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
-            if (!GateValues.TryParseEnum(names, field.ToString(), value as string, out var low, out var badValue))
-                return new GateHold(0, 0, badValue);
-            lo = hi = GateValues.To(low);
+            if (enumValues == null)
+                return Made(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
+            if (!GateValues.TryParseEnum(enumValues, field.ToString(), value as string, out var loIdx, out var enumErr))
+                return Made(0, 0, enumErr);
+            askedVal = lo = GateValues.To(loIdx);
             if (kind == GateHoldKind.Range)
             {
-                if (!GateValues.TryParseEnum(names, field.ToString(), max as string, out var high, out var badMax))
-                    return new GateHold(0, 0, badMax);
-                hi = GateValues.To(high);
+                if (!GateValues.TryParseEnum(enumValues, field.ToString(), max as string, out var hiIdx, out var maxErr))
+                    return Made(0, 0, maxErr);
+                askedMax = hi = GateValues.To(hiIdx);
             }
+            else hi = lo;
+            if (kind == GateHoldKind.Max) lo = default;
         }
         else
         {
-            var unsignedInt32 = GateFieldSchema.IsUnsignedInt32(field.Registry, field.Name);
             lo = GateValues.To(value, unsignedInt32);
             hi = kind == GateHoldKind.Range ? GateValues.To(max!, unsignedInt32) : lo;
+            if (kind == GateHoldKind.Max) lo = default;
         }
-        if (kind == GateHoldKind.Max) lo = default;
         var b = Backend!;
-        GateNotices.Watch(Owner);
-        var rc = b.Hold(Owner, new GateHoldArgs((uint)kind, handle, (uint)removal, null, binary, lo, hi, (uint)cadence, 0, field.ToString()), out var h, out var t);
-        if (rc == GateNative.Ok && h != 0) return new GateHold(h, t, null);
-        // review of G2: past the mod's or the world's hold limit kiln.gate refuses KILN_ERR_BUFFER_TOO_SMALL with a ticket whose
-        // reason says so (gate:hold_limit); without a ticket it was the world's queue
-        if (rc == 5 && t != 0 && b.Result(t, out var refused) == GateNative.Ok && refused is { Reason.Length: > 0 } && refused.Outcome == GateOutcome.Refused)
-            return new GateHold(0, 0, refused.Reason);
-        return new GateHold(0, 0, Refusal("hold", rc));
+        GateNotices.Watch(owner);
+        var rc = b.Hold(owner, new GateHoldArgs((uint)kind, handle, (uint)removal, null, binary, lo, hi, (uint)cadence, 0, field.ToString()), out var h, out var t);
+        if (rc == GateNative.Ok && h != 0) return Made(h, t, null, owner, askedVal, askedMax);
+        // a hold the core refuses has a ticket that says why already (gate:unproven, gate:read_only, gate:hold_limit, ...);
+        // without one (the world's queue is full, the owner is gone) the return code is all there is
+        if (t != 0 && PollResult(t) is { Outcome: GateOutcome.Refused, Reason.Length: > 0 } refused) return Made(0, 0, refused.Reason, 0, askedVal, askedMax);
+        return Made(0, 0, Refusal("hold", rc), 0, askedVal, askedMax);
     }
 
-    internal static bool ReleaseHold(ulong handle, GateRemoval removal) => Backend?.Release(Owner, handle, (uint)removal) == GateNative.Ok;
+    internal static bool ReleaseHold(ulong maker, ulong handle, GateRemoval removal) =>
+        Backend?.Release(MakerOr(maker), handle, (uint)removal) == GateNative.Ok;
+
+    // KILN_ERR_NOT_FOUND: the Gate holds it no more; KILN_ERR_REVOKED: its mod is gone, and the hold goes with it
+    internal static bool HoldOver(ulong maker, ulong handle) => Backend?.HoldStatus(maker, handle) is 2 or 6;
+
+    /// <summary>Whether a hold of this field can apply inside the game's own step (<see cref="GateCadence.Inline"/>), so the game
+    /// never reads another value between two turns. False for every other field, for a field this game build has no place
+    /// for, and without kiln.gate. Since 1.0.</summary>
+    [AnyThread]
+    public static bool CanHoldInStep<T>(GateField<T> field, GateKey key)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return Backend is { } b && b.Resolve(field.RefOf(key), out var info, out _, out _) == GateNative.Ok && info != null &&
+            (info.Flags & GateNative.FInStep) != 0;
+    }
+
+    /// <summary>Says once that the calling mod's own code writes a field inside the game's own step (a hook of its own, a
+    /// native system). Nothing is applied and nothing is put back: <see cref="Report"/> names the mod among the field's
+    /// writers (in place), and another mod's write or hold of the field says so (<see cref="GateResult.InPlace"/>).
+    /// <paramref name="reference"/> is a field with a key (<c>playerState[c:...].attributes.stamina</c>) or with the key left
+    /// open (<c>playerState[*].attributes.stamina</c>). It ends when the mod unloads. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateDeclaration DeclareInPlace(string reference)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reference);
+        return DeclareIn(OwnerFor("Gate.DeclareInPlace", Assembly.GetCallingAssembly()), reference);
+    }
+
+    /// <summary><see cref="DeclareInPlace(string)"/> for one field of every key: the calling mod's own code writes it inside
+    /// the game's step, whoever it is for. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateDeclaration DeclareInPlace<T>(GateField<T> field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return DeclareIn(OwnerFor("Gate.DeclareInPlace", Assembly.GetCallingAssembly()), $"{field.Registry}[*].{field.Name}");
+    }
+
+    private static GateDeclaration DeclareIn(ulong owner, string reference)
+    {
+        if (owner == 0) return new GateDeclaration(false, "gate:revoked: a declaration needs a mod (it is called outside mod code)");
+        var b = Backend;
+        if (b == null) return new GateDeclaration(false, Unavailable);
+        return b.DeclareInPlace(owner, reference) switch
+        {
+            GateNative.Ok => new GateDeclaration(true, null),
+            1 => new GateDeclaration(false, $"gate:range: {reference} is not a field with a value per key: only such a field is written in the step"),
+            2 => new GateDeclaration(false, $"gate:unmapped: {reference} is not a field of this Kiln"),
+            5 => new GateDeclaration(false, "gate:queue_full: the mod has declared as many fields as one mod may"),
+            var rc => new GateDeclaration(false, Refusal("declaration", rc)),
+        };
+    }
 
     /// <summary>An action at the Gate's next turn: a call into the game's own code (give, take, damage, spawn, teleport, ...).</summary>
-    [AnyThread]
-    public static GateTicket Act(GateAction action)
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateTicket Act(GateAction action) => ActAs(OwnerFor("Gate.Act", Assembly.GetCallingAssembly()), action);
+
+    internal static GateTicket ActAs(ulong owner, GateAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        if (Owner == 0) return new GateTicket(0, "gate:revoked: an action needs a mod (it is called outside mod code)");
-        return Queue(new GateWriteArgs(GateNative.Action, 0, 0, action.Ref, default, default, action.Arguments, 0, 0, 0, action.Ref));
+        if (owner == 0) return new GateTicket(0, "gate:revoked: an action needs a mod (it is called outside mod code)");
+        return Queue(owner, new GateWriteArgs(GateNative.Action, 0, 0, action.Ref, default, default, action.Arguments, 0, 0, 0, action.Ref));
     }
 
     /// <summary>Several writes in one turn, all or nothing.</summary>
-    [AnyThread]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GateTransaction Begin()
     {
+        var owner = OwnerFor("Gate.Begin", Assembly.GetCallingAssembly());
         var b = Backend;
         if (b == null) return new GateTransaction(0, Unavailable);
-        if (Owner == 0) return new GateTransaction(0, "gate:revoked: a transaction needs a mod");
-        var rc = b.TxnBegin(Owner, out var txn);
-        if (rc == GateNative.Ok && txn != 0) return new GateTransaction(txn, null);
+        if (owner == 0) return new GateTransaction(0, "gate:revoked: a transaction needs a mod");
+        var rc = b.TxnBegin(owner, out var txn);
+        if (rc == GateNative.Ok && txn != 0) return new GateTransaction(txn, null, owner);
         return new GateTransaction(0, rc == 5
             ? $"gate:txn: the mod has {TxnsOpenMax} transactions open (the bound); commit or abort one first"
             : Refusal("transaction", rc));
     }
 
-    internal static GateTicket CommitTxn(ulong txn, out bool queueFull)
+    internal static GateTicket CommitTxn(ulong owner, ulong txn, out bool queueFull)
     {
         queueFull = false;
         var b = Backend;
         if (b == null) return new GateTicket(0, Unavailable);
-        var rc = b.TxnCommit(Owner, txn, out var ticket);
+        var rc = b.TxnCommit(owner, txn, out var ticket);
         queueFull = rc == 5;
         return rc == GateNative.Ok && ticket != 0 ? new GateTicket(ticket, null) : new GateTicket(0, Refusal("transaction", rc));
     }
 
-    internal static void AbortTxn(ulong txn) => Backend?.TxnAbort(Owner, txn);
+    internal static void AbortTxn(ulong owner, ulong txn) => Backend?.TxnAbort(owner, txn);
 
     /// <summary>A read lease on one world's live per-frame state (positions, velocities, poses), with no copies. On that world's
     /// thread only; dispose it before the callback ends.</summary>
@@ -299,6 +386,7 @@ public static unsafe class Gate
         Shown(new((GateOutcome)r->Outcome, r->Ticket, r->Step, GateValues.Public(r->Before), GateValues.Public(r->After), GateNative.Text(r->Reason, 160))
         {
             SameTurn = (r->Flags & GateNative.ResultSameTurn) != 0,
+            InPlace = (r->Flags & GateNative.ResultInPlace) != 0,
         });
 
     // review of G2 (the review of G1a): UNCERTAIN is a PENDING write whose binder never answered within the results' keep time
@@ -311,7 +399,6 @@ public static unsafe class Gate
 
 /// <summary>A read lease on a world's live state: component bytes straight from game memory, no copies, valid until disposed
 /// (before the callback that opened it ends). Counted against the mod's frame-read budget.</summary>
-[Experimental("KILNX032")]
 public unsafe ref struct GateFrame
 {
     private readonly IGateBackend _backend;
@@ -370,32 +457,32 @@ public unsafe ref struct GateFrame
 /// <summary>The Advanced tier (the Native tier, docs/kiln/modding/tiers.md): game memory by game path, symbol or address,
 /// owned, journaled and reverted like every Gate write. Prefer a registry field: a raw place that is a Kiln field's memory is
 /// that field (refused <c>gate:raw_covered</c> when it cannot be written that way).</summary>
-[Experimental("KILNX032")]
 public static class GateRaw
 {
     /// <summary>Reads <paramref name="into"/>.Length bytes at the place (SEH-guarded; never journaled).</summary>
     /// <returns>False: unreadable, or outside game memory (<c>gate:raw_unsafe</c>).</returns>
-    [AnyThread]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Read(GateRawRef place, Span<byte> into)
     {
+        var owner = Gate.OwnerFor("GateRaw.Read", Assembly.GetCallingAssembly());
         var b = Gate.Backend;
-        return b != null && b.RawRead(Gate.Owner, place.Text, 0, into) == GateNative.Ok;
+        return b != null && b.RawRead(owner, place.Text, 0, into) == GateNative.Ok;
     }
 
     /// <summary>Writes the bytes at the place at the Gate's next turn (reverted when the mod goes, unless kept).</summary>
-    [AnyThread]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GateTicket Write(GateRawRef place, ReadOnlySpan<byte> bytes, GateRemoval removal = GateRemoval.Default) =>
-        Raw(GateNative.RawWrite, place, bytes, removal);
+        Raw(Gate.OwnerFor("GateRaw.Write", Assembly.GetCallingAssembly()), GateNative.RawWrite, place, bytes, removal);
 
     /// <summary>Patches code at the place now (restored when the mod goes).</summary>
-    [AnyThread]
-    public static GateTicket Patch(GateRawRef place, ReadOnlySpan<byte> bytes) => Raw(GateNative.RawPatch, place, bytes, GateRemoval.Revert);
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateTicket Patch(GateRawRef place, ReadOnlySpan<byte> bytes) =>
+        Raw(Gate.OwnerFor("GateRaw.Patch", Assembly.GetCallingAssembly()), GateNative.RawPatch, place, bytes, GateRemoval.Revert);
 
-    private static GateTicket Raw(uint kind, GateRawRef place, ReadOnlySpan<byte> bytes, GateRemoval removal)
+    private static GateTicket Raw(ulong owner, uint kind, GateRawRef place, ReadOnlySpan<byte> bytes, GateRemoval removal)
     {
         var b = Gate.Backend;
         if (b == null) return new GateTicket(0, "gate:no_binder: kiln.gate is not in this Kiln");
-        var owner = Gate.Owner;
         if (owner == 0) return new GateTicket(0, "gate:revoked: a raw write needs a mod");
         if (bytes.Length == 0) return new GateTicket(0, "gate:range: no bytes to write");
         var v = new GateNative.Value { Type = GateNative.CvInt };

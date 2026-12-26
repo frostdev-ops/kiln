@@ -6,6 +6,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -490,6 +491,295 @@ public sealed class UiRichBlockTests : IDisposable
         UiDataRegistry.Commit();
         Assert.Equal(2, ((UiRowsValue)UiDataRegistry.Latest(Mod, "quests")!).Rows.Length);
         Assert.Single(_events.OfType<UiBindingValueChangedEvent>());
+    }
+
+    [Fact]
+    public async Task Bindings_read_back_the_schema_the_ids_and_the_last_committed_publication()
+    {
+        var outer = ModContext.CurrentMod;
+        var mine = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x51, "");
+        ModContext.CurrentMod = mine;
+        try
+        {
+            var rows = new UiDataSchema(UiDataShape.Rows, Fields: [new("name", UiScalarType.String), new("done", UiScalarType.Bool), new("n", UiScalarType.UInt64)]);
+            var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Decimal);
+            var tree = new UiDataSchema(UiDataShape.Tree, Fields: [new("w", UiScalarType.Float64), new("d", UiScalarType.Int64)]);
+            Assert.Null(BlockUi.Bindings.Schema("quests"));
+            Assert.Empty(BlockUi.Bindings.Defined);
+            using var q = BlockUi.Bindings.Define("quests", rows);
+            using var g = BlockUi.Bindings.Define("gold", gold);
+            var t = BlockUi.Bindings.Define("map", tree);
+            Assert.Same(rows, BlockUi.Bindings.Schema("quests"));
+            Assert.Same(tree, BlockUi.Bindings.Schema("map"));
+            Assert.Equal(["gold", "map", "quests"], BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Current("quests"));                 // defined, nothing published
+
+            UiDataRow Quest(string key, string name, bool done, ulong n) => new(key, new Dictionary<string, UiScalar>
+            {
+                ["name"] = new UiScalar.String(name), ["done"] = new UiScalar.Bool(done), ["n"] = new UiScalar.UInt64(n),
+            });
+            var published = BlockUi.Bindings.Publish("quests", new UiDataSnapshot.Rows([Quest("q2", "Well", true, 3), Quest("q1", "Spring", false, ulong.MaxValue)]));
+            Assert.Null(BlockUi.Bindings.Current("quests"));                 // queued: not committed yet
+            UiDataRegistry.Commit();
+            var result = await published;
+            var current = BlockUi.Bindings.Current("quests")!;
+            Assert.Equal(result.Version, current.Version);
+            var back = Assert.IsType<UiDataSnapshot.Rows>(current.Snapshot);
+            Assert.Equal(["q2", "q1"], back.Values.Select(r => r.Key));     // in the order published
+            Assert.Equal(3, back.Values[0].Values.Count);                    // the fields only: the key is the row's Key
+            Assert.Equal((UiScalar)new UiScalar.String("Well"), back.Values[0].Values["name"]);
+            Assert.Equal((UiScalar)new UiScalar.Bool(true), back.Values[0].Values["done"]);
+            Assert.Equal((UiScalar)new UiScalar.UInt64(ulong.MaxValue), back.Values[1].Values["n"]);
+            Assert.Equal($"2 rows at version {result.Version}", current.DisplayName);
+
+            // a refused publication leaves the last committed one
+            Assert.False((await BlockUi.Bindings.Publish("quests", new UiDataSnapshot.Rows([Quest("q1", "a", false, 1), Quest("q1", "b", false, 2)]))).Ok);
+            UiDataRegistry.Commit();
+            Assert.Equal(result.Version, BlockUi.Bindings.Current("quests")!.Version);
+
+            var coins = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Decimal(1.50m)));
+            // a tree: each node before its children, children in the order given
+            var map = BlockUi.Bindings.Publish("map", new UiDataSnapshot.Tree([
+                new("b", "a", "B", new Dictionary<string, UiScalar> { ["w"] = new UiScalar.Float64(0.25), ["d"] = new UiScalar.Int64(-2) }),
+                new("a", null, "A", new Dictionary<string, UiScalar> { ["w"] = new UiScalar.Float64(1), ["d"] = new UiScalar.Int64(0) }),
+                new("c", "a", "C", new Dictionary<string, UiScalar> { ["w"] = new UiScalar.Float64(2), ["d"] = new UiScalar.Int64(long.MinValue) }),
+            ]));
+            UiDataRegistry.Commit();
+            Assert.Equal((UiScalar)new UiScalar.Decimal(1.50m), Assert.IsType<UiDataSnapshot.Scalar>(BlockUi.Bindings.Current("gold")!.Snapshot).Value);
+            Assert.Equal((await coins).Version, BlockUi.Bindings.Current("gold")!.Version);
+            var nodes = Assert.IsType<UiDataSnapshot.Tree>(BlockUi.Bindings.Current("map")!.Snapshot).Values;
+            Assert.Equal(["a", "b", "c"], nodes.Select(n => n.Key));
+            Assert.Equal(new string?[] { null, "a", "a" }, nodes.Select(n => n.ParentKey));
+            Assert.Equal(["A", "B", "C"], nodes.Select(n => n.Label.For("*")));
+            Assert.Equal((UiScalar)new UiScalar.Float64(0.25), nodes[1].Values["w"]);
+            Assert.Equal((UiScalar)new UiScalar.Int64(long.MinValue), nodes[2].Values["d"]);
+            Assert.True((await map).Ok);
+
+            // another mod reads none of these
+            ModContext.CurrentMod = HostAccess.CreateContext(new ModInfo("rich-other", "rich-other", "1", ""), 0x52, "");
+            Assert.Null(BlockUi.Bindings.Schema("quests"));
+            Assert.Empty(BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Current("quests"));
+            ModContext.CurrentMod = mine;
+
+            // disposed: gone
+            t.Dispose();
+            Assert.Null(BlockUi.Bindings.Schema("map"));
+            Assert.Null(BlockUi.Bindings.Current("map"));
+            Assert.Equal(["gold", "quests"], BlockUi.Bindings.Defined);
+            Assert.Throws<ArgumentNullException>(() => BlockUi.Bindings.Schema(null!));
+            Assert.Throws<ArgumentNullException>(() => BlockUi.Bindings.Current(null!));
+
+            // outside a mod's code: the do's error
+            ModContext.CurrentMod = null;
+            Assert.Throws<InvalidOperationException>(() => BlockUi.Bindings.Schema("quests"));
+            Assert.Throws<InvalidOperationException>(() => BlockUi.Bindings.Defined);
+            Assert.Throws<InvalidOperationException>(() => BlockUi.Bindings.Current("quests"));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            UiDataRegistry.Forget(Mod);
+        }
+    }
+
+    [Fact]
+    public async Task A_late_Define_or_Publish_of_an_unloaded_mod_does_nothing_and_its_next_loads_Define_of_the_id_works()
+    {
+        var outer = ModContext.CurrentMod;
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x53, "");
+        var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Int64);
+        ModContext.CurrentMod = old;
+        try
+        {
+            Assert.True(BlockUi.Bindings.Define("gold", gold).Ok);
+            // the mod unloads: it is no longer alive, then Kiln.Blocks' cleanup takes its sources (its Retiring handler:
+            // BlocksStartup.Retired, BlockJson.Unloaded, ModBlocks.Reset, UiRuntime.Forget, UiDataRegistry.Forget)
+            old.Retire();
+            UiDataRegistry.Forget(Mod);
+
+            // an await of the unloaded load resumes: its Define adds nothing
+            var late = BlockUi.Bindings.Define("gold", gold);
+            Assert.False(late.Ok);
+            Assert.StartsWith(UiStateReasons.Unloaded, late.Reason);
+            late.Dispose();
+            Assert.Null(UiDataRegistry.SchemaOf(Mod, "gold"));
+
+            // the same mod loaded again defines the id
+            var next = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x54, "");
+            ModContext.CurrentMod = next;
+            using var mine = BlockUi.Bindings.Define("gold", gold);
+            Assert.True(mine.Ok);
+            Assert.Same(gold, BlockUi.Bindings.Schema("gold"));
+
+            // a late Publish of the unloaded load does not reach the next load's source, and its reads answer nothing
+            ModContext.CurrentMod = old;
+            var published = await BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7)));
+            Assert.False(published.Ok);
+            Assert.StartsWith(UiStateReasons.Unloaded, published.Reason);
+            Assert.Null(BlockUi.Bindings.Schema("gold"));
+            Assert.Empty(BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Current("gold"));
+            UiDataRegistry.Commit();
+            ModContext.CurrentMod = next;
+            Assert.Null(BlockUi.Bindings.Current("gold"));                   // nothing was queued for it
+            Assert.Equal(0ul, UiDataRegistry.VersionOf(Mod, "gold"));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            UiDataRegistry.Forget(Mod);
+        }
+    }
+
+    // The retired instance's own Publish (Kiln running the mod's code as it unloads, the instance on the thread; review3 For R6
+    // C23): 0.2.0-dev.33.23 made Publish's checks (an overlay here; the snapshot: not null, fit to its source's schema) and
+    // then queued it. 1.0 makes the same checks, each throwing as there (Publish has no tick check: on a worker too), and
+    // then publishes nothing: Unloaded (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instances_Publish_gets_33_23s_checks_and_throws_and_then_publishes_nothing()
+    {
+        var outer = ModContext.CurrentMod;
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x56, "");
+        var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Int64);
+        UiDataSnapshot seven = new UiDataSnapshot.Scalar(new UiScalar.Int64(7));
+        static string Show(Task<UiDataPublishResult> t) => $"{t.IsCompletedSuccessfully} {t.Result.Ok} {t.Result.Reason}";
+        Func<string>[] calls =
+        [
+            () => Show(BlockUi.Bindings.Publish("gold", seven)),
+            () => Show(BlockUi.Bindings.Publish("gold", null!)),
+            () => Show(BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Rows([]))),
+            () => Show(BlockUi.Bindings.Publish("silver", seven)),
+        ];
+        string Try(Func<string> call)
+        {
+            var previous = ModContext.CurrentMod;
+            ModContext.CurrentMod = old;
+            try { return call(); }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+            finally { ModContext.CurrentMod = previous; }
+        }
+        try
+        {
+            ModContext.CurrentMod = old;
+            Assert.True(BlockUi.Bindings.Define("gold", gold).Ok);
+            ModContext.CurrentMod = outer;
+            old.Retire();  // its sources stay until Kiln.Blocks' own cleanup (UiDataRegistry.Forget) runs
+            var onTick = calls.Select(Try).ToList();
+            var onWorker = new List<string>();
+            var worker = new Thread(() => onWorker.AddRange(calls.Select(Try)));
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+            _game.Available = false;
+            var noOverlay = Try(calls[0]);
+            _game.Available = true;
+            var unloaded = $"True False {UiStateReasons.Unloaded}: mod {Mod} unloaded";
+            string[] expected =
+            [
+                unloaded, "ArgumentNullException: Value cannot be null. (Parameter 'snapshot')",
+                "ArgumentException: the source is a Scalar source; a Rows publication does not fit it", unloaded,
+            ];
+            Assert.Equal(expected, onTick);
+            Assert.Equal(expected, onWorker);
+            Assert.Equal("KilnUnavailableException: ui.blocks.bindings is not available: no overlay here: mods' data is shown only on a player's game", noOverlay);
+            UiDataRegistry.Commit();
+            Assert.Equal(0ul, UiDataRegistry.VersionOf(Mod, "gold"));  // nothing was queued
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            UiDataRegistry.Forget(Mod);
+        }
+    }
+
+    // BlockUi.SetState of a gone mod wrote the state of the next load's window (windows go by mod id), or threw on its own
+    // thread. The unloading instance's own call gets 0.2.0-dev.33.23's checks, then writes nothing.
+    [Fact]
+    public void A_late_SetState_writes_nothing_and_the_unloading_instance_gets_33_23s_checks_first()
+    {
+        Define("w", W(new Dictionary<string, UiStateDefinition> { ["n"] = new UiInt64State(1, 0, 10) }, new TextRow { Text = "{state.n}" }));
+        var state = UiRuntime.FindWindow(Mod, "w")!.State;
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x57, "");
+        UiStateValue five = new UiStateValue.Int64(5);
+        static string Show(Task<UiStateResult> t) => $"{t.IsCompletedSuccessfully} {(t.IsCompletedSuccessfully ? t.Result.Reason : "queued")}";
+        Func<string>[] calls =
+        [
+            () => Show(BlockUi.SetState("w", "n", five)),
+            () => Show(BlockUi.SetState("w", "n", null!)),
+            () => Show(BlockUi.SetState("w", "n", new UiStateValue.Int64(11))),
+            () => Show(BlockUi.SetState("w", "none", five)),
+            () => Show(BlockUi.SetState("elsewhere", "n", five)),
+        ];
+        List<string> Under(LateCallShapes shape) => calls.Select(call =>
+        {
+            var answer = "";
+            LateCalls.LateCall(old, () =>
+            {
+                try { answer = call(); }
+                catch (Exception e) { answer = e.GetType().Name; }
+            }, () =>
+            {
+                UiRuntime.Pump();
+                return state.Snapshot.Version;
+            }, shape);
+            return answer;
+        }).ToList();
+        var unloaded = $"True {UiStateReasons.Unloaded}: mod {Mod} unloaded";
+        string[] checks =
+        [
+            unloaded, "ArgumentNullException", "ArgumentException",
+            $"True {UiStateReasons.UnknownKey}: window {Mod}:w declares no state \"none\"",
+            $"True {UiStateReasons.UnknownWindow}: mod {Mod} has no window \"elsewhere\" here",
+        ];
+        Assert.Equal(checks, Under(LateCallShapes.OnTick));
+        Assert.Equal(checks, Under(LateCallShapes.DeadOnWorker));
+        Assert.All(Under(LateCallShapes.NullUnderFlow), a => Assert.Equal($"True {UiStateReasons.Unloaded}: the mod unloaded", a));
+        LateCalls.LateCall(old, () => Assert.StartsWith(UiStateReasons.Unloaded, BlockUi.State("w").Reason), LateCallShapes.NullUnderFlow);
+    }
+
+    // From a thread or a timer the mod started (no mod on the thread, under its flow) a late call threw "called from a
+    // mod's code", and Publish threw where there is no overlay.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_publishes_and_reads_nothing_from_any_thread()
+    {
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x55, "");
+        var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Int64);
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var state = () => string.Join(",", UiDataRegistry.IdsOf(Mod));
+        try
+        {
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                using var r = BlockUi.Bindings.Define("gold", gold);
+                answers.Enqueue($"define {r.Ok} {r.Reason?.Split(':')[0]}");
+            }, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var r = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7)));
+                answers.Enqueue($"publish {r.IsCompletedSuccessfully && r.Result.Ok} {r.Result.Reason?.Split(':')[0]}");
+            }, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+                answers.Enqueue($"read {BlockUi.Bindings.Schema("gold") is null} {BlockUi.Bindings.Defined.Count} {BlockUi.Bindings.Current("gold") is null}"), state);
+        }
+        finally { UiDataRegistry.Forget(Mod); }
+        Assert.Equal([.. Enumerable.Repeat($"define False {UiStateReasons.Unloaded}", 3), .. Enumerable.Repeat($"publish False {UiStateReasons.Unloaded}", 3),
+            .. Enumerable.Repeat("read True 0 True", 3)], answers);
+    }
+
+    // Code of no mod (and of no gone mod's flow) where there is no overlay: Publish names the overlay first, as in 33.23. Only
+    // the late check comes before it.
+    [Fact]
+    public void Publish_from_no_mods_code_without_an_overlay_names_the_overlay_first()
+    {
+        _game.Available = false;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            ModAttribution.WithoutModFlow(() => Assert.Throws<KilnUnavailableException>(
+                () => { _ = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7))); }));
+        }
+        finally { ModContext.CurrentMod = outer; }
     }
 
     [Theory]

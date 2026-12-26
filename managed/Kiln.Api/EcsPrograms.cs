@@ -369,13 +369,11 @@ public static unsafe class EcsPrograms
         return 0;
     }
 
-    /// <summary>kiln.world's capability bit for programs laid out by each world's type order: on 33.x the Kiln-internal
-    /// KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X (native/services/world/kiln_world_slots_internal.h, pinned there by a
-    /// static_assert; 1.0 publishes the same value as KILN_WORLD_CAP_WORLD_SLOTS). With it kiln.world lays a mod's
-    /// declaration for one world out by the type order of each world that registers it, so a slot is one world's. That
-    /// holds for this class's bindings, made with the mod's own owner (Kiln.Host made it; kiln.world asks the core): a
-    /// native plugin binding a declaration keeps name order, as on 33.23. Kiln-internal: mods never see a slot, and
-    /// nothing public names the bit.</summary>
+    /// <summary>KILN_WORLD_CAP_WORLD_SLOTS (kiln_world.h, since 1.0): kiln.world lays a mod's declaration for one world out
+    /// by the type order of each world that registers it (KILN_PROGRAM_WORLD_SLOTS on its boot reservation), so a slot
+    /// is one world's. That holds for this class's bindings, made with the mod's own owner (Kiln.Host made it; kiln.world
+    /// asks the core): a native plugin binding a declaration keeps name order, as before 1.0. Kiln-internal: mods never
+    /// see a slot.</summary>
     internal const uint WorldSlotsCapability = 1u << 8;
 
     // kiln.world's game_world_session where it lays declarations out by each world's type order, else null (an older
@@ -709,9 +707,9 @@ public readonly unsafe ref struct EcsProgramContext
         System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref a[0], after);
         raise(new EntityId(entity), component, b, a, _binding.Mod.Info.Id + "/program:" + _binding.Key, _binding.World);
     }
-    // A declared name's entry, or null when the program has no layout in the world that runs now (kiln.world lays a
-    // mod's declaration out by each world's type order and forgets it at the world's stop: a call of a world that is
-    // gone reads nothing, as for an absent component, and its binding stays bound). An undeclared name throws.
+    // A declared name's entry, or null when the program has no layout in the world that runs now (since 1.0 kiln.world
+    // lays a mod's declaration out by each world's type order and forgets it at the world's stop: a call of a world that
+    // is gone reads nothing, as for an absent component, and its binding stays bound). An undeclared name throws.
     private EcsPrograms.Binding.Entry? Declared(int kind, string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);

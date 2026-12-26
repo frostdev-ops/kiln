@@ -88,6 +88,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [types.md](types.md) | kiln.types: the game's types, systems, events and components by name |
 | [ui-layout-and-client-views.md](ui-layout-and-client-views.md) | Kiln.Ui (0.2.0-dev.33.3): remembered window corners and the saved placement before showing, the hardened title state behind `UiWindow.Title` / `TitleNote`; the joined client's views and recipe-list marks (not in this version) |
 | [ui.md](ui.md) | kiln.ui, native side: window size constraints, the main menu's footer line, overlay images, looks and fonts, drag and drop, docking, popup panels and slot subscriptions (the managed guide is [../ui.md](../ui.md)) |
+| [ui-native.md](ui-native.md) | kiln.ui.native / `Ui.NativePanel` (Kiln.Ui, client, since Kiln 1.0): callbacks inside chosen parts of the game's own UI on `[ClientMainThread]`, native game widgets, automatic widget/key-hint/keyboard clean-up, draw order, and native recorded draw lists with zero C# calls per frame |
 | [vfx-cook.md](vfx-cook.md) | VFX blocks: the builder |
 | [vfx.md](vfx.md) | kiln.vfx / Kiln.Vfx: play any VFX from code |
 | [world-progress.md](world-progress.md) | World progress: the world's flame, difficulty, spires, shrines, bosses, chests and a character's quests |
@@ -111,7 +112,7 @@ row above and grows its own page.
 
 | Page | What |
 |---|---|
-| [decisions.md](decisions.md) | kiln.decisions / kiln.window_clock: refusing a death (`EntityDyingEvent`), a walk-over pickup (`ItemPickingUpEvent`) and an equipment input (`PlayerEquippingEvent`), each ending in one `DecisionCompletedEvent`; the native death guard and the native adapters' verdict route |
+| [decisions.md](decisions.md) | kiln.decisions / kiln.window_clock: refusing a death (`EntityDyingEvent`), a walk-over pickup (`ItemPickingUpEvent`), an equipment input (`PlayerEquippingEvent`) and a player's piece placement (`PiecePlacingEvent`), each ending in one `DecisionCompletedEvent`; the native death guard and the native adapters' verdict route |
 | [stations.md](stations.md) | kiln.stations / `Stations`, `Bases` (Kiln.Blocks): the production stations of a base, its Magic chests, and the game's own fill from chests, stop, resume and select for code; station events |
 
 ### Service pages added in dev.31
@@ -135,8 +136,8 @@ row above and grows its own page.
 | [taming.md](taming.md) | Kiln.Taming (since 0.2.0-dev.32): the taming framework: attempts with exact-cost steps and receipts, replay-safe requests, timeouts, refund policies, tames bound to Kiln.Pets records, and the game's own taming as mechanism (NativeTaming); every policy is the mod's. Guide: [modding/taming.md](../modding/taming.md). |
 | [skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset) | kiln.client.skill_input / `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (Kiln.Skills): one skill request for the local player through the player's own input, as the game's skill screens send it; hosted worlds only (a joined client is refused with reason `session`); the server checks and pays the Runes; one request at a time, confirmed by the hosted world (since mod API 0.2.37) |
 | [items.md](items.md#from-a-joined-client-since-020-dev3213) | kiln.items.client / `ClientItems` (Kiln.Items, since 0.2.0-dev.32.13): a game client's own view of inventories (read, find, container names, positions) and the local player's item moves sent through the game's own client request path, so they work on any server; the server checks and runs each move; paced one per 100 ms |
-| [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`, experimental `KILNX032`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
-| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.world_image` (since 0.2.0-dev.32.14) |
+| [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
+| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v6 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted) or, since 1.0, with a mod's own PNG or pixels (`SetPng`, `SetPixels`, `Render.CreateTextureFromPng`), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.render_texture_upload`, `ui.world_image` (since 0.2.0-dev.32.14) |
 | [world-faces.md](world-faces.md) | `Render.CreateFaces` / kiln.render v7 `faces_*` (Kiln.Ui, client): owner-scoped batches of translucent faces in the world (`WorldFace`, `WorldFace.CellSide` for voxel sides), drawn by Kiln's overlay at every frame and tested against the game's scene depth (read at its upscaler pass), with a per-frame face budget; `Render.CreateRings`: circles that lie on the ground, slopes and walls (since 0.2.0-dev.33.27); capabilities `ui.world_faces`, `ui.world_faces.depth` (since 0.2.0-dev.32.16) |
 | [client-build-cursor.md](client-build-cursor.md) | kiln.client.build_cursor / `BuildCursor` (Kiln.Ui, client, since 0.2.0-dev.32.16): a mod's session-scoped target (world position and surface normal) for the game's own building cursor: the hammer's shapes and held props are placed there instead of under the crosshair; the server judges the placement as always |
 | [gameplay-hammer.md](gameplay-hammer.md) | kiln.gameplay.hammer / `HammerMaterials` (Kiln.Gameplay, server, since 0.2.0-dev.32.16): a voxel material per player for the game's own hammer placements (any terrain or building material the game defines) |
@@ -245,6 +246,11 @@ named `mod:<manifest id>` that id as its namespace only then. Two more are the c
 services' `KilnApi` only, and nobody may publish them either: `kiln.internal.launch` ([launch.md](launch.md)) and
 `kiln.internal.hooks`, the code ranges Kiln's services protect for their engine calls
 ([hooks.md](hooks.md#protected-code-ranges-kilninternalhooks-kiln-internal)).
+Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
+and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
+clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses
+`Client.TryGetCharacter`, `Client.TryGetOtherPlayers` or `ClientWeather`. Without such a mod, and until a native mod calls
+the read itself, the service hooks, follows and samples nothing for it.
 One more is the core's own, resolves through the services' `KilnApi` only, and nobody may publish it:
 `kiln.internal.tickstats` (`native/core/src/tickstats_internal.h`, since 0.2.0-dev.32.9): a service adds a section to the
 server world's tick-stats.jsonl line (`add_section(owner, key, fn, user, &handle)`; fn writes one JSON object once a
@@ -294,6 +300,45 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 other published names `api_service_managed_host` lists (`native/core/src/api.cpp`), the managed host's `KilnApi` resolves it
 only as the published table of a Kiln service owner.
 
+Since 1.0 the managed host also resolves `kiln.internal.pets.state`
+(`native/services/creature_control/kiln_pets_state_internal.h`), and only when kiln-creature-control.dll, a Kiln service,
+published it. Its one member, `saved_list(key, buf, cap, len)`, gives Kiln.Taming the held refunds the load of the running
+server world handed back for a key ([taming.md](taming.md)). A Kiln.Taming write that the Gate applies in the same turn, after
+the restore, replaces the whole list, so Kiln.Taming reads this copy as well as the field. Kiln.Taming takes version 1 and at
+least 16 bytes. Without them it reads the field alone.
+
+Another table of kiln-content.dll is read by Kiln.Api and by kiln-assets.dll: `kiln.internal.resource_rules` (since 1.0,
+`native/services/content/include/kiln_resource_rules.h`, v1, 72 bytes). It composes a resource's field edits
+(`Overrides`, `ReflectedResource.Set`) with the data rules on that resource. `read` gives the resource's bytes without what
+data rules changed in them, with every list, text, optional and variant they refer to inside them; a list that can't be read is
+`KILN_ERR_INVALID_ARGUMENT`, its name in the message. `put` writes the edits into the block the game reads, under or over the rules
+(over an override another mod put while the world runs, it serves an edited copy for the owner instead, which follows the rules), and
+keeps a record; `remove` ends it. Kiln.Api (`ResourceRules.cs`) takes the earlier path, a copy of the
+served bytes, without the table or when it says `KILN_ERR_UNAVAILABLE`. `copy` gives what a resource serves now, the rules'
+values and edits in, with its lists brought in the same way: the Gate binder of kiln-assets.dll reads an asset an `override`
+names through it, so the copy holds what that asset serves, as before, and reads right at its own address
+([gamedata.md](gamedata.md#field-edits-and-data-rules-on-one-resource)). `hold`, `try_hold` and `release` take and leave
+kiln.content's store lock, and `held` says whether this thread holds it: a pack section's code (`Content.RegisterSection`) runs
+under it and may call `Overrides`, and a mod's code under `Overrides`' lock (a `Claim`'s apply or restore) may take it, so
+`Overrides` holds both on every path that puts through the table and never waits for one while it holds the other, with two
+exceptions: code that already holds the store lock (a pack section's) waits for `Overrides`' lock and says so (a counter), and a
+field change inside a `Claim`'s apply or restore waits for the store lock only while no thread that holds it waits for
+`Overrides`; otherwise the change is refused. They take the lock as a read does: the Gate's Content writes that wait on the thread
+are not landed by a field edit.
+
+On the client, kiln-vfx.dll publishes `kiln.internal.vfx.surface` for kiln.ui
+(`native/services/vfx/kiln_vfx_surface_internal.h`). Kiln.ui requires version 1, at least 32 bytes and all three
+functions. Without them it leaves the game's shader unchanged.
+
+- `status` returns the number of [transparent materials](../modding/materials.md#transparent) with a hook,
+  the number of distinct hooks and the module size in bytes.
+- `graft` takes a fragment shader and writes a copy with the hooks linked into the Grid pass.
+  `KILN_ERR_NOT_FOUND` identifies a different shader. `KILN_ERR_UNAVAILABLE` means no module is ready.
+  For `KILN_ERR_BUFFER_TOO_SMALL`, `out_words` gives the required word count. For `KILN_ERR_INVALID_ARGUMENT`,
+  `why` explains the refusal.
+- `report` tells kiln.vfx whether the driver took the shader, built its pipeline or fell back to the stock shader.
+  Kiln.vfx publishes the result as `vfx.surface_transparent`.
+
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,
 which can read memory anyway.
@@ -320,9 +365,114 @@ KILN_OUT=/path/to/build native/core/tests/test-build-stamp.sh      # the build m
   overload of a released method. `managed/tests/Kiln.Contract.Tests` checks the rules that can be checked by
   reflection and the service's start on fresh assemblies: add the service to `Adopted.cs`.
 - Async work: return `Task`/`Task<T>` completed on the tick thread. Anything that holds a mod's delegates or
-  continuations must be dropped when that mod unloads: get the caller with `ModContext.CurrentMod` and subscribe to its
-  `Retiring` event.
+  continuations must be dropped when that mod unloads: get the caller with `ModContext.TryCaller` and register through
+  `ModContext.TryRegister` (or a per-mod tracker that subscribes with `ModContext.TryOnRetiring`), not with a raw
+  `ModContext.CurrentMod` read and a plain `Retiring +=` (late calls, below).
 - Mods reference service assemblies with `Private="false" ExcludeAssets="runtime"`.
+
+### Late calls (since 1.0)
+A late call is code of a mod that already unloaded that still calls Kiln: a thread, a timer, a `Task.Run`, an await
+continuation or a stored delegate that outlived the unload. It must do nothing: no change that nobody would undo, and
+nothing the next load of the same mod id would see. The helpers are internal to Kiln.Api (`managed/Kiln.Api/Mod.cs`,
+`ModAttribution.cs`); services see them.
+- **Gone, not unloading.** A mod is gone once its retirement began (or, for a boot author, once its OnBoot returned),
+  never while it only unloads: calls from `Mod.OnUnload` still act. A call with no mod on the thread is late when its
+  logical thread descends from a gone mod (the flow Kiln writes at every entry rides into the mod's threads, timers and
+  continuations). Kiln's own call with no mod is never late.
+- **Read the caller** with `ModContext.TryCaller("Area.Member", out var mod)` and, when it answers false, return the
+  member's "did nothing" value (void, false, null, an inert handle; a result that has a reason says `Ok = false` and "the
+  calling mod has unloaded", and still hands back the inert handle where a caller may use it unasked). Do not throw: the late caller is a thread, a timer or
+  a pool continuation, where an exception faults a task nobody observes or ends the process. It logs one line per mod
+  instance and API, so name the member as a mod author would search for it. A member that is handed the instance (a
+  dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. A member that has to know a caller with no mod on
+  its thread (the mod's own thread, a timer) passes `Assembly.GetCallingAssembly()` from its public entry, or the delegate it
+  was given: that may name the right mod where 33.23 had none, never another mod than the one on the thread.
+- **A member that calls `Assembly.GetCallingAssembly()`** has
+  `[MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]`. Without the second one an optimized
+  caller whose last call is the member leaves no frame, and the member takes the framework or another mod for its caller.
+  The runtime optimizes a mod's code from its first call on, so that happens in a game and not in a Debug test. Ask in the
+  member itself, never in a lambda or an async body, and do not hand the member over as a delegate. `CallingAssemblyRuleTests`
+  checks every assembly (`managed/Kiln.Api/DynamicSecurityMethodAttribute.cs` says how it works).
+- **The retired instance's own call** (Kiln running the mod's code as it unloads, after its `OnUnload`: a `Retiring`
+  handler, the rest of a cancelled Kiln task, the instance on the thread) is not a late call. It gets every check and throw
+  0.2.0-dev.33.23 made for it, in 33.23's order (a tick refusal on a worker, an argument, a taken name, a capability, a
+  documented "the mod retired", "live mod code" or "is unloading" throw), and only then does nothing, logged once. Read
+  the caller with `ModContext.TryCallerOrRetired`, which lets that instance through (unlogged) and answers false for the
+  late shapes (Kiln.Ui's `UiModCalls.TryCaller` is the same rule); make the checks; then
+  `if (ModContext.LateCall("Area.Member", mod)) return <nothing>;`, before anything is taken, cached, sent or subscribed. A
+  live mod takes the same path, so keep the checks in 33.23's order: one moved up changes what a live mod's own thread is
+  told (its "call it from mod code" came after the tick refusal). Checks that sit in the code that acts are split out and
+  run from both places. Add none that 33.23 did not make. A refusal that only native code makes is not
+  reproduced. The exception, said in the member's comment: saving a player's data, and cleanup that Kiln's revoke does not
+  redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
+  and nothing while a reload of the mod runs). Removing counts as saving: `EntityData.Clear`,
+  `CharacterData.Carried.Remove`, `RuleZones.Remove` and `AltarClasses.Remove` act too, so what a mod deletes in its
+  clean-up stays deleted.
+  A member that Kiln's services call as well, some from their cleanups with the leaving mod on the thread, asks
+  Kiln.Api's internal `LateFromMod("Area.Member", Assembly.GetCallingAssembly())`: a service's call is never refused.
+- **A handle's owner check.** A handle whose mod is named by its code, with no mod on the thread, was Kiln's own in 33.23.
+  A later check that compares the thread's mod with the handle's must still pass there (`ToolWearRule.Dispose`).
+- **The newest load's data wins.** After a reload the old instance writes and deletes nothing in the data of its mod id. That
+  stays so when the newer load has unloaded in its turn, or failed to load. Ask `ModContext.Replaced(mod)` right before the
+  write, after 33.23's checks.
+- **Whose call it is, with no mod on the thread.** A mod's own thread, timer or `await` may call Kiln while the mod is
+  loaded, and what it adds is that mod's and goes when the mod unloads. Kiln takes the mod on the thread first, then the
+  calling code's, then the mod of the callback it was given, and last the mod that started the thread. A library that starts
+  its own thread the first time another mod uses it keeps its own name there: its calls stay the library's, also after the
+  other mod unloaded.
+- **What a Kiln service does for itself is Kiln's.** A service can start inside a mod's call, on that mod's thread, because
+  the mod was the first to use it. Its channel, window, event handlers and handshake keys are Kiln's own and stay when the
+  mod unloads (`ModAttribution.WithoutModFlow`, below).
+- **What 33.x saved as `kiln` still counts.** Before 1.0 a call from a mod's own thread was kept under `kiln`: a window's
+  place, a theme the player picked, a permission given for `kiln.command.<name>`. A member that looks up such a saved entry
+  asks for the mod's own one first and falls back to the old one (`ModContext.FiledAsKilns`), so the player loses nothing, and
+  the mod's own entry wins once there is one. Where the saved id is built from the owner and can't be looked up twice (a
+  quest, a quest NPC, a dialogue), the definition keeps its plain 33.x id.
+- **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
+  `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
+  once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its
+  documented refusal (`Affixes.Roll`'s "belongs to a mod instance that has unloaded").
+- **Register** with `ModContext.TryRegister(add, undo, cleanup)`: it refuses a gone mod, and when the mod goes while
+  `add` runs it runs `undo`. `add`, `undo` and the cleanup share the service's lock (or a concurrent collection), and
+  `undo` and the cleanup must be safe to run both (an unload that races the add may run both). Both compare the
+  instance, never only the mod id: the next load of that id may hold the entry by then. A per-mod tracker subscribes
+  with `ModContext.TryOnRetiring` and its caller backs out when it answers false. A subscription for a gone mod is
+  refused, never run later: run later, an id-keyed cleanup would wipe the next load's state.
+- **Cleanups and handles.** A cleanup takes its mod from its closure, never from the thread (`ModContext.CurrentMod`, or
+  `ModContext.TryCaller`): a mod disabled for its faults can retire inside its own entry, so the thread's mod is then the
+  retiring one, which a converted member refuses. Disposing a handle the mod holds acts after the unload too, so a
+  `Dispose` never goes through the late-call check. A cleanup hung on one mod that needs another mod's object (a library's
+  handler on a mod's config) holds it by `WeakReference`: held strongly, it keeps the other mod's code in memory after that
+  mod unloads, for as long as the first one stays.
+- **Kiln's own workers.** A long-lived thread, timer or loop of Kiln's that can first start inside a mod's call (a lazy
+  start on first use) starts under `ModAttribution.WithoutModFlow(...)` (or `using var noModFlow =
+  ModAttribution.WithoutModFlow();` for a whole start method). Otherwise it carries that mod's flow, and after that mod
+  unloads every call it makes with no mod reads as late. One-shot work done for the calling mod keeps the flow.
+- **Kiln's own subscriptions.** `Events.On`, `Events.Register` and `ConfigFile.Changed` find the owner themselves: the mod
+  on the thread, the handler's mod, the calling code's mod, Kiln when a service subscribes its own method or lambda, and only
+  then what the thread descends from. So a service that clears `ModContext.CurrentMod` before it subscribes keeps its
+  handler, also when it starts on a thread of a gone mod's. What else it starts there (a channel, a worker) still needs
+  `WithoutModFlow`. A service's lambda that holds a delegate, or a handler passed on from a variable, can be a mod's:
+  `managed/tests/Kiln.Contract.Tests/EventSubscriptionSitesTests.cs` reads every such call from the compiled services and
+  fails until the new one is listed there with who answers for its owner.
+  With a mod on the thread the subscription is that mod's and goes with it, so a start inside a mod's call has to clear
+  `CurrentMod` first; the same test fails for a place that neither does nor says why no mod can be there.
+- **A mod that unloads inside the call.** Off the tick a mod can go between the read of the caller and the change. The change
+  goes through `TryRegister` or `TryOnRetiring`, and a refusal there is a late call: log it, answer "nothing". Throw "the mod
+  is unloading", or run a check that can throw, only when that instance is on the thread (`ModContext.RunsHere(mod)`); on the
+  mod's own thread nobody catches it, and the process ends.
+- **Tests and the ratchet.** Test a converted member with `LateCalls.LateCall(mod, action, state)`
+  (`managed/Kiln.TestKit/Shared/LateCalls.cs`, which a service's test project links): it retires the mod, runs the call
+  as the dead instance on the tick, as the dead instance on a worker and with no mod on a worker under the mod's flow,
+  and fails when the state changed, a cleanup was subscribed on the retired mod, or the call threw anything but the kept
+  "has unloaded" refusal (an `InvalidOperationException` that says so). A member whose 33.23 check throws for the retired
+  instance (a tick-only member's "tick thread" on a worker, "the mod is unloading") names it with `refused:`, and a second
+  test compares that instance's exact answers with 33.23's, on the tick and on a worker;
+  `LateCalls.IsUnloadingRefusal` passes "is unloading" only where the dead instance is on the thread, never with no mod
+  on it. `managed/tests/Kiln.Contract.Tests/LateCallRatchetTests.cs` counts each service file's raw caller reads,
+  `ModAttribution` uses and `Retiring +=` against `LateCallRatchet.tsv` beside it: lower the rows of a file you convert in
+  the same commit, and raise one only for plumbing that cannot use the helpers (an entry that sets the thread's mod, a
+  dispatcher), saying why.
 
 ## Build, deploy, test
 ```sh

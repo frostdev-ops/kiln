@@ -335,7 +335,7 @@ public static unsafe class Sound
         }
         var t = AudioNative.T;
         if (t == null) return;
-        t->SetVolume(h.Value, v, Math.Max(0, fade.Ticks * 100));
+        t->SetVolume(h.Value, v, AudioCore.FadeNs(fade));
     }
 
     /// <summary>The sound's volume now, 0 to 1, in the terms <see cref="SetVolume"/> and the play calls take (not times
@@ -344,9 +344,13 @@ public static unsafe class Sound
     /// started yet reads the volume it starts at (0 with a fade-in). Since 0.2.0-dev.33.28.
     /// <para>Client: kiln.audio's value. A server's (relayed) handle: the last volume sent (a fade's target: the clients
     /// step the fade), while the server can know it still plays: until <see cref="Stop"/>, its mod unloading, the next
-    /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. A sound whose end the server
-    /// can't know (a loop, a cue of the game's own) reads until then; the server keeps at least the 4096 newest of
-    /// those.</para>
+    /// <see cref="PlayMusic"/> for a music track, the end of a cooked one-shot's length, or, for a <see cref="SoundScene.Game"/>
+    /// or <see cref="SoundScene.Ambience"/> sound and a <see cref="PlayOn"/> one, the end of its hosted world (a client's
+    /// world end stops those; a mod for both sides stays loaded, and the next hosted world doesn't read them). The server can't
+    /// see a loop or any of the game's own cues end (no client reports it), so such a sound reads its last volume until one
+    /// of those happens, also after it has ended on the clients. Of those the server keeps 4096: past that it lets the game's own
+    /// cues go first, oldest first, and a mod's cue cooked with <c>loop</c> last; one it has let go of reads null.
+    /// A <see cref="PlayLoopOn"/> sound is always kept.</para>
     /// <para>Null for <see cref="SoundHandle.None"/>, an unknown or expired handle, a sound that has ended or been stopped
     /// (from the stop on, as <see cref="State"/> reads it), a voice-over line or narration (the player's setting), and
     /// where kiln.audio is not here or older. Never throws, also when a mod that has unloaded calls it.</para></summary>
@@ -388,7 +392,7 @@ public static unsafe class Sound
         }
         if (!AudioNative.HasPitch) return;
         Lengths.Pitched(h, v);  // before the set: the length sweep must never see the slow sound with the old deadline
-        AudioNative.T->SetPitch(h.Value, v, Math.Max(0, fade.Ticks * 100));
+        AudioNative.T->SetPitch(h.Value, v, AudioCore.FadeNs(fade));
     }
 
     /// <summary>The pitch set on a playing sound (<see cref="SetPitch"/>), during a fade the point it has reached. Null when
@@ -407,8 +411,11 @@ public static unsafe class Sound
     }
 
     /// <summary>Moves a playing sound (ends following an entity). <see cref="Info"/> reads the position back on a client.
-    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it and set on a host's own
-    /// copy, as <see cref="SetVolume"/> is.</para></summary>
+    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it (a client from before
+    /// 0.2.0-dev.33.28 ignores it) and set on a host's own copy, as <see cref="SetVolume"/> is. The server has no read of a relayed
+    /// sound's position: where it plays is the clients' (<see cref="Info"/> there); a <see cref="PlayOn"/> sound follows
+    /// its entity, whose position the server reads itself.</para></summary>
+    /// <seealso cref="Info"/>
     [AnyThread]
     public static void SetPosition(SoundHandle h, WorldPosition at)
     {
@@ -476,6 +483,7 @@ public static unsafe class Sound
     /// settings: the replacement's SoundContainerResource bytes are served for the cue (Kiln.Assets override, owned by
     /// the calling mod). Applies when the game next loads the cue; for cues the game has loaded already, put the
     /// override in assets.json instead (boot time). False when kiln.assets is off or the replacement is unknown.</summary>
+    /// <seealso cref="ReplacementOf"/>
     public static bool Replace(SoundId cue, SoundId replacement)
     {
         if (!Assets.Available || cue.IsNone || replacement.IsNone) return false;
@@ -485,9 +493,23 @@ public static unsafe class Sound
         // INT3 (G12's seam): the asset registry names the replacement: the cue's entry lists this reference in usedBy (the
         // layer itself stays the immediate one above, as before the Gate; a Gate write would wait for a world's turn)
         Assets.DeclareReference(ReplaceReference(cue, replacement, ModContext.CurrentMod?.Info.Id));
+        SoundReplacements.Note(cue, replacement);
         AudioLog.Info($"cue {cue} now plays {replacement}'s takes ({bytes.Length} B container)");
         return true;
     }
+
+    /// <summary>The cue the calling mod's <see cref="Replace"/> made <paramref name="cue"/> play, or null: it replaced nothing there,
+    /// <see cref="Restore"/> undid it, kiln.assets is off (Replace answered false), or a late call of a mod that has unloaded (its
+    /// overrides were reverted with it). The caller's own, as Replace and Restore act on the calling mod's override: another
+    /// mod's replacement of the same cue reads in that mod, and one that lies above this mod's is not seen here. A replacement made
+    /// another way (an <c>assets.json</c> override, or <see cref="Assets"/> directly) is not one of Replace's, nor is a removal
+    /// made that way. Any thread: the mod's tick, its own code on a thread of its own, or a task it started. Null outside mod
+    /// code. Since 1.0.</summary>
+    /// <seealso cref="Replace"/>
+    /// <seealso cref="Restore"/>
+    [AnyThread]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
+    public static SoundId? ReplacementOf(SoundId cue) => SoundReplacements.Of(cue, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>The asset registry reference of a <see cref="Replace"/> (kiln_assets.h ref_declare), or "" without a mod.</summary>
     internal static string ReplaceReference(SoundId cue, SoundId replacement, string? mod)
@@ -509,10 +531,12 @@ public static unsafe class Sound
     internal static string ReplaceReferenceId(SoundId cue, string mod) => mod + ":sound/replace." + cue.Cue.ToString("N");
 
     /// <summary>Undoes <see cref="Replace"/> for <paramref name="cue"/> (the calling mod's override).</summary>
+    /// <seealso cref="ReplacementOf"/>
     public static void Restore(SoundId cue)
     {
         if (!Assets.Available || cue.IsNone) return;
         Assets.RemoveResource(new AssetKey(cue.Cue, AudioCore.ContainerType));
+        SoundReplacements.Forget(cue);
         if (ModContext.CurrentMod?.Info.Id is { Length: > 0 } mod) Assets.RemoveReference(ReplaceReferenceId(cue, mod));
     }
 
@@ -601,14 +625,20 @@ internal static unsafe class AudioCore
     public static float Radius(SoundId cue, float radius) =>
         radius > 0 ? radius : (float)(CookIndex.Cue(cue.Cue)?.MaxDistance ?? 60);
 
+    /// <summary>A volume fade as ns for kiln.audio, which steps it itself: 0 for none (or a negative one); one too long for
+    /// ns (over 290 years) is the longest there is, not wrapped round to none.</summary>
+    public static long FadeNs(TimeSpan fade) =>
+        fade.Ticks <= 0 ? 0 : fade.Ticks >= long.MaxValue / TimeSpan.NanosecondsPerTick ? long.MaxValue : fade.Ticks * TimeSpan.NanosecondsPerTick;
+
     public static ulong Owner()
     {
         var mod = ModContext.CurrentMod;
         if (mod is null) return 0;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+            // TryOnRetiring, as Kiln.Vfx's VfxCore.Caller: a mod that is already gone (a late call) is not watched, so no
+            // cleanup is left stored on it and this set never holds it. Its owner is revoked: kiln.audio plays nothing for it.
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     var t = AudioNative.T;
                     if (t != null)
@@ -619,7 +649,8 @@ internal static unsafe class AudioCore
                     Subtitles.Retire(mod);
                     AudioRelay.Retire(mod);  // its relayed sounds (server code): stopped on the clients, forgotten here
                     lock (Lock) Watched.Remove(mod);
-                };
+                }))
+                Watched.Add(mod);
         }
         return mod.Owner;
     }
@@ -697,22 +728,30 @@ internal static unsafe class Lengths
             : null;
 
     /// <summary>1 / the cue's lowest pitch, never below 1. The game plays a take at pitch ± pitchRandomness times its speed,
-    /// not below 0.01 (docs/re/audio.md 3.4).</summary>
+    /// not below 0.01 (docs/re/audio.md 3.4). A cue kiln.assets does not serve here (a dedicated server has none: cues are
+    /// client entries of a mod's assets) has the pitch its cook wrote into audio.json.</summary>
     private static double Stretch(Guid cue)
     {
+        (double Pitch, double Randomness)? read = null;
         try
         {
-            if (PitchOf(cue) is not { } p) return 1;
-            var lowest = Math.Max(p.Pitch - Math.Abs(p.Randomness), 0.01);
-            return double.IsFinite(lowest) ? Math.Max(1, 1 / lowest) : 1;
+            read = PitchOf(cue);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             if (Interlocked.Exchange(ref _unreadable, 1) == 0)
-                AudioLog.Warn($"cue {cue}: its pitch cannot be read, so its cooked length stands (said once): {e.Message}");
-            return 1;
+                AudioLog.Warn($"cue {cue}: its pitch cannot be read, so the one in its audio.json counts, else its cooked length (said once): {e.Message}");
         }
+        if ((read ?? CookIndex.Pitch(cue)) is not { } p) return 1;
+        var lowest = Math.Max(p.Pitch - Math.Abs(p.Randomness), 0.01);
+        return double.IsFinite(lowest) ? Math.Max(1, 1 / lowest) : 1;
     }
+
+    private static int Longest(int durationMs, double stretch) => (int)Math.Min(1e9, Math.Ceiling(durationMs * stretch));
+
+    /// <summary>The longest a cooked take of <paramref name="cue"/> can run (its pitch may stretch it), in milliseconds. Not under
+    /// a lock: kiln.assets takes one of its own.</summary>
+    public static int LongestMs(Guid cue, int durationMs) => Longest(durationMs, Stretch(cue));
 
     /// <summary>The margin past the cooked length: a streamed take may start a little after its instance (its first read).</summary>
     public static int MarginMs(int durationMs) => Math.Max(500, durationMs / 4);
@@ -727,7 +766,7 @@ internal static unsafe class Lengths
         lock (Lock)
         {
             Live[h.Value] = new Tracked(h, durationMs, line, cue, stretch);
-            _timer ??= new Timer(_ => Sweep(), null, 100, 100);
+            _timer ??= ModAttribution.WithoutModFlow(() => new Timer(_ => Sweep(), null, 100, 100));  // made in a mod's call: not its flow
         }
     }
 
@@ -773,7 +812,7 @@ internal static unsafe class Lengths
             if (!x.Line.Languages.TryGetValue(CookIndex.Slots[languageSlot], out var l) || l is null) return default;
             (length, cue) = (l.DurationMs, l.Cue);
         }
-        return ((int)Math.Min(1e9, Math.Ceiling(length * Math.Max(x.Stretch.GetValueOrDefault(cue, 1), 1 / x.Slowest))), cue);
+        return (Longest(length, Math.Max(x.Stretch.GetValueOrDefault(cue, 1), 1 / x.Slowest)), cue);
     }
 
     private static void Sweep()

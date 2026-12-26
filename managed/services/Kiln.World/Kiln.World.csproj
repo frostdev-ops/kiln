@@ -32,12 +32,20 @@
     <InternalsVisibleTo Include="Kiln.Abilities.Tests" />
     <!-- since 0.2.0-dev.31.33: Villager.SetHome's tracked write under kiln.creatures' own declared name (WorldWrites.Submit's who) -->
     <InternalsVisibleTo Include="Kiln.Creatures" />
+    <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
+    <!-- since 1.0: CreatureBlock.VisibilityRange installs per-template relevance ranges through World.SetTemplateVisibilityRange -->
+    <InternalsVisibleTo Include="Kiln.Blocks" />
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- since 0.2.0-dev.32.37: Players.SetInvisible hides the player's weapon and back-item entities with a tracked write of
          Hide under kiln.players' own declared name (WorldWrites.Submit's who) and reads Hide in place (TryReadAt) -->
     <InternalsVisibleTo Include="Kiln.Players" />
+    <InternalsVisibleTo Include="Kiln.Players.Tests" />
     <InternalsVisibleTo Include="Kiln.Visuals" />
     <!-- since 0.2.0-dev.32.17: Build.PlaceProp keeps a prop's placement scale beside the save (TransformScaleKeeper.Record) -->
     <InternalsVisibleTo Include="Kiln.Build" />
+    <!-- since 1.0: PlayerRules' travel switches write kiln.world.travel (TravelNative) -->
+    <InternalsVisibleTo Include="Kiln.Rules" />
+    <InternalsVisibleTo Include="Kiln.Rules.Tests" />
     <InternalsVisibleTo Include="Kiln.Systems.Tests" />
     <!-- Crops (Kiln.Queries) asks whether a template has Growth, through the template reads (World.TryReadTemplate, HasTemplateReads) -->
     <InternalsVisibleTo Include="Kiln.Queries" />

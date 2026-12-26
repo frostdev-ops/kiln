@@ -48,6 +48,14 @@ def files_from_blocks(mod_dir):
                 if _gltf(model) and W._in_mod(mod_dir, model) and model not in seen:
                     seen.add(model)
                     out.append(model)
+        for block in (doc.get("npcs") if isinstance(doc.get("npcs"), dict) else {}).values():
+            if not isinstance(block, dict):
+                continue
+            roster = block.get("roster")
+            model = roster.get("previewModel") if isinstance(roster, dict) else None
+            if _gltf(model) and W._in_mod(mod_dir, model) and model not in seen:
+                seen.add(model)
+                out.append(model)
     return out
 
 

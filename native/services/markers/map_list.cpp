@@ -51,6 +51,22 @@ bool MapLayout::has_label() const {
     return true;
 }
 
+int64_t map_fixed(double v) { return fixed(v); }
+
+bool row_matches(const uint8_t* e, const MapLayout& l, const MapRow& row) {
+    const auto at = [e](uint32_t off, const void* want, size_t n) { return std::memcmp(e + off, want, n) == 0; };
+    const int64_t x = fixed(row.x), y = fixed(row.y), z = fixed(row.z);
+    if (!at(l.position, &x, 8) || !at(l.position + 8, &y, 8) || !at(l.z, &z, 8) || !at(l.type, &row.type, 4)) return false;
+    if (l.has_label()) {
+        const uint64_t p = row.text && row.text_len ? reinterpret_cast<uintptr_t>(row.text) : 0;
+        if (!at(l.label, &p, 8)) return false;
+    }
+    if (l.has_color() && e[l.color] != row.color) return false;
+    const uint32_t none = 0;
+    if (l.entity >= 0 && !at(static_cast<uint32_t>(l.entity), &none, 4)) return false;
+    return l.name_loca < 0 || at(static_cast<uint32_t>(l.name_loca), &none, 4);
+}
+
 ListState read_list(const uint8_t* ui, const MapLayout& l, uint64_t* count, uint64_t* room) {
     *count = 0;
     *room = 0;

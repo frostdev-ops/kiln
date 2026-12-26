@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -455,11 +456,344 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Equal(0, AudioRelay.Queued);
     }
 
-    [Fact]
-    public void The_read_and_the_sets_are_any_thread()
+    /// <summary>A cooked cue of <paramref name="durationMs"/> in Kiln.Audio's cue index, as a mod's audio.json gives one;
+    /// removed again by the returned action.</summary>
+    private static Action Cooked(SoundId cue, int durationMs, bool loop = false, double? range = null)
     {
-        foreach (var name in new[] { nameof(Sound.VolumeOf), nameof(Sound.SetVolume), nameof(Sound.SetPosition) })
-            Assert.NotNull(typeof(Sound).GetMethod(name)!.GetCustomAttribute<AnyThreadAttribute>());
+        var cues = (ConcurrentDictionary<Guid, CueInfo>)typeof(CookIndex).GetField("CueByGuid", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        cues[cue.Cue] = new CueInfo("writer", loop ? "loop" : "shot", cue, null, SoundScene.Ui, loop, null, range, 1f, durationMs, false);
+        return () => cues.TryRemove(cue.Cue, out _);
+    }
+
+    private void RelayOpen() =>
+        Swap(typeof(AudioRelay), "_channel", AudioRelay.Register(new NetChannel(AudioRelay.ChannelName, AudioRelay.ChannelVersion, false, null, 65536)));
+
+    // Review (v1-audio-review): an unloading mod's stops are Kiln's own burst. They go out from the next server tick, at
+    // most StopsPerTick a tick (kiln.net's queue of refused frames holds 8192 for every client together), and none for a
+    // cooked one-shot whose length has run out. Proves the queueing, the bound per Flush and the skip; what a joined client
+    // hears is the end-phase lab's.
+    [Fact]
+    public void An_unloading_mod_stops_its_relayed_sounds_a_bounded_number_a_tick_and_skips_ended_one_shots()
+    {
+        ClientIn(null);
+        NoAudio();
+        var shot = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b03");
+        var uncook = Cooked(shot, 500);
+        try
+        {
+            RelayOpen();
+            var loops = Enumerable.Range(0, AudioRelay.StopsPerTick + 10).Select(_ => Sound.Play2D(Cue, 0.5f)).ToList();
+            var ended = Sound.Play2D(shot, 0.5f);
+            Assert.Equal(0.5f, Sound.VolumeOf(ended));
+            AudioRelay.NowOverride = 1060.0;  // a minute on: the 0.5 s one-shot has ended on every client
+            Assert.Null(Sound.VolumeOf(ended));
+            Assert.Equal(0.5f, Sound.VolumeOf(loops[0]));  // the server can't see these end
+            Mod.Retire();  // on the tick thread: still nothing in the unload's own call
+            Assert.All(loops, h => Assert.Null(Sound.VolumeOf(h)));
+            Assert.Equal(loops.Count, AudioRelay.Queued);  // one stop for each sound that may still play, none for the one-shot
+            AudioRelay.Flush();
+            Assert.Equal(10, AudioRelay.Queued);  // StopsPerTick in one tick
+            AudioRelay.Flush();
+            Assert.Equal(0, AudioRelay.Queued);
+        }
+        finally
+        {
+            uncook();
+        }
+    }
+
+    // 0.2.0-dev.33.27 lets a client play a cue below pitch 1 for 1 / its lowest pitch times its length before it ends it. The
+    // server counts the same, or it would lose the sound (and its stop at the mod's unload) while clients still hear it.
+    [Fact]
+    public void A_relayed_one_shot_with_a_low_pitch_counts_as_playing_as_long_as_the_clients_let_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        SoundId slow = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b14"), plain = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b15");
+        Swap(typeof(Lengths), nameof(Lengths.PitchOf), (Func<Guid, (double, double)?>)(cue => cue == slow.Cue ? (0.6, 0.1) : null));
+        Action[] uncook = [Cooked(slow, 10_000), Cooked(plain, 10_000)];
+        try
+        {
+            RelayOpen();
+            var (first, short_) = (Sound.Play2D(slow, 0.5f), Sound.Play2D(plain, 0.5f));
+            AudioRelay.NowOverride = 1010.0;
+            var second = Sound.Play2D(slow, 0.5f);
+            AudioRelay.NowOverride = 1024.9;  // 10 s at pitch 0.5 are 20 s, and a quarter of that on top
+            Assert.Equal(0.5f, Sound.VolumeOf(first));
+            Assert.Null(Sound.VolumeOf(short_));  // over after 12.5 s
+            AudioRelay.NowOverride = 1025.1;
+            Assert.Null(Sound.VolumeOf(first));
+            Assert.Equal(0.5f, Sound.VolumeOf(second));
+            Mod.Retire();
+            Assert.Equal(1, AudioRelay.Queued);  // the second one's stop: the other two are over on every client
+            AudioRelay.Flush();
+        }
+        finally
+        {
+            foreach (var u in uncook) u();
+        }
+    }
+
+    // A dedicated server gets no cue from kiln.assets (sounds and cues are client entries of a mod's assets), so it knows a
+    // cue's pitch from the cook's audio.json only. A package cooked before 1.0 has none there: its cooked length stands.
+    [Fact]
+    public void A_dedicated_server_takes_a_cues_pitch_from_its_audio_json()
+    {
+        ClientIn(null);
+        NoAudio();
+        SoundId slow = new(Guid.NewGuid()), old = new(Guid.NewGuid());
+        var dir = Directory.CreateTempSubdirectory("kiln-pitch-").FullName;
+        Directory.CreateDirectory(Path.Combine(dir, "assets", "cooked"));
+        File.WriteAllText(Path.Combine(dir, "assets", "cooked", "audio.json"), $$"""
+            {"format": 1, "cues": {
+               "slow": {"guid": "{{slow.Cue}}", "durationMs": 10000, "pitch": 0.6, "pitchRandomness": 0.1},
+               "old": {"guid": "{{old.Cue}}", "durationMs": 10000} } }
+            """);
+        try
+        {
+            CookIndex.For("pitches", dir);
+            Assert.Null(Lengths.PitchOf(slow.Cue));
+            RelayOpen();
+            var (first, second) = (Sound.Play2D(slow, 0.5f), Sound.Play2D(old, 0.5f));
+            AudioRelay.NowOverride = 1024.9;  // 10 s at pitch 0.5 are 20 s, and a quarter of that on top
+            Assert.Equal(0.5f, Sound.VolumeOf(first));
+            Assert.Null(Sound.VolumeOf(second));  // over after 12.5 s
+            AudioRelay.NowOverride = 1025.1;
+            Assert.Null(Sound.VolumeOf(first));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // Review: a Stop on the tick thread goes out after the sets queued off it before (call order, as the docs say).
+    [Fact]
+    public void A_relayed_stop_on_the_tick_thread_goes_out_after_the_sets_queued_before_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        var h = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.8f);
+        RelayOpen();
+        Backend.TickThread = false;
+        Sound.SetVolume(h, 0.2f, TimeSpan.FromSeconds(1));
+        Assert.Equal(1, AudioRelay.Queued);
+        Backend.TickThread = true;
+        Sound.Stop(h);
+        Assert.Equal(0, AudioRelay.Queued);  // the queued set was sent in the stop's call, before the stop
+        Assert.Null(Sound.VolumeOf(h));
+    }
+
+    // Review: a fade longer than ns can hold (TimeSpan.MaxValue) wrapped round to a negative number, so the fade was none
+    // and the change instant; kiln.audio steps the fade itself, so the longest fade there is is the honest reading.
+    [Fact]
+    public void A_fade_too_long_for_ns_is_the_longest_there_is_not_none()
+    {
+        ClientIn(ClientState.Remote);
+        Audio();
+        var h = Sound.Play2D(Cue, 0.6f);
+        Sound.SetVolume(h, 0.2f, TimeSpan.MaxValue);
+        Assert.Equal((h.Value, 0.2f, long.MaxValue), Sets[^1]);
+        Sound.SetVolume(h, 0.3f, TimeSpan.FromTicks(-5));
+        Assert.Equal((h.Value, 0.3f, 0L), Sets[^1]);
+        Assert.Equal(1_500_000_000L, AudioCore.FadeNs(TimeSpan.FromSeconds(1.5)));
+        Assert.Equal((long.MaxValue / 100 - 1) * 100, AudioCore.FadeNs(TimeSpan.FromTicks(long.MaxValue / 100 - 1)));
+        Assert.Equal(long.MaxValue, AudioCore.FadeNs(TimeSpan.FromTicks(long.MaxValue / 100)));
+    }
+
+    // Review: the records are every mod's together, and most of the game's own cues ended long ago on the clients. Past the
+    // bound those go first, so one mod's cooked loop is not pushed out by thousands of hit sounds (its VolumeOf, and the
+    // stop its unload sends).
+    [Fact]
+    public void A_mods_cooked_loop_outlasts_the_games_own_cues_past_the_bound()
+    {
+        ClientIn(null);
+        NoAudio();
+        var loopCue = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b05");
+        var uncook = Cooked(loopCue, 2000, loop: true);
+        Swap(typeof(AudioRelay), "_pruneAt", 2 * AudioRelay.KeepUnended);
+        var handles = new List<SoundHandle>();
+        try
+        {
+            Herd();
+            var creatures = Sound.PlayLoopOn(Cue, Beast, 0.6f, 40);  // the oldest, and a cue of the game's own: kept all the same
+            var loop = Sound.Play2D(loopCue, 0.7f);
+            handles.Add(loop);
+            for (var i = 0; i < 2 * AudioRelay.KeepUnended; i++) handles.Add(Sound.Play2D(Cue, 0.5f));
+            Assert.Null(Sound.VolumeOf(handles[1]));  // the oldest game cue went
+            Assert.Equal(0.7f, Sound.VolumeOf(loop));  // the older loop stays
+            Assert.Equal(0.6f, Sound.VolumeOf(creatures));  // whoever comes near later is still told to play it
+            handles.Add(creatures);
+            Assert.Equal(0.5f, Sound.VolumeOf(handles[^2]));
+        }
+        finally
+        {
+            foreach (var h in handles) Sound.Stop(h);
+            uncook();
+        }
+    }
+
+    // Review: records whose end is known but still to come are not forgotten early, and the server does not look again at
+    // every play once it holds more than 2 x KeepUnended of them (the next look waits for twice as many).
+    [Fact]
+    public void A_server_with_many_one_shots_still_playing_keeps_them_and_cleans_up_less_often()
+    {
+        ClientIn(null);
+        NoAudio();
+        var longShot = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b04");
+        var uncook = Cooked(longShot, 3_600_000);
+        var pruneAt = typeof(AudioRelay).GetField("_pruneAt", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(AudioRelay), "_pruneAt", 2 * AudioRelay.KeepUnended);
+        var handles = new List<SoundHandle>();
+        try
+        {
+            for (var i = 0; i <= 2 * AudioRelay.KeepUnended; i++) handles.Add(Sound.Play2D(longShot, 0.5f));
+            Assert.Equal(0.5f, Sound.VolumeOf(handles[0]));  // an hour long: still playing, kept
+            Assert.True((int)pruneAt.GetValue(null)! > 2 * AudioRelay.KeepUnended);  // the next look waits for more records
+        }
+        finally
+        {
+            foreach (var h in handles) Sound.Stop(h);
+            uncook();
+        }
+    }
+
+    // Fresh look (v1-fresh-look-5b): a late call of an unloaded mod relays nothing, as Kiln.Vfx's relay. Its sound would play on
+    // the clients with no unload left to stop it, its record would keep the gone mod, and the raw Retiring += stored a cleanup
+    // on the retired mod that never runs (Kiln.Audio's watch now subscribes with TryOnRetiring).
+    [Fact]
+    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_and_stores_nothing_on_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        var records = (System.Collections.ICollection)typeof(AudioRelay).GetField("Tokens", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        var at = new WorldPosition(1, 2, 3);
+        Herd();
+        foreach (var play in new Func<SoundHandle>[]
+                 {
+                     () => Sound.PlayAt(Cue, at, 0.5f), () => Sound.Play2D(Cue), () => Sound.PlayFor(new EntityId(7), Cue),
+                     () => Sound.PlayMusic(Track), () => Sound.PlayLoopOn(Cue, Beast, 1f, 40),
+                 })
+            LateCalls.LateCall(Mod, () => Assert.True(play().IsNone), () => (records.Count, AudioRelay.Sent));
+        // a live mod is watched once, and its unload still runs its cleanup
+        var live = HostAccess.CreateContext(new ModInfo("player", "Player", "1.0.0", "."), 79, ".");
+        HostAccess.Current = live;
+        var before = live.RetiringHandlers;
+        var h = Sound.PlayAt(Cue, at, 0.5f);
+        Sound.PlayAt(Cue, at, 0.5f);
+        Assert.Equal(before + 1, live.RetiringHandlers);
+        Assert.Equal(0.5f, Sound.VolumeOf(h));
+        live.Retire();
+        Assert.Null(Sound.VolumeOf(h));
+        HostAccess.Current = Mod;
+    }
+
+    // Fresh look: a server that stops unloads its mods in its last step, and no tick sends the paced stops after it. On the
+    // tick thread they go out in the unload's own call then, all of them (a music or UI sound would play on in a client's
+    // menu: a client's world end stops only its game and ambience sounds). Off the tick thread they still wait.
+    [Fact]
+    public void When_the_server_stops_an_unloading_mods_relayed_stops_go_out_at_once()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        var sounds = Enumerable.Range(0, AudioRelay.StopsPerTick + 10).Select(_ => Sound.Play2D(Cue, 0.5f, SoundScene.Music)).ToList();
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Mod.Retire();
+        Assert.All(sounds, h => Assert.Null(Sound.VolumeOf(h)));
+        Assert.Equal(0, AudioRelay.Queued);  // every stop went out in the unload's call: no tick follows
+    }
+
+    [Fact]
+    public void When_the_server_stops_off_the_tick_thread_the_stops_still_wait_for_a_tick()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        Sound.Play2D(Cue, 0.5f);
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Backend.TickThread = false;
+        try
+        {
+            Mod.Retire();  // the sends need the tick thread: nothing throws into the unload
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Assert.Equal(1, AudioRelay.Queued);
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
+    }
+
+    // Fresh look 6a: the server stops with stops an earlier unload left waiting (more than a tick's worth). No tick follows, so
+    // they go out at once at ServerStopping, also when no mod Kiln.Audio watches unloads in that stop (before, only an
+    // unload in the stop sent them).
+    [Fact]
+    public void When_the_server_stops_the_stops_an_earlier_unload_left_waiting_go_out_at_once()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        HostAccess.Current = null;  // Kiln's own subscription, as Start makes it: the test's mod retires below
+        using var stopping = AudioRelay.WatchStop();
+        HostAccess.Current = Mod;
+        try
+        {
+            for (var i = 0; i < AudioRelay.StopsPerTick + 10; i++) Sound.Play2D(Cue, 0.5f, SoundScene.Music);
+            Mod.Retire();  // a reload while the world runs: its stops go out over the next ticks
+            AudioRelay.Flush();
+            Assert.Equal(10, AudioRelay.Queued);
+            Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+            Events.Post(new ServerStoppingEvent(1, "SIGINT"));  // then the unloads, none of them a mod Kiln.Audio watches
+            Assert.Equal(0, AudioRelay.Queued);
+        }
+        finally
+        {
+            while (AudioRelay.Queued > 0) AudioRelay.Flush();  // the queue is static: nothing left for the next test
+        }
+    }
+
+    // Fresh look 6a: a hosted world closed. Its "both" mods stay loaded, so no unload ends their relayed sounds' records, but a
+    // client's world end stopped every Game and Ambience sound and every one that follows an entity (kiln.audio's WorldEnded).
+    // Those read null in the menu and the next world (as Kiln.Vfx's relayed records), and their mod's unload sends no stop for
+    // them; a Music or Ui sound plays on into the menu, so it reads on and is still stopped.
+    [Fact]
+    public void A_relayed_world_sound_ends_with_its_hosted_world_and_a_music_one_reads_on()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        using var phase = new ServerPhaseScope();
+        Lifecycle.Phase = ServerPhase.Running;
+        var at = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.5f);
+        var bed = Sound.Play2D(Cue, 0.5f, SoundScene.Ambience);
+        var music = Sound.Play2D(Cue, 0.5f, SoundScene.Music);
+        Assert.Equal(0.5f, Sound.VolumeOf(at));
+        Assert.Equal(0.5f, Sound.VolumeOf(bed));
+
+        Lifecycle.Phase = ServerPhase.Idle;  // the menu, the mod still loaded
+        Assert.Null(Sound.VolumeOf(at));
+        Assert.Null(Sound.VolumeOf(bed));
+        Assert.Equal(0.5f, Sound.VolumeOf(music));
+
+        // the next hosted world: also one nothing read in between
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        var unread = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.5f);
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        Assert.Null(Sound.VolumeOf(unread));
+        Assert.Null(Sound.VolumeOf(at));
+        Assert.Equal(0.5f, Sound.VolumeOf(music));
+        var next = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.5f);
+        Assert.Equal(0.5f, Sound.VolumeOf(next));
+
+        Mod.Retire();  // stops for what may still play on a client: the music and this world's sound, none for the ended ones
+        var queued = AudioRelay.Queued;
+        while (AudioRelay.Queued > 0) AudioRelay.Flush();  // the queue is static: nothing left for the next test
+        Assert.Equal(2, queued);
     }
 
     // ---- pitch (since 0.2.0-dev.33.28) ----
@@ -731,82 +1065,36 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Equal(0, AudioRelay.Queued);
     }
 
-    // ---- an unloading mod's stops (as in 1.0) ----
-
-    private static Action Cooked(SoundId cue, int durationMs, bool loop = false, double? range = null)
-    {
-        var cues = (ConcurrentDictionary<Guid, CueInfo>)typeof(CookIndex).GetField("CueByGuid", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        cues[cue.Cue] = new CueInfo("writer", loop ? "loop" : "shot", cue, null, SoundScene.Ui, loop, null, range, 1f, durationMs, false);
-        return () => cues.TryRemove(cue.Cue, out _);
-    }
-
-    private void RelayOpen() =>
-        Swap(typeof(AudioRelay), "_channel", AudioRelay.Register(new NetChannel(AudioRelay.ChannelName, AudioRelay.ChannelVersion, false, null, 65536)));
-
+    // 1.0: a hosted world closed while the mod stays loaded: the loop ended on the clients with that world, so no player of
+    // the next one is told to play it, and it reads null.
     [Fact]
-    public void An_unloading_mod_stops_its_relayed_sounds_a_bounded_number_a_tick_and_skips_ended_one_shots()
+    public void A_loop_ends_with_its_hosted_world()
     {
         ClientIn(null);
         NoAudio();
-        var shot = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b03");
-        var uncook = Cooked(shot, 500);
-        try
-        {
-            RelayOpen();
-            var loops = Enumerable.Range(0, AudioRelay.StopsPerTick + 10).Select(_ => Sound.Play2D(Cue, 0.5f)).ToList();
-            var ended = Sound.Play2D(shot, 0.5f);
-            Assert.Equal(0.5f, Sound.VolumeOf(ended));
-            AudioRelay.NowOverride = 1060.0;  // a minute on: the 0.5 s one-shot has ended on every client
-            Assert.Null(Sound.VolumeOf(ended));
-            Mod.Retire();
-            Assert.All(loops, h => Assert.Null(Sound.VolumeOf(h)));
-            Assert.Equal(loops.Count, AudioRelay.Queued);  // one stop for each sound that may still play, none for the one-shot
-            AudioRelay.Flush();
-            Assert.Equal(10, AudioRelay.Queued);  // StopsPerTick in one tick
-            AudioRelay.Flush();
-            Assert.Equal(0, AudioRelay.Queued);
-        }
-        finally
-        {
-            uncook();
-        }
+        Herd();
+        Player("x", 1);
+        using var phase = new ServerPhaseScope();
+        Lifecycle.Phase = ServerPhase.Running;
+        var h = Sound.PlayLoopOn(Cue, Beast, 0.5f, 40);
+        Assert.IsType<AudioRelay.PlayMsg>(Assert.Single(_told).Message);
+        Assert.Equal(0.5f, Sound.VolumeOf(h));
+        Lifecycle.Phase = ServerPhase.Idle;
+        Assert.Null(Sound.VolumeOf(h));
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        _players.Clear();
+        Player("y", 1);
+        NextCheck();
+        Assert.Empty(_told);
+        Assert.Null(Sound.VolumeOf(h));
     }
 
     [Fact]
-    public void When_the_server_stops_an_unloading_mods_relayed_stops_go_out_at_once()
+    public void The_read_and_the_sets_are_any_thread()
     {
-        ClientIn(null);
-        NoAudio();
-        RelayOpen();
-        foreach (var _ in Enumerable.Range(0, AudioRelay.StopsPerTick + 10)) Sound.Play2D(Cue, 0.5f, SoundScene.Music);
-        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
-        Mod.Retire();
-        Assert.Equal(0, AudioRelay.Queued);  // no tick follows
-    }
-
-    [Fact]
-    public void When_the_server_stops_the_stops_an_earlier_unload_left_waiting_go_out_at_once()
-    {
-        ClientIn(null);
-        NoAudio();
-        RelayOpen();
-        HostAccess.Current = null;  // Kiln's own subscription, as Start makes it: the test's mod retires below
-        using var stopping = AudioRelay.WatchStop();
-        HostAccess.Current = Mod;
-        try
-        {
-            for (var i = 0; i < AudioRelay.StopsPerTick + 10; i++) Sound.Play2D(Cue, 0.5f, SoundScene.Music);
-            Mod.Retire();
-            AudioRelay.Flush();
-            Assert.Equal(10, AudioRelay.Queued);
-            Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
-            Events.Post(new ServerStoppingEvent(1, "SIGINT"));
-            Assert.Equal(0, AudioRelay.Queued);
-        }
-        finally
-        {
-            while (AudioRelay.Queued > 0) AudioRelay.Flush();  // the queue is static: nothing left for the next test
-        }
+        foreach (var name in new[] { nameof(Sound.VolumeOf), nameof(Sound.SetVolume), nameof(Sound.SetPosition), nameof(Sound.PitchOf), nameof(Sound.SetPitch) })
+            Assert.NotNull(typeof(Sound).GetMethod(name)!.GetCustomAttribute<AnyThreadAttribute>());
     }
 
     // ---- a body in fast flight (since 0.2.0-dev.33.31) ----

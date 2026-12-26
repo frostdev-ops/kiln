@@ -19,7 +19,7 @@ internal static class OutcomesMod
     /// <summary>The calling mod's outcomes through a backend, read on a thread pool thread (no mod context there).</summary>
     public static int CountOffThread(IKilnBackend backend) => Task.Run(() => Registries.OutcomesThrough(backend).Count).GetAwaiter().GetResult();
 
-    /// <summary>Only the call (a tail call in a Release build: no frame of its own, 0.2.0-dev.33.4).</summary>
+    /// <summary>Only the call: what an optimized build turns into a jump when the member does not keep its caller.</summary>
     public static IReadOnlyList<RegistryFieldOutcome> Tail(IKilnBackend backend) => Registries.OutcomesThrough(backend);
 }
 
@@ -163,8 +163,8 @@ public sealed unsafe class RegistryOutcomesTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => OutcomesMod.CountOffThread(_backend));  // code of no mod: still refused
     }
 
-    // 0.2.0-dev.33.4: a mod method that is only the call loses its frame to a tail call in an optimized build; the mod whose entry
-    // started the worker names it then (ModAttribution).
+    // 0.2.0-dev.33.4: a mod method that is only the call is what an optimized build turns into a jump, with no frame of its own. Since
+    // 1.0 the member keeps that frame; under it is still the mod whose entry started the worker (ModAttribution).
     [Fact]
     public void OutcomesFromAWorkerStartedInAModsEntryNameItWhateverTheJitDidToItsFrame()
     {
@@ -195,6 +195,57 @@ public sealed unsafe class RegistryOutcomesTests : IDisposable
             var all = Registries.OutcomesThrough(_backend);
             Assert.Equal(3000, all.Count);
             Assert.True(all.All(o => o.Won));
+        });
+    }
+
+    [Fact]
+    public void OutcomesCarrySaveNotesForMappedAndRawFieldsAndNullWithoutSaves()
+    {
+        // Older native side: report has no "saves" member at all -> SaveNote is null everywhere.
+        _report = Report;
+        As("ember", () =>
+        {
+            var older = Registries.OutcomesThrough(_backend);
+            Assert.Equal(4, older.Count);
+            Assert.All(older, o => Assert.Null(o.SaveNote));
+        });
+
+        // Report with "saves" notes on both a mapped field and an unmapped start-time raw path.
+        _report = """
+        {"generation": 4,
+         "saves": [
+           {"field": "balance[game:balance].levelCap", "registry": "balance", "id": "game:balance",
+            "class": "progressionCap", "decision": "warn",
+            "text": "lowers the level cap 50 -> 40: characters in saves above it keep their level"},
+           {"field": "balance[game:balance].flameLevelMax", "registry": "balance", "id": "game:balance",
+            "class": "rawStart", "decision": "warn",
+            "text": "raw path written at game start without a mapped Kiln field: worlds or characters saved with it can keep what it allowed after the mod is removed; back up saves first"}
+         ],
+         "fields": [
+           {"registry": "balance", "id": "game:balance", "field": "levelCap", "applies": "restart",
+            "writers": [{"kind": "registry", "mod": "ember", "value": 40}], "result": 40, "winner": "ember"},
+           {"registry": "balance", "id": "game:balance", "field": "flameLevelMax", "raw": true, "applies": "restart",
+            "writers": [{"kind": "registry", "mod": "ember", "value": 12}], "result": 12, "winner": "ember"},
+           {"registry": "items", "id": "game:sword_t1", "field": "rarity", "applies": "now",
+            "writers": [{"kind": "registry", "mod": "ember", "value": "epic"}], "result": "epic", "winner": "ember"}
+         ],
+         "refused": [
+           {"mod": "ember", "source": "content/a.json", "stage": "alter", "n": 0, "registry": "balance",
+            "id": "game:balance", "field": "badRaw", "raw": true, "reason": "no such member"}
+         ]}
+        """;
+        As("ember", () =>
+        {
+            var all = Registries.OutcomesThrough(_backend);
+            Assert.Equal(4, all.Count);
+            var mapped = all.Single(o => o.Field == "levelCap");
+            Assert.Contains("lowers the level cap 50 -> 40", mapped.SaveNote);
+            var raw = all.Single(o => o.Field == "flameLevelMax");
+            Assert.Contains("back up saves first", raw.SaveNote);
+            var plain = all.Single(o => o.Field == "rarity");
+            Assert.Null(plain.SaveNote);
+            var refused = all.Single(o => o.Refused is not null);
+            Assert.Null(refused.SaveNote);
         });
     }
 }

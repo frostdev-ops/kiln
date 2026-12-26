@@ -1233,6 +1233,7 @@
           "kiln.rules"
         ],
         "literals": [
+          "native/services/rules/glide_steer_math.h#steers_mode movementStickInputMode 0 = YawSpeedPitchSpeed (the only mode steered)",
           "native/services/rules/glide_steer_math.h#steers_mode movementStickInputMode 0 = YawSpeedPitchSpeed (the only mode steered)"
         ]
       },
@@ -1244,6 +1245,23 @@
         }
       ],
       "writes": [
+        {
+          "what": "actor_rotation's pitch step (xmm6) replaced by steer_step for GLIDE_STEER",
+          "via": [
+            "rules/GlideSteer"
+          ],
+          "constants": [
+            "rules/rot.ctx",
+            "rules/rot.actor_input",
+            "rules/rot.player_input",
+            "rules/rot.move_z",
+            "rules/input.stick_mode"
+          ],
+          "literals": [
+            "native/services/rules/glide_steer_math.h#steers_mode stick mode 0"
+          ],
+          "at": "native/services/rules/steer.cpp#steer_body"
+        },
         {
           "what": "actor_rotation's pitch step (xmm6) replaced by steer_step for GLIDE_STEER",
           "via": [
@@ -1272,6 +1290,145 @@
       ],
       "note": "Installed lazily on the tick thread once a rule set asks for GlideSteer (steer.cpp tick()). Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId, rules/GlideSteerEntityId."
     },
+    "rules.glide_turn": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules",
+          "rules.glide_stick"
+        ],
+        "symbols": [
+          "rules/GlideSteerInput"
+        ],
+        "constants": [
+          "rules/rot.ctx",
+          "rules/rot.player_input",
+          "rules/input.stick",
+          "rules/input.stick_mode"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/GlideTurnStep",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp#tick"
+        },
+        {
+          "symbol": "rules/GlideTurnStep",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp#tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "actor_rotation's held yaw step (xmm7) multiplied by the player's GlideSteer.TurnFactor (the shared glider item is not written)",
+          "via": [
+            "rules/GlideTurnStep"
+          ],
+          "constants": [
+            "rules/rot.ctx",
+            "rules/rot.player_input"
+          ],
+          "at": "native/services/rules/glide_input.cpp#turn_body"
+        },
+        {
+          "what": "actor_rotation's held yaw step (xmm7) multiplied by the player's GlideTurn.Factor, or FactorWhileBack while Back is held in stick mode 0 (the shared glider item is not written)",
+          "via": [
+            "rules/GlideTurnStep"
+          ],
+          "constants": [
+            "rules/rot.ctx",
+            "rules/rot.player_input",
+            "rules/input.stick",
+            "rules/input.stick_mode"
+          ],
+          "at": "native/services/rules/glide_input.cpp#turn_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.GlideTurn"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-glide-input.json",
+        "native/services/rules/glide_input.cpp#turn_body",
+        "native/services/rules/glide_input.cpp#install"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set asks for a GlideTurn factor other than 1 and taken out again when none does (glide_input.cpp tick())."
+    },
+    "rules.glide_dive": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "players/ControlLocomotionSystem"
+        ],
+        "constants": [
+          "rules/glide_dive.motion",
+          "rules/motion.glide_dive_ready"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/GlideDiveArm",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp#tick"
+        },
+        {
+          "symbol": "rules/GlideDiveArm",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp#tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "DynamicLocomotion's 'forward may dive' byte set for a gliding player with GlideSteer.DiveOnHeldForward, as the game sets it when the stick is let go",
+          "via": [
+            "rules/GlideDiveArm"
+          ],
+          "constants": [
+            "rules/glide_dive.motion",
+            "rules/motion.glide_dive_ready"
+          ],
+          "at": "native/services/rules/glide_input.cpp#dive_body"
+        },
+        {
+          "what": "DynamicLocomotion's 'forward may dive' byte set for a gliding player with GlideTurn.DiveOnHeldForward, as the game sets it when the stick is let go",
+          "via": [
+            "rules/GlideDiveArm"
+          ],
+          "constants": [
+            "rules/glide_dive.motion",
+            "rules/motion.glide_dive_ready"
+          ],
+          "at": "native/services/rules/glide_input.cpp#dive_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.GlideTurn"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-glide-input.json",
+        "native/services/rules/glide_input.cpp#dive_body",
+        "native/services/rules/glide_input.cpp#install"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set asks for GlideTurn.DiveOnHeldForward and taken out again when none does (glide_input.cpp tick())."
+    },
     "rules.glide_stick": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1289,12 +1446,15 @@
       },
       "writes": [
         {
-          "what": "picks the boosted glider's pitch source (movement stick copied from PlayerInput + input.stick) on rules.glide's velocity write",
+          "what": "picks the boosted glider's pitch source (movement stick copied from PlayerInput + input.stick, centred forward and back while a mod holds Movement: ActorInput's move is 0 and DynamicLocomotion's glide_dive_ready is set) on rules.glide's velocity write",
           "via": [
             "rules/GlideStep"
           ],
           "constants": [
-            "rules/input.stick"
+            "rules/input.stick",
+            "rules/rot.move_z",
+            "rules/glide.dynloco",
+            "rules/motion.glide_dive_ready"
           ],
           "at": "native/services/rules/rules.cpp#glide_post"
         }
@@ -1304,7 +1464,8 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp#install",
-        "native/services/rules/rules.cpp#glide_post"
+        "native/services/rules/rules.cpp#glide_post",
+        "native/services/rules/glide_math.h#read_plane_stick"
       ],
       "note": "No hook of its own: an optional input of rules.glide's write (a read that steers the glider's velocity)."
     },
@@ -1408,7 +1569,7 @@
           ],
           "literals": [
             "native/services/rules/rules.cpp#load world bounds 10240 x 2560 m, margin 1000",
-            "native/services/rules/rules.cpp#store kMaxRay 1000 m"
+            "native/services/rules/rules.cpp#store_slot kMaxRay 1000 m"
           ],
           "at": "native/services/rules/rules.cpp#in_world"
         }
@@ -1565,6 +1726,257 @@
         "native/services/rules/falls.cpp#install"
       ],
       "note": "Installed lazily on the tick thread once a rule set asks for NoGlider (falls.cpp tick()). Also on the path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId."
+    },
+    "rules.air_jumps": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "players/JumpStep",
+          "gameplay/ProgramTime"
+        ],
+        "constants": [
+          "players/motion.jumpCount",
+          "players/motion.jumpType",
+          "players/motion.airJumpFrom",
+          "players/motion.jumpTime",
+          "players/motion.state",
+          "players/jump.impulseY",
+          "rules/action.motion"
+        ],
+        "literals": [
+          "native/services/rules/air_math.h#kStateFalling keen::ecs::LocomotionState Falling=2",
+          "native/services/rules/air_math.h#air_jump_type keen::actor::JumpType 2..4 are the jumps in the air",
+          "native/services/rules/air_math.h#kSoonest players/JumpStep takes the next jump 0.2 s after the last at the soonest",
+          "native/services/rules/air.cpp#jump_pressed players/ButtonHeld's two button masks, at 0 and 8 of the input; button 32 is the jump"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/AirJumpSkill",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp#tick"
+        },
+        {
+          "symbol": "rules/AirJumpCommit",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp#tick"
+        },
+        {
+          "symbol": "rules/AirJumpOffer",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp#tick"
+        },
+        {
+          "symbol": "rules/AirJumpGlideOffer",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp#tick"
+        },
+        {
+          "symbol": "rules/AirJumpGlidePress",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp#tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the chooser's and the glider check's pointer to the character's motion swapped for a thread's own copy that says what the rule allows (the game's component is not touched)",
+          "via": [
+            "rules/AirJumpOffer",
+            "rules/AirJumpGlideOffer"
+          ],
+          "constants": [
+            "players/motion.jumpCount",
+            "players/motion.airJumpFrom"
+          ],
+          "at": "native/services/rules/air.cpp#offer_body"
+        },
+        {
+          "what": "the double jump's skill answer (al) made 'learned' for that copy and only for it",
+          "via": [
+            "rules/AirJumpSkill"
+          ],
+          "at": "native/services/rules/air.cpp#skill_body"
+        },
+        {
+          "what": "the glider press's ability answer (al) made 'no' when the same press is a jump's that the rule still has, so the jump takes it",
+          "via": [
+            "rules/AirJumpGlidePress"
+          ],
+          "constants": [
+            "rules/action.motion"
+          ],
+          "at": "native/services/rules/air.cpp#press_body"
+        },
+        {
+          "what": "jumpCount before the game adds one, so that a jump out of a fall counts as one in the air",
+          "via": [
+            "rules/AirJumpCommit"
+          ],
+          "constants": [
+            "players/motion.jumpCount",
+            "players/motion.jumpType"
+          ],
+          "at": "native/services/rules/air.cpp#commit_body"
+        },
+        {
+          "what": "the velocity's y after a jump out of a fall raised to AirJumpSpeed",
+          "via": [
+            "rules/AirJumpCommit"
+          ],
+          "constants": [
+            "players/jump.impulseY"
+          ],
+          "at": "native/services/rules/air.cpp#commit_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.AirJumps",
+        "PlayerRules.AirJumpSpeed"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-air.json",
+        "native/services/rules/air.cpp",
+        "native/services/rules/air.cpp#offer_body",
+        "native/services/rules/air.cpp#install",
+        "native/services/rules/air_math.h"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set carries AirJumps or AirJumpSpeed and taken out again when none does (air.cpp tick()). Also on the path, captured inside sigdb patterns: rules/CurrentEntityId."
+    },
+    "rules.updrafts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "abilities/StartSequence",
+          "gameplay/ProgramTime"
+        ],
+        "constants": [
+          "players/motion.flags"
+        ],
+        "literals": [
+          "native/services/rules/updraft_math.h#kSpentBit keen::ecs::LocomotionFlags IsUpdraftDepleted=0x40",
+          "native/services/rules/updraft_math.h#kTriggerJump keen::actor::SequenceTrigger Jump=10, ExternalOverride=24"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/UpdraftSpent",
+          "mode": "steer",
+          "at": "native/services/rules/updraft.cpp#tick"
+        },
+        {
+          "symbol": "rules/UpdraftStart",
+          "mode": "steer",
+          "at": "native/services/rules/updraft.cpp#tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the game's test of 'updraft used' is shown a byte of this thread's own that says what the rule allows (the character's component is not written)",
+          "via": [
+            "rules/UpdraftSpent"
+          ],
+          "constants": [
+            "players/motion.flags"
+          ],
+          "at": "native/services/rules/updraft.cpp#spent_body"
+        },
+        {
+          "what": "the sequence and the trigger of a further updraft's start named: the game's selector picks none after the first",
+          "via": [
+            "rules/UpdraftStart"
+          ],
+          "at": "native/services/rules/updraft.cpp#start_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.UpdraftsPerFlight"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-updraft.json",
+        "native/services/rules/updraft.cpp",
+        "native/services/rules/updraft.cpp#spent_body",
+        "native/services/rules/updraft.cpp#tick",
+        "native/services/rules/updraft_math.h"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set carries UpdraftsPerFlight and taken out again when none does (updraft.cpp tick()). The sequence's number is read from kiln.gamedata."
+    },
+    "rules.landing_roll": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "abilities/TriggerSequence"
+        ],
+        "literals": [
+          "native/services/rules/roll.cpp#kPastCall the store of the trigger (7 bytes) and the call (5): the hook goes on 12 bytes later",
+          "native/services/rules/roll.cpp#kAnswer abilities/TriggerSequence's result, 24 bytes"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/LandingRoll",
+          "mode": "steer",
+          "at": "native/services/rules/roll.cpp#tick"
+        },
+        {
+          "symbol": "rules/LandingRollOther",
+          "mode": "steer",
+          "at": "native/services/rules/roll.cpp#tick"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the call that starts the roll is stepped over and its 24-byte answer left empty",
+          "literals": [
+            "native/services/rules/roll.cpp#kPastCall the store of the trigger (7 bytes) and the call (5): the hook goes on 12 bytes later",
+            "native/services/rules/roll.cpp#kAnswer abilities/TriggerSequence's result, 24 bytes"
+          ],
+          "via": [
+            "rules/LandingRoll",
+            "rules/LandingRollOther"
+          ],
+          "at": "native/services/rules/roll.cpp#roll_body"
+        }
+      ],
+      "api": [
+        "PlayerRules.NoLandingRoll"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-roll.json",
+        "native/services/rules/roll.cpp",
+        "native/services/rules/roll.cpp#roll_body",
+        "native/services/rules/roll.cpp#tick"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set carries NoLandingRoll and taken out again when none does (roll.cpp tick())."
     },
     "rules.noclip": {
       "kind": "sigdb-feature",

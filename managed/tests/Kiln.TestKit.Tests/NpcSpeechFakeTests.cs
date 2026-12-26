@@ -123,6 +123,38 @@ public sealed class NpcSpeechFakeTests
     }
 
     [Fact]
+    public void A_creatures_talk_window_reads_as_an_npcs_menu_does()
+    {
+        using var h = new KilnHarness();
+        h.Step();
+        var merchant = h.Entities.Create(new WorldPosition(10, 0, 10));
+        var player = new EntityId(501);
+        EntityId? asked = null;
+        h.Run(() =>
+        {
+            Npcs.Farewells(merchant).Replace(new[] { UiText.Of(("en", "Come again!"), ("de", "Komm wieder!")) });
+            Npcs.MenuLine(merchant).Replace("What will it be?");
+            Npcs.Topics(merchant).Set(new NpcTopic("wares", "Show me your wares") { OnPick = c => asked = c.Player });
+        });
+        Assert.Equal(EntitySpeechCapabilities.CreatureBubble,
+            h.Run(() => Npcs.SpeechCapabilitiesOf(merchant)) & EntitySpeechCapabilities.CreatureBubble);
+        Assert.Equal(["Komm wieder!"], h.NpcSpeech.FarewellsOf(merchant, "de-de"));
+        Assert.Equal(["What will it be?"], h.NpcSpeech.MenuLinesOf(merchant));
+        Assert.Equal("Random", h.NpcSpeech.PickOf(merchant, NpcLineKind.Farewell));
+        Assert.Equal(["Show me your wares"], h.NpcSpeech.TopicsOf(merchant));
+        Assert.True(h.NpcSpeech.PickTopic(merchant, "wares", player));
+        Assert.Equal(player, asked);
+        h.Run(() =>
+        {
+            Npcs.Farewells(merchant).Clear();
+            Npcs.Topics(merchant).Clear();
+        });
+        Assert.Empty(h.NpcSpeech.FarewellsOf(merchant));
+        Assert.Null(h.NpcSpeech.PickOf(merchant, NpcLineKind.Farewell));
+        Assert.Empty(h.NpcSpeech.TopicsOf(merchant));
+    }
+
+    [Fact]
     public void A_second_harness_shows_the_same_texts_and_starts_clear()
     {
         for (var round = 0; round < 2; round++)

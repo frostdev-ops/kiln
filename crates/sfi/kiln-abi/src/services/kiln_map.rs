@@ -6,6 +6,7 @@ pub type KilnMapDoneFn = Option<unsafe extern "C" fn(*const KilnMapResult, *mut 
 pub type KilnMapLayerDrawFn = Option<unsafe extern "C" fn(*const KilnMapLayerFrame, *mut core::ffi::c_void)>;
 pub type KilnMapLayerReleaseFn = Option<unsafe extern "C" fn(*mut core::ffi::c_void)>;
 pub const KILN_MAP_CANVAS_ALL_SCREENS: i32 = 2;
+pub const KILN_MAP_CANVAS_CAN_ROTATE: i32 = 256;
 pub const KILN_MAP_CANVAS_DRAWN: i32 = 2;
 pub const KILN_MAP_CANVAS_HIDDEN: i32 = 1;
 pub const KILN_MAP_CANVAS_OFF: i32 = 0;
@@ -14,6 +15,7 @@ pub const KILN_MAP_CANVAS_ROUND_EDGE: f32 = 4.0;
 pub const KILN_MAP_CANVAS_ROUND_PIECES: u32 = 25;
 pub const KILN_MAP_CANVAS_SKIPPED: i32 = 3;
 pub const KILN_MAP_CANVAS_WAITING: i32 = 1;
+pub const KILN_MAP_CANVAS_WHY_DRAW_LIMIT: i32 = 10;
 pub const KILN_MAP_CANVAS_WHY_FAULTED: i32 = 7;
 pub const KILN_MAP_CANVAS_WHY_HIDDEN: i32 = 5;
 pub const KILN_MAP_CANVAS_WHY_MAP_NOT_READY: i32 = 6;
@@ -21,6 +23,7 @@ pub const KILN_MAP_CANVAS_WHY_NONE: i32 = 0;
 pub const KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS: i32 = 9;
 pub const KILN_MAP_CANVAS_WHY_NOT_PLAYING: i32 = 3;
 pub const KILN_MAP_CANVAS_WHY_NO_FRAME: i32 = 2;
+pub const KILN_MAP_CANVAS_WHY_NO_ROTATION: i32 = 11;
 pub const KILN_MAP_CANVAS_WHY_OFF_SCREEN: i32 = 8;
 pub const KILN_MAP_CANVAS_WHY_SCREEN: i32 = 4;
 pub const KILN_MAP_CANVAS_WHY_UNAVAILABLE: i32 = 1;
@@ -45,6 +48,7 @@ pub const KILN_MAP_OP_REVEAL: u32 = 5;
 pub const KILN_MAP_OP_SWITCH_TAB: i32 = 3;
 pub const KILN_MAP_PAN_ACTIVE: i32 = 2;
 pub const KILN_MAP_PAN_IDLE: i32 = 1;
+pub const KILN_MAP_PAN_LIMIT_NEXT_WORLD: i32 = 1;
 pub const KILN_MAP_PAN_OFF: i32 = 0;
 pub const KILN_MAP_REASON: u32 = 160;
 pub const KILN_MAP_REFUSED: i32 = 2;
@@ -91,6 +95,7 @@ pub const KILN_MAP_TILE_MISSING: i32 = 3;
 pub const KILN_MAP_TILE_PENDING: i32 = 2;
 pub const KILN_MAP_V4_SIZE: u32 = 160;
 pub const KILN_MAP_V5_SIZE: u32 = 216;
+pub const KILN_MAP_V6_SIZE: u32 = 224;
 pub const KILN_MAP_VERSION: u32 = 4;
 pub const KILN_MAP_VIEW_CLIP: i32 = 2;
 pub const KILN_MAP_VIEW_CURSOR: i32 = 8;
@@ -297,7 +302,8 @@ pub struct KilnMapCanvasDesc {
     pub clip_y: f32,
     pub clip_width: f32,
     pub clip_height: f32,
-    pub reserved: [u32; 2],
+    pub rotation: f32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -340,6 +346,15 @@ pub struct KilnMapPanInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMapPanLimitInfo {
+    pub size: u32,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub bounds: KilnMapWorldBounds,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMapApi {
     pub header: KilnServiceHeader,
     pub view: Option<unsafe extern "C" fn(*mut KilnMapView) -> KilnResult>,
@@ -368,4 +383,5 @@ pub struct KilnMapApi {
     pub pan_limit: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapWorldBounds, *mut KilnHandle) -> KilnResult>,
     pub pan_limit_remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub pan_info: Option<unsafe extern "C" fn(*mut KilnMapPanInfo) -> KilnResult>,
+    pub pan_limit_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnMapPanLimitInfo) -> KilnResult>,
 }

@@ -22,6 +22,8 @@ public sealed partial class KilnHarness
 /// <para>Since 0.2.0-dev.32 it also shows the menu's lines: farewells, the NPC's own menu line, the replies a topic or
 /// <c>Npcs.MenuSay</c> sent a player, the talk-page topics, and a way to pick a topic as a player would. Texts are per game
 /// language key (<c>"en-us"</c>, <c>"de-de"</c>).</para>
+/// <para>Since 1.0 the farewells, the menu line and the topics of a creature read the same way: what Kiln's own talk window
+/// would show a player who talks to it.</para>
 /// </remarks>
 /// <example><code>
 /// // a test of a mod that puts a topic on an NPC's talk page
@@ -39,6 +41,15 @@ public sealed class HarnessNpcSpeech
     internal HarnessNpcSpeech(KilnHarness harness) => _harness = harness;
 
     private NpcSpeechFakeState S => KitFakes.State<NpcSpeechFakeState>(_harness);
+
+    // A creature has no talk menu of the game's: Kiln's own window shows it the host's lines and topics (since 1.0).
+    private static SpeechEffect? OfCreature(EntityId npc, NpcLineKind kind) =>
+        kind != NpcLineKind.Greeting && NpcSpeechEngine.IsKnownCreature(npc.Value)
+            ? NpcSpeechEngine.Book.Effective(npc.Value, kind, NpcSpeechEngine.Clock())
+            : null;
+
+    private static string PickText(uint pick, uint seed) =>
+        pick switch { 1 => "Random", 2 => "InOrder", 3 => $"Seeded({unchecked((int)seed)})", 4 => "By", _ => "WhenTheGamePicks" };
 
     /// <summary>What the NPC's greeting bubble does: <see cref="SpeechMode.Game"/> when Kiln leaves it to the game.</summary>
     public SpeechMode ModeOf(EntityId npc)
@@ -72,10 +83,8 @@ public sealed class HarnessNpcSpeech
     /// </code></example>
     public string? PickOf(EntityId npc, NpcLineKind kind = NpcLineKind.Greeting)
     {
-        lock (S.Lock)
-            return S.Picks.TryGetValue((npc.Value, (uint)kind), out var p)
-                ? p.Pick switch { 1 => "Random", 2 => "InOrder", 3 => $"Seeded({unchecked((int)p.Seed)})", 4 => "By", _ => "WhenTheGamePicks" }
-                : null;
+        if (OfCreature(npc, kind) is { } own) return own.Mode == SpeechMode.Replace ? PickText(own.Pick.Code, own.Pick.Seed) : null;
+        lock (S.Lock) return S.Picks.TryGetValue((npc.Value, (uint)kind), out var p) ? PickText(p.Pick, p.Seed) : null;
     }
 
     /// <summary>The farewells (<c>Npcs.Farewells</c>) a Kiln client's dialogue menu shows for the NPC, in
@@ -85,6 +94,7 @@ public sealed class HarnessNpcSpeech
     /// <returns>The farewell lines, in the mod's order, in that language.</returns>
     public IReadOnlyList<string> FarewellsOf(EntityId npc, string language = "en-us")
     {
+        if (OfCreature(npc, NpcLineKind.Farewell) is { } own) return own.Lines.Select(l => l.For(language)).ToArray();
         lock (S.Lock)
             return S.Lines.TryGetValue((npc.Value, 1u), out var t) ? t.Select(x => TextOf(x, language)).ToArray() : [];
     }
@@ -96,6 +106,7 @@ public sealed class HarnessNpcSpeech
     /// <returns>The menu lines, in the mod's order, in that language.</returns>
     public IReadOnlyList<string> MenuLinesOf(EntityId npc, string language = "en-us")
     {
+        if (OfCreature(npc, NpcLineKind.MenuLine) is { } own) return own.Lines.Select(l => l.For(language)).ToArray();
         lock (S.Lock)
             return S.Lines.TryGetValue((npc.Value, 2u), out var t) ? t.Select(x => TextOf(x, language)).ToArray() : [];
     }
@@ -122,6 +133,8 @@ public sealed class HarnessNpcSpeech
     /// <returns>The topic labels, in page order.</returns>
     public IReadOnlyList<string> TopicsOf(EntityId npc, string language = "en-us")
     {
+        if (NpcSpeechEngine.IsKnownCreature(npc.Value))
+            return NpcSpeechEngine.Book.EffectiveTopics(npc.Value, SpeechLayer.Local).Select(t => t.Topic.Label.For(language)).ToArray();
         lock (S.Lock)
             return S.Topics.TryGetValue(npc.Value, out var t) ? t.Select(x => TextOf(x.Label, language)).ToArray() : [];
     }

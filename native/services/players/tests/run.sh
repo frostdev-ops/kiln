@@ -69,7 +69,8 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/roster_tes
 "$out/roster_test"
 # Exercise the actual client and hosted world selection without engine symbols.
 sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
-    -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
+    -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' -e '/^bool seeks_ground(/,/^}/p' \
+    "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/playerstate_worlds_test.cpp" -o "$out/playerstate_worlds_test"
 "$out/playerstate_worlds_test"
 # Per-slot gear visibility pure logic, ABI layout and offline sigdb game-record verification (dev.33).
@@ -78,9 +79,18 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/gear_visibility_tes
 g++ "${flags[@]}" -Werror '-D__except(x)=catch(...)' -I"$here/../../content/tests/host" -I"$here/../../../core/abi" \
     "$here/gear_visibility_runtime_test.cpp" -o "$out/gear_visibility_runtime_test"
 "$out/gear_visibility_runtime_test"
+# Player action holds state, 33.x/1.0 availability, classification, ranged filtering and Cut mask.
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/action_holds_test.cpp" -o "$out/action_holds_test"
+"$out/action_holds_test"
 python3 -I "$here/gear_visibility_sigdb_test.py" -v
 # These are static input files, never launched. Follow the optional exe-dependent items/skills gates.
 fail=0
+echo "== action_holds_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/action_holds_sigdb_test.py" "$KILN_SERVER_EXE" "$KILN_CLIENT_EXE" || fail=1
+else
+  echo "SKIP action hold signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
 echo "== jump_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/jump_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1

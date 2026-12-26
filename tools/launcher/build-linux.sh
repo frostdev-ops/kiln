@@ -2,7 +2,8 @@
 # Builds the Kiln Launcher for Linux: AppImage + deb.
 #   tools/launcher/build-linux.sh [--debug] [--bundles appimage,deb] [--runtime ZIP|none] [--version V] [--features F]
 #                                 [--config JSON|FILE]... [--nexus] [--bundle-only PROGRAM]
-# --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree.
+# --runtime: the Kiln runtime to ship (shipped-runtime.sh). Default: built from this tree. A release's direct launcher
+#   ships none: KILN_LAUNCHER_RUNTIME_PIN names the kiln-runtime-pin.json of the one it downloads (src-tauri/build.rs).
 # --version: the launcher's version (a release: tools/release/version.sh); default the crate's (VERSION).
 # --features: cargo features (QA builds: dev-eval, update-test-feeds). --config: more Tauri config to merge, in order.
 # --nexus: the Nexus Mods build: no self-update at all (cargo --no-default-features drops the self-update feature and
@@ -60,6 +61,8 @@ if ((nexus)); then
   variant=linux-nexus
 fi
 resources=$(shipped_runtime_resources "$runtime")
+# the front end of the Nexus Mods build leaves the installing of mod updates out (launcher/vite.config.ts)
+export KILN_NEXUS_BUILD=$nexus
 cd "$repo/launcher"
 [[ -d node_modules ]] || bun install --frozen-lockfile
 # AppImage: linuxdeploy runs as an AppImage itself; without FUSE it can extract and run
@@ -68,6 +71,8 @@ export NO_STRIP=${NO_STRIP:-true}
 # Tauri reuses these paths across distributions. Copy only packages from this invocation.
 kind=release; ((${#profile[@]})) && kind=debug
 rm -rf "$CARGO_TARGET_DIR/$kind/bundle"
+# tauri-build also puts the resources beside the binary: a build without a runtime leaves no earlier one there
+if [[ $runtime == none ]]; then rm -rf "$CARGO_TARGET_DIR/$kind/runtime"; fi
 config="{\"bundle\":{\"resources\":$resources}}"
 if [[ -n $program ]]; then
   # (install puts a new file there: Cargo's own copy of the program is a hard link to that name)

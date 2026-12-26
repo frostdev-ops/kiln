@@ -28,6 +28,11 @@ std::vector<uint8_t> new_character_upload();
 // One Save2 message on the player's save channel carrying `body` whole: u8 1, u32 hash, u32 total, u32 offset 0, u16
 // length, the bytes. Empty when the body does not fit one chunk (65535 bytes).
 std::vector<uint8_t> save_chunk(const std::vector<uint8_t>& body);
+// The same upload as Save2 messages of at most `most` bytes each (1..65535), in order: each u8 1, u32 hash of the whole
+// body, u32 total, u32 offset, u16 length, its bytes (docs/re/characters.md section 4: the receive reassembles them and
+// checks the hash over the whole). A body of `most` bytes or less is the one message save_chunk makes. Empty for an
+// empty body or `most` 0.
+std::vector<std::vector<uint8_t>> save_chunks(const std::vector<uint8_t>& body, size_t most = 0xffff);
 // u8 0, u8 4 (ack), u32 version: the client's acknowledgement of the server's save `version`.
 std::vector<uint8_t> save_ack(uint32_t version);
 // u8 0, u8 2: the client asks for its final save (it is leaving); the server's receive then ends the record's game.
@@ -61,12 +66,23 @@ bool valid_name(std::string_view name, std::string* why);
 // quests) carries over between joins. A version-5-shaped GUID from two FNV-1a 64 hashes; never an id the game made.
 void derive_character(std::string_view name, uint8_t out[16]);
 uint64_t derive_account(std::string_view name);
-// Handles: the game's form (index | generation << 7 for machines, slot | generation << 6 for players). Real handles count
-// up from generation 1; a bot's start at kGeneration, which no session hands out early, and each join takes the next one
-// (Visits), as a real login does: what knows a player by the handle takes the same handle for the same visit.
-constexpr uint32_t kGeneration = 0x55;
-inline uint32_t machine_handle(uint32_t index, uint32_t generation = kGeneration) { return generation << 7 | (index & 0x7f); }
-inline uint32_t player_handle(uint32_t slot, uint32_t generation = kGeneration) { return generation << 6 | (slot & 0x3f); }
+// Handles: the game's form (index | generation << 7 for machines, slot | generation << 6 for players), starting at a
+// generation no session hands out early (real handles count up from 1) and counting up on every join so a rejoin in
+// the same slot gets a new handle as a real player does.
+constexpr uint32_t kFirstGeneration = 0x55;
+inline uint32_t next_generation(uint32_t* next) {
+    // 25 bits fit above machine_handle's 7-bit index; wrapping back to kFirstGeneration avoids 0 and low real handles
+    constexpr uint32_t kMax = (1u << 25) - 1;
+    const uint32_t g = next && *next >= kFirstGeneration && *next <= kMax ? *next : kFirstGeneration;
+    if (next) *next = g < kMax ? g + 1 : kFirstGeneration;
+    return g;
+}
+inline uint32_t machine_handle(uint32_t index, uint32_t generation = kFirstGeneration) {
+    return generation << 7 | (index & 0x7f);
+}
+inline uint32_t player_handle(uint32_t slot, uint32_t generation = kFirstGeneration) {
+    return generation << 6 | (slot & 0x3f);
+}
 
 // ------------------------------------------------------------------------------- the session snapshot ----------------
 // One buffer of the session's published double buffer (what the GameServer reads its machines and players from).
@@ -85,18 +101,6 @@ struct SnapEntry {
     uint32_t machine = 0, player = 0;  // handles
     uint32_t group = 0;                // the user group id the GameServer looks its rights up by
     uint64_t account = 0;
-};
-// The handles of each join, from its slot and machine index.
-class Visits {
-public:
-    void number(SnapEntry& e) {
-        e.player = player_handle(e.slot, next_);
-        e.machine = machine_handle(e.machine_index, next_);
-        ++next_;
-    }
-
-private:
-    uint32_t next_ = kGeneration;
 };
 enum class Put { Ok, NeedCapacity, Taken, Bad };
 // Writes the bot's player and machine entries into `buf` (the back buffer, before it is published). NeedCapacity: the
@@ -259,23 +263,46 @@ struct RecordView {
 struct SaveView {
     bool readable = false;
     uint32_t handle = 0, version = 0;
+    uint32_t generation = 0;  // read only for qualified keeping bots
+    bool generation_read = false;
     uint8_t state = 0, status = 0, has_entity = 0;
     uint64_t upload_capacity = 0;  // bytes Save2's upload buffer holds (0: not known); a bigger upload is refused
+};
+// A copy of the character save the server is sending the bot (Save2 state 4), as its client would upload it again: a
+// saved character (u8 0 not compressed, u8 0 not new, the entity, the knowledge; labbot.cpp converts it with server
+// characters' own Snapshot, native/services/characters/server_wire.h). Copies only, never a game pointer.
+struct SaveCopy {
+    bool ok = false;
+    uint32_t version = 0;        // the save's version (Save2 +0x104, what the bot acknowledges)
+    uint32_t generation = 0;     // the slot's save generation at the copy
+    bool final = false;          // the server marked it the final save (a logout)
+    uint32_t entity_bytes = 0;   // the saved character's entity, uncompressed, with its S2BH header
+    uint32_t knowledge = 0;      // knowledge pairs
+    std::vector<uint8_t> upload; // the upload body
+    std::string why;             // !ok: why there is no copy
 };
 
 // What a bot needs of the game: labbot.cpp implements it on the GameServer (inside its receive step, server thread);
 // tests on a fake. Calls that run game code return false when the call faulted.
+struct Bot;
 struct Engine {
     virtual ~Engine() = default;
     virtual bool in_snapshot(const SnapEntry& e) = 0;
     virtual bool add_player(uint32_t machine, const uint8_t* login) = 0;
     virtual RecordView record(uint32_t slot) = 0;
-    virtual SaveView save(uint32_t slot) = 0;
+    virtual SaveView save(uint32_t slot, bool read_generation = false) = 0;
     // The game's save-channel receive for `player`. *final_requested: the message asked for the final save.
     virtual bool save_receive(uint32_t player, const std::vector<uint8_t>& message, bool* final_requested) = 0;
     virtual bool machine_login(uint32_t machine, uint8_t type) = 0;
     // What the game's receive does after a final request of an in-game record: record state 4, and a world save.
     virtual bool end_game(uint32_t slot) = 0;
+    // A copy of the save `player`'s Save2 slot is sending (KILN_LABBOT_JOIN_KEEP_SAVES only; called just before the
+    // bot acknowledges it). Not ok with why when this build cannot copy one.
+    virtual SaveCopy save_copy(const Bot&) {
+        SaveCopy c;
+        c.why = "this engine copies no saves";
+        return c;
+    }
 };
 
 // Milliseconds each phase may take before the bot gives up (Bot::step's `now` is a millisecond clock: the GameServer's
@@ -307,6 +334,17 @@ struct Bot {
     bool logged_in = false;        // the game's AddPlayer made the bot's record: the game knows its character now
     uint32_t acked = 0;            // newest save version acknowledged
     uint32_t saves_acked = 0;
+    // A saved rejoin (KILN_LABBOT_JOIN_KEEP_SAVES / SAVED_CHARACTER). With keep false, nothing below is used and the bot
+    // is the new character it always was.
+    bool keep = false;               // copy each save before acknowledging it
+    std::vector<uint8_t> upload;     // the character upload; empty: a new character's (new_character_upload)
+    uint32_t upload_version = 0;     // the kept save `upload` is (0: none)
+    SaveCopy kept;                   // the newest save copied and acknowledged (kept.ok)
+    SaveView logout_start;           // publication at the final request, even if earlier copies failed
+    bool final_acked = false;        // the game took the acknowledgement of a final save (Save2 state 5)
+    bool logged_out = false;        // the game freed the record after the requested logout
+    bool final_confirmed = false;    // ... and kept is that final save
+    std::string keep_why;            // the last save that could not be copied: why
 
     // Whether the published state must list this bot now (the session thread asks).
     bool injected() const { return phase >= Phase::Connecting && phase <= Phase::Leaving; }
@@ -320,6 +358,52 @@ private:
     void go(Phase p, uint64_t now, std::string why = {});
     void fail(uint64_t now, std::string why) { go(Phase::Failed, now, std::move(why)); }
     void ack_saves(Engine& g);
+};
+
+// ------------------------------------------------------------------------------------- kept saves (lab only) ----------
+// What a client's character file is between its sessions, for bots that ask (KILN_LABBOT_JOIN_KEEP_SAVES): per
+// character (the derived CharacterId and account), the final save its last keeping join had confirmed. In memory only,
+// in this server process; clear() when the world stops. Not thread-safe: the caller holds labbot.cpp's lock.
+enum class Kept : uint8_t {
+    Ok = 0,
+    Missing,     // no keeping join of this character in this server session
+    Incomplete,  // its last keeping join ended without a confirmed final save (a drop, a logout that did not finish, a
+                 // failure), or a join of it is still live
+    Stale,       // a join that kept nothing (a new character) played this character after its last kept save
+    Refused,     // its final save was confirmed but could not be copied (the reason says why)
+};
+const char* kept_name(Kept k);
+
+class KeptSaves {
+public:
+    // A join of `character` starts (any join: a new character too). A keeping join holds the character as live until it
+    // ends; a join that keeps nothing makes an earlier kept save stale (that character played on without it). A
+    // character never kept stays unknown (Missing).
+    void joined(uint64_t owner, const uint8_t character[16], uint64_t account, bool keeps);
+    // The join of `b` ended (Left or Failed): its confirmed final save is kept for the next saved join, else the reason
+    // the character has none. Only a keeping join that holds the character changes it.
+    void ended(uint64_t owner, const Bot& b);
+    void retire(uint64_t owner);
+    // What a saved join of `character` uploads: Ok with *upload and *version, else why not (*why).
+    Kept find(uint64_t owner, const uint8_t character[16], uint64_t account, std::vector<uint8_t>* upload, uint32_t* version,
+              std::string* why) const;
+    void clear() { list_.clear(); }
+    size_t size() const { return list_.size(); }
+
+private:
+    struct Entry {
+        uint8_t character[16] = {};
+        uint64_t account = 0;
+        uint64_t owner = 0;
+        Kept state = Kept::Missing;
+        bool live = false;
+        uint32_t version = 0;
+        std::vector<uint8_t> upload;
+        std::string why;
+    };
+    Entry* at(const uint8_t character[16], uint64_t account);
+    const Entry* at(const uint8_t character[16], uint64_t account) const;
+    std::vector<Entry> list_;
 };
 
 }  // namespace labbot

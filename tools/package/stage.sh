@@ -335,7 +335,7 @@ if [[ -f $stage/emf/kiln/plugins/kiln-emf.dll ]]; then
     install -m 644 "$repo/licenses/EMF-LICENSE.txt" "$el/EMF-LICENSE.txt"
     install -m 644 "$repo/native/plugins/emf/lua/third_party/lua/LICENSE.txt" "$el/Lua-LICENSE.txt"
     cat > "$el/SOURCE.txt" <<'EOF'
-EMF's Lua host 1.43.0 (MIT), built from source in Kiln (native/plugins/emf/lua).
+EMF's Lua host 1.45.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
 Upstream origin: https://github.com/matenm/emf-enshrouded/tree/v0.6.23/mods/lua and src/lua_host (commit 32f0ac9).
 Lua 5.4.9 (MIT): native/plugins/emf/lua/third_party/lua.
 EOF
@@ -566,6 +566,10 @@ for side in ("server", "client"):
     builds[side] = out
 m = {"format": 1, "kiln": version, "abi": abi, "api": api, "profileReader": reader, "dotnet": nets[-1] if nets else None,
      "components": {k: v for k, v in known.items() if k in present}, "builds": builds, "config": ["kiln/kiln.json"]}
+# a beta of a release (tools/release/release.sh): the bundle's version ends in .beta.N, as Kiln.Api's build stamp does
+# (kilnctl bundle create reads this key into the version)
+if os.environ.get("KILN_BUILD_BETA"):
+    m["beta"] = int(os.environ["KILN_BUILD_BETA"])
 json.dump(m, open(os.path.join(stage, "kiln-runtime.json"), "w"), indent=2)
 open(os.path.join(stage, "kiln-runtime.json"), "a").write("\n")
 PY

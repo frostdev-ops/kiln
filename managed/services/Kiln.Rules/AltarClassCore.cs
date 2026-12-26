@@ -70,11 +70,17 @@ internal sealed partial class AltarClassCore(IAltarClassGame game)
     /// <summary>True when a class gates teleports (the runtime subscribes then).</summary>
     internal bool Gates => _altars.Values.Any(a => a.Class.NoTeleport);
 
-    public AltarClassResult Set(string owner, EntityId altar, AltarClass value)
+    /// <summary>The argument checks of <see cref="Set"/> alone.</summary>
+    internal static void Check(AltarClass value)
     {
         ArgumentNullException.ThrowIfNull(value);
         if (value.Name is null) throw new ArgumentException("Name is null", nameof(value));
         RuleZoneCore.CheckExempt(value.Exempt, nameof(value));
+    }
+
+    public AltarClassResult Set(string owner, EntityId altar, AltarClass value)
+    {
+        Check(value);
         if (value.Uncounted && Off(AltarClasses.UncountedCapability) is { } u) return new(altar, AltarClassStatus.PartUnavailable, $"Uncounted: {u}");
         if (value.Hidden && Off(AltarClasses.HiddenCapability) is { } h) return new(altar, AltarClassStatus.PartUnavailable, $"Hidden: {h}");
         if (value.Uncounted && NoRoom(altar) is { } room) return new(altar, AltarClassStatus.PartUnavailable, $"Uncounted: {room}");
@@ -173,6 +179,13 @@ internal static class AltarClassRuntime
     /// <summary>The rules now (tests, the lab); null before the first use.</summary>
     internal static AltarClassCore? Core => _core;
 
+    /// <summary>Tests: the rules an API call gets, without a server world.</summary>
+    internal static AltarClassCore? CoreOverride;
+
+    /// <summary>The answer to a late <see cref="AltarClasses.Set"/> or <see cref="AltarClasses.Remove"/> (code of a mod that
+    /// already unloaded; <see cref="RuleZoneRuntime.TryCaller"/>): nothing changed.</summary>
+    internal static AltarClassResult ModUnloaded(EntityId altar) => new(altar, AltarClassStatus.ModUnloaded, "the calling mod has unloaded");
+
     internal static bool Available()
     {
         Boot();
@@ -186,6 +199,7 @@ internal static class AltarClassRuntime
     internal static AltarClassCore Require(string api)
     {
         Services.RequireTickThread(api);
+        if (CoreOverride is { } test) return test;
         Boot();
         var row = Report();
         if (row.State != CapabilityState.Available) throw ServiceCaps.Unavailable(AltarClasses.Capability, $"{api}: {row.Text}");

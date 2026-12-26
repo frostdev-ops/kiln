@@ -17,15 +17,17 @@ How a mod's game-derived files are made on the player's machine from the install
 
 ## anchor
 
-{"native": "getSelf", "nth": 0, "section": "code"}, {"pc": 13}, or {"label": "start"\|"end"}.
+{"native": "getSelf", "nth": 0, "section": "code"}, {"pc": 13}, {"pc": 120, "to": 125} (or {"from": 120, "to": 125}, inclusive base pc range), or {"label": "start"\|"end"\|"<name>"}.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `label` | `"start"` \| `"end"` |  |  |
+| `from` | integer |  | min 0 |
+| `label` | string |  | min length 1 |
 | `native` | string |  |  |
 | `nth` | integer or `"all"` |  |  |
 | `pc` | integer |  | min 0 |
 | `section` | `"code"` \| `"shutdown"` |  |  |
+| `to` | integer |  | min 0 |
 
 ## animBlend
 
@@ -48,11 +50,13 @@ One clip: an animation of the step's glTF file, or (with "from") a clip reworked
 | `blend` | object |  | Mixes in another clip, stretched to this one's length: by "weight" every joint, by "bones" only the named joints (not their children unless "children": true). |
 | `events` | array of object |  | Timed events inside the clip: {at, sound \| vfx \| foot: left/right \| noise: range \| ground: kind, slot, offset, attach, volumeHint}. |
 | `from` | string |  | Rework a clip instead of sampling glTF: @input (one of the game's clips, an input of type keen::JointAnimation) or the key of a clip an earlier entry or step made. The operations run in this order, whatever the order of the keys: trim, reverse, speed, mirror, blend, offset. min length 1 |
+| `fromSkeleton` | string |  | The skeleton "from" was made for, when it is not the step's: @input (keen::ModelHierarchyResource) or an earlier skeleton step. The operations run on it, then the clip is moved onto the step's skeleton. min length 1 |
 | `guid` | [guidOrInput](#guidorinput) |  | Default: follows from the mod and the clip's name. @input with a game clip overrides it. |
 | `loop` | boolean |  | Default `false`. |
 | `mirror` | boolean or object |  | Swaps left and right: true, or { pairs, axis, tolerance }. Pairs are found from the rest pose. |
 | `mode` | `"new"` \| `"override"` |  |  |
 | `offset` | object |  | Joint -> { rotate: [x, y, z] degrees, translate: [x, y, z] metres }, added on top of every frame in the joint's parent space (glTF's axes). |
+| `retarget` | [animRetarget](#animretarget) |  | With "fromSkeleton": how the two skeletons pair (map, byName, translate, scale). Between two game skeletons, joints pair by their stored names. |
 | `reverse` | boolean |  | Plays it backwards. |
 | `rootMotion` | boolean or object |  | Moves the joint's motion to the entity: true, or {joint (default the root), axes (default xz), rotation}. |
 | `speed` | number |  | The length divided by this (2 plays twice as fast), sampled again at 60 frames a second. |
@@ -165,15 +169,18 @@ Type: object
 
 ## edit
 
-tools/impact/impact/patch.py: set, config, var, swap, insert, replace, remove, streams, stack.
+tools/impact/impact/patch.py: set, config, var, swap, label, insert, replace, remove, streams, stack.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `after` | [anchor](#anchor) |  |  |
+| `at` | [anchor](#anchor) |  |  |
 | `before` | [anchor](#anchor) |  |  |
 | `code` | [code](#code) |  |  |
 | `config` | string |  |  |
 | `insert` | [code](#code) |  |  |
+| `label` | string |  | Pattern `^[A-Za-z_][A-Za-z0-9_.]*$`. |
+| `pc` | integer |  | min 0 |
 | `remove` | [anchor](#anchor) |  |  |
 | `replace` | [anchor](#anchor) |  |  |
 | `section` | `"code"` \| `"shutdown"` |  |  |
@@ -183,6 +190,28 @@ tools/impact/impact/patch.py: set, config, var, swap, insert, replace, remove, s
 | `swap` | string |  |  |
 | `var` | string |  |  |
 | `with` | string |  |  |
+
+## furniture
+
+A chest's lid or a door, instead of states: the clips of the closed pose and of each way it opens. The game decides when it opens and closes (docs/kiln/modding/world-blocks.md).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `back` | [furnitureWay](#furnitureway) |  | door: how it opens for someone who stands behind it. |
+| `blend` | number |  | Seconds one clip fades into the next. Tested up to 60 s; larger warns. Default `0.3`. min 0 |
+| `closed` | string | yes | The clip of the closed pose, also what it looks like before anyone touched it. min length 1 |
+| `front` | [furnitureWay](#furnitureway) |  | door: how it opens for someone who stands in front of it. |
+| `kind` | `"lid"` \| `"door"` | yes | lid: a container's. door: a door's. |
+| `leaf` | string or object |  | door: the joint its solid part follows. A double door names both of its slots: { "FootL": joint, "FootR": joint }. |
+| `lid` | [furnitureWay](#furnitureway) |  | lid: how it opens and closes. |
+
+## furnitureWay
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `close` | string | yes | The clip that closes it; plays once. min length 1 |
+| `open` | string | yes | The clip that opens it; plays once. min length 1 |
+| `opened` | string | yes | The clip it holds while open. min length 1 |
 
 ## game
 

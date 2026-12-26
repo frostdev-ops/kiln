@@ -98,6 +98,7 @@ NON_DECODER_SIBLINGS = {
     "native/services/content/content.cpp",
     "native/services/content/nearmem.cpp",
     "native/services/content/registry/compose.cpp",
+    "native/services/content/resource_rules.cpp",
 }
 
 GENERATED_INCLUDES = {"kiln_base_fingerprint.h"}

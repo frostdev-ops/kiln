@@ -5,7 +5,7 @@ actions that change it, owned by the mod that asks, journaled, reverted when the
 Conflicts. Schema: `schema/registry/worldState.json` (fields, holds, actions); generated page:
 `docs/kiln/modding/registries/worldState.md`; the Gate itself: `docs/kiln/services/gate.md`.
 
-## For mods (Kiln.Gate, experimental KILNX032)
+## For mods (Kiln.Gate)
 
 ```csharp
 Gate.Write(WorldState.TimeOfDay, GateKey.World, 13.5 * 3600);           // 13:30, once: the clock carries on from it
@@ -19,10 +19,10 @@ var r = await t.ResultWithReceipt();                                       // r.
 | Field | What | Holds |
 |---|---|---|
 | `timeOfDay` | seconds after midnight (a write jumps forward to that time; wraps into one day) | none: pin `timeScale` at 0 to stop the sun |
-| `timeScale` | the day/night clock's speed (0 stopped, 1 normal, up to 1000) | pin, inline: the game's own speed changes (sleeping) are refused while held |
+| `timeScale` | the day/night clock's speed (0 stopped, 1 normal, up to 1000) | pin, inline: the game's own speed changes (sleeping) are refused while held. A write without a hold lasts until the game's sleep program runs next (about a step) and does not come back after a hold |
 | `dayLength`, `nightLength`, `isDay` | read-only views of the clock | |
 | `weather.layer0` .. `layer15` | the phenomenon a weather layer runs (table index, -1 nothing); layers the build lacks are refused | pin, inline: every time the game rolls the layer it starts the pinned one again |
-| `settings.<name>` | the 38 world settings of enshrouded_server.json (no Kiln limits: owner-calls) | pin/min/max/range (numbers), pin (bools, options), checked every step |
+| `settings.<name>` | the world settings of enshrouded_server.json: 38, and 37 since game build 1313305, where `fishingDifficulty` became each player's own choice (no Kiln limits: owner-calls) | pin/min/max/range (numbers), pin (bools, options), checked every step |
 | `flameLevel` | the Mother Flame's level (applied by kiln.knowledge's program in the next step; CLAMPED when the game's formula limits it) | none |
 
 Actions: `spawn` (kiln.spawn: a template at a position; receipt `entity`), `destroy` (any non-player entity), `build` (a prop
@@ -57,7 +57,8 @@ per (action, mod) in Conflicts and never reverted (lane G10's rule). Only `Kiln.
 
 **Two stacks:** a Gate pin (a mod built for the Gate) sits above the old service holds of older mods: `Time.SetSpeed`'s
 hold and `Time.SetWeather`'s held layers lie beneath a pin of `timeScale` or `weather.layer<N>`; when the pin goes, the old
-hold comes back. A write under a hold answers CLAMPED with the holder named.
+hold comes back (the newest one, where several mods hold: [time.md](time.md)). A write under a hold answers CLAMPED with the
+holder named.
 
 **Multiplayer:** worldState is server-owned. The game sends the clock, the weather and the settings to every player
 itself; a joined client's write is refused `gate:server_owned` unless a server mod accepts the request (lane G1b's

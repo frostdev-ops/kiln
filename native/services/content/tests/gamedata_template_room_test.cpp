@@ -299,13 +299,13 @@ void layouts() {
 }
 
 void threshold() {
-    // 32 spare places or more in the game's table: nothing changes, nothing is allocated
+    // 64 spare places or more in the game's table: nothing changes, nothing is allocated
     Rig r;
     World a, b;
     const auto before = snapshot(a);
-    check(r.m->first_template(a.storage(), kInlineCap - 32, {}).decision == tr::Decision::Game, "exactly 32 places spare");
+    check(r.m->first_template(a.storage(), kInlineCap - 64, {}).decision == tr::Decision::Game, "exactly 64 places spare");
     check(snapshot(a) == before && !r.writes && !r.allocs, "the game's table is not touched");
-    check(r.m->first_template(b.storage(), kInlineCap - 31, {}).decision == tr::Decision::Larger, "31 places spare");
+    check(r.m->first_template(b.storage(), kInlineCap - 63, {}).decision == tr::Decision::Larger, "63 places spare");
     check(r.writes == 3 && r.allocs == 1, "three words, one block");
     check(b.table()->cap == tr::kPlaces && b.map()->limit == tr::kPlaces && b.map()->count == 0, "the table and the map's limit");
     r.destroy(b);
@@ -674,9 +674,9 @@ struct Use {
 
 void kept_number() {
     tr::Kept k;
-    check(!tr::keep(&k, "a", 500, 546) && k.mods.empty(), "mods that fit leave no record");
+    check(!tr::keep(&k, "a", 482, 546) && k.mods.empty(), "mods that fit leave no record");
     check(!tr::keep(&k, "a", 600, 0) && k.mods.empty(), "nor does a start that does not know the game's room");
-    check(tr::keep(&k, "a", 515, 546) && k.mods == "a" && k.templates == 515, "fewer than 32 places spare: kept");
+    check(tr::keep(&k, "a", 483, 546) && k.mods == "a" && k.templates == 483, "fewer than 64 places spare: kept");
     check(tr::keep(&k, "a", 900, 546) && k.templates == 900, "more with the same mods: raised");
     check(!tr::keep(&k, "a", 900, 546) && !tr::keep(&k, "a", 100, 546) && k.templates == 900, "less with the same mods: as it was");
     check(tr::keep(&k, "b", 100, 546) && k.mods == "b" && k.templates == 100, "other mods: this start's own number");
@@ -685,14 +685,14 @@ void kept_number() {
 
 void mods_that_fit() {
     Use u;
-    new_start(514);  // exactly 32 places spare
+    new_start(482);  // exactly 64 places spare
     World w;
     const auto before = snapshot(w);
     uintptr_t storage = w.storage();
     const tr::Guid first = guid(1);
     check(!tr::bridge().before_register.load()(reinterpret_cast<uintptr_t>(&storage), reinterpret_cast<uintptr_t>(first.data())), "registered");
     check(snapshot(w) == before, "mods that fit: the game's table is not written");
-    check(load(w) == 0 && define(w) == 0 && w.table()->count == kGame + 514, "every template is in");
+    check(load(w) == 0 && define(w) == 0 && w.table()->count == kGame + 482, "every template is in");
     end(w);
     check(u.k.log.empty(), "mods that fit: no line");
     check(!std::filesystem::exists(record_file()), "mods that fit: no file");
@@ -700,7 +700,7 @@ void mods_that_fit() {
     check(u.k.row_state == KILN_CAP_AVAILABLE, "the row says it works");
     // a game build Kiln has not verified: no line either as long as the mods fit
     u.k.verified = false;
-    new_start(514);
+    new_start(482);
     World v;
     check(load(v) == 0 && define(v) == 0, "the game's own way");
     end(v);

@@ -4,7 +4,8 @@
 beta"), offline: release.py's beta manifest and build order (the launcher's selfupdate/feed.rs Build order), and dry
 runs of github-draft.sh and publish.sh on made-up release folders, signed with a throwaway minisign key made here.
 A test build moves only the beta channel (frostdev.io updates/beta, the updates-beta pointer), never dev, stable,
-updates-dev, "latest" or Nexus Mods, and publishes no SDK; a release moves the beta channel too.
+updates-dev, "latest" or Nexus Mods, and publishes no SDK unless asked (--sdk-site, test_beta_sdk.py); a release moves
+the beta channel too.
 
     python3 -I tools/release/test_beta.py
 """
@@ -78,6 +79,8 @@ class ReleasePy(unittest.TestCase):
             m = json.loads(out.read_text())
             self.assertEqual(m["version"], "0.2.0-dev.29+beta.3")
             self.assertEqual((m["kiln"]["channel"], m["kiln"]["beta"]), ("beta", 3))
+            mods = (HERE.parent.parent / "managed/Kiln.Api/Mods.cs").read_text(encoding="utf-8-sig")
+            self.assertIn(f'public const string ApiVersion = "{m["kiln"]["api"]}";', mods)
             # a beta number that does not fit the version, or the wrong channel, is refused
             for args in (["--version", "0.2.0-dev.29+beta.3", "--channel", "beta", "--beta", "4"],
                          ["--version", "0.2.0-dev.29+beta.3", "--channel", "dev"],
@@ -123,8 +126,8 @@ class ReleaseArgs(unittest.TestCase):
         self.assertFalse((self.root / "work").exists())
 
 
-class Scripts(unittest.TestCase):
-    """github-draft.sh and publish.sh, dry runs, in a copy of tools/release inside a throwaway git repository."""
+class Folders(unittest.TestCase):
+    """A copy of tools/release inside a throwaway git repository, and made-up release folders for it."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="kiln-beta-"))
@@ -163,7 +166,7 @@ class Scripts(unittest.TestCase):
         setup = d / "windows" / f"kiln-launcher_{name}_x64-setup.exe"
         setup.write_bytes(b"MZ " + name.encode())
         self.key.sign(setup, bid)
-        for f in (f"runtime/kiln-runtime-{version}.zip", f"runtime/kiln-server-{version}.zip", "runtime/INSTALL-RUNTIME.txt", "runtime/kilnctl",
+        for f in (f"runtime/kiln-runtime-{version}.zip", f"runtime/kiln-runtime-{version}.tar.zst", f"runtime/kiln-server-{version}.zip", "runtime/INSTALL-RUNTIME.txt", "runtime/kilnctl",
                   f"sdk/Kiln.Sdk.{version}.nupkg", "sdk/kiln", "sdk/kiln-vscode-0.1.0.vsix", "samples/hello-1.0.0.zip", f"source/kiln-{version}-src.tar.gz"):
             (d / f).write_bytes(b"x")
         channels = ["beta"] if beta else ["dev", "beta"]
@@ -182,6 +185,10 @@ class Scripts(unittest.TestCase):
     def script(self, name, *args):
         return run("bash", self.repo / "tools/release" / name, *args, cwd=self.repo, env=self.env)
 
+
+class Scripts(Folders):
+    """github-draft.sh and publish.sh, dry runs."""
+
     @unittest.skipUnless(shutil.which("zip"), "no zip (github-draft.sh packs the samples with it; the release PC has it)")
     def test_a_test_build_is_a_draft_pre_release_without_the_sdk(self):
         d = self.folder("0.2.0-dev.29", beta=3)
@@ -193,6 +200,9 @@ class Scripts(unittest.TestCase):
         staged = sorted(p.name for p in Path(str(d) + ".github").iterdir())
         self.assertIn("kiln-launcher_0.2.0-dev.29-beta.3_amd64.AppImage", staged)
         self.assertIn("latest.json", staged)
+        # the names a test build's launcher downloads: the release's tag has the beta number, the files keep the version
+        self.assertIn("kiln-runtime-0.2.0-dev.29.tar.zst", staged)
+        self.assertIn("kiln-runtime-0.2.0-dev.29.zip", staged)
         for gone in ("Kiln.Sdk.0.2.0-dev.29.nupkg", "kiln-vscode-0.1.0.vsix", "kiln-0.2.0-dev.29-linux-x86_64", "kiln-samples-0.2.0-dev.29.zip"):
             self.assertNotIn(gone, staged)
         # a release keeps its SDK and samples
@@ -285,6 +295,15 @@ class Scripts(unittest.TestCase):
         self.assertIn("channels to move: beta", out)
         self.assertIn("downloads/0.2.0-dev.29-beta.3/", out)
         self.assertIn("updates/beta/latest.json", out)
+        # its launchers' runtime is asked for first, under the test build's folder
+        for e in ("tar.zst", "zip"):
+            asked = f"would check: https://frostdev.io/kiln/downloads/0.2.0-dev.29-beta.3/runtime/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            self.assertIn(asked, out)
+            self.assertLess(out.index(asked), out.index("gh release edit v0.2.0-dev.29-beta.3"))
+            # then at the tag it was just published under
+            asked = f"would check: https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.29-beta.3/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            self.assertLess(out.index("gh release edit v0.2.0-dev.29-beta.3"), out.index(asked))
+            self.assertLess(out.index(asked), out.index("updates/beta/.latest.json.new"))
         self.assertIn("gh release edit v0.2.0-dev.29-beta.3 --repo frostdev-ops/kiln --draft=false --prerelease", out)
         self.assertIn("gh release upload updates-beta", out)
         self.assertIn("--exclude /sdk/", out)

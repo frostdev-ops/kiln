@@ -128,19 +128,24 @@ internal sealed class ExplosionWorld : IExplosionWorld
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static readonly object KilnLane = new();
 
-    /// <summary>The budget lane of the caller: its mod (forgotten when it unloads), else Kiln's own.</summary>
+    /// <summary>The budget lane of the caller: its mod (forgotten when it unloads), else Kiln's own; Kiln's too for a mod that
+    /// has unloaded, whose lane nothing would forget.</summary>
     internal static object Lane()
     {
         if (ModContext.CurrentMod is not { } mod) return KilnLane;
         lock (Watched)
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+        {
+            if (Watched.Contains(mod)) return mod.Gone ? KilnLane : mod;
+            if (!mod.TryOnRetiring(() =>
                 {
                     Explosions.Core.Budget.Forget(mod);
                     TerrainAnswers.Forget(mod);
                     lock (Watched) Watched.Remove(mod);
-                };
-        return mod;
+                }))
+                return KilnLane;
+            Watched.Add(mod);
+            return mod;
+        }
     }
 
     public string? Unavailable()
@@ -163,8 +168,8 @@ internal sealed class ExplosionWorld : IExplosionWorld
     {
         try
         {
-            // Players always carry a session stamp. An entity loaded from the save that Kiln did not spawn has none: it
-            // can only be checked for existence, as EntityRef.IsAlive does. A stamped spawn that reuses its id differs.
+            // Players carry a session stamp; an entity the save loaded kiln.world's incarnation (1.0), or none while kiln.world
+            // has no answer: then only its existence is checked, as EntityRef.IsAlive does. A stamped spawn reusing the id differs.
             var now = EntityRef.Of(owner);
             return now.IsNone ? 0 : now.Serial != 0 ? now.Serial : ExplosionCore.Unstamped;
         }

@@ -48,6 +48,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `doors` | object |  | Doors: they open and close for whoever uses them, and paths and water follow them. |
 | `effects` | object |  | What happens: the same effect plugs in everywhere. |
 | `format` | `1` | yes |  |
+| `guides` | object |  | Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs "clients": "mod". |
 | `hair` | object |  | Hair styles: worn looks on the head. A look with files of the mod's own needs "clients": "mod". |
 | `hudLines` | object |  | Lines of text on the game's screen with values in them, a condition and a refresh rate. Needs "clients": "mod". |
 | `interactions` | object |  | Parts: what happens when a player uses a placed thing. Use one by name in onInteract. |
@@ -57,7 +58,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `looks` | object |  | Parts: what an item looks like. Use one by name wherever a field takes a look. |
 | `lootTables` | object |  | Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only. |
 | `materialTweaks` | object |  | Changes to game materials: what it takes to dig them. Read at boot by kiln.worldtables; a strength change asks nothing of players' games. |
-| `materials` | `kiln-vfx.schema.json materialSection` |  | Surfaces for models, on the game's own shaders. No base to name, no game data. Built by the game client at start. |
+| `materials` | `kiln-vfx.schema.json materialSection` |  | Surfaces for models, on the game's own shaders or (kind transparent) a surface shader of the mod's. No base to name, no game data. Built by the game client at start. |
 | `menus` | object |  | Parts: the crafting menu a station opens. |
 | `npcMotions` | object |  | Reusable Kiln-owned motion-role bindings for an authored Fisher/Villager roster body. |
 | `npcs` | object |  | Friendly NPCs: talk, wares, a place in the roster. |
@@ -71,8 +72,9 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `rarityRolls` | object |  | Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names. |
 | `rarityUpgrades` | object |  | Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, "name") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games. |
 | `recipes` | object |  | Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench. |
+| `resourceCopies` | object |  | A mod's own changed copies of game resources, served under new GUIDs before the game reads its resources while leaving the originals untouched (a mod with "boot": true; docs/kiln/modding/resource-patches.md, Resource copies). Not blocks: kiln.content makes and serves them. |
 | `resourcePatches` | object |  | Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with "boot": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them. |
-| `routines` | object |  | Day plans for villagers: windows of the game day, each with one of the game's own villager tasks, and a fallback. Bound to a villager by code (Routines.Assign) or by an NPC block's routine. Server; asks nothing of players' games. |
+| `routines` | object |  | A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server. |
 | `rules` | object |  | Rules, for behaviours to name. |
 | `scaledShapes` | object |  | The game's own shapes at 2, 3 or 4 times their size, each a hammer entry of its own: a table each game merges at its start, so needs "clients": "mod". |
 | `screenEffects` | object |  | Full-screen effects: colour grading, a tint, a vignette, fades and flashes. Drawn by each Kiln client; players' games need nothing for them. |
@@ -195,8 +197,8 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `hearing` | number |  | Share of the game's noise ranges (known to work up to 10; more warns). min 0 |
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres (known to work up to 200; more warns). min 0 |
-| `leash` | number |  | Its home zone's radius, metres (tested 0 to 1000 m; larger values warn). min 0 |
-| `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` |  |  |
+| `leash` | number |  | How far from its home it chases a target, metres (tested 0 to 1000 m; larger values warn); a target farther out is left alone. 0: no limit. Not set: as its spawner has it. A villager with combat: from his post in a Hold (the shorter of this and the order's leash) or an alarmed Watch, from the player on an Escort; an Attack has none. min 0 |
+| `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` \| `"companion"` |  |  |
 | `moves` | boolean |  |  |
 | `nightSight` | number |  | Share of its sight at night (known to work up to 4; more warns). min 0 |
 | `pickEvery` | number |  | Seconds. max 60 |
@@ -276,11 +278,11 @@ Type: string or object
 
 ## animatedModel
 
-A held model with moving parts: a skinned model of the mod's and the graph that plays its clip, held in the class's hand with the look's vfx on it (then clients "mod"). Each is a GUID or the name of its model or graph step of assets/cook.json.
+A model that moves: a skinned model of the mod's and the graph that moves it (then clients "mod"). On an item for the hand: held in the class's hand with the look's vfx on it. On a container or a door: a lid that opens or a door that swings when the game opens it; its graph step has furniture. Other placed things refuse it. Each is a GUID or the name of its model or graph step of assets/cook.json.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `graph` | string |  | The graph that plays its clip: a GUID or its graph step's name. min length 1 |
+| `graph` | string |  | The graph that moves it: a GUID or its graph step's name. min length 1 |
 | `leftGraph` | string |  | Daggers only: the left hand's graph. Default: graph. min length 1 |
 | `leftModel` | string |  | Daggers only: the left hand's model. Default: model. min length 1 |
 | `model` | string |  | The skinned model: a GUID or its model step's name. min length 1 |
@@ -352,6 +354,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 |---|---|---|---|
 | `affects` | `"enemies"` \| `"friends"` |  | Default enemies. |
 | `effects` | [effects](#effects) | yes |  |
+| `hitProps` | `"none"` \| `"props"` \| `"propsAndPlants"` |  | Whether breakable props in the area also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Hits run through the game's damage path credited to the caster, so Flame Altar base permissions apply. Since 1.0. |
 | `radius` | number | yes | Metres. |
 | `vfx` | [vfx](#vfx) |  | A VFX where the area is, once. Its size is the VFX's own. |
 
@@ -511,6 +514,7 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `chains` | array of [modelChain](#modelchain) |  | Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1. |
 | `cloth` | array of [modelCloth](#modelcloth) |  | Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1. max items 255 |
 | `colliders` | array of [collider](#collider) |  | max items 2 |
+| `hitShapes` | array of [bodyHitShape](#bodyhitshape) |  | Joint-attached combat hit shapes (boxes, capsules, spheres) on an authored body's skeleton, without using attachment slots. |
 | `like` | `"vukah"` \| `"scavenger"` \| `"fisher"` \| `"villager"` |  |  |
 | `model` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `scale` | number |  | 1 as modelled (known to work up to 20; more warns). |
@@ -521,6 +525,23 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `tool` | string |  |  |
 | `visualBounds` | [bodyVisualBounds](#bodyvisualbounds) |  |  |
 | `workshop` | string |  | Pattern `^0x[0-9a-fA-F]+$`. |
+
+## bodyHitShape
+
+One combat hit shape attached to a skeleton joint in unscaled joint-local game axes.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `center` | array of number |  | Shape centre [x, y, z] in unscaled joint-local game axes, default [0, 0, 0]. min items 3 max items 3 |
+| `damageFactor` | number |  | Damage multiplier applied before combat hooks (default 1; any finite value >= 0). min 0 |
+| `enabled` | boolean |  | Whether the shape starts enabled when the creature spawns (default true). |
+| `halfLength` | number |  | Half of the capsule cylinder length in metres (default 0; total length is 2 * halfLength + 2 * radius). min 0 |
+| `halfSize` | array of number |  | Box half-extents [hx, hy, hz] in metres (required for box). min items 3 max items 3 |
+| `joint` | string | yes | Skeleton joint name. min length 1 Pattern `\S`. |
+| `name` | string |  | Optional free shape name reported in combat events and used by runtime enable/disable toggles. Multiple shapes may share a name. min length 1 max length 63 Pattern `\S`. |
+| `orientation` | array of number |  | Optional joint-local rotation quaternion [x, y, z, w], default [0, 0, 0, 1]. min items 4 max items 4 |
+| `radius` | number |  | Capsule or sphere radius in metres (required for capsule and sphere). |
+| `shape` | `"box"` \| `"capsule"` \| `"sphere"` |  | Shape kind: box (default), capsule (along joint X), or sphere. |
 
 ## bodyPart
 
@@ -709,7 +730,7 @@ How a spell or an ability is cast: animation, timing, costs.
 | `aimRadius` | number |  | With aim ground: the ring's radius in metres. Default: the radius of what the spell puts at the aim (a zone, an area, a dig), else the ring's own size. max 50 |
 | `aimRange` | number |  | With aim ground: how far the ring reaches, in metres (the game's cursor reaches 31 m at most). Default: the longest aimRange of what the spell puts at the aim, else 50 (a like spell: its own). max 200 |
 | `animation` | `"fast-bolt"` \| `"lob"` \| `"channel"` or object |  | The motion. A spell's default is fast-bolt; an ability's, none. On a spell an object changes it: like (a premade; default fast-bolt), animation, hitAt (the release, as releaseAt). |
-| `channel` | object |  | Hold to cast (a spell only): the game's channel motion, the beam lasts while it is held, and the game takes mana while it is held. The delivery is a beam. Since 0.2.0-dev.32.37. |
+| `channel` | object |  | Hold to cast (a spell only): the game's channel motion, the beam lasts while it is held, and the game takes mana while it is held. The delivery is a beam. What shows on the caster while it charges is the Shroud Beam's effect; cast.vfx replaces it (since 1.0.0). Since 0.2.0-dev.32.37. |
 | `chargeSeconds` | number |  | A spell's charge time in seconds (the tooltip's Charge Time). Default: the animation's, or a like spell's own (with no animation). An ability's or a wand attack's cast does not take it. min 0 |
 | `charges` | integer |  | How many a cast takes of a spell's stack or an ability's item. 0: none, used for ever. Default 1. min 0 |
 | `manaCost` | integer |  | min 0 |
@@ -759,7 +780,7 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `hair` | [lookRef](#lookref) |  | A hair block, one of the game's hairstyles, or "none". |
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
-| `parts` | object |  | Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet. |
+| `parts` | object |  | Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or "none" to hide the part. Use "mod:name" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic. |
 | `places` | object |  | Parts in mods' places, by place (a bodyPlaces block of this mod by name, or "mod-id:name"): the part's bodyParts block (this mod's by name, or "mod-id:name"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34. |
 | `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
@@ -866,6 +887,7 @@ A creature: its body, animation, AI and behaviour.
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
+| `visibilityRange` | number |  | Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked. min 0 |
 | `was` | string |  |  |
 
 ## creatureAttack
@@ -1114,6 +1136,39 @@ Type: `"none"` \| `"veryLight"` \| `"light"` \| `"medium"` \| `"heavy"` \| `"bos
 
 Type: string
 
+## guide
+
+A tutorial-style or lore-style journal guide in the game's native journal (since 1.0). Players need the mod (clients "mod").
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `category` | [guideCategory](#guidecategory) |  |  |
+| `kind` | `"tutorial"` \| `"lore"` |  |  |
+| `knowledge` | string |  | min length 1 |
+| `pages` | array of [guidePage](#guidepage) | yes | min items 1 |
+| `priority` | integer |  | min 0 |
+| `scope` | `"player"` \| `"world"` |  |  |
+| `title` | `kiln-quests.schema.json text` | yes |  |
+| `unlock` | `"start"` \| `"code"` \| `"knowledge"` |  |  |
+
+## guideCategory
+
+Lore category for a lore guide: a string id ("0x...", a GUID, a local custom category id, or "mod:id") or a custom category object {"id", "title", ...}. An object without a title names a category, like the string.
+
+Type: string or object
+
+## guidePage
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | `kiln-quests.schema.json id` | yes |  |
+| `itemIcon` | string |  | Optional item thumbnail in the Document Reader's item box (an item block of this mod by name, another's as "mod:name", a "0x..." item id, or a GUID; not a game item's name). min length 1 |
+| `knowledge` | string |  | min length 1 |
+| `text` | `kiln-quests.schema.json text` | yes |  |
+| `title` | `kiln-quests.schema.json text` |  |  |
+| `unlock` | `"inherit"` \| `"start"` \| `"code"` \| `"knowledge"` |  |  |
+| `voice` | string |  | min length 1 |
+
 ## hair
 
 A hair style: a worn look on the head. A morph target named Female is its shape on a female head; Hat and Hood the cut under a hat or a hood.
@@ -1233,7 +1288,9 @@ A key that runs an action. The player can rebind it in the Kiln menu's Keys tab;
 | `additionalKeys` | object |  | Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt. |
 | `category` | string |  | The group in the Keys tab. Default: the mod's name. min length 1 |
 | `comment` | string |  |  |
-| `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. |
+| `context` | [uiKeyContext](#uikeycontext) |  | Fire only while a value is this one: { "of": "game.screen", "is": "Map" }. Left out: everywhere. Since 1.0. |
+| `contextLabel` | [uiText](#uitext) |  | When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires (context does). Since 1.0. |
+| `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. Plain or per language; since 1.0 it follows a change of the game's language. |
 | `does` | [uiAction](#uiaction) | yes |  |
 | `help` | [uiText](#uitext) |  | Optional help text shown in the Keys page's Binding Inspector while this binding is selected. |
 | `key` | string | yes | The default key: F8, Ctrl+K, Shift+Alt+F2, Numpad5, or None to bind it only once the player chooses. min length 1 |
@@ -1363,8 +1420,9 @@ The crafting menu a station opens: an existing station's, which lists the statio
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `like` | `"workbench"` \| `"carpenter"` \| `"kitchen"` \| `"forge"` \| `"oven"` \| `"alchemy"` \| `"drying-rack"` \| `"charcoal-kiln"` \| `"kiln"` \| `"smelter"` \| `"fireplace"` \| `"grinder"` \| `"tannery"` \| `"table-saw"` \| `"loom"` |  | Default: the station's kind. With tabs: the menu whose tabs lend theirs their icons. |
+| `like` | `"workbench"` \| `"carpenter"` \| `"kitchen"` \| `"forge"` \| `"oven"` \| `"alchemy"` \| `"drying-rack"` \| `"charcoal-kiln"` \| `"kiln"` \| `"smelter"` \| `"fireplace"` \| `"grinder"` \| `"tannery"` \| `"table-saw"` \| `"loom"` |  | Default: the station's kind (or, on a villager, workshop or the body's workshop). With tabs: the menu whose tabs lend theirs their icons. Not together with workshop. |
 | `tabs` | array of [stationMenuTab](#stationmenutab) |  | The menu in tabs of its own (since 0.2.0-dev.31; capability stationmenus.store). Only for a station with a workshop of its own: the game's stations keep the game's tabs. Recipes are named by their menuKey; one that no tab lists is still made, but not shown. max items 15 |
+| `workshop` | string |  | A game workshop's 0x id (including NPC workshops such as Fisher 0xc4acc104) whose menu tabs and icons this workshop borrows. Not together with like. Since 1.0. Pattern `^0[xX][0-9a-fA-F]{1,8}$`. |
 
 ## menuKey
 
@@ -1447,15 +1505,19 @@ The block's name. Ids come from your mod id and this: keep it. A rename says "wa
 
 Type: string
 
+## needsCombat
+
+a villager without a combat body has no enemy brain: add "combat", or leave this out
+
 ## npc
 
 A friendly NPC on a game NPC's body: talk, wares, a place in the roster.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `ai` | [ref](#ref) or [ai](#ai) |  |  |
+| `ai` | [ref](#ref) or [ai](#ai) |  | How he behaves. Every villager takes faction, moves, roam.fromHome, the features Move, Roaming and Interact, and tune for a component he has. The rest needs combat: it tunes his enemy brain. A fight order takes precedence over settings it controls, and faction and target selection apply only while he fights. |
 | `animation` | [ref](#ref) or [animation](#animation) |  | Only with an authored roster body (body.model of this mod): its cooked clips and graph. A game NPC body refuses it. |
-| `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  |  |
+| `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  | Decides for him. Without combat: a brain drives him whenever no talk, command, follow or other order wants him; not together with routine. With combat: a brain or an attack picker while he fights, and attacks, rules and phases of his own after his fight style's moves. The compiler rejects template: his style's moves are what he starts from. |
 | `body` | [ref](#ref) or [body](#body) | yes |  |
 | `combat` | object |  | Give only this villager clone a combat body at startup. Use a game villager on the player's skeleton and enable boot for both sides. The villager waits for an order. |
 | `motions` | [ref](#ref) or [npcMotions](#npcmotions) |  | Motion-role bindings for an authored Fisher/Villager body: this mod's npcMotions block by name, or inline bindings. |
@@ -1484,6 +1546,7 @@ What an item does to what its wearer hits.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `effects` | [effects](#effects) | yes |  |
+| `targets` | `"all"` \| `"creatures"` \| `"objects"` |  | Which targets count: all (default: creatures, players and objects), creatures (creatures and players only, via Movement), or objects (objects without Movement). Since 1.0. |
 | `vfx` | [vfx](#vfx) |  | A VFX where each hit lands. |
 
 ## perceptionOffset
@@ -1926,7 +1989,7 @@ How something is crafted.
 | `sheltered` | boolean |  | A player crafts it only under a roof. A station that works on its own never checks a roof, so its recipes refuse it. |
 | `station` | string |  | "hand" (the default): the player's own menu; a workshop's 0x id; or a station block by name. In a station's list of recipes: that station, so leave it out. |
 | `trackCrafted` | boolean |  | Keeps the game's "crafted once" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5). |
-| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), or "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28). |
+| `unlock` | string |  | Who has it in the crafting menu: "always" (the default), "start" (also before anything was picked up, since 1.0), "knowledge:<name>", a player with that knowledge: a bool or a counter your quests/*.json declares under "knowledge" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28), or "pickup:<item>" / "pickup:a,b", a player who has picked up one of those items (since 1.0). |
 
 ## ref
 
@@ -1956,6 +2019,28 @@ What it takes to use it. item, count, uses and time are the game's own lock, sho
 | `unless` | [states](#states) |  | Not while the player is in any of these. |
 | `uses` | boolean |  | The use takes item from the bag, as a lockpick goes. |
 | `when` | [states](#states) |  | Only while the player is in one of these. |
+
+## resourceCopy
+
+A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since 1.0). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `addComponents` | [addComponents](#resourcepatch) |  |  |
+| `append` | [append](#resourcepatch) |  |  |
+| `clear` | [clear](#resourcepatch) |  |  |
+| `copyComponents` | [copyComponents](#resourcepatch) |  |  |
+| `format` | `1` |  |  |
+| `guid` | string |  | Optional GUID for the copy. When omitted, Kiln derives a deterministic GUID from the mod id, copy name and type (for keen::VfxResource, matching VfxId.Named). |
+| `omitVfxLayers` | array of integer |  | For keen::VfxResource, skip these zero-based particle indices after other edits. An emitter and its child are one layer. |
+| `part` | integer |  | The part index; 0 when left out. min 0 max 2147483647 |
+| `personal` | boolean |  | Declares this copy client-local. Dedicated server processes skip it; clients, including hosts, apply it normally. Default `false`. |
+| `remove` | [remove](#resourcepatch) |  |  |
+| `removeComponents` | [removeComponents](#resourcepatch) |  |  |
+| `replace` | [replace](#resourcepatch) |  |  |
+| `resource` | string | yes | The base game resource's GUID to copy from. |
+| `set` | [set](#resourcepatch) |  |  |
+| `type` | string | yes | The resource's qualified type name, such as keen::VfxResource. min length 1 |
 
 ## resourcePatch
 
@@ -1998,11 +2083,16 @@ The task for a minute no window covers, and after a sleep the game does not allo
 
 ## routineTask
 
-One of the game's own villager tasks. It takes no values in this version: how long an idle lasts and how far a roam goes are the villager's own.
+The villager's task for this window. A goTo needs a place, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `kind` | `"vanilla"` \| `"idle"` \| `"roam"` \| `"sleep"` \| `"sit"` \| `"inspect"` | yes | vanilla: the game's own choice. idle: stand. roam: walk around home. sleep: go to the assigned bed, when the game lets this villager sleep now (else the fallback runs). sit: find a seat. inspect: find something to look at or work on. |
+| `height` | number |  | Vertical arrival tolerance in metres, rounded to whole millimetres. min 0.0005 |
+| `kind` | `"vanilla"` \| `"idle"` \| `"roam"` \| `"sleep"` \| `"sit"` \| `"inspect"` \| `"goTo"` \| `"job"` | yes | The game chooses the vanilla task. Other choices let the villager stand, roam, sleep when allowed, sit, inspect, walk to a place or work at a station. |
+| `minutes` | integer |  | Game minutes of work before the station calls Work. min 0 max 2147483647 |
+| `place` | [name](#name) |  | The place's local name for goTo, set with Routines.SetPlace. |
+| `radius` | number |  | Horizontal arrival tolerance in metres, rounded to whole millimetres. min 0.0005 |
+| `station` | [name](#name) |  | Local station or place name for job. |
 
 ## routineWindow
 
@@ -2217,7 +2307,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 |---|---|---|---|
 | `absorbs` | object |  | A shield (since 0.2.0-dev.32.37): damage whoever has it takes comes out of this pool first, until it is used up or the status ends. |
 | `breakOnAction` | boolean |  | Since 0.2.0-dev.32.37: the status ends when whoever has it attacks, casts, uses an item or their special ability, or deals a hit (not the action that applied it). |
-| `controls` | `"none"` \| `"root"` \| `"stun"` |  | Since 0.2.0-dev.32.37: root (no moving: move-speed -1) or stun (a creature stands and does nothing; a player is rooted). |
+| `controls` | `"none"` \| `"root"` \| `"stun"` |  | Since 0.2.0-dev.32.37: root (no moving: move-speed -1) or stun (a creature stands and does nothing; since 1.0.0 a player's actions are also held and cut unless stunPlayers is false). |
 | `description` | string |  |  |
 | `icon` | string |  | The icon, when it is not the look's: a game status by its id, whose icon it takes, or a PNG in the mod's folder (square, 256x256 as the game's; then clients "mod"). |
 | `invisible` | boolean |  | Since 0.2.0-dev.32.37. Hides the player on every client, including their own, for the duration of the status. Add shelter to prevent enemies from targeting them. |
@@ -2235,6 +2325,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 | `shelter` | boolean |  | Since 0.2.0-dev.32.37: a player who has it is no one's target while it lasts (Combat.Shelter: enemies lose track of them, and no creature's hit or debuff lands). |
 | `stunDiminish` | object |  | With controls: stun, diminishing returns: each stun within window seconds of a creature's earlier ones lasts factor times the one before. Since 0.2.0-dev.32.37. |
 | `stunImmune` | `"none"` \| `"boss"` \| `"elite"` |  | With controls: stun, who shrugs it off: bosses, or elites and bosses; the status ends as it starts on them. Since 0.2.0-dev.32.37. |
+| `stunPlayers` | boolean |  | With controls: stun, whether the stun also holds a player's actions until it ends (moving, gliding, dodging, building, attacking, casting, blocking and using items; what is running is cut), after the game's trap stagger (about 1.1 s) as it starts. Default: true in a mod made for mod API 1.0.0 or later, false in one made for 0.x (the player is only rooted). Since 1.0.0. |
 | `tags` | array of [buffTag](#bufftag) |  | What kind of status it is (since 0.2.0-dev.32.37): what cleanses and Abilities.RemoveBuffsTagged take off. |
 | `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in the buff bar in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `tickEvery` | number |  | Seconds between onTick (default 1). |
@@ -2484,7 +2575,7 @@ What a button or a key does: exactly one of command, toggle, set, castAbility, a
 
 ## uiBind
 
-A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path).
+A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, menuTab, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path).
 
 Type: string
 
@@ -2508,6 +2599,15 @@ Type: string
 |---|---|---|---|
 | `id` | string | yes | The row's id, unique in the window (nested rows included). Pattern `^[a-z][a-z0-9_-]{0,63}$`. |
 | `type` | `"bool"` \| `"int64"` \| `"uInt64"` \| `"decimal"` \| `"float64"` \| `"string"` | yes |  |
+
+## uiKeyContext
+
+When the key fires: only while the value named in "of" equals "is". Keys that follow one value and wait for different values can never fire together, so the Keys page does not show them as sharing a key. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `is` | boolean \| number \| string | yes | What it has to be: true or false, a number, or a text; one of its names for game.screen, game.menuTab, game.state, game.language and an enum entry. |
+| `of` | [uiBind](#uibind) | yes | The value's name, any single value but a window's state, a row's or a node's: game.screen, game.menuTab, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>. |
 
 ## uiMenu
 
@@ -2800,7 +2900,7 @@ What an item looks like. Empty: its starter's look.
 | `animated` | [animatedModel](#animatedmodel) |  |  |
 | `carry` | `"None"` \| `"SingleAndShield"` \| `"SingleNoShield"` \| `"DualWield"` \| `"TwoHanded"` \| `"Bow"` \| `"Staff"` \| `"Wand"` \| `"GreatSword"` |  | How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand. |
 | `dropped` | [itemRef](#itemref) |  | An item whose model this shows lying on the ground. |
-| `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder (then clients "mod"). |
+| `icon` | string |  | The icon alone: item:<name>, or a PNG in the mod's folder. A PNG asks nothing more of players' games: with clients "kiln" a player without the mod sees like's icon, or the starter's. |
 | `like` | [itemRef](#itemref) |  | An item whose whole look this takes: held or worn model, dropped model, collection model and icon. |
 | `model` | string |  | The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients "mod"). A potion or food with a GUID here and a "carry" shows it in the right hand too ("None": held plainly); without "carry" the hand stays as it was. Every other item keeps its starter's held model. |
 | `tint` | string |  | The colour of the parts the game lets you tint. Pattern `^#[0-9a-fA-F]{6}$`. |
@@ -2960,7 +3060,7 @@ What something looks like on the body: a model of your own or a game item's, wha
 | `fits` | [fits](#fits) |  |  |
 | `hides` | array of [bodyPart](#bodypart) |  | What is not drawn while this is worn. Nothing else is hidden. |
 | `hidesRegions` | array of string |  | Regions of the body (bodyRegions) not drawn while this is worn on a body part, hair or a beard: a block of the mod that wrote the look by name, or "mod-id:name". Armor and cosmetics hide none. Since 0.2.0-dev.33.34. |
-| `icon` | string |  | A PNG in the mod's folder, or item:<name>. Default: the game draws the model. |
+| `icon` | string |  | A PNG in the mod's folder, or item:<name>. Default: like's icon, or the starter's, which is also what a player without the mod sees in place of a PNG (clients "kiln"). |
 | `like` | [itemRef](#itemref) |  | A game item, or an item of this mod, whose whole look this takes. What else the look says wins. |
 | `lods` | array of string |  | Coarser files of model, from the next level on. |
 | `materials` | object |  | A glTF material's name, or "*" for every one, to a material block's name or a game material's GUID. One it leaves out becomes a block of its own. |

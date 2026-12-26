@@ -94,9 +94,11 @@ internal static unsafe class BuildNative
         public fixed float Rotation[4];
         public uint ItemId, Actor;
         public NativeStr OriginMod;
-        // since 0.2.0-dev.32.17 (KilnBuildProp is 112 bytes; the older record 104): the absolute uniform scale, 0 = the template's own
+        // since 0.2.0-dev.32.17 (KilnBuildProp was 112 bytes with it; the older record 104): the absolute uniform scale, 0 = the template's own
         public float Scale;
         public uint Reserved;
+        // since 1.0 (120 bytes): the loot a container prop gives (PropLoot) and, for Fresh, its node
+        public uint Loot, LootNode;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -287,7 +289,7 @@ internal static unsafe class BuildNative
             // Startup reports capabilities before a late publisher/test backend may offer the table. Cache a binding,
             // never its absence, so reporting a row cannot permanently disable otherwise-working Build calls.
             if (sizeof(Grid) != 88 || sizeof(Result) != 56 || sizeof(Write) != 72 || sizeof(Shape) != 104 ||
-                sizeof(Prop) != 112 || sizeof(PropInfo) != 216 || sizeof(Base) != 64 || sizeof(Status) != 264 ||
+                sizeof(Prop) != 120 || sizeof(PropInfo) != 216 || sizeof(Base) != 64 || sizeof(Status) != 264 ||
                 sizeof(BlockInfo) != 64 || sizeof(Break) != 184 || sizeof(BreakResult) != 136 || sizeof(Table) != 184)
                 throw new InvalidOperationException("Kiln.Build: native layout mismatch (kiln_build.h changed)");
             _table = (Table*)Services.Get<Prefix>("kiln.build", 1);

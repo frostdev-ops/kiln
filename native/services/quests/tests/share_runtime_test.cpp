@@ -46,9 +46,10 @@ void catalog_clear() {
 }
 void catalog_build(uintptr_t, uintptr_t) {}
 static bool cat_ready = false;  // the quest-reward refusal asks the journal (kf-quest-xp)
+static CatNpc fake_cat_npc{};
 bool catalog_ready() { return cat_ready; }
-uint32_t catalog_count(uint32_t) { return 0; }
-const CatNpc* catalog_npc(uint32_t) { return nullptr; }
+uint32_t catalog_count(uint32_t) { return fake_cat_npc.npc.npc_id ? 1u : 0u; }
+const CatNpc* catalog_npc(uint32_t i) { return (fake_cat_npc.npc.npc_id && i == 0) ? &fake_cat_npc : nullptr; }
 const CatQuest* catalog_quest(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_by_id(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_at(uint32_t) { return nullptr; }
@@ -76,6 +77,13 @@ KilnResult KILN_CALL local_read(uint64_t, uint8_t*, uint32_t, KilnKnowledgeLocal
 KilnResult KILN_CALL local_unwatch(uint64_t) { return KILN_ERR_UNAVAILABLE; }
 void local_journal_owner_gone(KilnOwner) {}
 void local_journal_main() {}
+// nor the client's per-NPC dialogue snapshot (local_npc_dialogue.cpp, 1.0, kiln#435)
+KilnResult KILN_CALL local_npc_dialogue_summary(KilnNpcDialogueSummary*, KilnEntity*, uint32_t, uint32_t*) {
+    return KILN_ERR_UNAVAILABLE;
+}
+KilnResult KILN_CALL local_npc_dialogue_read(KilnEntity, KilnNpcDialogueOption*, uint32_t, uint32_t*, uint32_t,
+                                             KilnNpcDialogueInfo*) { return KILN_ERR_UNAVAILABLE; }
+void local_npc_dialogue_main() {}
 bool npc_unlock_pages_server(uint64_t[2], uint32_t*, uint16_t*, uint32_t*) { return false; }
 void roster_main() {}
 void roster_ready() {}
@@ -364,6 +372,81 @@ void owner_cleanup() {
     CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK && g_guard_count == 1);
     CHECK(t_experience_guard(99, 1, nullptr, 0) == KILN_OK && g_guard_count == 1 && guarded(1, id));
     revoke = false;
+    world_reset();
+}
+// experience_guard_get (1.0, KnowledgeScope.WithheldExperience): an owner's ids for a player as the guard holds them, and
+// none once the guard dropped them (a release, a leave, the world's stop, the owner's unload, a fault).
+void guard_get_reads_the_guard() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    CHECK(kTable.header.size == sizeof(KilnKnowledgeApi) && kTable.experience_guard_get == &t_experience_guard_get &&
+          kTable.npc_workshop_label == &t_npc_workshop_label);
+    // Size checks for both old (368 B, without npc_workshop_label) and new (376 B, with npc_workshop_label at +368) sides.
+    constexpr size_t kOldSize368 = offsetof(KilnKnowledgeApi, experience_guard_get) + sizeof(void*);
+    constexpr size_t kNewSize376 = offsetof(KilnKnowledgeApi, npc_workshop_label) + sizeof(void*);
+    CHECK(kOldSize368 == 368 && kNewSize376 == 376 && kTable.header.size >= kOldSize368 && kTable.header.size >= kNewSize376);
+    CHECK(kOldSize368 < kNewSize376);  // a caller expecting npc_workshop_label refuses an older 368-byte table
+    uint32_t npc_label = 99;
+    CHECK(t_npc_workshop_label(0, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    api.on_tick_thread = [] { return false; };
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_ERR_WRONG_THREAD && npc_label == 0);
+    api.on_tick_thread = [] { return true; };
+    cat_ready = false;
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_ERR_UNAVAILABLE && npc_label == 0);
+    cat_ready = true;
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_ERR_NOT_FOUND && npc_label == 0);
+    fake_cat_npc.npc.npc_id = 0x12345678u;
+    fake_cat_npc.workshop_label = 0x55aa1122u;
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_OK && npc_label == 0x55aa1122u);
+    CHECK(t_npc_workshop_label(1, &npc_label) == KILN_ERR_NOT_FOUND && npc_label == 0);
+    fake_cat_npc = {};
+    uint32_t out[4] = {}, n = 99;
+    auto read = [&](KilnOwner owner, KilnEntity player) {
+        out[0] = out[1] = out[2] = out[3] = 0;
+        n = 99;
+        return t_experience_guard_get(owner, player, out, 4, &n);
+    };
+    CHECK(read(7, 1) == KILN_OK && n == 0);  // nothing set
+    const uint32_t ids[4] = {0x30, 0x10, 0x30, 0x20}, other = 0x40;
+    CHECK(t_experience_guard(7, 1, ids, 4) == KILN_OK);
+    CHECK(read(7, 1) == KILN_OK && n == 3 && out[0] == 0x10 && out[1] == 0x20 && out[2] == 0x30);  // sorted, each once
+    CHECK(read(8, 1) == KILN_OK && n == 0);  // another owner's
+    CHECK(read(7, 2) == KILN_OK && n == 0);  // another player's
+    // too small: how many there are, and the first cap
+    CHECK(t_experience_guard_get(7, 1, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 3);
+    out[0] = out[1] = out[2] = 0;
+    CHECK(t_experience_guard_get(7, 1, out, 2, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 3 && out[0] == 0x10 &&
+          out[1] == 0x20 && out[2] == 0);
+    // bad arguments
+    CHECK(t_experience_guard_get(7, 0, out, 4, &n) == KILN_ERR_INVALID_ARGUMENT && n == 0);
+    CHECK(t_experience_guard_get(7, 65, out, 4, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t_experience_guard_get(7, 1, nullptr, 4, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t_experience_guard_get(7, 1, out, 4, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    // a refusal changes nothing
+    block.valid = 0;
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_ERR_UNAVAILABLE);
+    block.valid = 1;
+    CHECK(read(7, 1) == KILN_OK && n == 3);
+    // a release
+    CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK && read(7, 1) == KILN_OK && n == 0);
+    // the player left (Post saw the block go): gone, also while another player's ids are held
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_OK && read(7, 1) == KILN_OK && n == 1 && out[0] == 0x40);
+    guard_player_left(1);
+    CHECK(read(7, 1) == KILN_OK && n == 0);
+    // the world stopped
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_OK);
+    guard_player_left(0);
+    CHECK(read(7, 1) == KILN_OK && n == 0);
+    // the owner unloaded: only its ids go
+    CHECK(t_experience_guard(7, 1, &other, 1) == KILN_OK && t_experience_guard(8, 1, ids, 2) == KILN_OK);
+    CHECK(retiring != nullptr);
+    if (retiring) retiring(7, retiring_user);
+    CHECK(read(7, 1) == KILN_OK && n == 0);
+    CHECK(read(8, 1) == KILN_OK && n == 2 && out[0] == 0x10 && out[1] == 0x30);
+    // a fault turned the guard off: every id went
+    guard_off("guard_get_reads_the_guard");
+    CHECK(read(8, 1) == KILN_OK && n == 0);
     world_reset();
 }
 void left_before_first_shadow() {
@@ -1463,6 +1546,76 @@ void a_change_is_its_characters() {
     L = L0;
 }
 
+// ---- kiln.internal.knowledge: what the Gate's playerState binder hears ----
+struct Heard { KilnOwner owner; KilnEntity target; uint32_t id, value, op, ok; };
+std::vector<Heard> heard;  // a request's callback: op 100
+void the_gate_hears_the_games_grants() {
+    const auto L0 = L;
+    OneEntry w;
+    gate.header = {sizeof gate, KILN_PLAYERS_GATE_INTERNAL_VERSION};
+    gate.knowledge_done = [](KilnOwner owner, KilnEntity target, uint32_t id, uint32_t value, uint32_t op, uint32_t ok, KilnStr) {
+        heard.push_back({owner, target, id, value, op, ok});
+    };
+    const auto game = +[] {
+        const uint32_t op[4] = {19, KILN_KNOW_BOOL, 1, 1u | 1u << 16}, none[4] = {20, KILN_KNOW_BOOL, 1, 1u | 1u << 16};
+        hk_apply_player(&OneEntry::now->reg, nullptr, op, 1);
+        hk_apply_player(&OneEntry::now->reg, nullptr, none, 1);  // no player entry
+    };
+    w.game_grants = game;
+    w.apply();
+    CHECK(heard.empty());  // nobody asked
+    w.change(KILN_KNOW_OP_SET);
+    CHECK(heard.empty());  // a set is no action of playerState
+    CHECK(kInternal.tell_game_grants(1) == KILN_OK);
+    w.value = 1;  // a mod's list gave it already: the game's grant changes nothing, and is the character's all the same
+    w.game_grants = game;
+    KilnKnowledgeRequest rq{sizeof rq, KILN_KNOW_OP_GRANT, 1, 19, 1, 0, +[](const KilnKnowledgeResult*, void*) { heard.push_back({0, 0, 0, 0, 100, 0}); }, nullptr};
+    CHECK(t_submit(7, &rq, nullptr) == KILN_OK);
+    rq.callback = nullptr, rq.op = KILN_KNOW_OP_SET;
+    CHECK(t_submit(8, &rq, nullptr) == KILN_OK);
+    w.apply();
+    // the game's, then the mods' in their order, each with its callback; Kiln's own apply is not the game's grant
+    CHECK(heard.size() == 4);
+    if (heard.size() == 4) {
+        CHECK(heard[0].owner == 0 && heard[0].target == 1 && heard[0].id == 19 && heard[0].value == 1 && heard[0].op == KILN_KNOW_OP_GRANT && heard[0].ok);
+        CHECK(heard[1].owner == 7 && heard[1].op == KILN_KNOW_OP_GRANT && heard[2].op == 100 && heard[3].owner == 8 && heard[3].op == KILN_KNOW_OP_SET);
+    }
+    // a catch-up of what is there already gives nothing, and the character has it from there too; one that grants says both
+    heard.clear();
+    const KilnKnowledgeEntry entry{19, 1};
+    KilnKnowledgeCatchUpRequest req{sizeof req, 1, &entry, 1, KILN_KNOW_CATCHUP_NOW, 0, 0};
+    CHECK(t_catchup_start(7, &req, nullptr) == KILN_OK);
+    w.value = 1;
+    w.apply();
+    const auto at_least = [](const Heard& h) { return h.owner == 0 && h.target == 1 && h.op == KILN_PLAYERS_GATE_KNOW_AT_LEAST && h.id == 19 && h.value == 1 && h.ok; };
+    CHECK(heard.size() == 1 && at_least(heard[0]));
+    heard.clear();
+    w.value = 0;
+    CHECK(t_catchup_start(7, &req, nullptr) == KILN_OK);
+    w.apply();
+    CHECK(heard.size() == 2 && heard[0].owner == 7 && heard[0].op == KILN_KNOW_OP_GRANT && at_least(heard[1]));
+    heard.clear();
+    CHECK(kInternal.tell_game_grants(0) == KILN_OK);
+    w.game_grants = game;
+    w.apply();
+    CHECK(heard.empty());
+    // the character's record: its own only (the next character on the entity waits for its own)
+    g_rec_seen[0] = false;
+    CHECK(!kInternal.record_arrived(1));
+    g_rec_session[0] = session_of(1), g_rec_seen[0] = true;
+    CHECK(kInternal.record_arrived(1) && !kInternal.record_arrived(0) && !kInternal.record_arrived(65));
+    ++player_joined;
+    CHECK(!kInternal.record_arrived(1));
+    g_rec_session[0] = 0;  // it came before kiln.players saw the player in game
+    CHECK(kInternal.record_arrived(1));
+    g_changes_ok = false;
+    CHECK(kInternal.tell_game_grants(1) == KILN_ERR_UNAVAILABLE && !g_tell_game);
+    gate.knowledge_done = nullptr;
+    world_reset();
+    deliver_done();
+    L = L0;
+}
+// ---- end of the Gate's ----
 // What the Gate's playerState hears is about the character who has the entity then
 void what_the_gate_hears_is_its_characters() {
     const auto L0 = L;
@@ -1518,6 +1671,7 @@ int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them (knowledge.cpp reads by them)
     xp_bounds_and_refusal();
     owner_cleanup();
+    guard_get_reads_the_guard();
     single_block_record();
     left_before_first_shadow();
     admission_world_lifetime();
@@ -1532,6 +1686,7 @@ int main() {
     nested_cancel_and_order();
     post_idle_active_transitions();
     a_change_is_its_characters();
+    the_gate_hears_the_games_grants();
     what_the_gate_hears_is_its_characters();
     a_catch_up_gets_its_character_when_it_is_known();
     while (!gf_subs.empty()) fake_gf_unsub(gf_subs.back().h);

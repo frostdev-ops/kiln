@@ -87,9 +87,12 @@ test("the install before a start's cook waits for a cook; a cancel of the wait c
   expect(installs.map((a) => [a.version, a.options, a.forStart])).toEqual([["v1", { add: ["admin"] }, true], ["v1", {}, true]]);
 });
 
-test("an install that is canceled itself still says so", async () => {
+test("the player's own cancel of that install ends the start quietly too; an install that fails says so once", async () => {
   const req = { mode: "profile" as const, profileId: "p" };
   end(canceled("t-install"));
+  expect(isCanceledStart(await partsFirst("g", req).catch((e: unknown) => e))).toBe(true);
+  expect(useToasts.getState().items).toEqual([]);
+  end(ended("t-install", { state: "failed", error: { code: "io", message: "the disk is full" } }));
   expect(isCanceledStart(await partsFirst("g", req).catch((e: unknown) => e))).toBe(true);
   expect(useToasts.getState().items.map((i) => i.title)).toHaveLength(1);
 });

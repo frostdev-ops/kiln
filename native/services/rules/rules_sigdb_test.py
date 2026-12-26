@@ -242,25 +242,35 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     forward_offset = forward.address + forward.size - 4
     check(int.from_bytes(image.img[forward_offset:forward_offset + 4], "little") == 0x2C4,
           side + " local forward input comes from movementStick.y at +0x2c4")
+    # The Movement hold (kiln.players) hooks right after these two loads and pins them too, so that it never zeroes
+    # registers that hold something else: a moved field takes the hold with the stick, and nothing further.
+    check(symbols["playerHolds/Movement"]["rva"] == forward.address + forward.size,
+          side + " the Movement hold hooks right after the forward-axis load")
+    shared = {"rules.glide_stick", "players.action_hold_movement"}
+    if baseline.get("rules.glide_turn"):
+        shared.add("rules.glide_turn")
+
+    def stick_and_hold_off(features):
+        return not any(features[n] for n in shared) and all(features[n] == ok for n, ok in baseline.items() if n not in shared)
+
     _, _, features = Resolver(changed(image, [(forward_offset, (0x2C8).to_bytes(4, "little"))]), doc).run()
-    check(not features["rules.glide_stick"] and all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
-          side + " a changed forward-axis load disables only rules.glide_stick")
+    check(stick_and_hold_off(features),
+          side + " a changed forward-axis load disables only rules.glide_stick, players.action_hold_movement, and (where present) rules.glide_turn")
     edits = []
     for site_at, captures in [(at, holes), (loco_at, loco_holes)]:
         offset = next(offset for name, kind, offset in captures if name == "rules/input.stick")
         edits.append((site_at + offset, (0x2C8).to_bytes(4, "little")))
     _, consts, features = Resolver(changed(image, edits), doc).run()
-    check(consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and
-          all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
+    check(consts["rules/input.stick"]["ok"] and stick_and_hold_off(features),
           side + " agreeing base captures cannot drift away from the pinned forward-axis field")
-    syms, consts, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
-    check(not features["rules.glide_stick"] and features["rules.glide"] and features["rules.glide_view"],
-          side + " without the stick pattern only rules.glide_stick is off (the camera pitch stands)")
+    _, _, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
+    check(not features["rules.glide_stick"] and not features.get("rules.glide_turn") and features["rules.glide"] and features["rules.glide_view"],
+          side + " without the stick pattern rules.glide_stick and rules.glide_turn are off (the camera pitch stands)")
     hole = next((offset, kind) for name, kind, offset in loco_holes if name == "rules/input.stick")
-    syms, consts, features = Resolver(changed(image, [(loco_at + hole[0], (0x2C8).to_bytes(WIDTH[hole[1]], "little"))]), doc).run()
-    check(not consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and features["rules.glide"] and
-          features["rules.glide_view"],
-          side + " a locomotion stick offset that disagrees with the control program's turns only rules.glide_stick off")
+    _, consts, features = Resolver(changed(image, [(loco_at + hole[0], (0x2C8).to_bytes(WIDTH[hole[1]], "little"))]), doc).run()
+    check(not consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and not features.get("rules.glide_turn") and
+          features["rules.glide"] and features["rules.glide_view"],
+          side + " a locomotion stick offset that disagrees with the control program's turns rules.glide_stick and rules.glide_turn off")
 
 
 def check_glide_steer(side, image, doc, symbols, constants, baseline):
@@ -306,10 +316,13 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
           symbols["rules/GlideSteerEntityId"]["rva"] == symbols["rules/CurrentEntityId"]["rva"],
           side + " the rotation program passes its context slot to CurrentEntityId")
 
-    def only_steer_off(edits, why):
+    # the turn factor builds on steering (its place is found inside GlideSteerInput's function, and it reads steering's
+    # context slot), so what takes one of steering's places away takes it too
+    def only_steer_off(edits, why, turn=True):
         _, _, features = Resolver(changed(image, edits), doc).run()
-        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
-              side + " " + why + " turns only " + feature + " off")
+        gone = {feature, "rules.glide_turn"} if turn else {feature}
+        check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
+              side + " " + why + " turns only " + " and ".join(sorted(gone)) + " off")
 
     # a register byte of the site pattern: subss xmm6, xmm14 -> subss xmm6, xmm13
     sub = next(i for i in code if i.mnemonic == "subss" and i.op_str == "xmm6, xmm14")
@@ -321,7 +334,7 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
     only_steer_off([(add.address + len(add.bytes) - 1, bytes([add.bytes[-1] - 1]))], "a changed pitch register in the target")
     # the pitch rate read by the target and the step disagree
     mov = next(i for i in code if i.mnemonic == "movss" and i.op_str.startswith(f"xmm2, dword ptr [rdi + {pitch['value']:#x}]"))
-    only_steer_off([(mov.address + 4, yaw["value"].to_bytes(4, "little"))], "a disagreeing pitch-rate offset")
+    only_steer_off([(mov.address + 4, yaw["value"].to_bytes(4, "little"))], "a disagreeing pitch-rate offset", turn=False)
     # the context slot's call goes elsewhere: the resolver cannot compare two symbols, kiln.rules' install does
     # (steer.cpp: rules/GlideSteerEntityId must be rules/CurrentEntityId, or the hook stays off)
     _, cat, choles = strategy(image, doc, symbols, "@rules/GlideSteer.ctx")
@@ -383,15 +396,152 @@ def check_falls(side, image, doc, symbols, constants, baseline):
     check(any(i.op_str == f"rcx, qword ptr [rbp - {disp(0x100 - actor)}]" for i in between if i.address < limit),
           side + " the top speed is read for the Actor at the grav.actor slot")
 
-    def only_off(feature, edits, why):
+    def only_off(feature, edits, why, shared=()):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        gone = {feature, *shared}
+        check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
+              side + " " + why + " turns only " + " and ".join([feature, *shared]) + " off")
+
+    # The glider hold (kiln.players) hooks NoGlider's instruction: its longer pattern holds the same bytes. Each
+    # handler only ever turns cl into "no" (falls_hook_test.cpp, input_callbacks_test.cpp).
+    check(symbols["playerHolds/GliderHint"]["rva"] == symbols["rules/GliderAllowed"]["rva"],
+          side + " the glider hold and NoGlider hook one instruction")
+    for name, feature, shared in (("rules/GliderAllowed", "rules.no_glider", ("players.action_hold_glider",)),
+                                  ("rules/FallLimit", "rules.fall_speed", ())):
+        strategy(image, doc, symbols, name)
+        only_off(feature, missing(image, doc, symbols, name), "a missing " + name, shared)
+        only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
+
+
+def check_glide_input(side, image, doc, symbols, baseline):
+    # GlideTurn's turn factors (plain and while Back is held) and held-forward dive (glide_input.cpp; docs/re/rules.md 7.7):
+    # one mid hook each. A changed site turns only its own feature off, but for the turn step's first byte: the pitch
+    # step's pattern (rules/GlideSteer) starts at that very instruction, 83 bytes before its own hook.
+    check(symbols["rules/GlideSteer"]["rva"] - symbols["rules/GlideTurnStep"]["rva"] == 83,
+          side + " the turn step and the pitch step are hooked 83 bytes apart in one run of code")
+    check("rules.glide_stick" in doc["features"]["rules.glide_turn"].get("requires", []),
+          side + " rules.glide_turn requires rules.glide_stick (for PlayerInput.movementStick.y)")
+    check({"rules/input.stick", "rules/input.stick_mode"} <= set(doc["features"]["rules.glide_turn"].get("constants", [])),
+          side + " rules.glide_turn names rules/input.stick and rules/input.stick_mode")
+    for name, feature, missing_too in (("rules/GlideTurnStep", "rules.glide_turn", ("rules.glide_steer",)),
+                                       ("rules/GlideDiveArm", "rules.glide_dive", ())):
+        check(baseline.get(feature) is True, side + " " + feature + " resolves")
+        strategy(image, doc, symbols, name)
+        for edits, why, too in ((missing(image, doc, symbols, name), "a missing ", missing_too),
+                                (ambiguous(image, doc, symbols, name), "an ambiguous ", ())):
+            _, _, features = Resolver(changed(image, edits), doc).run()
+            gone = {feature, *too}
+            check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
+                  side + " " + why + name + " turns only " + " and ".join([feature, *too]) + " off")
+
+
+def check_air_jumps(side, image, doc, symbols, constants, baseline):
+    # AirJumps and AirJumpSpeed (air.cpp; rules-air.json): five mid hooks on the game's double jump and glider press. The offsets are
+    # DynamicLocomotion's on both builds; a changed pattern or an anchor that moved turns only rules.air_jumps off.
+    feature = "rules.air_jumps"
+    check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    expected = {"players/motion.jumpCount": 0x155, "players/motion.jumpType": 0x154, "players/motion.airJumpFrom": 0xB0,
+                "players/motion.jumpTime": 0xB8, "players/motion.state": 0x59}
+    for name, value in expected.items():
+        check(constants[name]["ok"] and constants[name]["value"] == value, f"{side} {name} = {value:#x}")
+    impulse = constants["players/jump.impulseY"]
+    check(impulse["ok"] and 0 < impulse["value"] < 0x80, f"{side} the jump impulse's upward part is on the stack")
+
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    wanted = {"rules/AirJumpOffer": ("mov", "qword ptr [rsp + 0x20], rax"), "rules/AirJumpGlideOffer": ("cmp", "byte ptr [rdi + 0x155], 0"),
+              "rules/AirJumpSkill": ("test", "al, al"), "rules/AirJumpCommit": ("inc", "byte ptr [rdi + 0x155]"),
+              "rules/AirJumpGlidePress": ("test", "al, al")}
+    for name, (mnemonic, operands) in wanted.items():
+        site = symbols[name]["rva"]
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
+        check(found is not None and found.mnemonic == mnemonic and (operands is None or found.op_str == operands),
+              f"{side} {name}: the hook is on '{mnemonic}' at an instruction boundary ({site:#x})")
+    # The offer is the last argument's store, right before the call to players/JumpStep: its arguments are set up
+    call = symbols["rules/AirJumpOffer"]["rva"] + 5
+    target = call + 5 + int.from_bytes(image.img[call + 1:call + 5], "little", signed=True)
+    check(image.img[call] == 0xE8 and target == symbols["players/JumpStep"]["rva"],
+          side + " the offer site is right before the call to players/JumpStep")
+    # The glider press: after the glider's button and its ability test, before the step reads whether the glider may open.
+    # The step's updraft branch, in the same function, names the frame slot the hook reads the motion from.
+    press, button = symbols["rules/AirJumpGlidePress"]["rva"], symbols["world/PlayerSystem.GlidePressedCall"]["rva"]
+    system, slot = symbols["world/PlayerSystem"]["rva"], constants["rules/action.motion"]
+    ability = press + int.from_bytes(image.img[press - 4:press], "little", signed=True)
+    check(button < press < button + 128 and image.img[button - 5:button] == bytes.fromhex("b225498bcd") and
+          ability == symbols["abilities/AbilityTest"]["rva"], side + " the press site follows the glider button's test (in r13) and its ability test")
+    check(slot["ok"] and slot["value"] == 0x228 and 0 < symbols["rules/AirJumpActionMotion"]["rva"] - system < 17466 and
+          0 < press - system < 17466, side + " the motion's frame slot is the same step's")
+
+    def only_off(edits, why):
         _, _, features = Resolver(changed(image, edits), doc).run()
         check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
               side + " " + why + " turns only " + feature + " off")
 
-    for name, feature in (("rules/GliderAllowed", "rules.no_glider"), ("rules/FallLimit", "rules.fall_speed")):
-        strategy(image, doc, symbols, name)
-        only_off(feature, missing(image, doc, symbols, name), "a missing " + name)
-        only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
+    for name in ("rules/AirJumpOffer", "rules/AirJumpGlideOffer", "rules/AirJumpSkill", "rules/AirJumpCommit",
+                 "rules/AirJumpImpulse", "rules/AirJumpTime", "rules/AirJumpStamp", "rules/AirJumpState",
+                 "rules/AirJumpGlidePress", "rules/AirJumpActionMotion"):
+        only_off(missing(image, doc, symbols, name), "a missing " + name)
+
+
+def check_updrafts(side, image, doc, symbols, constants, baseline):
+    # UpdraftsPerFlight (updraft.cpp; rules-updraft.json): two mid hooks in the player's action step, on the test of
+    # IsUpdraftDepleted and right before the updraft's StartSequence call. A changed pattern turns only rules.updrafts off.
+    feature = "rules.updrafts"
+    check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    check(constants["players/motion.flags"]["ok"] and constants["players/motion.flags"]["value"] == 0xF8,
+          side + " players/motion.flags = 0xf8")
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    wanted = {"rules/UpdraftSpent": ("test", "byte ptr [rax + 0xf8], 0x40"),
+              "rules/UpdraftStart": ("movaps", "xmmword ptr [rsp + 0x60], xmm6")}
+    for name, (mnemonic, operands) in wanted.items():
+        site = symbols[name]["rva"]
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
+        check(found is not None and found.mnemonic == mnemonic and found.op_str == operands,
+              f"{side} {name}: the hook is on '{mnemonic}' at an instruction boundary ({site:#x})")
+    # the start site is five bytes before the last store and the call: the call is StartSequence
+    site = symbols["rules/UpdraftStart"]["rva"] + 9
+    target = site + 5 + int.from_bytes(image.img[site + 1:site + 5], "little", signed=True)
+    check(image.img[site] == 0xE8 and target == symbols["abilities/StartSequence"]["rva"],
+          side + " the start site is right before the call to abilities/StartSequence")
+
+    def only_off(edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+              side + " " + why + " turns only " + feature + " off")
+
+    for name in wanted:
+        only_off(missing(image, doc, symbols, name), "a missing " + name)
+
+
+def check_landing_roll(side, image, doc, symbols, baseline):
+    # NoLandingRoll (roll.cpp; rules-roll.json): two mid hooks in the player's action step, each right before one of the
+    # two calls of TriggerSequence that start the roll of a glide's landing. A changed pattern turns only
+    # rules.landing_roll off.
+    feature = "rules.landing_roll"
+    check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    wanted = ("rules/LandingRoll", "rules/LandingRollOther")
+    for name in wanted:
+        site = symbols[name]["rva"]
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
+        check(found is not None and found.mnemonic == "mov" and found.op_str == "word ptr [rsp + 0x20], 0x18",
+              f"{side} {name}: the hook is on the trigger's store at an instruction boundary ({site:#x})")
+        # 7 bytes of the store, then the 5 of the call the hook steps over
+        call = site + 7
+        target = call + 5 + int.from_bytes(image.img[call + 1:call + 5], "little", signed=True)
+        check(image.img[call] == 0xE8 and target == symbols["abilities/TriggerSequence"]["rva"],
+              f"{side} {name}: the call right after it is abilities/TriggerSequence")
+    check(symbols[wanted[0]]["rva"] != symbols[wanted[1]]["rva"], side + " the two branches are two places")
+
+    def only_off(edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+              side + " " + why + " turns only " + feature + " off")
+
+    for name in wanted:
+        only_off(missing(image, doc, symbols, name), "a missing " + name)
 
 
 def check_tuning(side, image, doc, symbols, constants, baseline):
@@ -1043,6 +1193,26 @@ def recorded(record, name, rva):
     return record is None or record["symbols"].get(name) == hex(rva)
 
 
+# The float each view hook reads and view_ranges.cpp checks (literal_value) before it places the hook. The targets are
+# captured, not fixed (they move with every build), so a changed target resolves and is refused by this value.
+VIEW_LITERALS = {
+    "rules.player_compass": [("rules/client.CompassLiteral", 40000.0)],
+    "rules.player_nameplate": [("rules/client.NameplateBaseLiteral", 50.0), ("rules/client.NameplateExtraLiteral", 20.0)],
+    "rules.player_near": [("rules/client.NearLiteral", 2500.0)],
+    "rules.player_near_extra": [("rules/client.NearExtraLiteral", 2500.0)],
+}
+
+
+def view_refused(image, doc, edits):
+    """The view hooks that stay out on the edited image: off at resolve, or their literal is not the number expected."""
+    import struct
+    patched = changed(image, edits)
+    syms, _, features = Resolver(patched, doc).run()
+    return {f for f, ok in features.items()
+            if not ok or any(struct.unpack_from("<f", patched.img, syms[name]["rva"])[0] != value
+                             for name, value in VIEW_LITERALS[f])}
+
+
 def view_document(doc):
     features = {f: doc["features"][f] for _, f, *_ in VIEW_SITES}
     selected = {s for f in features.values() for s in f.get("symbols", [])}
@@ -1111,16 +1281,16 @@ def check_view_ranges(side, path, image, record, off):
         # The RIP literal or direct-call target must still be the pinned one, not merely any matching wildcard.
         field = at + (4 if "Compass" in name else 1)
         old = int.from_bytes(image.img[field:field + 4], "little", signed=True)
-        _, _, features = Resolver(changed(image, [(field, (old + 16).to_bytes(4, "little", signed=True))]), subset).run()
-        check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
+        check(view_refused(image, subset, [(field, (old + 16).to_bytes(4, "little", signed=True))]) == {feature},
               name + ": changed helper/literal target refuses only this hook")
         patched, _ = kiln_patch(patched, site)
     if side != "client" or any(f in off for _, f, *_ in VIEW_SITES):
         return
-    for name, value in [("CompassLiteral", 40000.0), ("NameplateBaseLiteral", 50.0), ("NameplateExtraLiteral", 20.0),
-                        ("NearLiteral", 2500.0), ("NearExtraLiteral", 2500.0)]:
-        at = syms["rules/client." + name]["rva"]
-        check(recorded(record, "rules/client." + name, at) and struct.unpack_from("<f", image.img, at)[0] == value,
+    check(not view_refused(image, subset, []), "every view hook's literals hold the numbers checked at install")
+    for symbol, value in [pair for pairs in VIEW_LITERALS.values() for pair in pairs]:
+        name = symbol.removeprefix("rules/client.")
+        at = syms[symbol]["rva"]
+        check(recorded(record, symbol, at) and struct.unpack_from("<f", image.img, at)[0] == value,
               f"{name}: target {at:#x} (the build record's) contains {value} (also checked at hook install)")
         check(patched.img[at:at + 4] == image.img[at:at + 4], name + ": four mid-hook patches leave the literal untouched")
     near = syms["rules/client.NearSquared"]["rva"]
@@ -1130,8 +1300,7 @@ def check_view_ranges(side, path, image, record, off):
         check(patched.img[helper:helper + 9] == image.img[helper:helper + 9],
               f"shared getter {helper:#x} untouched (inventory transfer and fade preserved)")
         for edits in [[(helper, b"\x90")], [(helper + 4, b"\x00\x00\x00\x00")]]:
-            _, _, features = Resolver(changed(image, edits), subset).run()
-            check(all(ok == (f not in affected) for f, ok in features.items()),
+            check(view_refused(image, subset, edits) == affected,
                   f"getter {helper:#x}: changed fingerprint / literal target refuses exactly its consumers")
     # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too
     # (mulss xmm6, xmm6 -> mulss xmm6, xmm5: its ModRM byte, the instruction's last).
@@ -1208,8 +1377,15 @@ def run(side, path):
         check_glide_stick(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.glide_steer"):
         check_glide_steer(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.glide_turn", "rules.glide_dive"):
+        check_glide_input(side, image, tree.doc, symbols, features)
     if needs(side, off, "rules.no_glider", "rules.fall_speed"):
         check_falls(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.air_jumps"):
+        check_air_jumps(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.updrafts"):
+        check_updrafts(side, image, tree.doc, symbols, constants, features)
+        check_landing_roll(side, image, tree.doc, symbols, features)
     if needs(side, off, "rules.mine_any", "rules.dig"):
         check_tuning(side, image, tree.doc, symbols, constants, features)
     check_view_ranges(side, path, image, record, off)

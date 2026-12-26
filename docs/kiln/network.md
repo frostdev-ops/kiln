@@ -33,6 +33,10 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
 - Threads: server side, handlers run on the tick thread and sends must be made there; client side, handlers run on the
   main thread (client world tick) and `SendToServer` works from any thread. Handlers run as the channel's mod.
 - A channel belongs to the mod that opened it and closes when the mod unloads (clients get the new channel table).
+- Opening your own channel again with the same version gives you the same channel. A name another mod holds, or another
+  version, throws. One exception, as before 1.0: calls with no mod on their thread (a mod's own thread, a timer, the rest of
+  an `await`, or Kiln itself) that name the same channel and version share it, also between mods. Since 1.0 each mod's
+  handlers on it go when that mod unloads, and it closes when the last mod that opened it unloads.
 - **When a channel can be used** (since 0.2.0-dev.32.1): `ch.Ready += peer => …` is raised when the channel starts to
   reach a peer: on a client the server (`peer.IsServer`), once its WELCOME (or a later channel table) has the channel
   under the same version; on a server a client whose game has it (its handshake, or its game opening the channel
@@ -87,6 +91,12 @@ public static Move Decode(ref NetReader r)
   `Network.ServerVanilla`, `Network.Disconnected`.
 - `Network.SetHandshakeProperty(key, () => value)`: extra key/value pairs sent in HELLO and WELCOME. This is the seam
   for content hashes and config sync; the other side reads them in `NetPeer.Properties`.
+  `Network.HandshakeProperty(key)` (since 1.0) reads back what is kept for a key as a `HandshakePropertyInfo`. Keys are
+  kept by key alone, so the entry is whoever set the key last: this mod, another mod or Kiln. `Mod` names the mod (null
+  for Kiln) and `Mine` says whether it is yours, from any thread of your code (your tick, a thread or a task of your
+  own). `Provider` is your own provider, and only yours: another mod's or Kiln's code is never handed out. The read
+  never runs a provider. It is null when nothing set the key, when the mod that set it unloaded, and for a late call
+  from a mod that already unloaded.
 
 ## Join handshake and mod sync
 1. The client's transport comes up (its GameClient has a socket for channel 12 toward the server). One second later
@@ -129,6 +139,53 @@ Older clients send no such property (null); older servers keep it in `NetPeer.Pr
 HELLO over its frame or its 256 properties goes without it first, so a HELLO that fit before goes as it did. In a hosted
 world the host's own player is read from the hosting game itself, not from this property.
 
+### A handshake in parts (since 1.0)
+A HELLO, WELCOME or CHANNELS frame that would have to be shortened for one frame goes **whole in parts** between two 1.0
+sides: over the frame, more than 256 properties, a property over 128 bytes of name or 4096 of value, or one of Kiln's lists
+over its cap. The rule is one: it is offered exactly when the shortened frame differs from the whole. So a pack of any real
+size joins with nothing cut, and a small pack sends what it sent before plus one property, `kiln.handshake.parts` = `1`,
+in HELLO and WELCOME (where it fits). No mod code changes: `NetPeer.Mods`, `Properties`, the channels and the events read
+the whole.
+
+- **Frames.** The sender sends **OFFER** (what, id, length). The receiver sends **PULL** (what, id, offset) and gets up to
+  8 **PART** frames from that offset; it pulls again until it holds the whole, and says so with a PULL whose offset is the
+  length. Only then is the whole decoded and decided on: nothing happens on a part.
+- **The join.** The client does not know yet what the server is, so it sends the OFFER together with the shortened HELLO. A
+  1.0 server passes over that HELLO and pulls the whole one; a 33.x server ignores the OFFER (a frame type it does not
+  know, without a warning or a penalty) and answers the HELLO as ever. A server answers a 1.0 client's HELLO with an
+  offered WELCOME when its WELCOME would have to be shortened, and lets the player in when the client has all of it. A 33.x
+  client gets one WELCOME.
+- **Later updates** (a channel opened or closed, the language) go the same way. A new channel is not used before the other
+  side has the message that names it. What a client changes while its HELLO is on its way in parts goes in one more HELLO
+  after it, however much changed; a channel a mod opens on its own thread is announced at the client's next step.
+- **While it arrives** the peer stays `Connecting`: the server holds it outside the world where kiln.net can hold a Kiln
+  client, the vanilla clock does not run on it, and `PlayerLoginEvent.HasKiln` is true. Only that player waits: the others
+  join as they would without it. The hosting player's own game is never held. A transfer gets `handshakeTimeoutSeconds`, at
+  most 20 s; on the server a join's two ways share it, counted from the first OFFER. When it runs out, both sides log one
+  line (`... its Kiln handshake did not arrive whole in 20 s (7985 of 45012 bytes)`), a joining client takes the server for
+  a vanilla one and the server's vanilla rules apply to it. Offering again does not restart a join's clock.
+- **A Kiln 33.x on the other side** gets what it got from 33.28: the shortened frame, with the warnings for what is left
+  out (now said when it is known to be left out).
+
+| Limit of a handshake in parts | Value | Why |
+|---|---|---|
+| Size of one whole | 1 MiB | 300 mods with 1,000 channels stay under 100 KB; it is the most one peer makes the other hold |
+| Wholes being taken | one per connection, its memory grown as bytes arrive, freed at disconnect | an offer alone costs nothing |
+| Mods, channels, properties in a whole | 65,535 of each | the 1 MiB is what bounds them |
+| Parts per PULL | 8 (64 KB) | inside the game transport's packet pool and ack list |
+| Part size | 900 bytes or more, except the last | a whole is at most about 1,200 parts |
+| New wholes a server starts to take | one a second per peer (a later one waits) | offering again and again makes it do no more |
+| WELCOMEs in parts to a player in the game | one on its way, one a second; the last HELLO's answer waits | each is the server's whole pack, and a HELLO is free |
+| PULL again | after 2 s without a part | a lost part costs two seconds |
+| Sending the same bytes again | at most 5 windows per whole, 2 s apart | a repeated PULL cannot make a sender flood |
+| OFFER again | after 3 s, 3 times in all (a joining client: with its HELLO retries) | an offer lost on the way |
+| Deadline | `handshakeTimeoutSeconds`, at most 20 s | under admission's 25 s hold and kiln.net's 30 s |
+| Server's rate limit | OFFER, PULL and unasked PART take a token; the PART it asked for does not | HELLO is free, and so are its parts |
+
+In a whole, a warning's or a refusal's text keeps its limits (256 lines of 2048 bytes), as do a mod's id and version (64
+bytes) and a channel's name and version (128 and 64). A REJECT stays one frame and always arrives: it names the first
+eight mods and how many more, with as many details as fit.
+
 ## Boot content at the join
 Since 0.2.0-dev.29. `Mod.OnBoot` runs once per process, before the connection ([modding/onboot.md](modding/onboot.md)).
 A setting it reads, such as the value of a resource patch ([modding/resource-patches.md](modding/resource-patches.md)),
@@ -147,8 +204,9 @@ and the server compares.
   and a process without a boot generation have none.
 - **On the wire:** the handshake property `kiln.boot` in HELLO and WELCOME, `<id>=<first 16 hex digits>` per mod, or
   `<id>=out` for a boot mod left out of this process's generation (its `OnBoot` failed, a dependency was out, a collector
-  refused it, its content faulted later), comma-separated in id order. At most 2048 bytes: a mod that does not fit is not
-  sent and not compared (kiln.log says so once). A process without a boot generation sends no such property, so its
+  refused it, its content faulted later), comma-separated in id order. In one frame at most 2048 bytes: a mod that does not
+  fit is not sent there and not compared (kiln.log says so once); between two 1.0 sides every mod goes
+  ([in parts](#a-handshake-in-parts-since-10)). A process without a boot generation sends no such property, so its
   frames are what they were. A peer of 0.2.0-dev.28 or older neither sends nor reads it: it keeps a property it does not
   know in `NetPeer.Properties` and decodes the frames unchanged. The mod list stays `[id, version, side]`; an older
   decoder reads each entry by that layout, so a field there would break it, and properties are what it skips.
@@ -188,14 +246,14 @@ before (personal patches counted), so older peers compare what they always compa
   document still count.
 - **`kiln.boot.shared`** (WELCOME): `selected` when the server compared those fingerprints for this client.
 
-A client sends both HELLO properties or neither. It sends neither without a boot generation, when its Kiln.Host has no
-such fingerprint for every mod of `kiln.boot`, when they do not fit the property's 2048 bytes, or when the HELLO would
-exceed its frame or 256-property limit with them (after the registry fields are cut). A budget-limited offer is omitted
-whole, with one warning in its kiln.log. The server, for a HELLO with
+A client sends both HELLO properties or neither. It sends neither without a boot generation or when its Kiln.Host has no
+such fingerprint for every mod of `kiln.boot`. In a HELLO of one frame it also sends neither when they do not fit the
+property's 2048 bytes, or when the HELLO would exceed its frame or 256-property limit with them (after the registry fields
+are cut): that offer is omitted whole, with one warning in its kiln.log. A HELLO in parts has no such budget. The server, for a HELLO with
 `kiln.boot.personal` `1` and a `kiln.boot.shared` that is whole and well-formed, compares those fingerprints **instead of**
 `kiln.boot` for every mod of the decision above (never both), and answers `selected`. A difference there is a boot content
-difference as before, under the same `modSync` policy and handshake handlers. Before making its admission decision, the
-server checks that its complete WELCOME (including warnings and `selected`) fits the frame and 256-property limit. If
+difference as before, under the same `modSync` policy and handshake handlers. For a client that takes no parts, before
+making its admission decision, the server checks that its complete WELCOME (including warnings and `selected`) fits the frame and 256-property limit. If
 not, it logs one warning and instead uses the legacy comparison and existing policy; admission handlers still run once.
 It sends the same frozen properties it checked, never a truncated confirmation or digest map.
 
@@ -499,16 +557,19 @@ replication queue (sigdb feature `net.withhold`).
 | Member | What |
 |---|---|
 | `NetEntityHolds.Available` | `net.entity_hold`: kiln.net has kiln.net.holds (a process that serves a world) and its queue hook is in |
-| `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it) |
+| `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it; the mod already unloaded) |
 | `NetEntityHolds.Release(entity)` | lets this mod's hold go; true when it held it |
 | `NetEntityHolds.IsHeld(entity)` | some mod holds it |
+| `NetEntityHolds.HoldOf(entity)` | since 1.0, reads back this mod's own hold: the players its last `Hold` that was in place names, in id order (empty: kept from every game but the host's); null when this mod does not hold it. Another mod's hold of the entity is not in it |
 
 How it works: when the game queues the entity for a player (it comes into the player's range, or it changes), kiln.net
 keeps it back if the entity or a parent is held from that player's slot, and remembers it. Once nothing holds it from
 that slot any more (`Release`, or a new hold that names the player), what was kept goes out from that player's own
 replication job, as for withheld templates. Several mods may hold one entity: a player sees it only when every mod that
 holds it names that player. A mod's holds go when it unloads; all of them when the server world stops (entity ids are
-the world's, and are reused: release a hold when its entity is destroyed).
+the world's, and are reused: release a hold when its entity is destroyed). A late call of a mod that already unloaded (an
+await that resumes after the unload) holds nothing, lets nothing go and reads null: the same mod loaded again keeps its own
+holds.
 
 Limits:
 - A game that already has the entity when the hold begins keeps its copy until the entity leaves that player's range or
@@ -583,6 +644,27 @@ peer and its holder (`admission: proved peer lab-5 (0x80000005) held by …`). T
 Kiln-only entities until a client's content ack) is not admission: the page lists the peers that wait for it, and it
 works as described above.
 
+## Without the mod on the server (since 1.0)
+A channel can ask to reach the other players when the server cannot take it: `channel.UseHiddenLines()`. It applies on a
+server **without Kiln**, and on a Kiln server **without this channel**. Then:
+- `SendToServer` sends the message to every other player who has the mod, over [hidden chat
+  lines](services/chat.md#hidden-lines-since-10); the server only passes the lines on. It answers false when it could
+  not queue it: not in a world, too big, too many waiting, or a game build without hidden lines.
+- On the other games the message's handler runs if it is registered for a client (`ToClient` or `Both`), with
+  `NetContext.OverHiddenLines` true and `NetContext.Player` the sending player (`EntityId.None` when that game does not
+  know it). Handlers written for the server run nowhere, and `Network.ServerReady` is not raised: react to
+  `Network.ServerVanilla` for the mod's own "no server half" state.
+- `ctx.Reply` to such a message goes to every player.
+- On a server that has the channel nothing changes, and **messages from hidden lines are ignored**, so no player can send
+  what the server would.
+
+Read `channel.UsesHiddenLines` (asked), `channel.SendsOverHiddenLines` (in use now) and `HiddenLines.Status`.
+
+**Trust nothing that comes this way.** Another player's game sent it, and any program on their PC can send its own;
+every player's computer gets every line. Send nothing private. A message and its header (the channel's name and version)
+fit 4096 bytes, and a game sends only a few lines a second (about 150 bytes each), so this suits a ping or a small state,
+not bulk data. A player without the mod sees what the [hidden lines page](services/chat.md#hidden-lines-since-10) says.
+
 ## The contract (dev.27)
 
 Kiln.Network follows [the API contract](modding/contract.md).
@@ -594,7 +676,7 @@ Kiln.Network follows [the API contract](modding/contract.md).
   `Network.Kick` throws `KilnUnavailableException` naming `players.kick` (dev.27).
 - **Sides and threads.** `[ServerOnly]`: `Peers`, `PeerOf`, `Kick`, `ServerId`, `ServerName`, `Advertised`,
   `RefreshRequired`, `NetChannel.SendTo(EntityId, ...)`, `SendToAll`, `SendNear`. `[ClientOnly]`: `Server`,
-  `ServerHasKiln`, `ServerAdvert`, the four client events, `NetChannel.SendToServer` (also `[AnyThread]`, as the
+  `ServerHasKiln`, `ServerAdvert`, the four client events, `NetChannel.SendsOverHiddenLines`, `NetChannel.SendToServer` (also `[AnyThread]`, as the
   remarks say). `[TickThreadOnly]` where the code checks it: `NetChannel.SendNear`, `ConfigSync.CheckRoundTrip`.
   **Not marked:** the server's other sends, which the remarks ask for on the tick thread but which do not check it: a
   mark would give code that works today a new analyzer warning.
@@ -633,6 +715,10 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
 - **Sessions.** Steam accepts a session with a peer this process sent to first. To hear from a peer that writes first,
   open one lease with `answerSessions` and set its accept policy (`None`, `Any`, `Listed` with up to 256 Steam ids), or
   accept a pending request with `lease.Accept(steamId)`. One session-answering lease at most; closing it sets `None`.
+  `lease.AcceptMode` and `lease.AcceptedIds` (since 1.0) read the lease's policy back: the mode and the `Listed` ids (a
+  copy, in the order given) of the last `SetAcceptPolicy` kiln.net kept. `None` and empty before any, on a lease without
+  `answerSessions`, and once the lease is closed. A `SteamNotReady` answer kept nothing (the policy from before stays); a
+  `Fault` after kiln.net wrote the policy keeps it. Whether Steam's callback answers now is `SteamMessages.Status`.
 - **Sizes.** Send 0..524,288 bytes (`MaxMessageBytes`; more throws). `Receive` takes at most one message per call into
   your buffer; one bigger than the buffer is taken and `Dropped`, so a `MaxMessageBytes` buffer never drops for size.
   Nothing is buffered by Kiln: a message waits in Steam's queue until a `Receive` on its channel takes it.
@@ -643,7 +729,8 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
   `SteamMessages.Available` says whether it works now; `SteamMessages.Status` never throws. `Open` throws
   `KilnUnavailableException` only when the row is unavailable (safe idle, kiln-net.dll not started, steam_api64.dll or an
   export missing) or this Kiln has no Steam messages; while it is pending a lease opens and answers `SteamNotReady`.
-- **Threads.** Every member: any thread, never waits.
+- **Threads.** Every member: any thread, never waits. After the game begins to close Steam, calls answer as when Steam is
+  not there (`ClosedForExit`) without calling Steam.
 - Tested: `managed/tests/Kiln.Network.Tests/SteamMessagesTests.cs` over a fake kiln.net; the native side's host tests and
   a two-process test over a stand-in Steam library. Not run with real Steam yet.
 
@@ -710,27 +797,33 @@ and the 10 s timeout, interest sets and the byte budget, the client's side) and 
 client's store, the table on the core's seams). Not shown in a real game yet.
 
 ## Limits
-- A handshake property (HELLO, WELCOME) is at most 128 bytes of name and 4096 bytes of value (UTF-8), 256 of them in all.
+- **Between two 1.0 sides** a HELLO, WELCOME or channel table has one size limit, 1 MiB
+  ([in parts](#a-handshake-in-parts-since-10)). The limits below are those of **one frame**: what a side gets that takes no
+  parts (33.x), and what a HELLO or WELCOME must fit to go without them.
+- In one frame a handshake property is at most 128 bytes of name and 4096 bytes of value (UTF-8), 256 of them in all.
   Every released Kiln refuses the whole frame for one over that, and the player then gets no Kiln at all. So a property
-  over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent, and kiln.log names it and its size once;
-  past 256 only properties that mods set are left out. A reader leaves an older peer's out (and says so once per
-  connection) instead of refusing the frame: what compares it takes that peer as not having sent it. Kiln's own lists stay
-  inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the building materials' ids and
-  pools 4096.
+  over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent to a 33.x side, and kiln.log names it and
+  its size once; past 256 only properties that mods set are left out. A reader leaves an older peer's out (and says so once
+  per connection) instead of refusing the frame: what compares it takes that peer as not having sent it. Kiln's own lists
+  stay inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the doors' list 1024, the
+  building materials' ids and pools 4096.
 - The handshake carries a channel's name up to 128 bytes and its version up to 64. `Network.Channel` opens a longer one
   too, but only inside this game: single player and the hosting player's own game have it, no other game or server learns
   of it, nobody is refused for lacking it (`required`), and kiln.log says so once. Until 0.2.0-dev.33.27 it threw past 128
   characters, and one between 128 bytes and 128 characters cost every player the handshake.
 - A mod's version over 64 bytes goes as its start and a digest of the whole (`1.0.0+...~1a2b3c4d`), so two builds that only
   differ past the cut are still two versions. A warning or a refusal's reason is cut to 2048 bytes, at most 256 lines.
-- A HELLO is one frame. Over it go, in this order: the registry's field names (cut to what fits), the name lists (the
+- A HELLO of one frame: over it go, in this order: the registry's field names (cut to what fits), the name lists (the
   largest first, the material ids last), `kiln.language`, then the offer to compare boot content without personal resource
-  patches. Only that last one can change a decision: the server then compares boot content with those patches counted. A
-  WELCOME over it goes without name lists and with fewer warnings; a REJECT with fewer details.
-- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO holds about 80 mods with
-  one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22 letters and a channel name
-  of 31). One over that cannot be sent: the player's kiln.log says so once per connection, with the number of mods and
-  channels, and Kiln stays off on that server. A server whose WELCOME is too big says it once per player.
+  patches, and last of all the list of doors with an animation of their own (since 1.0). Only the last two can change a
+  decision: the server then compares boot content with those patches counted, and refuses a player whose doors are not all the
+  same as its own, because it cannot tell which differ. A WELCOME over it goes without name lists, with fewer warnings and last
+  without the list of doors; a REJECT with fewer details.
+- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO of one frame holds
+  about 80 mods with one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22
+  letters and a channel name of 31). Towards a 33.x side one over that cannot be sent: the player's kiln.log says so once
+  per connection, with the number of mods and channels, and Kiln stays off on that server. A server whose WELCOME is too big
+  for a 33.x client says it once per player. Between two 1.0 sides the same pack goes in parts.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes. Kiln trims the padding in fragments and JSON messages; its own binary
@@ -918,6 +1011,9 @@ previous entries as history (newest first, at most 20). Written on the thread po
 | 6 PING / 7 PONG | u32 nonce, u64 sender ms |
 | 8 BYE | str reason |
 | 9 CHANNELS | channels `[u16 id, str name, str version, bool required]` |
+| 11 OFFER | u8 what (1 HELLO, 2 WELCOME, 9 CHANNELS), u32 id, u32 length, u8 flags (1: the shortened frame follows) |
+| 12 PULL | u8 what, u32 id, u32 offset (= length: all of it is in) |
+| 13 PART | u8 what, u32 id, u32 offset, u16 count, `count` bytes of the whole frame |
 
 Lists are a varint count, strings are a varint byte length plus UTF-8, and integers are little-endian.
 

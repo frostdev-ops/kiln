@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # kiln#271 (0.2.0-dev.33.3): the focused host driver of kiln.ui.input's controller backends: the wired DualSense
-# (dualsense.h: devices, reports, slots, the touch feed, the manager over a fake HID transport, kiln_ui_input.h's layout)
-# and the two fixtures it builds on: rumble_mix.h's effects and motors (kiln#251) and pad_slots.h's polls (kiln#123).
+# (dualsense.h: devices, reports, slots, the touch feed, the manager over a fake HID transport, kiln_ui_input.h's layout),
+# the rules of a DualSense's own input (dinput_pad.h), and the two fixtures it builds on: rumble_mix.h's effects and
+# motors (kiln#251) and pad_slots.h's polls (kiln#123).
 # No Windows, no controller. Usage: bash native/services/ui/tests/dualsense_test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,6 +28,7 @@ g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_test.cpp" -o "$ou
 "$out/dualsense_test"
 # The production start and scan loop over the real Manager: Wine refusal, and no XInput probe without a wired DualSense.
 sed -n '/^bool dualsense_start() {/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_start.inc"
+sed -n -e '/^void dualsense_after_frame() {/,/^}/p' -e '/^int dualsense_place(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_place.inc"
 sed -n '/^DWORD WINAPI scan_thread(void\*) {/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_scan.inc"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/dualsense_start_test.cpp" -o "$out/dualsense_start_test"
 "$out/dualsense_start_test"
@@ -37,4 +39,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/rumble_m
 "$out/rumble_mix_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/pad_slots_test.cpp" -o "$out/pad_slots_test"
 "$out/pad_slots_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined "$here/dinput_pad_test.cpp" -o "$out/dinput_pad_test"
+"$out/dinput_pad_test"
 echo "dualsense_test.sh: ok"

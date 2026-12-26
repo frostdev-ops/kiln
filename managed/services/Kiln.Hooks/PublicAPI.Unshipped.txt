@@ -1,1 +1,35 @@
 #nullable enable
+Kiln.PatchGroup
+Kiln.PatchGroup.Dispose() -> void
+Kiln.PatchGroup.Remove() -> void
+Kiln.PatchGroup.Set(bool on) -> Kiln.PatchGroupState
+Kiln.PatchGroup.State.get -> Kiln.PatchGroupState
+Kiln.PatchGroupState
+Kiln.PatchGroupState.Off = 1 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.On = 2 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.Removed = 0 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.WaitingOff = 4 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.WaitingOn = 3 -> Kiln.PatchGroupState
+Kiln.PatchPlace
+Kiln.PatchPlace.Address.get -> nuint
+Kiln.PatchPlace.Bytes.get -> System.ReadOnlyMemory<byte>
+Kiln.PatchPlace.Expected.get -> System.ReadOnlyMemory<byte>?
+Kiln.PatchPlace.PatchPlace(nuint address, byte[]! bytes, byte[]? expected = null) -> void
+static Kiln.Memory.PatchGroup(params Kiln.PatchPlace![]! places) -> Kiln.PatchGroup!
+Kiln.GameFunctionNamedCall
+Kiln.GameFunctionNamedCall.Available.get -> bool
+Kiln.GameFunctionNamedCall.CalleeId.get -> string!
+Kiln.GameFunctionNamedCall.DisplayName.get -> string!
+Kiln.GameFunctionNamedCall.Symbol.get -> string!
+Kiln.GameFunctionNamedCall.FunctionId.get -> string!
+Kiln.GameFunctionNamedCall.Name.get -> string!
+Kiln.GameFunctionNamedCall.Reason.get -> string!
+Kiln.GameFunctionNamedCall.WrapperCount.get -> int
+Kiln.GameFunctionNamedCallWrapper
+Kiln.GameFunctionNamedCallWrapper.Label.get -> string!
+Kiln.GameFunctionNamedCallWrapper.NewestFirst.get -> bool
+Kiln.GameFunctionNamedCallWrapper.Owner.get -> string!
+Kiln.GameFunctionNamedCallWrapper.Priority.get -> int
+static Kiln.GameFunctions.FindNamedCall(string! name) -> Kiln.GameFunctionNamedCall?
+static Kiln.GameFunctions.NamedCallWrappers(string! name) -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionNamedCallWrapper!>!
+static Kiln.GameFunctions.NamedCalls(string! id) -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionNamedCall!>!

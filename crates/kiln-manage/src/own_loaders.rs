@@ -289,7 +289,12 @@ fn find_routed_with_env(game_dir: &Path, profile: Option<&ProfileView>, route: &
         native_dirs.extend(dirs);
     }
     if let Some(p) = profile {
-        native_dirs.extend(p.sources.iter().filter(|(k, _, _)| *k == ModKind::Native).map(|(_, _, path)| path.clone()));
+        native_dirs.extend(
+            p.sources
+                .iter()
+                .filter(|(k, id, _)| *k == ModKind::Native && p.mods.iter().any(|(mk, mid, en)| *mk == ModKind::Native && mid == id && *en))
+                .map(|(_, _, path)| path.clone()),
+        );
     }
     for dir in native_dirs {
         for dll in crate::engines::dlls_in(&dir) {
@@ -475,6 +480,10 @@ pub struct ProfileView {
     pub eml_runtime: Vec<String>,
     /// The profile reads the `kiln/native` drop-in folder (`dropins` true or naming native), as kiln-core does.
     pub dropins_native: bool,
+    /// Host path to the profile's config directory (`<configDir>`), when known.
+    pub config_dir: Option<PathBuf>,
+    /// True when built from a launcher [`crate::profile::Profile`] before/during activation (not an already-written `profile.json`).
+    pub from_profile: bool,
 }
 
 fn names_shroudforge(d: &crate::profile::Dropins) -> bool {
@@ -491,7 +500,7 @@ impl ProfileView {
             for m in p.mods.list(k) { mods.push((k, m.id.clone(), m.enabled)); }
         }
         let d = p.dropins_file();
-        ProfileView { mods, dropins_shroudforge: names_shroudforge(&d), sources: Vec::new(), eml_runtime: Vec::new(), dropins_native: d.names(ModKind::Native) }
+        ProfileView { mods, dropins_shroudforge: names_shroudforge(&d), sources: Vec::new(), eml_runtime: Vec::new(), dropins_native: d.names(ModKind::Native), config_dir: None, from_profile: true }
     }
 
     pub fn of_file(f: &crate::profile::ProfileFile) -> Self {
@@ -500,13 +509,14 @@ impl ProfileView {
             for m in f.mods.folders(k).into_iter().flatten() { mods.push((k, m.id.clone(), m.enabled)); }
         }
         ProfileView { mods, dropins_shroudforge: names_shroudforge(&f.dropins), sources: Vec::new(), eml_runtime: f.eml_runtime.clone(),
-            dropins_native: f.dropins.names(ModKind::Native) }
+            dropins_native: f.dropins.names(ModKind::Native), config_dir: None, from_profile: false }
     }
 
-    /// [`ProfileView::sources`] of a launcher profile's EML mods, from the Library.
+    /// [`ProfileView::sources`] of a launcher profile's EML and native mods, from the Library.
     pub fn with_library(mut self, dirs: &crate::paths::DataDirs, p: &crate::profile::Profile) -> Self {
-        // switched-on native mods: one may be Enshrouded ModLoader's DLL (find, Via::NativeModule)
-        for m in p.mods.list(ModKind::Native).iter().filter(|m| m.enabled) {
+        self.config_dir = Some(dirs.profile(&p.id).join("config"));
+        // native mods (all entries so native_hosts sees disabled/duplicate precedence; Via::NativeModule filters enabled)
+        for m in p.mods.list(ModKind::Native) {
             let r = crate::library::LibraryRef { kind: ModKind::Native, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             if let Ok(path) = crate::library::path_of(dirs, &r) { self.sources.push((ModKind::Native, m.id.clone(), path)); }
         }
@@ -520,19 +530,15 @@ impl ProfileView {
         self
     }
 
-    /// [`ProfileView::sources`] of the game's `kiln/profile.json` EML mods: their game-side paths on this system (a `Z:`
+    /// [`ProfileView::sources`] of the game's `kiln/profile.json` EML and native mods: their game-side paths on this system (a `Z:`
     /// path, a path relative to `<game>/kiln`, or a host path).
     pub fn with_file_sources(mut self, f: &crate::profile::ProfileFile, game_dir: &Path) -> Self {
-        let natives = f.mods.folders(ModKind::Native).into_iter().flatten().filter(|m| m.enabled).map(|m| (ModKind::Native, m));
+        self.config_dir = f.config_dir.as_deref().and_then(|p| crate::native_hosts::host_path_from_game_path(p, game_dir));
+        let natives = f.mods.folders(ModKind::Native).into_iter().flatten().map(|m| (ModKind::Native, m));
         for (kind, m) in f.mods.folders(ModKind::Eml).into_iter().flatten().map(|m| (ModKind::Eml, m)).chain(natives) {
-            let p = m.path.trim();
-            let host = crate::winpath::z_to_unix(p).or_else(|| {
-                let h = PathBuf::from(p);
-                if h.is_absolute() { Some(h) }
-                else if crate::winpath::is_absolute_game_path(p) { None }
-                else { Some(p.split(['\\', '/']).filter(|c| !c.is_empty()).fold(game_dir.join("kiln"), |d, c| if c == ".." { d.parent().map(Path::to_path_buf).unwrap_or(d) } else { d.join(c) })) }
-            });
-            if let Some(h) = host { self.sources.push((kind, m.id.clone(), h)); }
+            if let Some(h) = crate::native_hosts::host_path_from_game_path(&m.path, game_dir) {
+                self.sources.push((kind, m.id.clone(), h));
+            }
         }
         self
     }
@@ -695,7 +701,11 @@ fn names(ids: &[String]) -> String {
 /// profile lists nothing still get a note, so the launcher can say the loader is there.
 pub fn notes(game_dir: &Path, loaders: &[OwnLoader], profile: Option<&ProfileView>) -> Vec<OwnLoaderNote> {
     let mut out = Vec::new();
+    let greeneye_hosted = profile.is_some_and(|p| crate::native_hosts::host_for_view(p, game_dir, "greeneye").is_some());
     for kind in ModKind::ALL {
+        if kind == ModKind::Greeneye && greeneye_hosted {
+            continue;
+        }
         let Some(l) = of_kind(loaders, kind) else { continue };
         let root = l.root(game_dir);
         let ids: Vec<String> = profile.map(|p| p.enabled(kind).map(str::to_owned).collect()).unwrap_or_default();

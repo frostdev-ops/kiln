@@ -20,6 +20,7 @@
 #include <windows.h>
 #endif
 
+#include "../../core/src/client_aim_internal.h"
 #include "game_functions/camera.g.h"
 #include "game_functions/world.g.h"
 #include "render_tx.h"
@@ -165,7 +166,7 @@ std::atomic<uint64_t> g_last_step{0};
 bool g_sampling = false;    // GetComponent, kiln.client and RenderTransform's layout are there (a follow profile's target)
 uint64_t g_serving = 0;     // the local bits the hooks and the sampler allow in a healthy world
 
-// Why each client bit is off from the start (index: the bit's position, 1..5 and 9..12), for its row.
+// Why each client bit is off from the start (index: the bit's position, 1..5 and 8..12), for its row.
 struct Why {
     uint32_t reason = 0;
     std::string text;
@@ -182,8 +183,11 @@ void why_off(uint64_t bits, uint32_t reason, const std::string& text) {
     for (int i = 1; i < kWhys; ++i)
         if ((bits >> i & 1) && !g_why[i].reason) g_why[i] = Why{reason, text};
 }
+// LOCAL_AIM writes through the same selection and capture (a pose is carried only once a frame confirmed it) and then
+// kiln.client's input observation (kiln.internal.client.aim).
 constexpr uint64_t kWriteBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT;
+                                KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK |
+                                KILN_CAMERA_CAP_LOCAL_TILT;
 // The rows that read a sampled position: only the follow profile (its target), and staying clear of rock with it. A path and a shake read none since the
 // distance bound from the player went (0.2.0-dev.31.25).
 constexpr uint64_t kSampledBits = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
@@ -294,6 +298,48 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     }
 }
 
+// ---- AimToo's input path ---------------------------------------------------------------------------------------------------------
+// kiln.internal.client.aim (core/src/client_aim_internal.h): the pose a confirmed frame showed goes to the local player's
+// input camera at kiln.client's one local input observation. Called by the backend with its lock held (client thread,
+// or the core's apply for bind()); never on the render path.
+const KilnClientAimInternalApi* g_aim_api = nullptr;
+struct ClientAim final : AimSink {
+    std::atomic<bool> live{true};
+    bool available() const override { return live.load(std::memory_order_acquire); }
+    void refresh() { live.store(g_aim_api && g_aim_api->ready(nullptr), std::memory_order_release); }
+    Status status(uint64_t gen) override {
+        KilnClientAimStats s{};
+        s.size = sizeof s;
+        g_aim_api->stats(&s);
+        if (s.size < sizeof s || s.failed_generation == gen) return Status::Failed;
+        return s.confirmed_generation == gen ? Status::Confirmed : Status::Pending;
+    }
+    bool bind(const char** why) override {
+        if (!g_aim_api) return *why = "kiln.internal.client.aim is not here", false;
+        const KilnResult rc = g_aim_api->bind(why);
+        if (rc != KILN_OK) refresh();
+        if (rc != KILN_OK) logf(KILN_LOG_WARN, "camera: AimToo: the player's input path is not there: %s", *why ? *why : "");
+        return rc == KILN_OK;
+    }
+    bool publish(uint32_t session, uint64_t gen, const int64_t position[3], const float rotation[4], int64_t valid_until_ns) override {
+        if (!g_aim_api) return false;
+        KilnClientAimPose p{};
+        p.size = sizeof p;
+        p.session = session;
+        p.generation = gen;
+        std::memcpy(p.position, position, sizeof p.position);
+        std::memcpy(p.rotation, rotation, sizeof p.rotation);
+        p.valid_until_ns = valid_until_ns;
+        const KilnResult rc = g_aim_api->publish(&p);
+        if (rc != KILN_OK) logf(KILN_LOG_WARN, "camera: AimToo: the player's input refused the shown camera (%d)", static_cast<int>(rc));
+        return rc == KILN_OK;
+    }
+    void clear(uint64_t gen) override {
+        if (g_aim_api) g_aim_api->clear(gen);
+    }
+};
+ClientAim g_aim;
+
 bool install_select(uint64_t bits) {
     if (!gf::camera::renderFovSelected::tap_fovSelected::is_resolved()) {
         logf(KILN_LOG_WARN, "camera: camera/RenderFovSelected is not resolved on this game build");
@@ -378,6 +424,19 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     const bool snapshot_row = api->feature(str("camera.rendered_snapshot"));
     const bool fov_row = api->feature(str("camera.local_fov")), pose_row = api->feature(str("camera.local_pose"));
     const bool profile_row = api->feature(str("camera.local_profile")), shake_row = api->feature(str("camera.local_shake"));
+    // camera.local_aim: the pose rows' hooks and kiln.client's input path (no sigdb row of its own: kiln.client's ready()
+    // checks client.input_observation, client.game_input_sites, client.local_player and render.camera)
+    const auto* aim = static_cast<const KilnClientAimInternalApi*>(api->service(str(KILN_CLIENT_AIM_INTERNAL_SERVICE), KILN_CLIENT_AIM_INTERNAL_VERSION));
+    g_aim_api = aim && aim->header.version == KILN_CLIENT_AIM_INTERNAL_VERSION && aim->header.size >= sizeof(KilnClientAimInternalApi) &&
+                aim->ready && aim->bind && aim->publish && aim->clear && aim->stats ? aim : nullptr;
+    const char* aim_why = nullptr;
+    const bool aim_ready = g_aim_api && g_aim_api->ready(&aim_why);
+    if (!g_aim_api)
+        why_off(KILN_CAMERA_CAP_LOCAL_AIM, KILN_CAP_REASON_SERVICE_OLDER,
+                "kiln.internal.client.aim is not here (kiln-core.dll of another build, or a kiln/services DLL without internal access)");
+    else if (!aim_ready)
+        why_off(KILN_CAMERA_CAP_LOCAL_AIM, KILN_CAP_REASON_SYMBOL_MISSING, std::string("the player's input camera: ") + (aim_why ? aim_why : "not available"));
+    if (!pose_row) why_off(KILN_CAMERA_CAP_LOCAL_AIM, KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb row camera.local_pose is off on this game build");
     // a sigdb row that is off: its own reason (a symbol or a constant of it did not resolve on this game build)
     const struct {
         bool on;
@@ -391,6 +450,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
     // the backend exists before a hook can call it (it serves nothing until set_serving below)
     g_backend = std::make_unique<LocalBackend>(core, &g_frames, &g_board, &g_clock, &g_world);
     if (g_sampling) g_backend->set_refresh(&refresh_samples, nullptr);
+    if (aim_ready) g_backend->set_aim(&g_aim);
     bool selection = false, captured = false;
     if (laid_out && have_gf && lifecycle && (snapshot_row || fov_row || pose_row || profile_row || shake_row)) {
         // the selection: a selection id per frame, and the one place a visual request is written
@@ -416,6 +476,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
         if (pose_row) g_serving |= KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK;
         if (profile_row && g_sampling) g_serving |= KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT | (voxels ? KILN_CAMERA_CAP_LOCAL_CLOSER : 0);
         if (shake_row) g_serving |= KILN_CAMERA_CAP_LOCAL_SHAKE;
+        if (pose_row && aim_ready) g_serving |= KILN_CAMERA_CAP_LOCAL_AIM;  // the input path itself goes in at the first AimToo
     }
     g_backend->set_serving(g_serving);
     core->set_backend(KILN_CAMERA_LOCAL_VISUAL, g_backend.get());
@@ -425,6 +486,7 @@ void local_start(const KilnApi* api, KilnOwner owner, Core* core, bool client_si
 
 bool local_pre(const KilnTickInfo* tick) {
     if (!g_backend) return false;
+    if (g_serving & KILN_CAMERA_CAP_LOCAL_AIM) g_aim.refresh();
     const uint64_t step = tick ? tick->step : 0;
     g_last_step.store(step, std::memory_order_release);
     if (g_sampling) {
@@ -441,6 +503,10 @@ bool local_pre(const KilnTickInfo* tick) {
 const char* local_why(uint64_t bit, uint32_t* reason) {
     const int i = bit_index(bit);
     if (!i || !g_backend) return nullptr;
+    if (bit == KILN_CAMERA_CAP_LOCAL_AIM && (g_serving & bit) && !g_aim.available()) {
+        *reason = KILN_CAP_REASON_FAULTED;
+        return "the input observation or message guard is unavailable";
+    }
     // a fault of this world first: it says when the row comes back
     if ((bit & kWriteBits) && (g_serving & bit) && g_backend->faulted()) {
         *reason = KILN_CAP_REASON_FAULTED;

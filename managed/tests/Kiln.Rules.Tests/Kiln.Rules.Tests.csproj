@@ -16,5 +16,10 @@
     <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" Aliases="global,rulesapi" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
     <Compile Include="../../../mods/Kiln.Admin/Ops.Rules.cs" Link="AdminOps.Rules.cs" />
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- a server's rules.json as Kiln 0.2.0-dev.33.24 wrote it (RulesJsonCommentTests) -->
+    <None Include="Fixtures/rules-33.24.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

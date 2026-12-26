@@ -4,7 +4,7 @@ Generated from schema/registry/playerMarkers.json by tools/registrygen/registryg
 
 Markers the server sends to one player (kiln.markers' server layers; e:0 is not a key: the broadcast layer is noted under the sender only). Server-owned: what one player is sent, never another's view.
 
-- Key: `entity` (one value per entity); side: server; version 0.1.0, experimental (KILNX032)
+- Key: `entity` (one value per entity); side: server; version 1.0.0
 - Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `PlayerMarkers.<Field>`; refs: `playerMarkers[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
@@ -13,7 +13,7 @@ Markers the server sends to one player (kiln.markers' server layers; e:0 is not 
 
 | Action | Arguments | What it does |
 |---|---|---|
-| `send` | - | A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod. Unproven: refused (performed through Kiln.Markers' Markers.Send (its calls are recorded here with their mod); not a Gate action yet). |
+| `send` | `key` (string, needed), `position` (vec3, needed), `text` (string, needed), `icon` (string, optional), `surfaces` (int, optional, 0..4294967295), `height` (number, optional), `maxDistance` (number, optional), `priority` (int, optional, -2147483648..2147483647), `rgba` (int, optional, 0..4294967295), `mapLabel` (enum, optional: none/nativeTooltip), `textStyle` (enum, optional: none/playerName/mapPlayerName/mapLabel/placeName/bossName/title/notice/hint), `showIcon` (bool, optional), `showDistance` (bool, optional), `bar` (number, optional), `shape` (enum, optional: diamond/circle/square/none) | Sends a marker of the calling mod to the player (kiln.markers send, as Kiln.Markers' Markers.Send; marker JSON's names and MarkerSpec's defaults, no follow lease). Applied when the player's link took it (MarkerResult.Ok). Refused otherwise, and a marker the server stored without delivering it says so: committed true in the receipt, the server's words in the reason; it stays stored until unsend or clear. Old calls are recorded here with their mod. Kiln.Gate: `PlayerMarkers.SendMarker(key, ...)` with its arguments; `PlayerMarkers.Send(key)` builds the request with none (a needed argument left out is refused). The wire keeps every argument optional. Receipt: `committed` (bool), `affected` (int), `queued` (int), `refused` (int), `delivery` (string). |
 | `unsend` | `key` (string) | Takes a sent marker of the calling mod back by its key. Receipt: `removed` (bool). |
 | `clear` | - | Takes back every marker the calling mod sent to the player. Receipt: `cleared` (bool). |
 | `suppress` | `key` (string) | Hides one of the calling mod's sent markers from the player without removing it (Kiln.Markers' SuppressSent); unsend or clear shows it again. Receipt: `suppressed` (bool). |

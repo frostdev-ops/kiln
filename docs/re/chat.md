@@ -94,6 +94,34 @@ text `+0x148`):
 Each type has its own text style (UI data `+0x112f4`, `+0x1134c`, `+0x113a4`, `+0x113fc`, `+0x11454`, `+0x114ac`).
 - **Lines as a player** (`say`): spoken by a connected player, optionally narrowed to one reader.
 
+## Hidden lines
+A chat line whose type the chat window has no style for: the game uses 0 to 5 (above), GreeneyeDS's MIT mods send 255.
+Every server passes a line on whatever its type, so two games can talk across a server that has neither the mod nor a
+loader. Kiln's side is `native/services/chat/hidden.cpp` (wire form and limits: `hidden_lines.h`); the C# side is
+`HiddenLines` ([docs/kiln/services/chat.md](../kiln/services/chat.md#hidden-lines-since-10)).
+
+```
+client  UiCommandLoop (main thread, per frame)
+          UiDispatch(client, cmd)    the chat command: cmd[0] = id, cmd[1] = 255, text at +2, u16 length at +0x402
+          (the client's "text chat allowed" byte set to 1 around this one call, then put back)
+        -> outbox -> server receive loop -> ChatLogAdd(type 255) -> ChatSend -> every player, the sender too
+client  message 0x13 -> ChatLogAdd (chatui/ClientReceiveAddLine returns from it) -> no chat line is drawn
+```
+- **Server.** The same ChatLogAdd hook as for typed lines sees it. Kiln leaves it alone unless a mod listens on its
+  channel (it is copied, and delivered at the next tick) or the server refuses hidden lines (success is forged and the
+  line is not added). A server's own message is added with ChatLogAdd, type 255, spoken by the recipient and marked sent
+  for every other reader, as a server line is: it arrives with the recipient's own connection handle.
+- **Client.** The line is kept out of the game's chat and Kiln's chat log, and read after the client world's step. Its
+  own handle (`chat/client.local_handle`) tells its echoes and a server's answers from other players' lines; a sender's
+  entity comes from BasicPlayerInfos by account hash.
+- **Definitions** (`sigdb/symbols/client.d/chat.json`, feature `chat.hidden`): the command id and the text's place are
+  captured in `emf/QueueChatMessage` (the game's own sender of chat commands), the allowed byte in
+  `clientitems/UiDispatch`, the own handle at two places that compare or read it. Patterns are from GreeneyeDS's sources
+  for build 27410447. Kiln has not run the sigdb check on them yet, and no older build has been checked.
+- **Not seen in a running game through Kiln:** that nothing is drawn (a report on Radiance says an empty line may show),
+  that a 1024-byte line arrives whole, the send with text chat off, the sender's entity, and whether the game limits how
+  often a client may send chat (Kiln sends at most 8 a second).
+
 ## Unverified here (needs a client)
 - Display of narrowed recipient-spoken lines on 1285601, of `say`, of the "Unknown command" reply.
 - That a type-4 line with free text and no tag shows as its text alone in a running client (read from the renderer, not

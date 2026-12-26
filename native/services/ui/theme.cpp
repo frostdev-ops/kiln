@@ -23,6 +23,7 @@
 #include "game_art.h"
 #include "nine_slice.h"
 #include "services/kiln_audio.h"
+#include "text_strike.h"
 #include "text_style.h"
 #include "theme.h"
 #include "theme_tokens.h"
@@ -216,10 +217,11 @@ KilnResult KILN_CALL t_text(uint32_t style, float x, float y, KilnStr text, floa
     if (!in_frame() || !ImGui::GetCurrentContext()) return KILN_ERR_WRONG_THREAD;
     if (!text.len) return KILN_OK;
     ImDrawList* d = layer_list(layer);
-    if (styled_text(d, style, x, y, text.ptr, text.len, size_units, flags, nullptr, nullptr) == KILN_OK) return KILN_OK;
+    if (styled_text(d, style, x, y, text.ptr, text.len, size_units, flags, nullptr, nullptr, striking()) == KILN_OK) return KILN_OK;
     // NONE or a style not available: the current font, white, as kiln.render's plain text
     const float fs = size_units > 0 ? std::min(size_units, 512.0f) : ImGui::GetFontSize();
     d->AddText(ImGui::GetFont(), fs, ImVec2(x, y), IM_COL32_WHITE, text.ptr, text.ptr + text.len);
+    if (striking()) strike_lines(d, ImGui::GetFont(), fs, ImVec2(x, y), IM_COL32_WHITE, text.ptr, text.ptr + text.len, 0.0f);
     return KILN_OK;
 }
 

@@ -10,7 +10,8 @@
 // camera.local_pose, camera.local_fov, camera.local_profile, camera.local_shake, camera.local_closer (a follow profile that
 // stays clear of rock; without it the profile works as before), camera.local_motion (one that goes by its target's
 // movement; the same), camera.local_tilt (one that leans into its turns and trembles; the same), camera.local_kick,
-// camera.rendered_snapshot, camera.remote, camera.resource_profile (reserved). Every write row needs kiln.hooks' owner-retiring observer
+// camera.rendered_snapshot, camera.remote, camera.resource_profile (reserved), camera.local_aim (AimToo: the shown pose to the
+// input camera). Every write row needs kiln.hooks' owner-retiring observer
 // (hooks.owner_cleanup): without it a lease could call into a mod that is gone, so nothing is admitted. camera.remote
 // is on while Kiln.Camera's transport bridge is bound (bridge.h): it binds once it owns the channel kiln.camera.
 //
@@ -135,6 +136,8 @@ KilnResult KILN_CALL local_read(void*, uint32_t field, const KilnGateKey&, KilnC
     switch (field) {
     case 0: case 1: case 2: *out = cg::vflt(v.pose.position[field]); return KILN_OK;  // position.x, .y, .z
     case 3: *out = cg::vflt(static_cast<double>(v.fov_y_radians) * 57.29577951308232); return KILN_OK;  // fov, degrees
+    case 5: *out = cg::vflt(v.near_plane); return KILN_OK;
+    case 6: *out = cg::vflt(v.far_plane); return KILN_OK;
     default: return KILN_ERR_INVALID_ARGUMENT;
     }
 }
@@ -176,7 +179,7 @@ void record_call(KilnOwner owner, uint32_t endpoint, uint32_t player, bool end, 
 void gate_apply(void*, ga::Call& c) {
     KilnCameraRequest r{};
     std::string why;
-    const bool local = c.index == gs::kLocalCameraActApply && c.key.kind == KILN_GATE_KEY_WORLD;
+    const bool local = c.key.kind == KILN_GATE_KEY_WORLD && (c.index == gs::kLocalCameraActApply || c.index == gs::kLocalCameraActClip);
     if (!kcam::visual_from_args(c.args, local ? KILN_CAMERA_LOCAL_VISUAL : KILN_CAMERA_REMOTE_VISUAL, static_cast<uint32_t>(c.key.a), &r, &why))
         return c.refuse(why);
     KilnCameraLease lease = 0;
@@ -208,6 +211,7 @@ void gate_end(void*, ga::Call& c) {
 }
 void attach_gate() {
     local_kind().table().on(gs::kLocalCameraActApply, &gate_apply, nullptr);
+    local_kind().table().on(gs::kLocalCameraActClip, &gate_apply, nullptr);
     local_kind().table().on(gs::kLocalCameraActEnd, &gate_end, nullptr);
     player_kind().table().on(gs::kPlayerCameraActMode, &gate_mode, nullptr);
     player_kind().table().on(gs::kPlayerCameraActVisual, &gate_apply, nullptr);
@@ -243,11 +247,6 @@ KilnResult KILN_CALL t_end(KilnOwner owner, KilnCameraLease lease, KilnCameraDon
     return rc;
 }
 
-// The lease read comes with 1.0: here only its places in the table are kept.
-KilnResult KILN_CALL t_lease_info(KilnCameraLease, KilnCameraLeaseInfo*, KilnCameraKey*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
-
-KilnResult KILN_CALL t_leases_of(uint32_t, KilnEntity, KilnCameraLease*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
-
 // Not one of the Gate's changes: nothing of the world, the lease or its request changes.
 KilnResult KILN_CALL t_kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick* kick, uint32_t* out_reason) {
     return g_core.kick(owner, lease, kick, out_reason, threads());
@@ -276,6 +275,13 @@ KilnResult KILN_CALL t_unbind_transport(KilnOwner owner) {
 }
 KilnResult KILN_CALL t_transport_ended(KilnOwner owner, KilnCameraLease lease, uint64_t revision, uint32_t end_reason, uint32_t reason_code, KilnStr reason) {
     return g_remote.transport_ended(owner, lease, revision, end_reason, reason_code, reason);
+}
+// The reads of apply, update and end (since 1.0): the lease model's own state under its lock; nothing recorded with the Gate
+KilnResult KILN_CALL t_lease_info(KilnCameraLease lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) {
+    return g_core.lease_info(lease, out, keys, key_capacity);
+}
+KilnResult KILN_CALL t_leases_of(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count) {
+    return g_core.leases_of(endpoint, player, out, capacity, out_count);
 }
 
 const KilnCameraApi kTable = {{sizeof(KilnCameraApi), KILN_CAMERA_VERSION},
@@ -373,6 +379,7 @@ void report_rows() {
     write_row("camera.local_fov", local, KILN_CAMERA_CAP_LOCAL_FOV, true);
     write_row("camera.local_profile", local, KILN_CAMERA_CAP_LOCAL_PROFILE, true);
     write_row("camera.local_shake", local, KILN_CAMERA_CAP_LOCAL_SHAKE, true);
+    write_row("camera.local_aim", local, KILN_CAMERA_CAP_LOCAL_AIM, true);
     write_row("camera.local_closer", local, KILN_CAMERA_CAP_LOCAL_CLOSER, true);
     write_row("camera.local_motion", local, KILN_CAMERA_CAP_LOCAL_MOTION, true);
     write_row("camera.local_tilt", local, KILN_CAMERA_CAP_LOCAL_TILT, true);

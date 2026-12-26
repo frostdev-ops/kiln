@@ -104,6 +104,10 @@
 .deck-side-n { margin-left: .35rem; color: var(--k-text-3); font-variant-numeric: tabular-nums; }
 .deck-btn.on .deck-side-n { color: var(--k-text-2); }
 .deck-foot-note { margin: 0; padding: .5rem 0 .75rem; font-size: 1rem; color: var(--k-text-2); flex: none; }
+/* background preparation before the next start (shell/cookAhead.tsx BackgroundPrepBanner) */
+.deck-mods-prep { display: flex; align-items: center; gap: .75rem; padding: .5rem 1rem; border-radius: .625rem; flex: none;
+  background: rgba(255, 190, 90, .08); border: 1px solid var(--k-line); }
+.deck-mods-prep-text { font-family: var(--k-font-label); font-weight: 500; font-size: 1.1875rem; color: var(--k-text-1); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- Home */
 .deck-home { position: relative; }
@@ -195,6 +199,10 @@
 /* Hidden clash warnings with the optional old .hot cleanup (kiln#346) have three actions too. */
 [data-deck-dialog="acknowledged-clashes"]:has([data-deck-id="foreign-clash-clean-hot"]) .deck-dialog-buttons .deck-btn { white-space: normal; overflow-wrap: anywhere; padding: .5rem 1rem; }
 .deck-toasts { position: fixed; top: 5.25rem; left: 50%; z-index: 60; transform: translateX(-50%); display: flex; flex-direction: column; gap: .5rem; align-items: center; pointer-events: none; max-height: calc(100dvh - 6.5rem); overflow: hidden; }
+/* over a dialog a notice stands above the title, not on it */
+.deck-overlays:not(:empty) ~ .deck-toasts { top: .375rem; }
+.deck-overlays:not(:empty) ~ .deck-toasts .deck-toast:not(.err) { max-width: 60rem; padding: .375rem 1.25rem; }
+.deck-overlays:not(:empty) ~ .deck-toasts .deck-toast:not(.err) .deck-toast-title { font-size: 1.25rem; line-height: 1.2; }
 .deck-toast { pointer-events: auto; max-width: 48rem; display: flex; flex-direction: column; align-items: center; gap: .125rem; padding: .875rem 1.75rem; border-radius: .875rem;
   background: var(--k-bg-3); box-shadow: inset 0 0 0 1px var(--k-line-strong), 0 .75rem 2.5rem rgba(0, 0, 0, .6); animation: deck-rise .22s ease-out backwards; }
 .deck-toast-title { font-family: var(--k-font-label); font-weight: 600; font-size: 1.5rem; text-align: center; overflow-wrap: anywhere; }

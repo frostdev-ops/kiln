@@ -413,6 +413,7 @@ public static unsafe class ContentSync
             ModContext.CurrentMod = null;  // Kiln's own channel and handlers
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: PartBytes + 4096)
                     .Register<PartMsg>(MsgPart, static (m, w) => m.Encode(w), static (ref NetReader r) => PartMsg.Decode(ref r), OnPart, NetDirection.ToClient)
                     .Register<AckMsg>(MsgAck, static (m, w) => m.Encode(w), static (ref NetReader r) => AckMsg.Decode(ref r), OnAck, NetDirection.ToServer)
@@ -1145,8 +1146,9 @@ public static unsafe class ContentSync
     private static readonly MachineLocalFields Marked = new();
 
     /// <summary>Marks one field of a clone as machine-local: only the machine that draws reads it, so each machine keeps its own value. The server leaves it
-    /// out of what it sends, and a client's matchServer does not put its own back; the clone's other fields sync as any. Kiln.Blocks marks the model and
-    /// the graph of a held model with moving parts, which only a machine that cooked has (Items/AnimatedHeld.cs). Nothing else is marked.</summary>
+    /// out of what it sends, and a client takes none from its server and its matchServer does not put its own back; the clone's other fields sync as any.
+    /// Kiln.Blocks marks the model and the graph of a held model with moving parts (Items/AnimatedHeld.cs) and of a chest whose lid moves with the mod's own
+    /// animation (World/FurnitureCompiler.cs), which only a machine that cooked has. Nothing else is marked.</summary>
     internal static void MarkMachineLocal(string section, Guid clone, string path) => Marked.Add(section, clone, path);
 
     /// <summary>What is marked now (a copy).</summary>
@@ -1160,23 +1162,30 @@ public static unsafe class ContentSync
     {
         removed = 0;
         if (marks.IsEmpty || JsonNode.Parse(json) is not JsonObject doc) return json;
+        removed = RemoveMachineLocal(doc, marks);
+        return removed == 0 ? json : doc.ToJsonString();
+    }
+
+    /// <summary>Takes the machine-local fields out of a document, as <see cref="WithoutMachineLocal"/> says; how many. A client asks it of what its server
+    /// sent, too: a server with another version of a mod may send one of two fields that this game keeps as a pair. Pure (tests).</summary>
+    internal static int RemoveMachineLocal(JsonObject doc, MachineLocalFields marks)
+    {
+        var removed = 0;
+        if (marks.IsEmpty) return 0;
         foreach (var (section, node) in doc.ToList())
         {
             if (node is not JsonObject sec) continue;
             foreach (var (id, body) in sec.ToList())
             {
                 if (body is not JsonObject b) continue;
-                foreach (var key in b.Select(x => x.Key).Where(k => !k.StartsWith('@') && marks.Has(section, id, k)).ToList())
-                {
-                    b.Remove(key);
-                    removed++;
-                }
-                if (b.All(x => x.Key.StartsWith('@'))) sec.Remove(id);
+                var local = b.Select(x => x.Key).Where(k => !k.StartsWith('@') && marks.Has(section, id, k)).ToList();
+                foreach (var key in local) b.Remove(key);
+                removed += local.Count;
+                if (local.Count > 0 && b.All(x => x.Key.StartsWith('@'))) sec.Remove(id);
             }
         }
-        if (removed == 0) return json;
-        if (doc["@fields"] is JsonValue f && f.TryGetValue<int>(out var n)) doc["@fields"] = Math.Max(0, n - removed);
-        return doc.ToJsonString();
+        if (removed > 0 && doc["@fields"] is JsonValue f && f.TryGetValue<int>(out var n)) doc["@fields"] = Math.Max(0, n - removed);
+        return removed;
     }
 
     // ---- definitions (A5): new items / recipes of mods with "clients": "kiln" (and placeholders) ----
@@ -1228,20 +1237,23 @@ public static unsafe class ContentSync
     {
         count = 0;
         if (!NewContent.Available) return json;
-        var send = NewContent.Definitions()
-            .Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod)))
-            .Where(MissingContent.ForThisWorld)
-            .ToList();
-        if (send.Count == 0) return json;
+        // every definition, as an icon may be borrowed from one that isn't sent (orphaned, in no world, or of a mod players have themselves)
+        var all = NewContent.Definitions().Where(d => d.DefinitionJson != null).ToList();
+        bool Goes(ContentDefinition d) => d.State != "orphaned" && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod)) && MissingContent.ForThisWorld(d);
+        if (!all.Any(Goes)) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
         var arr = new JsonArray();
-        foreach (var d in send)
+        var bodies = all.Select(d => (Definition: d, Body: JsonNode.Parse(d.DefinitionJson!) as JsonObject)).Where(x => x.Body != null).ToList();
+        // a PNG icon is a file on the server: clients show the icon the item has without it
+        var icons = new SharedIcons();
+        foreach (var (d, body) in bodies)
+            if (d.Kind == ContentKind.Items) icons.Add(d.Guid, body!);
+        foreach (var (d, body) in bodies)
         {
-            if (JsonNode.Parse(d.DefinitionJson!) is not JsonObject body) continue;
-            // a PNG icon is a file on the server: clients show the base's (or the item:<name>) icon
-            if (body["icon"] is JsonValue iv && iv.TryGetValue<string>(out var icon) && icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                body.Remove("icon");
-            arr.Add(new JsonObject { ["kind"] = d.Kind == ContentKind.Items ? "item" : "recipe", ["mod"] = d.Mod, ["definition"] = body });
+            if (!Goes(d)) continue;
+            var sent = (JsonObject)body!.DeepClone();
+            if (d.Kind == ContentKind.Items) icons.Apply(body, sent);
+            arr.Add(new JsonObject { ["kind"] = d.Kind == ContentKind.Items ? "item" : "recipe", ["mod"] = d.Mod, ["definition"] = sent });
         }
         count = arr.Count;
         doc["@definitions"] = arr;
@@ -1918,10 +1930,14 @@ public static unsafe class ContentSync
             Log(LogLevel.Info, $"content state {stateId:x8}: {defined} new item / recipe definition(s) from the server" +
                                (localDefs > 0 ? $" ({localDefs} defined by this game's own mods)" : ""));
         server.Remove("@definitions");
+        var ours = MachineLocal();
+        RemoveMachineLocal(server, ours);
+        // a door that must not move as this game's own does goes back to the game's whatever the server sent: with the server's values, on top
+        PutBack(server, _serverState);
         // matchServer's put-backs are a document of their own, first: kiln.content keeps them below this game's registry edits, and what the
         // server sent above everything (content.h kSyncSeq). The server's value wins where both name one field.
         var putBack = new JsonObject { ["format"] = 1 };
-        var reset = SyncSettings.Current.MatchServer ? AddResets(server, MachineLocal(), putBack) : 0;
+        var reset = SyncSettings.Current.MatchServer ? AddResets(server, ours, putBack) : 0;
         var (putBackApplied, putBackErrors, putBackRc) = reset > 0 ? ApplyJson(putBack.ToJsonString(), PutBackSource) : (0, [], ContentNative.Ok);
         // Load sequences and their effective rules first. No item may select them until this client's registry/graph accepts them.
         var nonSlots = server.DeepClone().AsObject();
@@ -1957,6 +1973,31 @@ public static unsafe class ContentSync
             ok ? $"{applied} change(s) from the server" : ContentNative.Message(rc));
         Answer(ack);
         if (Events.HasSubscribers<ContentSyncedEvent>()) Events.Post(new ContentSyncedEvent(false, applied, reset, errors, stateId));
+    }
+
+    private static Func<IReadOnlyList<(string Section, Guid Entry, string Name, string Field)>>? _serverState;
+
+    /// <summary>Asked on a client at each state it takes from its server: the fields of this game's own clones that go back to the game's original there, whatever
+    /// the server sent for them. Kiln.Blocks sets it once a mod has a door whose animation the server's must equal (World/FurnitureGate.cs); no one else does.</summary>
+    internal static void OnServerState(Func<IReadOnlyList<(string Section, Guid Entry, string Name, string Field)>> putBack) => _serverState = putBack;
+
+    /// <summary>Puts those fields in the server's document. A callback that throws changes nothing of it (logged). Pure otherwise (tests).</summary>
+    internal static void PutBack(JsonObject server, Func<IReadOnlyList<(string Section, Guid Entry, string Name, string Field)>>? fields)
+    {
+        if (fields == null) return;
+        IReadOnlyList<(string Section, Guid Entry, string Name, string Field)> back;
+        try { back = [.. fields()]; }
+        catch (Exception e)
+        {
+            Log(LogLevel.Warn, $"content sync: what differs from the server could not be asked, so its state is taken as sent: {e.Message}");
+            return;
+        }
+        foreach (var (section, entry, name, field) in back)
+        {
+            if (server[section] is not JsonObject of) server[section] = of = new JsonObject();
+            if (of[entry.ToString()] is not JsonObject body) of[entry.ToString()] = body = new JsonObject { ["@name"] = name };
+            body[field] = new JsonObject { ["mul"] = 1 };
+        }
     }
 
     /// <summary>The source of matchServer's document (content.h kSyncPutBack): its values are no server values.</summary>

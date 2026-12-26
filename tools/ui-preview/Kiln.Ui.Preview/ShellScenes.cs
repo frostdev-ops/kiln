@@ -77,6 +77,21 @@ internal static unsafe class ShellScenes
         ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
         // ... and at the largest Kiln size and text scale (150 % and 140 %): the name and what it does never run into each other
         ["settings-details-max"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f, TextScale = 1.4f },
+        // a mod's settings in the player's language (its locales/de.json, Kiln's menu in German), one setting left untranslated;
+        // and at the largest Kiln size and text scale, where German's long words have the least room
+        ["settings-translated"] = new(1920, 1080, r => PlatesSettings.TranslatedScene(r)),
+        ["settings-translated-max"] = new(1920, 1080, r => PlatesSettings.TranslatedScene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // settings that hold items ([ItemPicker]): the form's rows, a list's page with what is chosen (one item of a mod that is
+        // not here), a search over every item with a controller, a search in a category (four weapons of one name), a list with
+        // nothing chosen, one item's page (it starts at the item), and the rows and the page at the largest sizes
+        ["settings-items"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r)),
+        ["settings-items-max"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-items-list"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp")),
+        ["settings-items-list-max"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-items-search"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp", "resin")) { Input = "xbox" },
+        ["settings-items-category"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp", "ancestral", 3)),
+        ["settings-items-empty"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "alwaysSold")),
+        ["settings-items-one"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "bait")),
         // the Settings directory with eighteen mods (Kiln's owners on one line, one-line mod rows: HadToRegister 12-01), at 100 %,
         // at the player's Kiln size 150 %, at the largest Kiln size and text scale, and on a controller (the focus on Graphics'
         // tile, moved there from Kiln's with the d-pad)
@@ -90,6 +105,22 @@ internal static unsafe class ShellScenes
         ["keys-many"] = new(1920, 1080, PlatesSystemPages.KeysMany),
         ["keys-many-large"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f },
         ["keys-many-max"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f, TextScale = 1.4f },
+        // its filters: the marks of four keys that are not their default, only those rows (also at the largest sizes, where the
+        // filters have a line of their own), only the conflicts, and the two together with nothing left
+        ["keys-marks"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, false)),
+        ["keys-changed"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)),
+        ["keys-changed-max"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-conflicts"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, false)),
+        // actions that say when they work (kiln#332), and at the largest sizes
+        ["keys-context"] = new(1920, 1080, PlatesSystemPages.KeysContext),
+        ["keys-context-large"] = new(1920, 1080, PlatesSystemPages.KeysContext) { UiScale = 1.5f },
+        ["keys-context-max"] = new(1920, 1080, PlatesSystemPages.KeysContext) { UiScale = 1.5f, TextScale = 1.4f },
+        // a captured key is asked about: one another mod uses, a controller combination, and at the largest sizes
+        ["keys-asked"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")),
+        ["keys-asked-pad"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "Pad:LB+X")) { Input = "xbox" },
+        ["keys-asked-large"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f },
+        ["keys-asked-max"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-filtered-empty"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, true)),
         // the Server page with 7, 12 and 64 offered windows (kiln#409: the list ended at the Open button), at 100 %, at 4K and the
         // reporter's Kiln size 80 %, and at the largest Kiln size and text scale
         ["server-windows-2"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 2)),  // the list fits: the picture stays
@@ -108,6 +139,49 @@ internal static unsafe class ShellScenes
         ["ui-kit-empty"] = new(1920, 1080, r => KitSample.Scene(r, "obsidian")),
         ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 2)) { Input = "xbox" },
         ["ui-kit-max"] = new(1920, 1080, r => KitSample.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the full-screen Equipment Manager (EquipmentScenes.cs): six slots, a controller, opened at a slot, all 32, a backpack
+        // with nothing that fits, the largest Kiln size and text scale, 21:9 and 4:3; and its button in the game's menu header
+        ["equipment"] = new(1920, 1080, r => EquipmentScenes.Page(r, 6)),
+        ["equipment-controller"] = new(1920, 1080, r => EquipmentScenes.Page(r, 6)) { Input = "xbox" },
+        ["equipment-at-slot"] = new(1920, 1080, r => EquipmentScenes.Page(r, 20, open: "mod2:slot18")),
+        ["equipment-many"] = new(1920, 1080, r => EquipmentScenes.Page(r, 32)),
+        ["equipment-nothing"] = new(1920, 1080, r => EquipmentScenes.Page(r, 1, fits: false)),
+        ["equipment-max"] = new(1920, 1080, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-wide"] = new(3440, 1440, r => EquipmentScenes.Page(r, 12)),
+        ["equipment-wide-max"] = new(3440, 1440, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-4x3-max"] = new(1024, 768, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-button"] = new(1920, 1080, r => EquipmentScenes.Button(r)),
+        ["equipment-button-controller"] = new(1920, 1080, r => EquipmentScenes.Button(r)) { Input = "xbox" },
+        ["equipment-button-long"] = new(1920, 1080, r => EquipmentScenes.Button(r, "AUSRÜSTUNGSVERWALTUNG DER FLAMMENGEBORENEN")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-button-wide"] = new(3440, 1440, r => EquipmentScenes.Button(r)),
+        // the panel for the same slots while the Equipment Manager is off (EquipmentPanelScenes.cs)
+        ["equipment-panel"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 3)),
+        ["equipment-panel-many"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 16)),
+        // the boxes for modded slots on the game's Character page (EquipmentBoxScenes.cs; kiln#408): 1, 3 and more slots than
+        // room at 16:9, 21:9, 16:10, 4:3 and the largest Kiln size and text scale, the pointer on one, a controller, German
+        // (the line beside the game's tool slots has the least room with one box), and the game's own UI a quarter larger
+        ["equipment-boxes-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-hover"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)),
+        ["equipment-boxes-controller"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)) { Input = "xbox" },
+        ["equipment-boxes-controller-on"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox" },
+        ["equipment-boxes-wide-1"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-wide-3"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-wide-many"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 32)),
+        ["equipment-boxes-16x10-1"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-16x10-3"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-16x10-many"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-4x3-1"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-4x3-3"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-4x3-many"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-german"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1, german: true)),
+        ["equipment-boxes-german-controller"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1, german: true)) { Input = "xbox" },
+        ["equipment-boxes-german-4x3-max"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 1, german: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-game-large"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, gameUi: 1.25f)),
+        ["equipment-boxes-max-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-max-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-max-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },
         // the creative menu (CreativeScenes.cs; Jace's report 12-01: 2560x1440, the default Kiln size, creative mode off, the
         // Items page clipped at its right edge and its list through the frame): off and on at 1440p, at the largest Kiln size and
         // text scale (150 % and 140 %), at 1080p, a controller in the item grid, the Powers and World pages, a search without a
@@ -132,6 +206,13 @@ internal static unsafe class ShellScenes
         ["creative-world-1080-max"] = new(1920, 1080, r => CreativeScenes.Scene(r, new() { On = true, Tab = 2 })) { UiScale = 1.5f, TextScale = 1.4f },
         ["creative-4k"] = new(3840, 2160, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })),
         ["creative-powers-old"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 1, Effects = false })),
+        // a mod and its Kiln settings part ("settingsFor") as one row of the Mods page (PairScenes.cs): the pair, the pair with
+        // its Kiln part or both parts failed, the settings part of a mod that is off, and the pair at the largest Kiln size and text scale
+        ["mods-pair"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)),
+        ["mods-pair-failed"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Failed)),
+        ["mods-pair-both"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.BothFailed)),
+        ["mods-pair-off"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.GameOff)),
+        ["mods-pair-max"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)) { UiScale = 1.5f, TextScale = 1.4f },
     };
 
     private const int ImGuiKeyRight = 514;

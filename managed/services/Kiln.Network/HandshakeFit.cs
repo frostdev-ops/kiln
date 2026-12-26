@@ -14,16 +14,21 @@ internal static class HandshakeFit
     /// count, decide). The client reads none of them.</summary>
     private static readonly string[] NameLists = [PlayerGraphGate.KeyStates, NpcBodyGate.KeyList, WorldTablesGate.KeyPools, WorldTablesGate.KeyIds];
 
+    /// <summary>Kiln.Blocks' list of a side's doors with an animation of their own (its FurnitureGate). Not a name list: with another hash, a
+    /// server lets a player in whose doors it finds in it, so without it that player is refused. It goes last of all, and only because a
+    /// frame over the limit costs the whole handshake; equal hashes still agree without it.</summary>
+    internal const string DoorList = "kiln.furniture.list";
+
     private static readonly HashSet<string> Said = new(StringComparer.Ordinal);
 
     /// <summary>One warning per process and <paramref name="subject"/>: a HELLO goes out again with every channel change, a WELCOME to
     /// every player.</summary>
-    public static void Warn(string subject, string text)
+    public static void Warn(string subject, string text) => HandshakeNotes.Say(() =>
     {
         lock (Said)
             if (!Said.Add(subject)) return;
         NetEngine.Log(LogLevel.Warn, text);
-    }
+    });
 
     /// <summary>Takes out of <paramref name="properties"/> every one the other side's reader refuses, with one warning each.</summary>
     public static Dictionary<string, string> Sendable(Dictionary<string, string> properties)
@@ -72,6 +77,17 @@ internal static class HandshakeFit
         return lean;
     }
 
+    /// <summary>The properties without <see cref="DoorList"/>, for a frame nothing else brought under its limit; null when there is none.</summary>
+    public static IReadOnlyDictionary<string, string>? WithoutDoorList(IReadOnlyDictionary<string, string> properties)
+    {
+        if (!properties.ContainsKey(DoorList)) return null;
+        var lean = new Dictionary<string, string>(properties, StringComparer.Ordinal);
+        lean.Remove(DoorList);
+        Warn("list " + DoorList, $"handshake: over the transport's frame, so the list {DoorList} is not sent: two games with the same doors still agree, " +
+                                 "and one with other doors cannot be told whether it has the server's");
+        return lean;
+    }
+
     /// <summary>The WELCOME without name lists while it is over <paramref name="max"/> bytes.</summary>
     private static Wire.Welcome WithoutNameLists(Wire.Welcome welcome, int max)
     {
@@ -81,7 +97,8 @@ internal static class HandshakeFit
     }
 
     /// <summary>A WELCOME the client reads and kiln.net sends: the reader's limits, then, while it is over
-    /// <paramref name="max"/> bytes, without name lists and with fewer warnings.</summary>
+    /// <paramref name="max"/> bytes, without name lists, with fewer warnings and last without
+    /// <see cref="DoorList"/>.</summary>
     public static Wire.Welcome Fit(Wire.Welcome welcome, int max)
     {
         welcome = WithoutNameLists(welcome with { Warnings = Lines(welcome.Warnings), Properties = WithinCount(welcome.Properties) }, max);
@@ -91,6 +108,7 @@ internal static class HandshakeFit
             welcome = welcome with { Warnings = Lines(all, keep) };
             Warn("welcome warnings", $"handshake: the welcome is over the transport's frame: it carries fewer of its {all.Count} warnings");
         }
+        if (Wire.EncodeWelcome(welcome).Length > max && WithoutDoorList(welcome.Properties) is { } lean) welcome = welcome with { Properties = lean };
         return welcome;
     }
 
@@ -101,6 +119,9 @@ internal static class HandshakeFit
         var fitted = reject with { Reason = Wire.Cut(reject.Reason, Wire.MaxTextBytes), Details = Lines(all) };
         for (var keep = fitted.Details.Count / 2; keep > 0 && Wire.EncodeReject(fitted).Length > max; keep /= 2)
             fitted = fitted with { Details = Lines(all, keep) };
+        // and the reason itself, in a frame smaller than it: a refusal always arrives
+        for (var bytes = Encoding.UTF8.GetByteCount(fitted.Reason) / 2; bytes >= 64 && Wire.EncodeReject(fitted).Length > max; bytes /= 2)
+            fitted = fitted with { Reason = Wire.Cut(reject.Reason, bytes) };
         return fitted;
     }
 

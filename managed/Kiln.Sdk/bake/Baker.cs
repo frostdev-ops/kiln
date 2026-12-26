@@ -195,7 +195,7 @@ internal static class Baker
         doc["comment"] = Comment;
         // by id, so the same definitions give the same file whatever order Kiln.Quests holds them in (the game's build reads
         // each section by id; the run-time comparison ignores the order)
-        foreach (var section in new[] { "npcs", "quests", "dialogues" })
+        foreach (var section in new[] { "npcs", "quests", "dialogues", "guides" })
             if (doc[section] is JsonObject o)
                 doc[section] = new JsonObject(o.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => KeyValuePair.Create(kv.Key, kv.Value?.DeepClone())));
         return doc;
@@ -242,12 +242,15 @@ internal static class Baker
         if (!Directory.Exists(dir)) return names;
         foreach (var file in Directory.EnumerateFiles(dir).Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
         {
-            JsonObject? o;
-            try { o = JsonNode.Parse(File.ReadAllText(file), documentOptions: Relaxed) as JsonObject; }
+            // A repeated member reads as its last value, as kiln.vfx takes it at boot (a JsonObject throws on one).
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(File.ReadAllText(file), Relaxed); }
             catch (JsonException) { continue; }
-            foreach (var section in new[] { "vfx", "materials" })
-                if (o?[section] is JsonObject s)
-                    foreach (var (name, _) in s) names.Add($"{section}/{name}");
+            using (doc)
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    foreach (var section in new[] { "vfx", "materials" })
+                        if (doc.RootElement.TryGetProperty(section, out var blocks) && blocks.ValueKind == JsonValueKind.Object)
+                            foreach (var block in blocks.EnumerateObject()) names.Add($"{section}/{block.Name}");
         }
         return names;
     }
@@ -322,7 +325,7 @@ internal static class Baker
         {
             return BakedFiles.Read(folder, relative, followLinks: false) is { } text && JsonNode.Parse(text, documentOptions: Relaxed) is JsonObject o && (string?)o["comment"] == Comment;
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)  // the last: a key given twice, which the bake never writes
         {
             return false;
         }

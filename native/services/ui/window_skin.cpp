@@ -416,7 +416,8 @@ void hud_frame() {
     for (Box& b : g_placed) b = Box{};
 }
 
-void KILN_CALL c_hud_layout(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n, KilnUiChromeHudLayout* layout) {
+void KILN_CALL c_hud_layout_avoiding(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n,
+                                     KilnUiChromeHudLayout* layout, const KilnUiRect* panels, uint32_t panel_count) {
     if (layout && layout->size < sizeof(*layout)) return;
     if (!in_frame() || !ImGui::GetCurrentContext() || !lines || !n) return;
     hud_frame();
@@ -424,7 +425,8 @@ void KILN_CALL c_hud_layout(uint32_t anchor, const KilnUiChromeLine* lines, uint
     n = std::min<uint32_t>(n, 32);
     const KilnUiTokens t = theme_tokens_now();
     Canvas cv = canvas();
-    float s = cv.s;
+    const float base_s = cv.s;
+    float s = base_s;
     constexpr size_t kLineBytes = 512;  // a line is one row: no more of a mod's text is measured than a screen shows
     constexpr const char* kDot = "\xC2\xB7";
     const float dot_w = text_w(KILN_TEXT_STYLE_UI_CONTROL, kDot, units::kHudText, s) / s;
@@ -449,13 +451,36 @@ void KILN_CALL c_hud_layout(uint32_t anchor, const KilnUiChromeLine* lines, uint
     const bool placed = layout && skin::arrange(*layout, b, s, display.x, display.y);
     if (layout && (layout->flags & KILN_UI_HUD_HIDDEN)) return;
     if (placed) {
-        // Draw the same line parts relative to the placed top left. Only the group's unit scale changes.
         const auto& r = layout->rect;
-        g_placed[anchor] = b = {r.x, r.y, r.x + r.width, r.y + r.height};
-        cv.x = r.x, cv.y = r.y;
+        b = {r.x, r.y, r.x + r.width, r.y + r.height};
         s = layout->applied_scale;
-        u = {0, 0, bw, bh};
         a.ax = (layout->anchor % 3) * 0.5f;
+    }
+    bool displaced = false;
+    if (panels && panel_count > 0 && display.x > 0 && display.y > 0) {
+        std::vector<Box> obstacles;
+        obstacles.reserve(panel_count);
+        for (uint32_t i = 0; i < panel_count; ++i) {
+            const auto& p = panels[i];
+            if (p.width > 0 && p.height > 0 && std::isfinite(p.x + p.width) && std::isfinite(p.y + p.height))
+                obstacles.push_back({p.x, p.y, p.x + p.width, p.y + p.height});
+        }
+        if (!obstacles.empty()) {
+            const uint32_t effective_anchor = placed ? layout->anchor : anchor;
+            const bool prefer_up = effective_anchor >= KILN_UI_ANCHOR_MIDDLE_LEFT;
+            const Box moved = skin::avoid_hud_box(b, obstacles, Box{0, 0, display.x, display.y}, units::kToastGap * base_s, prefer_up);
+            if (moved.x0 != b.x0 || moved.y0 != b.y0) {
+                b = moved;
+                displaced = true;
+                if (layout) layout->rect = {b.x0, b.y0, b.w(), b.h()};
+            }
+        }
+    }
+    if (placed || displaced) {
+        // Draw the same line parts relative to the placed/displaced top left. Only the group's unit scale changes.
+        g_placed[anchor] = b;
+        cv.x = b.x0, cv.y = b.y0;
+        u = {0, 0, bw, bh};
     } else g_hud[anchor] = u;
     ImDrawList* d = ImGui::GetBackgroundDrawList();  // the play view's: under Kiln's windows and menu
     d->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), u32(t.colors[KILN_UI_TOKEN_TOAST]));
@@ -483,8 +508,12 @@ void KILN_CALL c_hud_layout(uint32_t anchor, const KilnUiChromeLine* lines, uint
     }
 }
 
+void KILN_CALL c_hud_layout(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n, KilnUiChromeHudLayout* layout) {
+    c_hud_layout_avoiding(anchor, lines, n, layout, nullptr, 0);
+}
+
 void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n) {
-    c_hud_layout(anchor, lines, n, nullptr);
+    c_hud_layout_avoiding(anchor, lines, n, nullptr, nullptr, 0);
 }
 
 // ---- notices ----
@@ -763,7 +792,7 @@ void KILN_CALL c_push_classic(uint32_t style) {
 
 const KilnUiChromeApi kTable = {
     {sizeof(KilnUiChromeApi), KILN_UI_CHROME_VERSION}, &c_begin, &c_end, &c_toasts, &c_hud, &c_set_options, &c_scale_here,
-    &c_push_classic, &c_toasts_avoiding, &c_hud_layout,
+    &c_push_classic, &c_toasts_avoiding, &c_hud_layout, &c_hud_layout_avoiding,
 };
 
 }  // namespace

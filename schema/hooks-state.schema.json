@@ -24,6 +24,49 @@
     "overlaps": { "type": "array", "items": { "$ref": "#/$defs/overlap" }, "description": "Closed-DLL report. Absent in a core without it (dev.20)." },
     "rules": { "type": "array", "items": { "$ref": "#/$defs/ruleResult" }, "description": "The compat rules that fired this session. Absent in a core without it." },
     "ruleFiles": { "type": "array", "items": { "$ref": "#/$defs/ruleFile" }, "description": "The rule files that exist (shipped defaults, then the player's); a missing file is not listed." },
+    "patchGroups": {
+      "type": "array",
+      "description": "Kiln's patch groups (kiln.hooks patch_group, since 1.0). Absent while there is none.",
+      "items": {
+        "type": "object",
+        "required": ["owner", "state", "places"],
+        "properties": {
+          "owner": { "type": "string" },
+          "state": { "enum": ["on", "off", "waiting on", "waiting off", "restoring"], "description": "waiting: a thread stands in a place, Kiln tries again. restoring: removed, its old bytes are not all back yet." },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["at", "bytes"],
+              "properties": {
+                "at": { "type": "string", "description": "`rva 0x...` in the game exe, else an absolute address `0x...`." },
+                "bytes": { "type": "integer", "minimum": 1 }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "calls": {
+      "type": "array",
+      "description": "The game's calls that are wrapped (kiln.gate.functions wrap_call); absent while nobody wraps one.",
+      "items": {
+        "type": "object",
+        "required": ["rva", "calleeRva", "symbol", "changed", "throughHook", "links"],
+        "properties": {
+          "rva": { "$ref": "#/$defs/hex" },
+          "calleeRva": { "$ref": "#/$defs/hex", "description": "What the call calls: the function, or the linker's jump to it." },
+          "symbol": { "type": ["string", "null"] },
+          "changed": { "type": "boolean", "description": "The call's five bytes are Kiln's now." },
+          "throughHook": { "type": "boolean", "description": "A Kiln hook on the same place carries the chain." },
+          "links": { "type": "array", "items": { "type": "object", "required": ["owner", "priority", "label"], "additionalProperties": true } },
+          "foreignOver": {}
+        },
+        "additionalProperties": true
+      }
+    },
     "codePatches": {
       "type": "object",
       "description": "Every place the live code differs from the exe file's when the map is written, Kiln's own hooks included (sigdb code_patch_map, since 0.2.0-dev.29.8). Absent in an older core.",
@@ -64,12 +107,91 @@
             "overrides": { "type": "integer", "minimum": 0 },
             "conflicts": { "type": "integer", "minimum": 0 },
             "calls": { "type": "integer", "minimum": 0 },
-            "faults": { "type": "integer", "minimum": 0 }
+            "faults": { "type": "integer", "minimum": 0 },
+            "wrappers": { "type": "integer", "minimum": 0, "description": "Native wrappers placed with wrap(), over all functions." }
           },
           "additionalProperties": true
         },
-        "functions": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-        "conflicts": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "wrappers": {
+                "type": "array",
+                "description": "Native wrappers of this function (kiln.gate.functions wrap()), in the order they run. A row's `hooked` is about Kiln's own hook, so it is false on a function that only has wrappers.",
+                "items": {
+                  "type": "object",
+                  "required": ["owner", "priority", "newestFirst", "label"],
+                  "properties": {
+                    "owner": { "type": "string" },
+                    "priority": { "type": "integer" },
+                    "newestFirst": { "type": "boolean" },
+                    "label": { "type": "string" }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "callPoints": {
+                "type": "array",
+                "description": "The named calls inside this function (wrap_call) that have a wrapper or refused one. ('calls' on a function row is its call count.)",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "displayName", "symbol", "callee", "available", "wrappers"],
+                  "properties": {
+                    "name": { "type": "string", "description": "`<function id>#<call>`." },
+                    "displayName": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "callee": { "type": "string", "description": "Id of the function the call goes to." },
+                    "available": { "type": "boolean" },
+                    "reason": { "type": "string", "description": "Why no wrapper can be placed on it now." },
+                    "wrappers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["owner", "priority", "newestFirst", "label"],
+                        "properties": {
+                          "owner": { "type": "string" },
+                          "priority": { "type": "integer" },
+                          "newestFirst": { "type": "boolean" },
+                          "label": { "type": "string" }
+                        },
+                        "additionalProperties": true
+                      }
+                    },
+                    "refused": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["mod", "reason"],
+                        "properties": { "mod": { "type": "string" }, "reason": { "type": "string" } },
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "conflicts": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+        "nonAdvancedUses": {
+          "type": "array",
+          "description": "One entry per (mod, function) when a mod used a service- or internal-tier game function this session.",
+          "items": {
+            "type": "object",
+            "required": ["mod", "function", "tier", "message"],
+            "properties": {
+              "mod": { "type": "string" },
+              "function": { "type": "string" },
+              "tier": { "enum": ["service", "internal"] },
+              "message": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        }
       },
       "additionalProperties": true
     }
@@ -98,6 +220,7 @@
         "kind": { "enum": ["raw", "structured", "v1", "mid"] },
         "priority": { "type": "integer" },
         "label": { "type": "string" },
+        "ownPrologue": { "enum": ["used", "unused"], "description": "Only on a link installed with raw_detour_ex (since 1.0): whether the first instructions it brought are the ones the target runs." },
         "aliases": { "type": "array", "items": { "type": "string" }, "description": "More owner names the link answers to in other links' before/after, normalised (`kiln.chat`): kiln.gate.functions' link for a cataloged function answers to the Kiln services subscribed there. Absent when there are none." }
       },
       "additionalProperties": true
@@ -110,6 +233,17 @@
         "symbol": { "type": ["string", "null"], "description": "The sigdb name of the address, null when it has none." },
         "gameFunction": { "type": "string", "description": "Canonical gameFunctions registry id (or id#tap / id+0xoff) matching this hooked target, when registered." },
         "label": { "type": "string", "description": "The symbol, else the first link's label, else `rva 0x...`." },
+        "prologue": {
+          "type": "object",
+          "required": ["owner", "bytes", "replaced"],
+          "description": "Only on a target made by raw_detour_ex (since 1.0): it runs the first instructions a mod brought.",
+          "properties": {
+            "owner": { "type": "string" },
+            "bytes": { "type": "integer", "minimum": 1, "maximum": 128 },
+            "replaced": { "type": "integer", "minimum": 5, "maximum": 32 }
+          },
+          "additionalProperties": true
+        },
         "links": { "type": "array", "items": { "$ref": "#/$defs/link" }, "description": "In chain order: the first one runs first." },
         "foreignBefore": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foreignDest" }], "description": "Another module's jump was on the function when Kiln hooked it: Kiln's detour sits in front, the call goes on into it." },
         "foreignOver": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foreignDest" }], "description": "Another module hooked over Kiln's detour (found at the boot-end or first-world check). Kiln's detour stays armed behind their jump." }

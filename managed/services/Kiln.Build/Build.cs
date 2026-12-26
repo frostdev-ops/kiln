@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Managed API over kiln.build (native/core/abi/services/kiln_build.h). Usage: docs/kiln/services/build.md.
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -259,28 +261,34 @@ public static partial class Build
     }
 
     private static readonly object WaitLock = new();
-    private static List<TaskCompletionSource> _waiting = [];
+    private static List<Action> _waiting = [];
     private static IDisposable? _waitTick;
 
-    // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
-    internal static Task NextServiceTick()
+    // Runs action on the next service tick (tick thread, no mod context, no SynchronizationContext capture).
+    internal static void OnNextServiceTick(Action action)
     {
-        var next = new TaskCompletionSource();
         lock (WaitLock)
         {
-            _waiting.Add(next);
+            _waiting.Add(action);
             _waitTick ??= ServiceTick.Add("kiln.build waits", static (in TickInfo _) =>
             {
-                List<TaskCompletionSource> due;
+                List<Action> due;
                 lock (WaitLock)
                 {
                     if (_waiting.Count == 0) return;
                     due = _waiting;
                     _waiting = [];
                 }
-                foreach (var w in due) w.TrySetResult();
+                foreach (var w in due) w();
             });
         }
+    }
+
+    // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
+    internal static Task NextServiceTick()
+    {
+        var next = new TaskCompletionSource();
+        OnNextServiceTick(() => next.TrySetResult());
         return next.Task;
     }
 
@@ -338,7 +346,9 @@ public static partial class Build
         var o = options ?? BuildOptions.Default;
         if (!Editing(BuildEditKind.Write, box, o)) return Canceled(box);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Write, o) : null;
-        var r = WriteCore(box, cells, mask, o, entry);
+        BuildResult r;
+        try { r = WriteCore(box, cells, mask, o, entry); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Faulted(BuildEditKind.Write, box, o); throw; }
         Finish(BuildEditKind.Write, box, o, r, entry);
         return r;
     }
@@ -384,7 +394,9 @@ public static partial class Build
         var o = options ?? BuildOptions.Default;
         if (!Editing(BuildEditKind.Write, box, o)) return Canceled(box);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Write, o) : null;
-        var r = WriteCore(box, cells, mask, o, entry, expected);
+        BuildResult r;
+        try { r = WriteCore(box, cells, mask, o, entry, expected); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Faulted(BuildEditKind.Write, box, o); throw; }
         Finish(BuildEditKind.Write, box, o, r, entry);
         return r;
     }
@@ -489,8 +501,36 @@ public static partial class Build
             sh.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->RunShapeBy(owner, &sh, &r) : t->RunShape(&sh, &r);
         }
-        var result = ToResult(rc, &r, box);
-        if (entry is not null && before is not null && result.Changed) entry.AddCells(box, before, Read(box));
+        // Only these operations can open cells (Replace turns unpainted building blocks to air in shapes.cpp); one that
+        // faulted may have opened some before it did (RecentCuts.cs). A dry run opens nothing.
+        var opens = (o.Flags & BuildFlags.DryRun) == 0 && op is ShapeOp.Dig or ShapeOp.Flatten or ShapeOp.Smooth or ShapeOp.Replace;
+        if (rc == BuildNative.Internal && opens) RecentCuts.Note(box);
+        // A shape that faulted partway, in a transaction: what it did write joins the group, as a faulted write's does, so
+        // that a Rollback (or an undo) takes it back (since 1.0).
+        if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)
+        {
+            try
+            {
+                var observed = Read(box);
+                if (!before.AsSpan().SequenceEqual(observed))
+                {
+                    entry.AddCells(box, before, observed);
+                    transaction.Append(entry);
+                    Journal.Edited(entry.Owner);
+                }
+            }
+            catch (BuildException) { /* the tiles may have gone: what the shape wrote is then not known */ }
+        }
+        BuildResult result;
+        try { result = ToResult(rc, &r, box); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Faulted(kind, box, o); throw; }
+        if (entry is not null && before is not null && result.Changed)
+        {
+            var after = Read(box);
+            if (opens) RecentCuts.Note(box, after, default, before);  // before the history takes the arrays over
+            entry.AddCells(box, before, after);
+        }
+        else if (result.Changed && opens) RecentCuts.Note(box);
         Finish(kind, box, o, result, entry);
         return result;
     }
@@ -532,11 +572,13 @@ public static partial class Build
         BuildNative.Result r;
         r.Size = (uint)sizeof(BuildNative.Result);
         // the guard: after the BuildEditingEvent handlers, and nothing that runs a mod's code between it and the commit
+        var was = before;  // what was there, when this call read it
         if (!expected.IsEmpty)
         {
             var now = before;
             if (now is null && !TryRead(box, out now)) return NotLoaded(box);
             if (!Unchanged(now, expected, mask)) return Stale(box);
+            was = now;
         }
         int rc;
         fixed (Voxel* c = cells)
@@ -548,6 +590,10 @@ public static partial class Build
             w.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->WriteCellsBy(owner, &w, &r) : t->WriteCells(&w, &r);
         }
+        // The cells this write opened, for a water call that follows (RecentCuts.cs); a faulted one may have opened some.
+        const uint Nothing = BuildNative.RZone | BuildNative.RBase | BuildNative.RNotLoaded | BuildNative.RDryRun;
+        if ((o.Flags & BuildFlags.DryRun) == 0 && (rc == BuildNative.Internal || r.CellsChanged > 0 && (r.Flags & Nothing) == 0))
+            RecentCuts.Note(box, cells, mask, was);
         // A native block writer can fail after committing some blocks. New grouped/job callers must retain that
         // slice too, before ToResult throws, or a cancel would lose precisely the partially written cells.
         if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)
@@ -597,14 +643,26 @@ public static partial class Build
 
     internal static bool Editing(BuildEditKind kind, CellBox box, BuildOptions o)
     {
+        if (o.Transaction is { IsInert: true }) return false;  // a late call's: its edit would have no history
         o.Transaction?.Validate(o);
         if (!Events.HasSubscribers<BuildEditingEvent>()) return true;
         return !Events.Post(new BuildEditingEvent(kind, box, o.Actor, Caller, o.Label)).Canceled;
     }
 
+    // The event of a write the engine faulted in: its call throws, and some of its cells may have been written (since 1.0).
+    internal static void Faulted(BuildEditKind kind, CellBox box, BuildOptions o)
+    {
+        if ((o.Flags & BuildFlags.DryRun) != 0 || !Events.HasSubscribers<BuildEditEvent>()) return;
+        Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, new BuildResult(0, 0, false, false, box, 0), [], [], 0,
+            historyChanged: true) { Cells = (box, false) });
+    }
+
     internal static void Finish(BuildEditKind kind, CellBox box, BuildOptions o, BuildResult? r, JournalEntry? entry)
     {
         long id = 0;
+        // Before a transaction takes the entry: it rewrites the cells recorded before with what it had first.
+        var heard = Events.HasSubscribers<BuildEditEvent>();
+        var changed = heard ? BuildCells.Changed(box, r, entry) : null;
         if (entry is not null && entry.HasContent)
         {
             if (o.Transaction is { } transaction) { transaction.Append(entry); Journal.Edited(entry.Owner); }
@@ -612,8 +670,9 @@ public static partial class Build
         }
         else if (r?.Changed == true || (r is null && kind is BuildEditKind.PlaceProp or BuildEditKind.RemoveProp))
             Journal.Edited(Journal.OwnerOf(o));
-        if (Events.HasSubscribers<BuildEditEvent>())
-            Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, r, entry?.Placed ?? [], entry?.RemovedIds ?? [], id));
+        if (heard)
+            Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, r, entry?.Placed ?? [], entry?.RemovedIds ?? [], id)
+            { Cells = changed });
     }
 
     internal static void CheckBox(CellBox box)
@@ -684,6 +743,10 @@ public static partial class Build
         BuildOptions o, JournalEntry? into)
     {
         var t = Require("Build.PlaceProp");
+        if (!Enum.IsDefined(o.Loot))
+            throw new ArgumentOutOfRangeException(nameof(o), o.Loot, "BuildOptions.Loot is not a PropLoot value");
+        if (o.LootNode != 0 && o.Loot != PropLoot.Fresh)
+            throw new ArgumentException("BuildOptions.LootNode goes with PropLoot.Fresh only", nameof(o));
         var scale = o.Scale;
         if (scale is { } v)
         {
@@ -698,8 +761,15 @@ public static partial class Build
         var entry = own && o.Journal ? Journal.Begin(BuildEditKind.PlaceProp, o) : into;
         var (rc, id) = SubmitProp(t, template, name, position, rotation, itemId, o);
         if (rc == BuildNative.Revoked) return EntityId.None;  // zone / base / altar: refused
+        if (rc == BuildNative.Unavailable && o.Loot != PropLoot.Template)
+            throw new BuildException($"kiln.build place prop {name ?? template.ToString()}: unavailable (this game build takes no "
+                + "BuildOptions.Loot, or the world is not running); see kiln.log", rc);
         Check(rc, $"place prop {name ?? template.ToString()}");
         var e = new EntityId(id);
+        // A reversal's inverse records the id at once (since 1.0; the reversal reserved the room), so an exception from here
+        // on (out of memory included) never loses the prop or puts it back twice.
+        var recorded = into is { Literal: true } && !e.IsNone;
+        if (recorded) into!.Placed.Add(e);
         if (scale is { } kept && (o.Flags & BuildFlags.DryRun) == 0 && !e.IsNone)
         {
             TransformScaleKeeper.Touched(e);
@@ -711,12 +781,16 @@ public static partial class Build
         }
         if (own)
         {
-            entry?.AddPlaced(e);
+            entry?.AddPlaced(e, position);
             Finish(BuildEditKind.PlaceProp, box, o, null, entry);
+        }
+        else if (recorded)
+        {
+            into!.NotePlaced(e, position);
         }
         else if (!e.IsNone)
         {
-            into!.AddPlaced(e);
+            into!.AddPlaced(e, position);
         }
         return e;
     }
@@ -733,6 +807,8 @@ public static partial class Build
             ItemId = itemId,
             Actor = o.Actor.Value,
             Scale = o.Scale ?? 0f,  // 0: the template's own scale, untouched
+            Loot = (uint)o.Loot,
+            LootNode = o.LootNode,
         };
         p.Rotation[0] = rotation.X; p.Rotation[1] = rotation.Y; p.Rotation[2] = rotation.Z; p.Rotation[3] = rotation.W;
         if (template != Guid.Empty) BuildNative.WriteGuid(template, &p.Template);
@@ -752,8 +828,9 @@ public static partial class Build
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). False when it does not
     /// exist, a <see cref="BuildEditingEvent"/> handler canceled it, or (since 0.2.0-dev.32.18)
-    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items; <see cref="TryRemoveProp"/> says
-    /// which.</summary>
+    /// <see cref="BuildOptions.KeepFilledContainers"/> left it because it holds items, or (since 1.0, before it ignored the
+    /// flag) <see cref="BuildFlags.RespectZones"/> is set and a zone denies the actor breaking there;
+    /// <see cref="TryRemoveProp"/> says which.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static bool RemoveProp(EntityId entity, BuildOptions? options = null)
@@ -769,10 +846,19 @@ public static partial class Build
         // 0.2.0-dev.32.18), read before the game destroys it, so undo puts them back on the prop it recreates.
         var states = into is null ? null : JournalStates.Removing(info.Entity);
         var items = into is null ? null : JournalItems.Snapshot(info);
+        var loot = into is null ? default : LootToKeep(info.Entity);  // since 1.0: so that no chest comes back full
+        // A reversal's inverse records it before the removal (since 1.0), so an exception after the game destroyed the prop
+        // (out of memory included) never loses it; taken back when the prop is still there.
+        var first = into is { Literal: true };
+        var mark = first ? into!.States.Count : 0;
+        if (first) into!.AddRemoved(info, states, items, loot);
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
+        if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
+        // A removal that answers an error can still have destroyed the prop: recorded then too (since 1.0).
+        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, loot);
         Check(rc, "remove prop");
-        into?.AddRemoved(info, states, items);
+        if (!first) into?.AddRemoved(info, states, items, loot);
         return true;
     }
 
@@ -893,5 +979,38 @@ public static partial class Build
         ulong n = 0;
         Check(t->Release(o, d, &n), "release");
         return (long)n;
+    }
+
+    /// <summary><see cref="Release(CellBox)"/> that can ask protected zones first: with
+    /// <see cref="BuildFlags.RespectZones"/> set, a zone that denies <see cref="BuildOptions.Actor"/> terraforming anywhere
+    /// in the 16 m chunks the box touches (or zones that cannot be checked) refuses the whole release, and the answer says
+    /// which. A release forgets those chunks whole, so terrain beside the box reverts too.
+    /// <see cref="BuildFlags.DryRun"/> asks and releases nothing. The other options are not used. Since 1.0.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) releases nothing and answers
+    /// <see cref="BuildRefusal.Canceled"/>.</remarks>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static BuildReleaseResult ReleaseWith(CellBox box, BuildOptions options)
+    {
+        var late = new BuildReleaseResult(box, 0, BuildRefusal.Canceled, 0) { Why = "the calling mod has unloaded" };
+        if (!ModContext.TryCallerOrRetired("Build.ReleaseWith", Assembly.GetCallingAssembly(), out var mod)) return late;
+        Ensure("Build.ReleaseWith");
+        CheckBox(box);
+        ArgumentNullException.ThrowIfNull(options);
+        if (ModContext.LateCall("Build.ReleaseWith", mod)) return late;  // the retired instance
+        if ((options.Flags & BuildFlags.RespectZones) != 0
+            && WholeChunks(box) is var chunks
+            && ZoneRefusing(options.Actor, CornerOf(chunks.Min), CornerOf(chunks.End), GameplayActions.Terraform) is var zone and not 0)
+            return new(box, 0, BuildRefusal.Zone, zone);
+        return (options.Flags & BuildFlags.DryRun) != 0 ? new(box, 0, BuildRefusal.DryRun, 0) : new(box, Release(box), BuildRefusal.None, 0);
+    }
+
+    // The save chunks a box touches: what a release forgets (regions.cpp, kChunk: 32 cells an edge).
+    private static CellBox WholeChunks(CellBox box)
+    {
+        const int edge = 32;
+        static int Down(int v) => (int)Math.Floor(v / (double)edge) * edge;
+        static int Up(int v) => (int)Math.Ceiling(v / (double)edge) * edge;
+        int x = Down(box.X), y = Down(box.Y), z = Down(box.Z);
+        return new(x, y, z, Up(box.X + box.SizeX) - x, Up(box.Y + box.SizeY) - y, Up(box.Z + box.SizeZ) - z);
     }
 }

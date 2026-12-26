@@ -2,14 +2,19 @@
 # Builds a complete Kiln release folder from a clean export of one commit, checks it, and stops: publishing is a
 # separate, manual step (tools/release/github-draft.sh, tools/release/publish.sh; docs/kiln/launcher/releasing.md).
 #   tools/release/release.sh VERSION [--beta N] [--commit REV] [--out DIR] [--work DIR] [--notes FILE] [--worktree]
-#                            [--launcher-only] [--resume] [--preflight-only]
+#                            [--to-publish] [--launcher-only] [--resume] [--preflight-only]
+# --to-publish: this folder is the one that goes to players. Only its launchers send the usage counts
+#   (launcher/src-tauri/src/usage_counts.rs); without it, and in every test build by hand, they send nothing, and
+#   README.txt says so (publish.sh warns). A trial run is a build of a commit too and cannot be told from the real one, so
+#   it is said here. Refused with --worktree and --host-build. Added later with --resume it builds the launchers again.
 # --launcher-only: a quick fix that ships only the launchers, the runtime, kilnctl and the server pack: no SDK
 #   packages, kiln CLI, VS Code extension, sample mods, modding site or NuGet feed (mod authors keep the previous
 #   release's SDK). The release checks need the SDK, so it implies --no-checks; the API record is not promoted.
 #                                    [--skip-windows] [--no-checks] [--force] [--host-build] [--no-nexus]
 # --preflight-only: run the preflight and stop; nothing is built, --out is not touched, a build in --work stays
 #   resumable. The preflight is what can stop a release late, done first (every run does it, before compiling anything):
-#   the roadmap entry, the release notes (--notes FILE exists and is not empty), VERSION, KILN_API_BASELINE, the API
+#   the roadmap entry, the release notes (--notes FILE exists and is not empty), VERSION, a stable release's
+#   prerequisites (below), KILN_API_BASELINE, the API
 #   gate, the agent API index, and the doc gate: the managed projects with a PublicAPI record built for their XML docs
 #   (as pack.sh builds the SDK's assemblies) in <work>/preflight from an export of their own, then
 #   tools/docs-site/build.sh --gate-only with KILN_DOCS_STRICT=1, the names the assemble step's docs build stops on.
@@ -33,7 +38,8 @@
 #   (KILN_LAUNCHER_CHANNEL=beta, KILN_LAUNCHER_BETA=N); its files are named and signed for the build id
 #   VERSION+beta.N; the folder is kiln-VERSION-beta.N with only updates/frostdev.io/beta/latest.json and
 #   updates/github/latest.json (for updates-beta), never a dev or stable manifest. No Nexus Mods build, no Nexus dry
-#   run, no API record promotion; github-draft.sh and publish.sh know such a folder by its manifest.
+#   run, no API record promotion; github-draft.sh and publish.sh know such a folder by its manifest. A test build of a
+#   release (X.Y.Z) packs its SDK as X.Y.Z-beta.N, and its build stamps end ".beta.N" (KILN_BUILD_BETA).
 # --channel dev|stable: must fit VERSION (the channel always follows it); a release also writes the beta channel's
 #   manifest (the release is the newest build a tester can have too; publish.sh moves it only when no newer test build
 #   is out).
@@ -55,7 +61,8 @@
 # The folder: README.txt, RELEASE-NOTES.md, SHA256SUMS, LICENSE, CREDITS.md, THIRD-PARTY-NOTICES.txt,
 #   linux/    the AppImage (+ .sig, the updater signature), .deb, .rpm
 #   windows/  the NSIS setup (+ .sig)
-#   runtime/  kiln-runtime-VERSION.zip, kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-VERSION.zip (the server
+#   runtime/  kiln-runtime-VERSION.zip, kiln-runtime-VERSION.tar.zst (the same runtime, as the launchers of linux/ and
+#             windows/ download it), kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-VERSION.zip (the server
 #             pack: the server components as a flat zip to unzip into a server folder, lib/serverpack.py), and the
 #             systemd units for kilnctl (kiln@.service, kiln-backup@.service, kiln-backup@.timer,
 #             kiln-control@.service)
@@ -65,7 +72,8 @@
 #             library-check/ (Kiln.LibraryCheck[.exe] + manifest, next to kiln/kiln.exe) and kiln-library-check-VERSION.zip;
 #             feed/: the nupkgs as a static NuGet v3 feed (lib/feed.py; its URLs: KILN_FEED_URL, default this folder on
 #             frostdev.io); api/: the modding site and API reference (tools/docs-site/build.sh, when the export has it).
-#             Both are built only: publish.sh uploads them with --sdk-site, github-draft.sh never
+#             Both are built only: publish.sh uploads them with --sdk-site, github-draft.sh never. A test build's whole
+#             sdk/ stays out unless publish.sh --sdk-site, which checks it first (lib/beta_sdk.py)
 #   samples/  sample mods as zips (Library > import)
 #   updates/  latest.json per source and channel: frostdev.io/<channel>/latest.json, github/latest.json
 #   source/   kiln-VERSION-src.tar.gz
@@ -108,8 +116,16 @@
 #   the gate each compile the documented projects and the site is built in the assemble step, as before.
 # The API index and the doc gate run beside the first compiles (log: $work/gates.log); when one of them is red the run stops at
 #   its next step, and never makes the folder. KILN_GATES_BACKGROUND=0: they run first, before the export, as before.
-# KILN_API_BASELINE: the last release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
-#   warning, at the start and in the closing text, and the release goes on.
+# KILN_API_BASELINE: the last full release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
+#   warning, at the start and in the closing text, and the release goes on. Not for a stable release, below.
+# A stable release (a full build of a commit that ships the stable mod API, or of a 1.x version; lib/release_guard.py,
+#   releasing.md "A stable release and the release before it"): the preflight stops it unless the release tags were
+#   fetched and confirmed with origin, the previous non-beta release is in the selected commit's history (the gate and
+#   the notes start there), KILN_API_BASELINE is the last full release's Kiln.Api package (the checked copy in
+#   <work>/preflight/release-guard goes to pack.sh), and the commit's registries pass its own registrygen.
+#   Keep README.txt and SHA256SUMS of intervening launcher-only patches in kiln-<version>/ beside --out. Each is
+#   still checked by both API gates and registrygen. Test builds (--worktree, --beta) and --launcher-only (no SDK)
+#   keep the rules above.
 # Builds run one at a time (they share Cargo's build directory); KILN_RELEASE_NICE=1 runs them at the lowest priority.
 # The sample mods build in one MSBuild run (the shared projects once, the samples side by side), zipped one by one; when
 #   that run fails, each sample builds alone as before and a failing one is left out.
@@ -141,10 +157,11 @@ source "$here/linux-build/paths.sh"
 
 cmdline="$*"
 version="" commit=HEAD out="" work="" notes="" worktree=0 skip_windows=0 checks=1 force=0 host_build=0 nexus=1 beta="" want_channel="" launcher_only=0
-resume=0 preflight_only=0
+resume=0 preflight_only=0 to_publish=0
 while (($#)); do
   case $1 in
     --resume) resume=1; shift ;;
+    --to-publish) to_publish=1; shift ;;
     --preflight-only) preflight_only=1; shift ;;
     --commit) commit=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
@@ -165,6 +182,10 @@ while (($#)); do
   esac
 done
 [[ -n $version ]] || { echo "usage: $0 VERSION [options] (tools/release/version.sh dev|stable prints one)" >&2; exit 2; }
+if ((to_publish && (worktree || host_build))); then
+  echo "release: --to-publish is for the build that goes to players: never with --worktree or --host-build" >&2
+  exit 2
+fi
 # KILN_PIPE_STAGES: a word that nobody reads, or checks without the engine that does them, is said here and not after the build
 for w in ${KILN_PIPE_STAGES:-}; do
   [[ $w == files || (($w == checks || $w == gate) && -x $repo/tools/pipe/pipe) ]] || {
@@ -215,6 +236,16 @@ if [[ -n $beta ]]; then
 fi
 # baked into the launcher by build.rs (empty: the channel follows the version); never inherited from the caller
 export KILN_LAUNCHER_CHANNEL=${beta:+beta} KILN_LAUNCHER_BETA=$beta KILN_LAUNCHER_BASE_RELEASE=""
+# the runtime the direct launchers download (4. below makes its pin); never inherited either
+unset KILN_LAUNCHER_RUNTIME_PIN
+# The SDK packages carry the release's version. A test build of a release (X.Y.Z with --beta N) packs them as X.Y.Z-beta.N,
+# so they never take the release's number (NuGet keeps the first package it sees of an id and version), and
+# KILN_BUILD_BETA ends the build stamp of Kiln.Api and of the runtime bundle with ".beta.N", which a mod built with the
+# beta records (publish.sh --sdk-site uploads such an SDK; releasing.md, "A test build's SDK"). A dev release's test
+# build (X.Y.Z-dev.N) is as before. Never inherited.
+sdk_release=$version beta_sdk=""
+unset KILN_BUILD_BETA
+if [[ -n $beta && $version != *-* ]]; then sdk_release=$name beta_sdk=1; export KILN_BUILD_BETA=$beta; fi
 # the Nexus Mods build: never for a test build (test builds go to frostdev.io and GitHub only)
 nexus_build=1
 [[ $channel == beta ]] && nexus_build=0
@@ -393,8 +424,8 @@ fi
 # run; this version's kiln.* packages in it go first (a trial's packages of the same version are not this build's; a
 # resumed run's SDK packages are restored again from the feed it made). KILN_RELEASE_NUGET_PACKAGES: another folder.
 export NUGET_PACKAGES=${KILN_RELEASE_NUGET_PACKAGES:-$work/nuget-packages}
-mkdir -p "$NUGET_PACKAGES" && rm -rf -- "$NUGET_PACKAGES"/kiln.*/"${version,,}"
-note "NuGet package cache: $NUGET_PACKAGES (private: ~/.nuget/packages gets none of this release's kiln.* $version packages)"
+mkdir -p "$NUGET_PACKAGES" && rm -rf -- "$NUGET_PACKAGES"/kiln.*/"${sdk_release,,}"
+note "NuGet package cache: $NUGET_PACKAGES (private: ~/.nuget/packages gets none of this release's kiln.* $sdk_release packages)"
 # export_tree DIR: DIR (emptied) gets the files of the commit (git archive), or of the working tree with --worktree
 # (tracked and untracked, not ignored; regular files only)
 export_tree() {
@@ -426,12 +457,14 @@ previous_release() {
   [[ $channel == beta ]] || ref=$ref^
   git -C "$repo" describe --tags --abbrev=0 --match 'v*' --exclude 'v*-beta.*' "$ref" 2>/dev/null || true
 }
+tags_fetched=0
 if ((worktree)); then
   gate_new=(--worktree)
   prev=$(git -C "$repo" describe --tags --abbrev=0 --match 'v*' --exclude 'v*-beta.*' HEAD 2>/dev/null || true)
 else
   # GitHub makes the v* tags when a release is published: fetch them, or the gate and the notes start too early
-  git -C "$repo" fetch -q --tags origin 2>/dev/null || note "release: could not fetch tags; the API gate and the notes may start too early"
+  if git -C "$repo" fetch -q --tags origin 2>/dev/null; then tags_fetched=1
+  else note "release: could not fetch tags; the API gate and the notes may start too early"; fi
   gate_new=("$full")
   # a test build's tag (v<version>-beta.<n>) is no release: the gate and the notes start at the release before
   prev=$(previous_release "$full" "$channel")
@@ -440,12 +473,56 @@ if [[ $channel == beta ]]; then
   KILN_LAUNCHER_BASE_RELEASE=$(python3 "$lib/release.py" beta-floor "$prev" "$build_id") || die "cannot determine the release this beta is cut over; fetch release tags first"
   export KILN_LAUNCHER_BASE_RELEASE
 fi
+# A stable release (lib/release_guard.py; releasing.md, "A stable release and the release before it"): a full build of a
+# commit that ships the stable mod API (the API gate's 1.0 rule applies to it) or of a 1.x version. It is compared with
+# the release right before it, and every comparison must run, where a 0.x release only warns: the release tags fetched
+# from origin, the release before it found among them (the highest non-beta release tag below $version, in the
+# commit's history, not git describe's nearest tag), KILN_API_BASELINE set to the last full release's Kiln.Api package (its
+# version, assemblies and mod API checked, and copied: pack.sh reads the copy), and the commit's registries held to that
+# release's (the commit's own registrygen on export_tree's export of it, against the tag's schema/registry). The API gate
+# below and the default notes use that resolved commit. Test builds (--worktree, --beta) and --launcher-only keep
+# their existing rules.
+stable_release=0 stable_why="" gate_old=$prev
+if ((!worktree)) && [[ $channel != beta ]] && ((!launcher_only)); then
+  stable_why=$(python3 -I "$lib/release_guard.py" applies --repo "$repo" --commit "$full" --version "$version") \
+    || die "cannot tell whether $KILN_GIT ships the stable API (above)"
+  if [[ $stable_why == stable:* ]]; then stable_release=1; fi
+fi
+if ((stable_release)); then
+  step "stable release: the release before it, its SDK and its registries (${stable_why#stable: })"
+  guard=$work/preflight/release-guard guard_ok=1
+  rm -f -- "$guard/result"
+  [[ -z ${KILN_RELEASE_OVERLAY:-} ]] || die "KILN_RELEASE_OVERLAY would replace the checked export of a stable release"
+  ((tags_fetched)) || die "a stable release needs the release tags of origin, and git fetch --tags origin failed: without them the release before this one cannot be confirmed (fetch them, then run again)"
+  export_tree "$guard/candidate"
+  python3 -I "$lib/release_guard.py" check --origin --releases "$(dirname "$out")" --repo "$repo" \
+    --commit "$full" --version "$version" --previous "$prev" --baseline "${KILN_API_BASELINE:-}" --candidate "$guard/candidate" --work "$guard" 2>&1 | tee -a "$log" || guard_ok=0
+  rm -rf -- "$guard/candidate"
+  ((guard_ok)) || die "a stable release is compared with the release before it, and that cannot be done as it is (above)"
+  prev=$(sed -n 's/^previous=//p' "$guard/result")
+  gate_old=$(sed -n 's/^previous_commit=//p' "$guard/result")
+  unset KILN_API_GATE_REPO  # api-gate.sh must use the same repository and the resolved commits
+  stable_baseline=$(sed -n 's/^api_baseline=//p' "$guard/result")
+  [[ -n $prev && -n $gate_old && -e $stable_baseline ]] || die "the stable release check left no result in $guard/result"
+  note "KILN_API_BASELINE: the checked copy $stable_baseline of ${KILN_API_BASELINE:-} (pack.sh reads the copy)"
+  export KILN_API_BASELINE=$stable_baseline
+fi
+compare_public_api() {
+  local prev=$1 gate_old=$2
+  step "API gate: the public API since $prev"
+  "$here/api-gate.sh" removed "$gate_old" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "shipped API was removed since $prev (above): the mod API is additive"
+  "$here/api-gate.sh" version-rule "$gate_old" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "new API needs a higher API version (above)"
+}
 if [[ -z $prev ]]; then
   note "WARNING: no previous v* tag: the API gate has nothing to compare with (removed API and the API version are not checked)"
 else
-  step "API gate: the public API since $prev"
-  "$here/api-gate.sh" removed "$prev" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "shipped API was removed since $prev (above): the mod API is additive"
-  "$here/api-gate.sh" version-rule "$prev" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "new API needs a higher API version (above)"
+  compare_public_api "$prev" "$gate_old"
+  if ((stable_release)); then
+    # A launcher-only release has a runtime but no package. Also protect the previous full SDK release.
+    while read -r prior revision; do
+      if [[ $prior == also_compare=* ]]; then compare_public_api "${prior#also_compare=}" "$revision"; fi
+    done <"$guard/result"
+  fi
 fi
 # The API compat gate in pack.sh (tools/release/apicompat.sh) compares the SDK's assemblies with the last release's:
 # KILN_API_BASELINE, a folder (an unzipped Kiln.Api.<ver>.nupkg) or that .nupkg. A wrong one stops here, not an hour
@@ -490,7 +567,7 @@ if [[ ${KILN_DOCS_ONCE:-} == 0 || -e ${KILN_RELEASE_OVERLAY:-$work/no-overlay}/t
 docs_site=$work/preflight/site
 if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/tools/docs-site/api_index.py ]]; then
   api_inputs=(managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py)
-  if ! git -C "$repo" diff --quiet "$commit" HEAD -- "${api_inputs[@]}"; then
+  if ! git -C "$repo" diff --quiet "$full" HEAD -- "${api_inputs[@]}"; then
     note "API index: the checkout's API inputs are not those of $commit: not regenerated, the committed index is exported"
   elif ! git -C "$repo" diff --quiet HEAD -- "${api_inputs[@]}"; then
     die "the working tree has uncommitted changes in the API inputs or the agent API index (git status): a release builds a commit, commit them first"
@@ -570,7 +647,7 @@ compile_docs() {
 check_api_index() {
   step "agent API index"
   # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
-  api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
+  api_release=$("$here/api-gate.sh" api-version "$full") || die "no mod API in $full's managed/Kiln.Api/Mods.cs"
   if [[ -n ${KILN_API_XML:-} ]] || ((docs_once && docs_gate)); then
     quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$api_index_xml" --release-api "$api_release"
   else
@@ -636,8 +713,19 @@ if [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then
 fi
 export_key=$stamps/export.key
 printf 'version=%s\nsrc=%s\noverlay=%s\n' "$version" "$src" "$overlay_sum" >"$export_key"
+# A stable preflight checked a fresh export. Before reusing or syncing the build tree, verify its
+# API, registry and comparison inputs too. Older stamps covered only the tarballs and file list.
+guarded_sources=()
+if ((stable_release)); then
+  # registrygen also verifies the native descriptors and game function headers packed in Kiln.Sdk.
+  printf 'guarded_sources=2\n' >>"$export_key"
+  guarded_sources=("$src/managed" "$src/schema" "$src/crates/kiln-manage/src"
+                   "$src/native/core/abi" "$src/native/core/src" "$src/native/services/content/registry"
+                   "$src/tools/release/apicompat.sh" "$src/tools/release/apicompat-report")
+fi
 export_mode=full export_from=""
-if ((resume)); then
+# export-base normally allows an interrupted sync to restart without validating the stamp.
+if ((resume)) && { ((!stable_release)) || [[ ! -e $stamps/export.pending ]]; }; then
   export_from=$(resume_py export-base --work "$work" --key "$export_key") || die "cannot read the export's stamp"
   if [[ $export_from == "$full" ]]; then export_mode=reuse; elif [[ -n $export_from ]]; then export_mode=sync; fi
 fi
@@ -717,14 +805,15 @@ if [[ $export_mode == full ]]; then
   fresh_mtimes "$src" "$(date +%s)" || die "cannot set the export's file times ($src)"
 fi
 if [[ $export_mode != reuse ]] && ((!worktree)); then
-  resume_py done --work "$work" --stage export --commit "$full" --key "$export_key" -- "$work/source" "$work/src-files" \
+  resume_py done --work "$work" --stage export --commit "$full" --key "$export_key" -- "$work/source" "$work/src-files" "${guarded_sources[@]}" \
     || die "cannot stamp the export"
 fi
 
 # ---------------------------------------------------------------- 2. environment
 export KILN_OUT=$work/out CARGO_TARGET_DIR=$work/cargo
-# the SDK packages carry the release's version (managed/Kiln.Sdk/pack.sh), and kiln (the CLI) is built knowing it
-export KILN_SDK_VERSION=$version
+# the SDK packages carry the release's version, or the test build's (managed/Kiln.Sdk/pack.sh), and kiln (the CLI) is
+# built knowing it
+export KILN_SDK_VERSION=$sdk_release
 # the build folder of the run (its intermediate files): new for a run, kept by --resume (the stages it reuses made their
 # files there; a stage that was cut off has its own removed below, once the plan names it)
 ((resume)) || rm -rf "$KILN_OUT"
@@ -733,6 +822,10 @@ mkdir -p "$KILN_OUT"
 # the "tree this was built from" defaults of kilnctl and kiln
 unset RUSTFLAGS
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$work=/build/work"$'\x1f'"--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$src=/kiln" KILN_RELEASE_BUILD=1
+# Only a launcher that is built to be published sends the usage counts (launcher/src-tauri/src/usage_counts.rs):
+# --to-publish. Never inherited.
+unset KILN_LAUNCHER_RELEASED
+if ((to_publish)); then export KILN_LAUNCHER_RELEASED=1; fi
 # Public, Nexus-approved desktop registration, shared by the direct/Nexus Linux and Windows builds.
 # Launcher build.rs rejects official builds without valid values; approval/live-provider proof remains manual.
 export KILN_NEXUS_ENABLED KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI
@@ -821,8 +914,8 @@ else
       --mount "$src" --mount "$work" --ro "$here" \
       --env KILN_GIT --env SOURCE_DATE_EPOCH --env KILN_OUT --env CARGO_TARGET_DIR --env KILN_SDK_VERSION --env CARGO_ENCODED_RUSTFLAGS \
       --env KILN_NEXUS_ENABLED --env KILN_NEXUS_OAUTH_CLIENT_ID --env KILN_NEXUS_OAUTH_REDIRECT_URI \
-      --env KILN_RELEASE_BUILD --env KILN_COOK_HELPERS --env ContinuousIntegrationBuild --env NO_STRIP \
-      --env KILN_LAUNCHER_CHANNEL --env KILN_LAUNCHER_BETA --env KILN_LAUNCHER_BASE_RELEASE -- "$@"
+      --env KILN_RELEASE_BUILD --env KILN_LAUNCHER_RELEASED --env KILN_COOK_HELPERS --env ContinuousIntegrationBuild --env NO_STRIP \
+      --env KILN_LAUNCHER_CHANNEL --env KILN_LAUNCHER_BETA --env KILN_LAUNCHER_BASE_RELEASE --env KILN_BUILD_BETA -- "$@"
   }
   step "Linux build image (Ubuntu 22.04, glibc $glibc_max)"
   image=$("$here/linux-build/image.sh" 2>>"$log") || { tail -40 "$log" >&2; die "the Linux build image did not build"; }
@@ -874,7 +967,8 @@ if ((!launcher_only)) && [[ -d $mcp_site/src/content/kiln-wiki ]]; then
   fi
 fi
 feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
-stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
+# (--to-publish is baked into the launchers: they and what follows are built again when it changes)
+stage_keys=(--stage-key "launcher-linux:to_publish=$to_publish" --stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
             --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
 # the switches that decide how a stage makes its files (0: off, anything else is on)
 stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]] || echo 1)")
@@ -1070,8 +1164,12 @@ win=x86_64-pc-windows-msvc
 if stage_run cli; then
   step "kilnctl and kiln (Linux, Windows)"
   (cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
+  # the tool that makes the runtime's download and its pin (4. below; not shipped): built alone, so that its cargo
+  # features never reach kilnctl and kiln
+  (cd "$src" && quiet linux cargo build --release --locked -p kiln-manage --features runtime-pack --example runtime-pack)
   (cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
   rm -rf "$linux_bin" "$win_bin" && mkdir -p "$linux_bin" "$win_bin"
+  install -m 755 "$lin_target/release/examples/runtime-pack" "$linux_bin/runtime-pack"
   for f in kilnctl kiln; do
     [[ -s $lin_target/release/$f ]] || die "no $f in $lin_target/release after the build"
     install -m 755 "$lin_target/release/$f" "$linux_bin/$f"
@@ -1079,7 +1177,7 @@ if stage_run cli; then
     install -m 644 "$CARGO_TARGET_DIR/$win/release/$f.exe" "$win_bin/$f.exe"
   done
   ((skip_windows)) || sign_pe "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
-  stage_done cli -- "$linux_bin/kilnctl" "$linux_bin/kiln" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
+  stage_done cli -- "$linux_bin/kilnctl" "$linux_bin/kiln" "$linux_bin/runtime-pack" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
 fi
 kilnctl=$linux_bin/kilnctl
 # the stage/bundle gate with this run's kilnctl (tools/check.sh runs it without one unless a kilnctl is built): stage.sh's
@@ -1143,6 +1241,15 @@ while IFS= read -r -d '' pdb; do
   mv "$pdb" "$work/symbols/$rel"
 done < <(find "$stage" -name '*.pdb' -print0)
 note "native symbols (PDBs) kept out of the release: $(find "$work/symbols" -name '*.pdb' | wc -l) in $work/symbols"
+# The assemblies' XML docs stay out of the runtime too: editors read them, and mod authors get them with the SDK (its
+# nupkgs, the modding site). The managed PDBs stay in: a crash report's line numbers come from them.
+xml_docs=0
+while IFS= read -r -d '' xml; do
+  [[ -f ${xml%.xml}.dll ]] && grep -q '<doc>' "$xml" || continue
+  rm -- "$xml"
+  xml_docs=$((xml_docs + 1))
+done < <(find "$stage" -type f -name '*.xml' -print0)
+note "XML docs kept out of the runtime: $xml_docs files"
 step "third-party notices"
 mapfile -t assets < <(find "$KILN_OUT/dotnet/obj" -name project.assets.json -not -path '*Tests*' 2>/dev/null | sort)
 nuget_args=()
@@ -1213,12 +1320,19 @@ runtime_zip=$(ls "$work"/dist/kiln-runtime-*.zip)
 if ! python3 -I "$lib/plugins.py" check --src "$src" "$runtime_zip" 2>&1 | tee -a "$log"; then
   die "the runtime misses plugins (see above)"
 fi
+# what the direct launchers download: the same runtime as a .tar.zst, proven to give this very zip back, and the pin of
+# both (kiln_manage::runtime_pack) that is baked into those launchers
+step "runtime download (.tar.zst) and its pin"
+quiet "$linux_bin/runtime-pack" make "$runtime_zip" --release "$name" --out "$work/dist"
 install -m 644 "$notices" "$runtime_notices"
 stage_done runtime -- "$work/dist" "$stage" "$work/symbols" "$runtime_notices"
 fi
 runtime_zip=$(ls "$work"/dist/kiln-runtime-*.zip)
 runtime_version=$(basename "$runtime_zip" .zip); runtime_version=${runtime_version#kiln-runtime-}
-note "runtime $runtime_version"
+runtime_pack=$work/dist/kiln-runtime-$version.tar.zst
+runtime_pin=$work/dist/kiln-runtime-pin.json
+[[ -s $runtime_pack && -s $runtime_pin ]] || die "the runtime's download or its pin is missing in $work/dist"
+note "runtime $runtime_version ($(du -h "$runtime_zip" | cut -f1) zip, $(du -h "$runtime_pack" | cut -f1) download)"
 
 # ---------------------------------------------------------------- 5. launcher
 resources() { python3 -c 'import json,sys; print(json.dumps({"bundle":{"resources":{sys.argv[1]:"THIRD-PARTY-NOTICES.txt",sys.argv[2]:"LICENSE.txt"}}}))' "$1" "$src/LICENSE"; }
@@ -1226,6 +1340,11 @@ lin=$KILN_OUT/bundles/linux
 # the direct Linux launcher as compiled: launcher-linux-final packs it again and compiles nothing. A copy of its own: the
 # Nexus build puts its program in the same place of the cargo folder.
 lin_program=$work/launcher-program/kiln-launcher
+# Two kinds of launcher. The direct ones (frostdev.io, GitHub) carry no runtime: the release's pin is baked in
+# (KILN_LAUNCHER_RUNTIME_PIN, launcher/src-tauri/build.rs; set by `env` in front of those builds only, inside the
+# container too) and they download that runtime when a player installs Kiln.
+# The Nexus Mods ones carry the runtime and get no pin: nothing in them downloads it.
+direct=(env "KILN_LAUNCHER_RUNTIME_PIN=$runtime_pin")
 if stage_run launcher-linux; then
 step "launcher: Linux"
 # the notices as the runtime stage wrote them: the AppImage's libraries are added to them below
@@ -1234,12 +1353,12 @@ install -m 644 "$runtime_notices" "$notices"
 bundles=appimage,deb
 [[ $channel == stable ]] && bundles+=,rpm
 rm -rf "$lin_target/release/bundle" "$lin"
-if ! (cd "$src" && linux tools/launcher/build-linux.sh --bundles $bundles --runtime "$runtime_zip" --version "$version" \
+if ! (cd "$src" && linux "${direct[@]}" tools/launcher/build-linux.sh --bundles $bundles --runtime none --version "$version" \
     --config "$(resources "$notices")" >>"$log" 2>&1); then
   [[ $bundles == *,rpm ]] || die "the Linux launcher build failed (see $log)"
   note "the build with rpm failed; building AppImage and deb only"
   bundles=appimage,deb
-  (cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles $bundles --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
+  (cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles $bundles --runtime none --version "$version" --config "$(resources "$notices")")
 fi
 appimage=$(ls -t "$lin"/*.AppImage | head -1)
 # the AppImage carries system libraries (GTK, WebKitGTK, ...): add them to the notices, then rebundle the AppImage.
@@ -1250,6 +1369,8 @@ unsquashfs -q -n -o "$(python3 "$lib/release.py" offset "$appimage")" -d "$work/
 (cd "$src" && linux python3 "$lib/notices.py" --src "$src" --out "$notices" \
   --append-appimage --appimage-root "$work/appimage-root/r") | tee -a "$log"
 rm -rf "$work/appimage-root"
+# the front end is packed compressed into the binary, where the check of the packages cannot read it: checked here
+quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
 install -D -m 755 "$lin/kiln-launcher" "$lin_program"
 # its files: the notices, the program, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
 mapfile -t made < <(ls "$lin"/*.deb "$lin"/*.rpm 2>/dev/null)
@@ -1294,15 +1415,17 @@ windows_launchers() {
   local log=$work/launcher-windows.log made
   : >"$log"
   step "launcher: Windows (NSIS)"
-  wargs=(--runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")" --config "$win_dist")
+  wargs=(--version "$version" --config "$(resources "$notices")" --config "$win_dist")
   ((signing)) && wargs+=(--config "{\"bundle\":{\"windows\":{\"signCommand\":{\"cmd\":\"$here/authenticode.sh\",\"args\":[\"sign\",\"%1\"]}}}}")
   rm -rf "$CARGO_TARGET_DIR/$win/release/bundle" "$KILN_OUT/bundles/windows" "$KILN_OUT/bundles/windows-nexus"
-  (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh "${wargs[@]}")
+  (cd "$src" && quiet low "${win_env[@]}" "${direct[@]}" tools/launcher/build-windows.sh --runtime none "${wargs[@]}")
+  quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --present
   made=("$KILN_OUT/bundles/windows/kiln-launcher-setup.exe")
   if ((nexus_build)); then
     step "launcher: Nexus Mods build, Windows (no self-update)"
     rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
-    (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus "${wargs[@]}")
+    (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus --runtime "$runtime_zip" "${wargs[@]}")
+    quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --absent
     made+=("$KILN_OUT/bundles/windows-nexus/kiln-launcher-setup.exe")
   fi
   stage_done launcher-windows -- "${made[@]}"
@@ -1317,8 +1440,8 @@ if ((!skip_windows)) && stage_run launcher-windows; then
     note "launcher: the Windows builds run beside the Linux ones (log: $work/launcher-windows.log)"
   fi
 fi
-# the AppImage again, with the complete notices; and the Nexus Mods build: the same launcher, runtime and notices
-# without the self-update. Nexus Mods does not allow programs that update themselves, so it has no self-update feature
+# the AppImage again, with the complete notices; and the Nexus Mods build: the same launcher and notices, with the
+# runtime in it and without the self-update. Nexus Mods does not allow programs that update themselves, so it has no self-update feature
 # (cargo --no-default-features: no updater plugin, no update feeds) and no updater key in its config
 # (launcher/src-tauri/tauri.nexus.conf.json); it is never signed for the updater and has no manifest. The bundle
 # folders are emptied first: the direct build's files must not be taken.
@@ -1333,7 +1456,9 @@ elif [[ ! -f $lin_program ]] || ! grep -aq __TAURI_BUNDLE_TYPE_VAR_UNK "$lin_pro
   once=()
   note "launcher: no program to pack again: the AppImage's launcher is compiled a second time"
 fi
-(cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")" "${once[@]}")
+(cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles appimage --runtime none --version "$version" --config "$(resources "$notices")" "${once[@]}")
+# compiled again: its pages are checked here too (a program only packed again was checked where it was compiled)
+((${#once[@]})) || quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
@@ -1341,6 +1466,7 @@ rm -rf "$lin_target/release/bundle" "$KILN_OUT/bundles/linux-nexus"
 # no test build in the Nexus build (KILN_LAUNCHER_CHANNEL is empty here: test builds have no Nexus build)
 (cd "$src" && quiet linux tools/launcher/build-linux.sh --nexus --bundles appimage,deb --runtime "$runtime_zip" --version "$version" \
   --config "$(resources "$notices")")
+quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --absent
 made+=("$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)" "$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)")
 fi
 stage_done launcher-linux-final -- "${made[@]}"
@@ -1510,6 +1636,7 @@ cp "$deb" "$out/linux/$D"
 [[ -n $rpm ]] && cp "$rpm" "$out/linux/$R"
 [[ -n $setup ]] && cp "$setup" "$out/windows/$S"
 cp "$runtime_zip" "$out/runtime/kiln-runtime-$version.zip"
+cp "$runtime_pack" "$out/runtime/kiln-runtime-$version.tar.zst"
 # the server pack: the components kilnctl deploy --bundle installs on a server (without .exe files, which rented hosts
 # block), as a flat zip a rented host's owner
 # unzips into the server folder over FTP (docs/kiln/dedicated-servers.md); deterministic, like the runtime zip
@@ -1587,10 +1714,10 @@ if [[ -n $notes ]]; then cp "$notes" "$out/RELEASE-NOTES.md"; else
     echo
     [[ $channel == beta ]] && { echo "Test build $beta of $version, for the beta channel: for testers, not a release."; echo; }
     if ((worktree)); then echo "Test build of the working tree at $KILN_GIT."; else
-      # $prev: the previous v* tag, found (after fetching the tags) for the API gate in 1.
+      # The same predecessor used by the API gate, pinned to its commit for a stable release.
       echo "Changes since ${prev:-the start of the project}:"
       echo
-      git -C "$repo" log --no-merges -n 60 --format='- %s' ${prev:+"$prev.."}"$full"
+      git -C "$repo" log --no-merges -n 60 --format='- %s' ${gate_old:+"$gate_old.."}"$full"
     fi
   } >"$out/RELEASE-NOTES.md"
 fi
@@ -1665,6 +1792,12 @@ testbuild=""
 This is test build $beta of $version, for the beta channel: for testers, not a release. In the launcher, Settings >
 Updates > Channel switches back to the release (also Beta $beta in the header). A world played with a test build may
 not load the same way on the release; servers and players must run the same build to play together.
+"
+[[ -n $beta_sdk ]] && ((!launcher_only)) && testbuild+="
+Mod authors: this test build's SDK is $sdk_version. A mod built with it says so; build it again with the release's SDK.
+"
+((to_publish)) || testbuild+="
+Built without --to-publish: the launchers of this folder send no usage counts.
 "
 fill "$here/templates/INSTALL-RUNTIME.txt" "$out/runtime/INSTALL-RUNTIME.txt"
 # the Nexus build's README (in its Nexus zips): no self-update; the files' SHA256 in it (the zips carry no SHA256SUMS)
@@ -1800,6 +1933,9 @@ Next (by hand, see docs/kiln/launcher/releasing.md, \"Cutting a beta\"):
   tools/release/github-draft.sh $out        a DRAFT GitHub pre-release v$name (no SDK files)
   tools/release/publish.sh $out --host H    frostdev.io downloads/$name and updates/beta, the updates-beta pointer;
                                             never the dev or stable channel, never Nexus Mods"
+  [[ -z ${beta_sdk:-} ]] || ((${launcher_only:-0})) || closing+="
+  ... publish.sh $out --host H --sdk-site    its SDK too ($name), under downloads/$name/sdk/ only; it needs the list of
+                                            private words (releasing.md, \"A test build's SDK\"): a hit is refused"
 else
   closing="Release $version is in $out (log: $log). Nothing is published.
 Next (by hand, see docs/kiln/launcher/releasing.md):

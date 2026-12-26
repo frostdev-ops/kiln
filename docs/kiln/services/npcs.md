@@ -406,12 +406,34 @@ and a `ClientActiveNpcState` with home and roaming range. The earlier pinned bui
 saved layout. Tests cover the quest compiler, SDK export and simulated placement, removal and restart.
 Walking, persistence across a real reload and visibility to a joining client still need live verification.
 
-### Vendors
+### Vendors and own workshops
 
-A vendor's stock is the recipes of its workshop. A clone shares its base's workshop, so `vendor.recipes` appear at the base NPC
-too (Tobin's trade also shows at the fisher trader). A workshop of its own would need a new id in `WorkshopRegistryResource` **and**
-in the crafting menu's configuration (`cfg+0xf098`: 48 workshops, client UI data); this was not built. `roster.workshop` can only name an
-existing workshop.
+A vendor's stock is the recipes of its workshop. Without an own workshop, a clone shares its base's workshop so `vendor.recipes`
+appear at the base NPC too (Tobin's trade also shows at the fisher trader).
+
+Since 1.0, a cloned roster NPC can have a workshop and profession label of its own:
+- In `Kiln.Blocks`, set `RosterBlock.OwnWorkshop = true` (and optional `Profession`, `Menu`, `PreviewModel`); see
+  [npc-blocks.md](../modding/npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10).
+- In `quests/*.json`, set `roster.workshop` to `"workshop:<guid>"` (sets `NpcResource.workshopId` and updates
+  `CraftingInteraction` / `Crafting` on the cloned template) and optional `roster.workshopLabel` (a localized string or
+  language map for `NpcResource.workshopLabel`; omitting it with `"workshop:<guid>"` defaults to the NPC's own name tag
+  rather than the base NPC's label). Register recipes with `"station": "workshop:<guid>"`, `"menu": "0x…"`,
+  `"stationItem": "<summon item>"`, `"npcWorkshop": true`, and optional `"workshopNameTag": "0x…"`.
+- Existing `roster.workshop` values naming a game `"0x…"` workshop id keep working as before (updating `NpcResource.workshopId`
+  and the clone's `CraftingInteraction` / `Crafting` while keeping the base's `workshopLabel` unless `workshopLabel` is given).
+- Read a roster entry's workshop and profession label at runtime via `Knowledge.Npcs` (`Workshop`, `WorkshopLabelTag`,
+  `WorkshopLabel`, `WorkshopLabelSource`, `WorkshopLabelIn(language)`).
+
+Because roster entries and cloned templates are built at startup, every client needs the mod (`clients: mod`). Cross-version
+behavior: a 1.0 server with a 33.x client still delivers recipes (the 33.x client ignores `"npcWorkshop"` and
+`"workshopNameTag"` and names the workshop after `stationItem`), while the new `"workshop:<guid>"` / `"workshopLabel"`
+boot-pack syntax and `CraftingInteraction` template rewrite require a 1.0 client (mods supporting 33.x clients can keep
+the explicit `"0x<id>"` `roster.workshop` + template-edit form). A 33.x server with a 1.0 client keeps working unchanged:
+legacy `"0x…"` `roster.workshop` entries load as before and `KnowledgeNpc.WorkshopLabel` returns `null` when absent. On a
+save loaded after removing the mod, villagers get no stand-in (Kiln backs up the world before the first save); manual
+stations with own workshops get a stand-in cloned from their vanilla starter template. Villager own workshops, profession
+labels, and craftsman-missing tooltips are verified in static analysis and host/boot-build tests, and have not yet been
+tried in a live game or dedicated server.
 
 ### Recruiting and beds
 
@@ -820,7 +842,7 @@ off, `SetHome` throws `KilnUnavailableException`. Server side, like every villag
 ### Holding a villager (since 0.2.0-dev.31.33)
 
 `Villager.HoldAt(spot, hold)` is the game's GoTo, then a **hold**: for `hold` (from the call; `Timeout.InfiniteTimeSpan`
-until `Release`) Kiln keeps the villager at the spot, and **its home stays where it was** (no Reset, no Teleport):
+until `Release`; longer than 1 day warns once, [limits](../modding/limits.md#known-to-work-and-above-it)) Kiln keeps the villager at the spot, and **its home stays where it was** (no Reset, no Teleport):
 
 - At each of its decisions it stands (the game's own Idle), instead of the game's choice: no roaming around home, no
   seat, no workbench, no socializing it starts itself, no bed. Every sleep check answers no, at night too
@@ -966,7 +988,7 @@ game's walk ends) while the target is still farther than `distance` and has move
 `distance`. Before, a GoTo went once a second and only while the target was beyond `distance` + 2 m: at a walking
 pace he reached the old point, stood up to a second, and set off again (Roam and Idle every 2 to 5 s). Each GoTo is a
 new path for the game, so a follower costs at most two path requests a second (one a second before, while far).
-`Villager.FollowWith(target, options)` takes `VillagerFollowOptions`: `Distance` (4), `CatchUp` (40), `StartDistance`
+`Villager.FollowWith(target, options)` takes `VillagerFollowOptions`: `Distance` (4; below 1 m warns once and uses the requested distance), `CatchUp` (40), `StartDistance`
 (null: `Distance` + 2 m; at least `Distance`: 4.5 with the default 4 sets him off 1.5 m sooner, about a second at a
 walk) and `ReAim` (true; false: the follow of before, a GoTo once a second while the target is beyond
 `StartDistance`). `VillagerFollowOptions.Default` is `Follow(target)` exactly. A name of its own, not a Follow overload
@@ -1023,8 +1045,8 @@ leash for where he stands when they start.
 
 `Villager.Ranges` is its bed radius (how far from home its bed may be: the game's bed upkeep frees a bed farther away,
 and `Survivors.AssignBed` refuses one, `BedOutOfHomeRange`) and its work radius (how far it looks for a place to work,
-sit or look at): its ActiveNpcState's `searchTargetSetup.bedRadius` and `.targetRadius`. `SetRanges(bed, work)` (1 to
-256 m, null keeps one) changes them for **that villager only**: it is the calling mod's layer on the villager's private
+sit or look at): its ActiveNpcState's `searchTargetSetup.bedRadius` and `.targetRadius`. `SetRanges(bed, work)` (tested 1 to
+256 m; any finite positive range is accepted with a warning outside that band, null keeps one, [limits](../modding/limits.md#known-to-work-and-above-it)) changes them for **that villager only**: it is the calling mod's layer on the villager's private
 copy of that template component (kiln.creatures' `CreatureRef.Ai`; the engine reads template data through a slot per
 entity, and the bed upkeep, Kiln's `AssignBed` check and the game's way home all read through it). The game reads it at
 once; the way home (the larger radius + 1 m) moves with it. A Follow, a Stay or a HoldAt that takes a villager far from

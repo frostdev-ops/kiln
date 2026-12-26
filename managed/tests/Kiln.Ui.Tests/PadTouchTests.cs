@@ -436,6 +436,27 @@ public sealed unsafe class PadTouchTests : IDisposable
         finally { HostAccess.Current = previous; }
     }
 
+    // A boot author whose OnBoot ends between OnTouchpad's late check and its subscription (the main thread ends the boot as
+    // the mod's own thread subscribes): the late call's answer, logged, never a throw on its thread (before 1.0 it
+    // subscribed); no subscriber is left. A retired mod keeps its refusal.
+    [Fact]
+    public void A_boot_author_whose_boot_ends_as_it_subscribes_gets_the_late_answer()
+    {
+        var backend = (FakeUiTable.Backend)Backend.Current;
+        var mod = HostAccess.CreateContext(new ModInfo("booter", "Booter", "1.0.0", "."), 74, ".");
+        mod.EndBoot();  // after OnTouchpad's late check let the call through
+        var sub = PadTouchPump.Add(_ => { }, mod);
+        Assert.Same(UiModCalls.Nothing(), sub);
+        Assert.Equal(0, PadTouchPump.Subscribers);
+        sub.Dispose();
+        lock (backend.Logs)
+            Assert.Contains(backend.Logs, l => l.Contains("booter", StringComparison.Ordinal) &&
+                l.Contains("PadInput.OnTouchpad was called after", StringComparison.Ordinal));
+        mod.Retire();
+        Assert.Throws<InvalidOperationException>(() => PadTouchPump.Add(_ => { }, mod));
+        Assert.Equal(0, PadTouchPump.Subscribers);
+    }
+
     [Fact]
     public void A_background_subscriber_owns_its_framework_delegate()
     {
@@ -455,8 +476,8 @@ public sealed unsafe class PadTouchTests : IDisposable
         finally { mod.Retire(); load.Unload(); }
     }
 
-    // 0.2.0-dev.33.4: SubscribeTail is only a call of the API, so a tail call in a Release build (no frame of its own). The mod whose
-    // entry started the worker names it then (ModAttribution); the fixture carries no attribute.
+    // 0.2.0-dev.33.4: Subscribe is only a call of the API, which an optimized build turns into a jump with no frame of its own. Since
+    // 1.0 the API keeps that frame; under it is still the mod whose entry started the worker (ModAttribution).
     [Fact]
     public void A_worker_started_in_a_mods_entry_owns_its_framework_delegate_whatever_the_jit_did_to_its_frame()
     {
@@ -466,7 +487,7 @@ public sealed unsafe class PadTouchTests : IDisposable
         {
             var code = load.LoadFromAssemblyPath(typeof(TouchWorker).Assembly.Location);
             ModContext.Remember(code, mod);
-            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.SubscribeTail))!;
+            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.Subscribe))!;
             var previous = HostAccess.Current;
             Task<IDisposable> work;
             HostAccess.Current = mod;  // the host enters the mod's OnLoad, which starts its worker
@@ -480,6 +501,37 @@ public sealed unsafe class PadTouchTests : IDisposable
             Assert.Equal(0, PadTouchPump.Subscribers);
         }
         finally { mod.Retire(); load.Unload(); }
+    }
+
+    // The calling code and the handler name the owner before the thread's flow does, as in 0.2.0-dev.33.23: a library mod's
+    // subscription on a worker another mod started is the library's, so the other mod's unload leaves it.
+    [Fact]
+    public void A_library_mods_subscription_on_another_mods_worker_is_the_librarys()
+    {
+        ((FakeUiTable.Backend)Backend.Current).TickThreadId = Environment.CurrentManagedThreadId;  // the worker is off the tick, where the flow names a mod
+        var app = HostAccess.CreateContext(new ModInfo("pad-app", "App", "1.0", "."), 77, ".");
+        var library = HostAccess.CreateContext(new ModInfo("pad-library", "Library", "1.0", "."), 78, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-library", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(TouchWorker).Assembly.Location);
+            ModContext.Remember(code, library);
+            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.Subscribe))!;
+            var flow = ModAttribution.Enter(app);
+            Task<IDisposable> work;
+            // a thread of its own: waiting for a pool task could run it here, on the tick
+            try { work = Task.Factory.StartNew(() => (IDisposable)subscribe.Invoke(null, null)!, TaskCreationOptions.LongRunning); }
+            finally { ModAttribution.Restore(flow); }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            using var sub = work.GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            Assert.Equal(1, PadTouchPump.Subscribers);
+            app.Retire();
+            Assert.Equal(1, PadTouchPump.Subscribers);
+            library.Retire();
+            Assert.Equal(0, PadTouchPump.Subscribers);
+        }
+        finally { app.Retire(); library.Retire(); load.Unload(); }
     }
 
     [Fact]
@@ -597,13 +649,7 @@ public sealed unsafe class PadTouchTests : IDisposable
 
 public static class TouchWorker
 {
-    // The stack path's test asserts this frame: with no context at all PadInput.OnTouchpad names its calling mod by the assembly of
-    // the frame that called it, and in a Release build the JIT makes this method's only call a tail call, which removes the frame
-    // (the caller is then the reflection invoker, in no mod, so Retire would not remove the subscription). Not optimized and not
-    // inlined, the frame stays, as the TestKit fixtures do.
-    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
+    // The stack path's test needs this frame: with no context at all PadInput.OnTouchpad names its calling mod by the assembly of the
+    // frame that called it. Plain code, as a mod writes it: OnTouchpad keeps the frame, in a Release build too.
     public static IDisposable Subscribe() => PadInput.OnTouchpad(new List<PadTouch>().Add);
-
-    // The same call as a mod writes it: nothing else in the method, so a tail call in a Release build.
-    public static IDisposable SubscribeTail() => PadInput.OnTouchpad(new List<PadTouch>().Add);
 }

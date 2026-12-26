@@ -779,7 +779,7 @@ public sealed class SourceTests : IDisposable
         finally { HostAccess.Current = previous; }
         var kiln = SettingsOwners.Source("kiln")!.Owner();
         var keys = kiln.Fields.Select(f => f.Key).ToArray();
-        Assert.Equal(["look.look", "look.opacity", "look.size", "look.text_scale", "look.sounds", "look.reduced_motion", "look.glyphs", "look.rumble",
+        Assert.Equal(["look.look", "look.opacity", "look.size", "look.text_scale", "look.equipment_manager", "look.sounds", "look.reduced_motion", "look.glyphs", "look.rumble",
             "look.language", "menu.kiln_shown", "overlay.memory_check", "menus-client/mainMenuFooter"], keys);
         var footer = kiln.Fields[^1];
         Assert.Equal(("Main menu footer", "Menus"), (footer.Label, footer.Section));
@@ -790,6 +790,19 @@ public sealed class SourceTests : IDisposable
         Assert.Equal(SettingsMarker.None, kiln.Marker);
 
         var src = SettingsOwners.Source("kiln")!;
+        Assert.False(kiln.Fields.Single(f => f.Key == "look.equipment_manager").RequiresRestart);
+        var told = new List<bool>();
+        void Hear() => told.Add(PlayerLook.Current.EquipmentManager);
+        PlayerLook.EquipmentManagerChanged += Hear;
+        try
+        {
+            Assert.True(src.Set("look.equipment_manager", true));
+            Assert.True(src.Set("look.sounds", true));
+            Assert.True(src.Set("look.equipment_manager", false));
+            Assert.True(src.Set("look.equipment_manager", true));
+        }
+        finally { PlayerLook.EquipmentManagerChanged -= Hear; }
+        Assert.Equal([true, false, true], told);
         Assert.True(src.Set("look.sounds", false));
         Assert.True(src.Set("look.text_scale", 120.0));
         Assert.True(src.Set("look.glyphs", "playstation"));
@@ -980,9 +993,14 @@ public sealed class SourceTests : IDisposable
         var actions = new UiSettingsActions { Buttons = [new("Relight", () => { })] };
         Assert.Null(SettingsActions.OwnerOf(actions));                     // the test's lambdas are no mod's code
         using (UiApi.AddSettingsActions(Mod, actions)) Assert.Null(Assert.Single(SettingsActions.Of(Mod)).Owner);
-        // a mod that is already gone when its row comes in: refused, nothing left behind
+        // a mod that is already gone when its row comes in: refused, nothing left behind. From its own thread (no mod on it)
+        // nothing throws: an exception nobody catches there ends the game
         _mod.Retire();
-        Assert.Throws<InvalidOperationException>(() => SettingsActions.Add(Mod, actions, _mod));
+        SettingsActions.Add(Mod, actions, _mod);
+        Assert.Empty(SettingsActions.Of(Mod));
+        ModContext.CurrentMod = _mod;
+        try { Assert.Throws<InvalidOperationException>(() => SettingsActions.Add(Mod, actions, _mod)); }
+        finally { ModContext.CurrentMod = null; }
         Assert.Empty(SettingsActions.Of(Mod));
     }
 

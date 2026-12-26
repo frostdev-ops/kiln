@@ -609,6 +609,26 @@ private:
     const KilnSkillsApi* s_;
 };
 
+// kiln#393: while alive, forced unlocks and unlearn-undos skip GameNodeUnlockingEvent and pool checks.
+class ForceUnlockScope {
+public:
+    explicit ForceUnlockScope(bool on) : s_(on ? shadow_api() : nullptr) {
+        if (s_ && s_->header.size >= offsetof(KilnSkillsApi, unlock_force_scope) + sizeof s_->unlock_force_scope &&
+            s_->unlock_force_scope)
+            s_->unlock_force_scope(1);
+        else
+            s_ = nullptr;
+    }
+    ~ForceUnlockScope() {
+        if (s_) s_->unlock_force_scope(0);
+    }
+    ForceUnlockScope(const ForceUnlockScope&) = delete;
+    ForceUnlockScope& operator=(const ForceUnlockScope&) = delete;
+
+private:
+    const KilnSkillsApi* s_;
+};
+
 // unlock-pricing (owner 12-02, "the way the game does"): what Kiln's unlock of one level of `id` charges the player: what
 // the game's own unlock charges under their rules (kiln.skills cost_unlock: the node's price less the PlayerRules.SkillCost
 // discount the game's Reachable hook would note, by the hook's own rule). `note`: Kiln's unlock is about to take it, so the
@@ -961,7 +981,7 @@ std::atomic<uint64_t> g_seq_pub{0};
 struct SlotSeen {
     uint64_t session = 0;  // whose values these are (session_of)
     bool valid = false;
-    uint32_t level = 0, spent = 0;
+    uint32_t level = 0, spent = 0, nodes = 0;
     bool skills = false;
 };
 std::array<SlotSeen, 65> g_seen{};  // by entity (1..64), tick thread
@@ -996,6 +1016,8 @@ void observe(const KilnProgression& p, uint64_t request) {
         s.valid = true;
     }
     if (has_skills) {
+        if (s.skills && (s.spent != p.points_spent || s.nodes != p.nodes)) kiln::gate_players::nodes_changed(p.entity);
+        s.nodes = p.nodes;
         s.spent = p.points_spent;
         s.skills = true;
     }
@@ -1223,10 +1245,22 @@ void apply_skill(Pending& q, const Comps& c, const Ctx& x, KilnEntity e, KilnPro
             }
         }
         mark(ctx, iter, s_unlocked);
-        if (g_node_set(id, u, true, x.tree) != 1) {
-            r.status = KILN_ERR_INTERNAL;
-            set_res_reason(r, "the game's unlock refused it (the node list is full?)");
-            return;
+        {
+            ForceUnlockScope forced(force);
+            if (g_node_set(id, u, true, x.tree) != 1) {
+                char why[192] = {};
+                size_t len = 0;
+                if (shadow &&
+                    shadow->header.size >= offsetof(KilnSkillsApi, last_unlock_refusal) + sizeof shadow->last_unlock_refusal &&
+                    shadow->last_unlock_refusal && shadow->last_unlock_refusal(why, sizeof why, &len) == KILN_OK && len > 0) {
+                    r.status = KILN_ERR_INVALID_ARGUMENT;
+                    set_res_reason(r, "%s", why);
+                } else {
+                    r.status = KILN_ERR_INTERNAL;
+                    set_res_reason(r, "the game's unlock refused it (the node list is full?)");
+                }
+                return;
+            }
         }
         if (!is_shadow) ++u[kU_Change];
         r.applied = 1;
@@ -1286,6 +1320,7 @@ void apply_skill(Pending& q, const Comps& c, const Ctx& x, KilnEntity e, KilnPro
             if (!linked) connected = 0;
         }
         if (connected != 1) {
+            ForceUnlockScope forced(true);
             g_node_set(id, u, true, x.tree);
             r.status = KILN_ERR_INVALID_ARGUMENT;
             set_res_reason(r, "other unlocked nodes depend on it (lock them first, respec, or force)");
@@ -2270,7 +2305,10 @@ void finish(Pending& q) {
          r.after.experience, r.after.experience_pending, r.before.points_available, r.after.points_available,
          r.after.points_total, r.before.nodes, r.after.nodes, r.reason[0] ? ": " : "", r.reason);
     // an old API's request (a mod's Progression.SetLevel, Unlock, ...): the Gate's playerState is told (lane G8)
-    if (!q.gate && here) kiln::gate_players::progression_done(q.owner, q.req, r);
+    if (!q.gate && here) kiln::gate_players::progression_done(q.owner, q.req, r, q.applied_step);
+    // a respec answered after its character left: the Gate's lists of that character learn of it all the same
+    else if (!q.gate && q.req.op == KILN_PROG_OP_RESPEC && r.status == KILN_OK)
+        kiln::gate_players::respec_left(q.session, q.applied_step);
     if (q.req.callback) q.req.callback(&r, q.req.user);
 }
 

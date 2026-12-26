@@ -56,8 +56,9 @@ public sealed class GameNodeEdit
     /// <summary>Moves it by this much (after <see cref="Position"/>, and after other mods' moves).</summary>
     public (float X, float Y)? Move { get; set; }
     /// <summary>Skill points (per level for a node with levels), 0..65535. A raise can put a saved character over their points:
-    /// the game then resets that character's whole tree for free at the next join (their points come back), as with the skills
-    /// registry's <c>cost</c>. Raise the cost of a node players may have taken only with a new world or a note to them.</summary>
+    /// at their next join they then lose the levels they can no longer pay for, and get the points back (since 1.0.0; before, the
+    /// game reset the whole tree), as with the skills registry's <c>cost</c>. Tell players before you raise the cost of a node they
+    /// may have taken.</summary>
     public int? Cost { get; set; }
     /// <summary>0 = one unlock, 1..7 = levels. A node that gets levels takes one of the game's 100 level slots (refused, with a note,
     /// when none is left). A saved level above it is cut to it at the next join (its points come back).</summary>
@@ -92,6 +93,12 @@ public sealed class GameNodeEdit
     public Guid? Icon { get; set; }
     /// <summary>A PNG for its icon (absolute, or relative to the kiln folder; a data file's: to the mod folder).</summary>
     public string? IconFile { get; set; }
+    /// <summary>UiTexture GUID before learning this node. Without a separate picture, <see cref="Icon"/> or
+    /// <see cref="IconFile"/> supplies both states. Since 1.0.</summary>
+    public Guid? IconInactive { get; set; }
+    /// <summary>PNG before learning this node, with the same path rules as <see cref="IconFile"/>.
+    /// If the cache cannot serve it, the original unlearned picture is used. Since 1.0.</summary>
+    public string? IconInactiveFile { get; set; }
     /// <summary>The Ability_* item the node unlocks; <see cref="Guid.Empty"/>: none.</summary>
     public Guid? UnlocksAbility { get; set; }
     /// <summary>The node's links in the game's tree become exactly these (each one linked to this node); an empty list cuts them
@@ -113,6 +120,10 @@ public sealed class GameNodeEdit
     /// <summary>Tint the links leading to this node on the SKILLS page. Alpha 255 keeps each link's own alpha.
     /// Leave null for no override in this edit. See <see cref="SkillTreeCanvas.LinkColorsCapability"/>.</summary>
     public Color? LinkColor { get; set; }
+    /// <summary>Named point pool (<see cref="GameTree.DefinePool"/>) that pays for this game node instead of vanilla
+    /// skill points. Set to <c>""</c> to clear an earlier mod's pool back to vanilla points; leave null to keep
+    /// unchanged. Since 1.0 (kiln#393).</summary>
+    public string? Pool { get; set; }
 
     /// <summary>The node raises <paramref name="attribute"/> (its GUID, the attribute's AttributeReference) by
     /// <paramref name="amount"/>. One place for the attribute's identity, so a Kiln with typed attribute ids takes those here as
@@ -152,6 +163,8 @@ public sealed class GameNodeEdit
         if (Texts is { Count: > 0 }) j["texts"] = GameNodeDefinition.TextsJson(Texts);
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
+        if (IconInactive is { } inactive) j["iconInactive"] = inactive.ToString();
+        if (IconInactiveFile is not null) j["iconInactiveFile"] = IconInactiveFile;
         if (UnlocksAbility is { } ab) j["unlocksAbility"] = ab == Guid.Empty ? null : ab.ToString();
         if (Links is not null) j["links"] = Refs(Links);
         if (AddLinks is { Count: > 0 }) j["addLinks"] = Refs(AddLinks);
@@ -159,6 +172,7 @@ public sealed class GameNodeEdit
         if (Hidden is { } h) j["hidden"] = h;
         if (Color is { } col) j["color"] = GameNodeDefinition.ColorJson(col);
         if (LinkColor is { } link) j["linkColor"] = GameNodeDefinition.ColorJson(link);
+        if (Pool is not null) j["pool"] = Pool.Trim();
         return j;
     }
 
@@ -194,14 +208,17 @@ public static unsafe partial class GameTree
     /// (<c>"gameTree": {"edits": [...]}</c>), or rely on the cache (in from the next start) or Kiln.Sdk's bake. A mod's later edit of
     /// the same node replaces its earlier one; a node the mod's own <c>skills/*.json</c> edits is refused here (a mod edits a node in
     /// one place, so a dedicated server builds the same tree). A Kiln client whose tree differs from its server's is refused at the
-    /// join with the reason. Returns kiln.skills' report per edit. Any thread.</summary>
+    /// join with the reason. Returns kiln.skills' report per edit. Any thread. A late call (code of a mod that already unloaded:
+    /// its own thread, a timer or an await that resumed after it) edits nothing: each edit's report is "error", the mod has
+    /// unloaded.</summary>
     [RequiresCapability("kiln.skills")]
     public static IReadOnlyList<GameNodeEditInfo> Edit(params GameNodeEdit[] edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
         foreach (var e in edits)
             if (e is null || e.Node == 0) throw new ArgumentException("an edit names its game node (Node, the 0x id)", nameof(edits));
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("GameTree.Edit", out var mod))
+            return [.. edits.Select(e => new GameNodeEditInfo(e.Node, mod?.Info.Id ?? "", "code", "error", Unloaded(mod), [], e.Hidden ?? false))];
         var doc = new JsonObject { ["edits"] = new JsonArray(edits.Select(e => (JsonNode)e.ToJson()).ToArray()) };
         if (mod is not null) doc["mod"] = mod.Info.Id;
         return EditJson(doc, mod);
@@ -261,7 +278,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out _);
         }
-        if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => { Watched.Remove(mod); t->UndefineOwner(OwnerOf(mod)); });
+        if (mod is not null && Watched.Add(mod)) Undefine(mod, t);
         var list = new List<GameNodeEditInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["edits"] is JsonArray a)
             foreach (var e in a.OfType<JsonObject>())

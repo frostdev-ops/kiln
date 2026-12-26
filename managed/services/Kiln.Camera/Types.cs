@@ -9,9 +9,9 @@ public enum CameraEndpoint
 {
     /// <summary>The server locks a player's stock camera mode (<see cref="Camera.SetMode"/>). Reaches vanilla clients.</summary>
     ServerMode = 1,
-    /// <summary>The render-only camera of this game client's own player (<see cref="Camera.SetLocal"/>).</summary>
+    /// <summary>The camera of this game client's own player (<see cref="Camera.SetLocal"/>).</summary>
     Local = 2,
-    /// <summary>A render-only camera the server asks of a player whose client runs Kiln (<see cref="Camera.Set"/>).</summary>
+    /// <summary>A camera the server asks of a player whose client runs Kiln (<see cref="Camera.Set"/>).</summary>
     Remote = 3,
 }
 
@@ -37,6 +37,9 @@ public enum CameraCapability : ulong
     Remote = 1 << 6,
     /// <summary><c>camera.resource_profile</c>: reserved; never set.</summary>
     ResourceProfile = 1 << 7,
+    /// <summary><c>camera.local_aim</c>: <see cref="CameraInputPolicy.AimToo"/>, the pose a frame showed carried to
+    /// the player's input camera (the aim the game sends its server).</summary>
+    LocalAim = 1 << 8,
     /// <summary><c>camera.local_closer</c>: a follow profile that stays out of terrain and buildings
     /// (<see cref="CameraCollisionPolicy.Closer"/>). Without it the profile works as with
     /// <see cref="CameraCollisionPolicy.None"/>. Since 0.2.0-dev.33.28.</summary>
@@ -65,7 +68,13 @@ public enum CameraInputPolicy
     VisualOnly = 0,
     /// <summary>A stock mode lock: the game's own camera mode changes, and with it what the game derives from it.</summary>
     StockMode = 1,
-    /// <summary>Reserved: refused with <see cref="CameraReason.InputPolicyUnsupported"/>.</summary>
+    /// <summary>
+    /// Copy a confirmed frame's position and rotation to the local player's input camera. Requires
+    /// <see cref="CameraCapability.LocalAim"/> on the player's client. A lens alone has no pose to copy.
+    /// What only sways the picture stays out of it: a profile's lean (<see cref="CameraProfile.Tilt"/>), its tremble
+    /// (<see cref="CameraSpeedRow.TrembleMetres"/>) and the pushes of <see cref="Camera.Kick"/>, so a crosshair does not wander with them.
+    /// A skipped input visit cannot confirm a request. See <see cref="CameraCommitScope.ClientFrame"/>.
+    /// </summary>
     AimToo = 2,
 }
 
@@ -176,13 +185,13 @@ public enum CameraReason
     ForeignOwner = 4,
     /// <summary>The request does not fit the endpoint (a mode lock through <see cref="Camera.SetLocal"/>, another player's lease).</summary>
     WrongEndpoint = 5,
-    /// <summary>The input policy is not supported: <see cref="CameraInputPolicy.AimToo"/> is reserved.</summary>
+    /// <summary>The input policy does not fit the request: <see cref="CameraInputPolicy.AimToo"/> on a stock mode lock
+    /// (the stock mode moves the game's own aim already: use <see cref="CameraInputPolicy.StockMode"/>).</summary>
     InputPolicyUnsupported = 6,
     /// <summary>The player's client does not run Kiln with <c>kiln.camera</c>: only a stock mode lock reaches it.</summary>
     RequiresKilnClient = 7,
-    /// <summary>The player is not connected, or left before the request took effect. Also when the player's client started its
-    /// camera connection over after 3 seconds without word from the server: <see cref="CameraResult.MayHaveApplied"/> then says
-    /// whether the request was already on its way, and the next request works again.</summary>
+    /// <summary>The player is not connected, or left before the request took effect. Also when their client heard nothing
+    /// from the server for 3 seconds while the request was on its way: they are still connected, so ask again.</summary>
     PeerUnavailable = 8,
     /// <summary>The player's client has not finished the camera handshake yet (or not within 2 seconds); ask again later.</summary>
     Negotiation = 9,
@@ -235,7 +244,10 @@ public enum CameraCommitScope
     None = 0,
     /// <summary>The server's state holds the value. A vanilla client sends no acknowledgement.</summary>
     ServerState = 1,
-    /// <summary>A frame of that player's client was drawn with it.</summary>
+    /// <summary>The client's frame capture confirmed the view. For an <see cref="CameraInputPolicy.AimToo"/>
+    /// apply or update that moves the pose, Kiln also wrote that pose to the local player's input and saw it
+    /// intact at the same step's message copy point. This does not confirm transmission, server acceptance,
+    /// prediction or a hit.</summary>
     ClientFrame = 2,
 }
 
@@ -419,7 +431,13 @@ public sealed record CameraModeRequest(CameraMode Mode, CameraTransitionOverride
 public sealed partial record CameraOverride(CameraModeRequest? Mode = null, CameraProfile? Profile = null,
     CameraPath? Path = null, CameraLens? Lens = null, CameraShake? Shake = null,
     TimeSpan Duration = default, int Priority = 0, CameraBlend? Blend = null,
-    CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly);
+    CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly)
+{
+    /// <summary>Local near clip distance in metres. Set both planes or leave both to the game. Since 1.0.</summary>
+    public float? NearPlane { get; init; }
+    /// <summary>Local far clip distance in metres. Must exceed the positive near distance. Since 1.0.</summary>
+    public float? FarPlane { get; init; }
+}
 
 /// <summary>The answer to a camera request.</summary>
 /// <param name="Ok">True when it happened: see <paramref name="CommitScope"/> for what that proves.</param>
@@ -534,3 +552,79 @@ public sealed record CameraPickRay(WorldPosition Origin, WorldPosition Direction
 /// <param name="ReasonCode">Why not, to decide by; <see cref="CameraReason.None"/> when <paramref name="Ok"/>.</param>
 /// <param name="Snapshot">The newest frame's camera; null when not <paramref name="Ok"/>.</param>
 public sealed record CameraVisualResult(bool Ok, string? Reason, CameraReason ReasonCode, CameraVisualSnapshot? Snapshot) : IKilnResult;
+
+/// <summary>Where a live camera lease stands (<see cref="CameraLeaseInfo.State"/>). Since 1.0.</summary>
+public enum CameraLeaseState
+{
+    /// <summary>Accepted and not decided yet: the task of <see cref="Camera.Set"/>, <see cref="Camera.SetMode"/> or
+    /// <see cref="Camera.SetLocal"/> still waits. Not on screen yet; a lease of another mod in force may still hold the
+    /// camera.</summary>
+    Pending = 1,
+    /// <summary>In force: applied and not ended.</summary>
+    Active = 2,
+    /// <summary><see cref="Camera.End"/> was called and the camera is being let go (a blend out). Its
+    /// <see cref="CameraChangeKind.Ended"/> comes when it has been.</summary>
+    Ending = 3,
+}
+
+/// <summary>One live camera lease as kiln.camera holds it now (<see cref="Camera.InfoOf"/>, <see cref="Camera.LeasesOf"/>,
+/// <see cref="Camera.CurrentOf"/>): its state, the request in force and whose it is. A snapshot of values: read again
+/// for a newer one. Any mod's lease reads the same; <see cref="Mine"/> and <see cref="Mod"/> tell them apart. Since 1.0.</summary>
+public sealed record CameraLeaseInfo
+{
+    /// <summary>The lease, as <see cref="CameraResult.Lease"/> gave it. Its <see cref="CameraLease.Endpoint"/> says the
+    /// kind: <see cref="CameraEndpoint.ServerMode"/> (<see cref="Camera.SetMode"/>, or <see cref="Camera.Set"/> with a
+    /// <see cref="CameraOverride.Mode"/>), <see cref="CameraEndpoint.Remote"/> (<see cref="Camera.Set"/> with visual parts),
+    /// <see cref="CameraEndpoint.Local"/> (<see cref="Camera.SetLocal"/>, or a server's visual request shown on this
+    /// client: <see cref="FromServer"/>).</summary>
+    public required CameraLease Lease { get; init; }
+
+    /// <summary>Pending, Active or Ending.</summary>
+    public CameraLeaseState State { get; init; }
+
+    /// <summary>The whole request in force (an <see cref="Camera.Update"/> replaces it whole); while
+    /// <see cref="CameraLeaseState.Pending"/>, the one asked. As kiln.camera keeps it: whole milliseconds, a zero
+    /// <see cref="CameraOverride.Duration"/> as 10 s, a zero blend as null, a path's keyed lens on its keys, rotations
+    /// normalized (an identity profile rotation as null). Compare <see cref="Revision"/>, not this record: a path's keys
+    /// are a new list on each read.</summary>
+    public required CameraOverride Request { get; init; }
+
+    /// <summary>The revision in force: 1 after the first apply, higher after each update (as
+    /// <see cref="CameraResult.Revision"/>); 0 while <see cref="CameraLeaseState.Pending"/>.</summary>
+    public ulong Revision { get; init; }
+
+    /// <summary>An <see cref="Camera.Update"/> of it waits for its answer; <see cref="Request"/> and
+    /// <see cref="Revision"/> are still the ones before it.</summary>
+    public bool UpdatePending { get; init; }
+
+    /// <summary>Time on the lease's clock as this process saw it, in whole milliseconds: from the step its first revision
+    /// took effect, or its last <see cref="CameraUpdateTiming.Restart"/> update; zero while Pending. What is left is about
+    /// <c>Request.Duration - Elapsed</c>. A joined client's own clock of a server's request can differ from the server's
+    /// by the round trip.</summary>
+    public TimeSpan Elapsed { get; init; }
+
+    /// <summary>The id of the loaded mod that holds it; null when none does (Kiln's own, a native plugin, or a server's
+    /// request shown on this client: <see cref="FromServer"/>).</summary>
+    public string? Mod { get; init; }
+
+    /// <summary>The mod whose code reads it holds it (the same native owner: on a hosting client a mod's client and server
+    /// instances are two owners). On any thread: the mod's tick, its own code on a thread of its own, or a task it started.
+    /// False outside mod code.</summary>
+    public bool Mine { get; init; }
+
+    /// <summary>A server's <see cref="Camera.Set"/> as this client shows it (a joined client, or a hosting client's own
+    /// player): a <see cref="CameraEndpoint.Local"/> lease. Which server mod sent it is not known here.</summary>
+    public bool FromServer { get; init; }
+
+    private readonly string _displayName = "Kiln";
+
+    /// <summary>Whose lease and what it does, for a player or an admin: "&lt;holder&gt;: &lt;parts&gt;". The holder is the
+    /// mod's name (its id when the name is empty), "Server" when <see cref="FromServer"/>, else "Kiln"; the parts are "stock camera mode", "camera path",
+    /// "follow camera", "lens" and "shake", comma-separated ("Photo Mode: camera path, lens"). Never null or empty: an
+    /// empty value reads "Kiln".</summary>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = string.IsNullOrEmpty(value) ? "Kiln" : value;
+    }
+}

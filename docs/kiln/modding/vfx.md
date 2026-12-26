@@ -1,8 +1,8 @@
-# Effects: particles, lights and the game's VFX
+# Effects: particles, lights, decals and the game's VFX
 
 Write an effect from nothing, in `blocks/*.json` or in C#, and attach it to whatever starts it. No compiler, no game data, no GUIDs. Or use one of the game's by name.
 
-**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. In the game, players of the public mod More Spells have seen them on Windows and Linux, and a mod author saw additive particles and point lights following a player's head and hand on Windows. The same author saw both kinds of `"blend": "alpha"` smoke, with a picture and without one; small, dark smoke is easy to miss ([Textures](#textures) says what smoke needs). Not every kind of effect has been seen there, so say "needs a client check" until you've seen yours. [What's proven](../services/vfx-cook.md).
+**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. In the game, players of the public mod More Spells have seen them on Windows and Linux, and a mod author saw additive particles and point lights following a player's head and hand, and images on the ground, on Windows. The same author saw both kinds of `"blend": "alpha"` smoke, with a picture and without one; small, dark smoke is easy to miss ([Textures](#textures) says what smoke needs). Not every kind of effect has been seen there, so say "needs a client check" until you've seen yours. [What's proven](../services/vfx-cook.md).
 
 ## Start
 ```sh
@@ -113,14 +113,21 @@ terrain. Don't give these a `mesh`, `faceCamera` or `spinAxis`.
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block
-serves a blue frost and a red ember, a small and a large burst. Since 0.2.0-dev.33.28 it also takes `number0` to `number7`: any finite number, 0
-when nobody sets it, read by [your own particle code](shaders.md) (Kiln's sprite ignores them):
+serves a blue frost and a red ember, a small and a large burst.
+
+A sixth, `age` (since 1.0), is not a factor: it is in seconds, 0 by default, and starts the effect that far into its life. An effect with
+`age` 2 is as faded as it would be two seconds in, a burst that has happened is not repeated, and a decal that had a 10 s lifetime goes after 8
+more. Give it with the play: on a running effect `Vfx.Set(handle, "age", …)` changes nothing and says so in the log, and
+`Vfx.TryGet(handle, "age", out float seconds)` reads how far into its life the effect is now.
+
+Since 0.2.0-dev.33.28 it also takes `number0` to `number7`: any finite number, 0 when nobody sets it, read by
+[your own particle code](shaders.md) (Kiln's sprite ignores them):
 ```jsonc
 "statuses": { "glowing": { "name": "Glowing", "seconds": 6, "vfx": { "name": "warm_glow", "parameters": { "color": "#80c0ff", "brightness": 1.5 } } } }
 ```
 ```csharp
 Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160, 255)).Set("size", 2f).Set("count", 2f));
-Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
+Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next (speed also paces an emitter with "time": "speed")
 Vfx.Set(handle, "number0", 0.8f);      // your own: the particle code sees it at once
 ```
 All of these but `color` are floats, so write `2f` in C#: `Set("number0", 2)` sends a whole number, which is another type, and it is ignored.
@@ -128,7 +135,22 @@ All of these but `color` are floats, so write `2f` in C#: `Set("number0", 2)` se
 A burst keeps at least one particle at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
 has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
 live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. Without a `maxCount` of its own a particle
-has room for every count, up to 4096 particles. (In 0.2.0-dev.33.27 and older a burst of one vanished below count 0.5, and particles without room came later as a second wave.)
+has room for every count, up to 4096 particles. (0.2.0-dev.33.27 and older: a burst of one vanishes below count 0.5, and particles without room come
+later as a second wave.)
+
+`speed` is the particles' start speed. What the emitter does keeps its own time: at `speed` 0.5 a loop still bursts as often as before. Give a
+particle `"time": "speed"` (since 1.0; C#: `Time = ParticleTime.Speed`) and its emitter's clock runs at the play's `speed`, so `delay`,
+`duration`, `rate`, bursts and loops all follow. `"time": "real"` is the default.
+```jsonc
+"slow_pulse": { "particles": [ { "burst": 12, "duration": 0.5, "loop": true, "lifetime": 0.6, "speed": 3, "spread": "sphere", "time": "speed" } ] }
+```
+- How long a particle lives does not change, so at a low speed fewer are alive at once, and at a high speed more: `count` times `speed` is what `maxCount` needs room for.
+- A high speed is no way to get more bursts than ticks: loops that end in the same tick (a 60th of a second) burst once.
+- At `speed` 0 the clock stands still: a burst without a `delay` comes, and nothing after it until the speed is above 0 again.
+- When the speed changes while the effect plays (`Vfx.Set(handle, "speed", …)`), the emitter goes on from where it is at the new pace. Nothing is repeated or left out.
+- An effect that ends by itself gets the time it needs at the speed it starts with, at most 16 times what it takes at 1. A later change does not move that end:
+  give the play a `lifetime`, or stop it yourself. A server that plays an effect without ground decals and without a `lifetime` counts it as 60 s
+  (it has no VFX to ask), so a slow one can outlast that: give it a `lifetime`.
 
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
 component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of these is an error that names
@@ -163,6 +185,49 @@ Computed from the alphas, not yet seen in the game: in the middle of its column 
 
 `"flipbook": { "columns": 2, "rows": 2 }` plays a grid of frames, once over a particle's life, or at `fps`. The PNG has to divide evenly into the grid.
 
+## Decals: an image on the ground
+A blood pool, a scorch mark, a ring under a boss: a flat PNG of your own that the game projects onto whatever lies under the effect. Every player with Kiln near it sees it, and so does a player who comes later while it lasts. Since 1.0; capability `vfx.decals`.
+```jsonc
+{ "format": 1,
+  "vfx": {
+    "blood_pool": { "decals": [ {
+      "texture": "vfx/pool.png", "size": 1.6, "lifetime": 12, "fadeOut": 4, "rotation": [0, 360], "roughness": 0.2 } ] } } }
+```
+The same in C#:
+```csharp
+var pool = Blocks.Define("blood_pool", new VfxBlock
+{
+    Decals = [new() { Texture = "vfx/pool.png", Size = 1.6f, Lifetime = 12f, FadeOut = 4f, Rotation = (0f, 360f), Roughness = 0.2f }],
+});
+Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
+```
+
+| Field | Means | Default |
+|---|---|---|
+| `texture` | a PNG with alpha, power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns). Needed | |
+| `normal` | a normal map: red points right, green to the image's top | flat |
+| `color`, `alpha` | a tint and a factor on the image's alpha | white, 1 |
+| `size`, `length` | metres across and from bottom to top | 1, `size` |
+| `depth` | metres the decal reaches above and below its plane, so it still lies on uneven ground | half the longer side, at least 0.25 |
+| `lifetime`, `fadeIn`, `fadeOut` | seconds; `lifetime` includes `fadeOut`, and 0 means as long as the effect | 0, 0, 0 |
+| `rotation` | degrees about the surface's normal, a number or `[min, max]`; the angle is picked from the place the decal starts at, so every player sees the same one for a `PlayAt`. A decal that follows an entity (`PlayOn`) can lie at another angle on each player's screen | 0 |
+| `offset` | `[x, y, z]` in the effect's space | 0 |
+| `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
+| `maxSlope` | degrees, 0 to 180 (tested 5 to 180; below 5 warns): the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
+| `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
+| `flattenGrass` | 0 to 1: how far the grass under the painted part of the image goes down, so it doesn't cover the decal. A pixel at least half opaque counts as painted. 0 leaves the grass alone | 1; 0 when `surfaces` leaves out `terrain` |
+
+- **Which way it lies.** The image lies flat, its top along the effect's forward (+z) and its right along +x, not mirrored. Turn the effect (`Vfx.PlayAt` takes a rotation) to put it on a wall.
+- **Grass.** Grass would cover a decal in a meadow, so by default the grass under the painted part goes down while the decal is there, tall grass included, and comes back as it fades: a ring clears the ring, not its middle. It works by the box and the image alone: `alpha` and `maxSlope` change what is painted, not which grass goes down, so give a decal meant for a wall beside grass `"flattenGrass": 0`. That keeps the grass. A decal whose `surfaces` leave out `terrain` keeps it by itself. In tall grass the tufts beside the cleared part lean in over its edge, by up to about half a metre, and take the decal's colour: seen in a game, blades lay across parts of a ring with a band 0.26 m wide, and hid thin lines at the edge of an image. To clear more than you paint, add a second decal to the block with the same `lifetime` and fades, a wider shape and `"alpha": 0`: it paints nothing and still clears its grass. (With a `rotation` range each decal of a block turns by its own angle, so use one number for both, or a round shape.)
+- **`Vfx.PlayOn` makes it follow the entity** (a ring under a player). A pool that should stay where someone fell takes `Vfx.PlayAt` at their position.
+- **Per play:** `color`, `size` and `brightness` apply as to particles; `size` and the effect's scale multiply width, length and depth. `age` starts the effect that many seconds into its life.
+- **How long.** With a `lifetime` the pool is gone after it, however long the rest of the effect lasts. Without one it lasts as long as the effect: a splash of particles ends in a second or two, and takes a pool without a lifetime with it, so give the pool one.
+- **Stopping.** `Vfx.Stop` fades it over `fadeOut`.
+- **Several.** Each play is a decal of its own, and they blend. The newest is on top, above the game's own.
+- **One block may hold several decals**, and particles and a light beside them: the splash and the pool in one effect.
+- **Images.** Blocks that differ only in `color` share the image. About 1.4 MB of video memory for a 1,024 px image, 0.35 MB for 512 px, streamed as textures are.
+- **Turned off.** A player (including a player hosting a world, for their own screen) can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for; a dedicated server has no `kiln.vfx` and only relays plays to Kiln clients. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals built without flattening still draw (if detected only at the late check, already-built flattening effects are refused), and `vfx.decals` and the log say so.
+
 ## Attach it
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
 ```jsonc
@@ -170,7 +235,7 @@ A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks
   "effects": { "boom": { "vfx": "frost_burst", "damage": { "ice": 10 } } },
   "statuses": { "chilled": { "name": "Chilled", "seconds": 8, "vfx": { "name": "frost_aura", "slot": "chest" } } } }
 ```
-From code: `Vfx.PlayAt(burst, position)`, `Vfx.PlayOn(burst, entity, Slot.HandR)`, `Vfx.Stop(handle)` ([services/vfx.md](../services/vfx.md)). Data is better for what every player must see, since code only reaches Kiln clients near it, and a joiner doesn't see what started before.
+From code: `Vfx.PlayAt(burst, position)`, `Vfx.PlayOn(burst, entity, Slot.HandR)`, `Vfx.Stop(handle)` ([services/vfx.md](../services/vfx.md)). Data is better for what every player must see, since code only reaches Kiln clients near it, and a joiner doesn't see what started before (an [effect with decals](#decals-an-image-on-the-ground) is the exception).
 
 ## Where a joint is drawn
 `Vfx.PlayOn(vfx, body, slot, offset)` makes an effect follow a joint: the game moves it, and nothing below is needed for that. Since
@@ -261,7 +326,8 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 | Meshes | 1,024 | 655 | 369 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
-| Entries in one VFX | 64: an effect with more ends the game, so Kiln refuses it. Warns above 55. The parameter data must fit in 64 KiB | 55 in its largest | 2 per particle block, 1 for a light: 32 blocks, or 31 with a light |
+| Entries in one VFX | 64: an effect with more ends the game, so Kiln refuses it. Warns above 55. The parameter data must fit in 64 KiB | 55 in its largest | 2 per particle block, 1 for a light, 1 for a decal: at most 32 particle blocks (31 with a light) |
+| Decals on screen | 1,024 | the game's own count | the renderer draws no more |
 | Particles alive in one block | warns above 4,096, an error above 798,914 | 20,000 in its largest | derived `maxCount` stays at 4,096 unless set explicitly |
 
 **Many particles.** The game keeps the particles of all effects that play in one store of 64 MiB. A particle takes 76 bytes of it (84 with a `model`), and an effect
@@ -316,7 +382,7 @@ The game's store also has room for only 2,048 effects at once. Where Kiln made t
 VFX](#limits)), a store it makes bigger has room for 4,096, and the line ends `with room for 4096 effects at once`. The
 4 MiB stay: past about 3.5 MiB of the mods' effect data not all stays loaded, the rest loads when it first plays, and the line says how much.
 
-You don't have to do anything. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures.
+You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). A [boot copy of a game effect](resource-patches.md#resource-copies-since-10) (`resourceCopies` / `ResourceCopyBlock`) takes one VFX table slot and is counted in this effect data store too, while sharing the base effect's textures with no second texture slot. An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: when Kiln makes the store bigger, 64 KiB of it are to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
 
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.
@@ -345,7 +411,7 @@ The second line comes a little later, when the game builds its table, and says w
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 
 ## Not yet
-A VFX block's own sound, decals, fog, custom meshes, parameters under names of your own (the ones above are every Kiln VFX's)
+A VFX block's own sound, fog, custom meshes, parameters under names of your own (the ones above are every Kiln VFX's)
 and surface shaders for models (`docs/re/shaders.md` has the plan).
 
 ## Read it back
@@ -356,3 +422,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Vfx.Set(handle, name, value)` and a play's parameters → `Vfx.TryGet(handle, name, out value)` (since 0.2.0-dev.33.28; one overload per type), the value the
   effect has now, its VFX's default when nobody set it; `Vfx.ParametersOf(handle)` gives the whole block. On a server's handle it reads the last value
   the server sent. [kiln.vfx](../services/vfx.md#reading-a-parameter-back) says when each reads false.
+- `Vfx.PlayAt`'s rotation and scale, `Vfx.PlayOn`'s slot and offset and `Vfx.Move` → `Vfx.Info(handle)`'s `Rotation`, `Scale`,
+  `Slot`, `Offset` and `Position` (since 1.0), exactly as given. On a server's handle `Vfx.Info` and `Vfx.State` read what the
+  server sent and how it ended ([kiln.vfx](../services/vfx.md#reading-a-play-back-since-10)).
+- `Vfx.Preload(vfx)` → `Vfx.IsPreloaded(vfx)` (since 1.0; for every mod, as a preload is for the session; it says the request was taken).

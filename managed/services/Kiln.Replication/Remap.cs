@@ -40,17 +40,40 @@ internal static unsafe class ItemRemap
     }
 
     /// <summary>Kiln's own rule plus the mods' (RemapItems).</summary>
-    internal static IDisposable AddSelector(PeerSelector peers)
+    /// <param name="peers">The selector.</param>
+    /// <param name="mod">The calling mod (null outside a mod), as <see cref="ModContext.TryCaller"/> read it: never a late
+    /// call's (<see cref="NotInForce"/> answers that).</param>
+    internal static IDisposable AddSelector(PeerSelector peers, ModContext? mod)
     {
-        var selection = new Selection(peers);
-        lock (Gate) Selectors.Add(selection);
-        if (ModContext.CurrentMod is { } mod) mod.Retiring += selection.Dispose;
+        var selection = new Selection(peers, mod);
+        if (mod is null)
+        {
+            lock (Gate) Selectors.Add(selection);
+            return selection;
+        }
+        // the mod's unload takes it out; one that went gone meanwhile has it taken out at once (its handle then stops nothing)
+        mod.TryRegister(() => { lock (Gate) Selectors.Add(selection); }, selection.Dispose, selection.Dispose);
         return selection;
     }
 
-    private sealed class Selection(PeerSelector peers) : IDisposable
+    /// <summary>A late call of a mod that already unloaded (its own thread, a timer, or an await that resumes after the
+    /// unload): its unload ran, so nothing would take the selector out again. It remaps nothing, and its handle stops
+    /// nothing.</summary>
+    internal static IDisposable NotInForce(PeerSelector peers) => new Selection(peers, null);
+
+    /// <summary>The selectors of <paramref name="mod"/>'s RemapItems calls still in force, in call order (null: the calls
+    /// made outside a mod). Replication.Remaps.</summary>
+    internal static IReadOnlyList<PeerSelector> SelectorsOf(ModContext? mod)
+    {
+        lock (Gate) return Selectors.Where(s => ReferenceEquals(s.Mod, mod)).Select(s => s.Peers).ToList();
+    }
+
+    private sealed class Selection(PeerSelector peers, ModContext? mod) : IDisposable
     {
         public PeerSelector Peers { get; } = peers;
+
+        /// <summary>The mod whose RemapItems call this is; null outside a mod.</summary>
+        public ModContext? Mod { get; } = mod;
 
         public void Dispose()
         {

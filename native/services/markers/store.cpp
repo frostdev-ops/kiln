@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "../owner_retire.h"
+#include "compass.h"
 #include "text.h"
 
 namespace kmk {
@@ -70,7 +71,8 @@ void copy_field(char* dst, size_t cap, std::string_view s) {
 
 // The spec's own rules (chapter 04 §4.5 schema). nullptr when it is valid; `out` then holds the normalized record (its
 // text still the caller's bytes) and `key` the key.
-const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key) {
+const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted = nullptr) {
+    if (scale_adjusted) *scale_adjusted = false;
     if (!s.surfaces || (s.surfaces & ~kSurfaceBits)) return "surfaces must be a nonzero mask of MAP (1), COMPASS (2) and WORLD (4)";
     if (!valid_identifier(s.key.ptr, s.key.len)) return "key must be 1 to 64 bytes of [A-Za-z0-9_.:-]";
     if (!std::isfinite(s.position.x) || !std::isfinite(s.position.y) || !std::isfinite(s.position.z)) return "position must be finite";
@@ -90,11 +92,28 @@ const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key
     Record r;
     if (s.size >= offsetof(KilnMarkerSpec, text_style) + sizeof(s.text_style)) r.text_style = s.text_style;
     if (s.size >= offsetof(KilnMarkerSpec, show_icon) + sizeof(s.show_icon)) r.show_icon = s.show_icon;
-    if (s.size >= sizeof(KilnMarkerSpecEx)) {
+    // the appearance tail: 128 bytes up to scale (kiln#427), 136 with map_scale (kiln#330)
+    if (s.size >= offsetof(KilnMarkerSpecEx, scale) + sizeof(float)) {
         const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
-        if ((ex.appearance & ~15u) || ex.reserved) return "unknown appearance flags or reserved";
+        const bool has_map_scale = s.size >= sizeof(KilnMarkerSpecEx);
+        if (ex.appearance & ~63u) return "unknown appearance flags";
+        if (ex.appearance & KILN_MARKER_APPEAR_MAP_SCALE) {
+            if (!has_map_scale) return "APPEAR_MAP_SCALE needs the record with map_scale";
+            r.map_scale = map_scale_of(ex.map_scale);
+        } else if (has_map_scale) {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &ex.map_scale, sizeof bits);
+            if (bits) return "map_scale must be 0 without APPEAR_MAP_SCALE";
+        }
         if (ex.shape > 3) return "shape must be diamond, circle, square or none";
         if ((ex.appearance & KILN_MARKER_APPEAR_BAR) && !finite_in(ex.bar, 0, 1)) return "bar must be finite in [0,1]";
+        uint32_t scale_bits = 0;
+        std::memcpy(&scale_bits, &ex.scale, sizeof scale_bits);
+        if (ex.appearance & KILN_MARKER_APPEAR_SCALE) {
+            r.scale = normalize_scale_f(ex.scale, scale_adjusted);
+        } else if (scale_bits != 0) {
+            return "scale must be 0 without APPEAR_SCALE";
+        }
         r.appearance = ex.appearance;
         r.bar = (ex.appearance & KILN_MARKER_APPEAR_BAR) ? ex.bar : 0;
         r.image = ex.image;
@@ -219,6 +238,18 @@ void Store::post_catalog(uint32_t role, const KilnMarkerCatalogChange& change) {
     n.catalog.role = role;
     std::lock_guard g(mu_);
     queue_[role].push_back(n);
+}
+
+void Store::push_notes(uint32_t role, std::vector<Note>&& notes) {
+    if (role > 1 || notes.empty()) return;
+    std::lock_guard g(mu_);
+    queue_[role].reserve(queue_[role].size() + notes.size());
+    for (Note& n : notes) {
+        n.role = role;
+        n.counted = false;
+        queue_[role].push_back(std::move(n));
+    }
+    notes.clear();
 }
 
 std::vector<Note> Store::take(uint32_t role) {
@@ -451,6 +482,72 @@ void Store::snapshot_client(std::vector<ClientRow>* out) const {
     }
 }
 
+// ---- reads (since 1.0) ----------------------------------------------------------------------------------------------------
+
+namespace {
+bool by_ns_key(const ReadRow& a, const ReadRow& b) { return std::tie(a.ns, a.key) < std::tie(b.ns, b.key); }
+}  // namespace
+
+bool Store::read_local(KilnOwner owner, std::string_view key, ReadRow* out) const {
+    std::lock_guard g(mu_);
+    if (retired_.count(owner)) return false;
+    const auto bit = bindings_.find(owner);
+    if (bit == bindings_.end()) return false;
+    const Binding& b = bit->second;
+    const auto it = b.local.find(key);
+    if (it == b.local.end()) return false;
+    out->source = KILN_MARKER_LOCAL;
+    out->recipient = 0;
+    out->flags = 0;
+    out->owner = owner;
+    out->generation = b.generation;
+    out->ns = ledger_[b.ledger].ns;
+    out->key = it->first;
+    out->text.assign(it->second.text.data(), it->second.text.size());
+    out->rec = it->second;
+    out->rec.text = {};
+    return true;
+}
+
+void Store::read_client(std::vector<ReadRow>* out) const {
+    out->clear();
+    size_t locals = 0;
+    {
+        std::lock_guard g(mu_);
+        out->reserve(local_total_ + received_total_);
+        for (const auto& [owner, b] : bindings_) {
+            if (retired_.count(owner)) continue;
+            for (const auto& [key, rec] : b.local) {
+                ReadRow row;
+                row.owner = owner;
+                row.generation = b.generation;
+                row.ns = ledger_[b.ledger].ns;
+                row.key = key;
+                row.text.assign(rec.text.data(), rec.text.size());
+                row.rec = rec;
+                row.rec.text = {};
+                out->push_back(std::move(row));
+            }
+        }
+        locals = out->size();
+        for (const auto& [k, rr] : received_) {
+            ReadRow row;
+            row.source = KILN_MARKER_RECEIVED;
+            row.flags = rr.followed ? static_cast<uint32_t>(KILN_MARKER_RECORD_FOLLOWS) : 0u;
+            row.generation = rr.virtual_generation;
+            row.ns = std::get<0>(k);
+            row.key = std::get<2>(k);
+            row.text.assign(rr.rec.text.data(), rr.rec.text.size());
+            row.rec = rr.rec;  // a followed one: x, y, z the last pose the server sent
+            row.rec.text = {};
+            row.rec.follow = 0;  // the server's incarnation is not this process's
+            out->push_back(std::move(row));
+        }
+    }
+    std::sort(out->begin(), out->begin() + static_cast<std::ptrdiff_t>(locals), &by_ns_key);
+    std::stable_sort(out->begin() + static_cast<std::ptrdiff_t>(locals), out->end(), &by_ns_key);
+}
+
 uint32_t Store::local_count() const {
     std::lock_guard g(mu_);
     return local_total_;
@@ -481,7 +578,9 @@ uint64_t Store::text_charged(std::string_view ns) const {
 
 // ---- the link part: shared validation, the server layers' notes, received records (wire v1) -----------------------------
 
-const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key) { return validate(s, out, key); }
+const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted) {
+    return validate(s, out, key, scale_adjusted);
+}
 
 namespace {
 constexpr uint32_t kReceivedRecords = 512;                 // received records on a client

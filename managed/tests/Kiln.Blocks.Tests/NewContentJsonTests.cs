@@ -38,6 +38,28 @@ public sealed class NewContentJsonTests
         Assert.Equal(expected.Trim(), NewContent.ToJson(def).ToJsonString());
     }
 
+    [Fact]
+    public void A_recipes_UnlockedBy_is_sent_in_words()
+    {
+        var def = Tea(null) with { UnlockedBy = "pickup:Material_T1_Stone,Material_T1_Twigs" };
+        var json = NewContent.ToJson(def);
+        Assert.Equal("pickup:Material_T1_Stone,Material_T1_Twigs", (string)json["unlockedBy"]!);
+        Assert.Equal("always", (string)json["unlock"]!);  // what a Kiln before 1.0 reads
+        Assert.Null(NewContent.ToJson(Tea(null))["unlockedBy"]);
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(def with { Unlock = RecipeUnlock.LikeBase }));
+    }
+
+    [Fact]
+    public void A_definition_reads_its_UnlockedBy_back()
+    {
+        var json = NewContent.ToJson(Tea(null) with { UnlockedBy = "knowledge:horn_made" }).ToJsonString();
+        var def = new ContentDefinition(ContentKind.Recipes, Guid.Empty, 1, "MyMod_Herb_Tea", "registered", [], null, null) { DefinitionJson = json };
+        Assert.Equal("knowledge:horn_made", def.UnlockedBy);
+        Assert.Null((def with { DefinitionJson = null }).UnlockedBy);
+        Assert.Null((def with { Kind = ContentKind.Items }).UnlockedBy);
+        Assert.Null((def with { DefinitionJson = NewContent.ToJson(Tea(null)).ToJsonString() }).UnlockedBy);
+    }
+
     private static RecipeDefinition Tea(int? water, IReadOnlyDictionary<string, object>? fields = null) => new()
     {
         Guid = Guid.Parse("1f0c8a52-3b7e-4d21-9a6c-2e5d8b4f7a10"), Name = "MyMod_Herb_Tea", Station = "0x6b8247d6",
@@ -75,5 +97,24 @@ public sealed class NewContentJsonTests
         var old = NewContent.ToJson(Tea(null, new Dictionary<string, object> { ["waterCharges"] = 4 }));
         Assert.Equal(4L, (long)old["fields"]!["waterCharges"]!);
         Assert.Null(old["water"]);
+    }
+
+    [Fact]
+    public void NpcWorkshop_and_WorkshopNameTag_serialize_and_require_own_workshop()
+    {
+        var own = new RecipeDefinition
+        {
+            Guid = Guid.Parse("2f0c8a52-3b7e-4d21-9a6c-2e5d8b4f7a10"), Name = "bakery.bread",
+            Station = "workshop:11111111-2222-4333-8444-555555555555", Menu = "0xc4acc104",
+            StationItem = "bakery.baker.tool", NpcWorkshop = true, WorkshopNameTag = 0x12345678u,
+            Inputs = [("Material_T1_Wood_Logs", 1)], Outputs = [("Material_T1_Wood_Logs", 1)],
+        };
+        var json = NewContent.ToJson(own);
+        Assert.True(json["npcWorkshop"]!.GetValue<bool>());
+        Assert.Equal("0x12345678", json["workshopNameTag"]!.GetValue<string>());
+
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(own with { Station = "0xc4acc104" }));
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(own with { NpcWorkshop = false, Station = "0xc4acc104" }));
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(own with { WorkshopNameTag = 0u }));
     }
 }

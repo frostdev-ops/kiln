@@ -10,7 +10,10 @@ namespace Kiln;
 public static class RideSeats
 {
     private static readonly RiderSizes Sizes = new(SizeOf, WriteSize, line => Backend.Current.Log(0, LogLevel.Info, line));
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell, Sizes, RiderViews.Tell);
+    private static readonly RideSeatCoordinator Seats = new(
+        line => Backend.Current.Log(0, LogLevel.Info, line),
+        RiderViews.Tell, RiderViews.Tell, RiderViews.Tell, Sizes, RiderViews.Tell,
+        line => Backend.Current.Log(0, LogLevel.Warn, line));
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -36,14 +39,23 @@ public static class RideSeats
     internal const string LandingCapability = "creature_control.flight.landing";
 
     /// <summary>Reserves the seat and starts boarding. Poll <see cref="Inspect"/> until the result is active or ended.
-    /// Use from an offer's callback with the player it identifies.</summary>
+    /// Use from an offer's callback with the player it identifies. A late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it) boards nothing and answers Refused with
+    /// <see cref="RideReason.OwnerUnloaded"/>.</summary>
     public static RideSnapshot Board(RideSeat seat, EntityId player)
     {
-        var owner = Caller();
+        if (LiveCaller("RideSeats.Board", out var gone) is not { } owner) return Late(gone, player);
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
-            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset) ||
+            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange <= 0 || !ValidateOffset(seat.Offset) ||
             seat.Drive is not (RideDrive.Seat or RideDrive.Mod))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
+        if (seat.BoardingRange > 32f)
+            SoftLimits.WarnOnce("RideSeats.BoardingRange",
+                () => $"RideSeats.Board: BoardingRange {seat.BoardingRange:G} m exceeds the tested 32 m range; boarding from farther away may reach unloaded bodies or unexpected distances",
+                owner);
+        WarnFarOffset(seat.Offset, "RideSeats.Board", owner);
+        if (seat.Slot is { Rest: { } rest } && ValidateOffset(rest))
+            WarnFarOffset(rest, "RideSeats.Board.Slot", owner);
         var frame = ValidateFrame(seat);
         var flight = ValidateFlight(seat.Flight);
         if (frame == RideReason.InvalidSeat || flight == RideReason.InvalidSeat)
@@ -204,29 +216,52 @@ public static class RideSeats
         TryResolveAdmittedRider(session, out var current) && current == expected;
 #pragma warning restore KILNX001
 
+    internal const float TestedOffsetMetres = 1_000_000f;
+    // Signed 32.32 fixed-point world coordinate width (±2^31 m).
+    internal const float MaxOffsetMetres = 2_147_483_648f;
+
     internal static bool ValidateOffset(AttachmentOffset offset)
     {
         var p = offset.Position;
         var q = offset.Orientation;
         if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) ||
-            MathF.Abs(p.X) > 1_000_000f || MathF.Abs(p.Y) > 1_000_000f || MathF.Abs(p.Z) > 1_000_000f ||
+            MathF.Abs(p.X) >= MaxOffsetMetres || MathF.Abs(p.Y) >= MaxOffsetMetres || MathF.Abs(p.Z) >= MaxOffsetMetres ||
             !float.IsFinite(q.X) || !float.IsFinite(q.Y) || !float.IsFinite(q.Z) || !float.IsFinite(q.W))
             return false;
         var norm = Math.Sqrt((double)q.X * q.X + (double)q.Y * q.Y + (double)q.Z * q.Z + (double)q.W * q.W);
         return Math.Abs(norm - 1.0) <= 0.001;
     }
 
+    internal static void WarnFarOffset(AttachmentOffset offset, string api, ModContext? mod = null, object? scope = null, Action<string>? sink = null)
+    {
+        var p = offset.Position;
+        if (MathF.Abs(p.X) > TestedOffsetMetres || MathF.Abs(p.Y) > TestedOffsetMetres || MathF.Abs(p.Z) > TestedOffsetMetres)
+            SayFarOffset(p, api, mod, scope, sink);
+    }
+
+    // On its own: a lambda in WarnFarOffset would cost an allocation in every Move of a rider, warning or not.
+    private static void SayFarOffset(Vector3 p, string api, ModContext? mod, object? scope, Action<string>? sink) =>
+        SoftLimits.WarnOnce($"{api}.Offset",
+            () => $"{api}: offset ({p.X:G}, {p.Y:G}, {p.Z:G}) m exceeds the tested ±1,000,000 m range; far offsets may lose float32 precision or place the rider outside loaded areas",
+            mod, scope, sink);
+
     /// <summary>Reads a seat session owned by the calling mod. Usable from the mod's <see cref="Mod.OnUnload"/>, after Kiln
-    /// ended the mod's rides when its unload began.</summary>
-    public static RideSnapshot Inspect(RideSessionId id) => Seats.Inspect(id, Caller(cleanup: true).Owner);
+    /// ended the mod's rides when its unload began. A late call (code of a mod that already unloaded: its own thread, a timer
+    /// or an await that resumed after it) reads nothing and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
+    public static RideSnapshot Inspect(RideSessionId id) =>
+        LiveCaller("RideSeats.Inspect", out var gone, cleanup: true) is { } owner ? Seats.Inspect(id, owner.Owner) : Late(gone, default);
 
     /// <summary>Requests a voluntary exit. Ground seats release the rider in place with fall protection for
-    /// the drop. No landing site is required. An attachment watch can veto the request. In the air (since 0.2.0-dev.33.28) the
-    /// creature lands first; where it can't, the answer is Active with a reason and the ride goes on (see <see cref="EndAs"/>).
-    /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started.</summary>
-    public static RideSnapshot End(RideSessionId id) => Seats.End(id, Caller(cleanup: true).Owner);
+    /// the drop. No landing site is required. An attachment watch can veto the request. In the air (since 0.2.0-dev.33.28)
+    /// the creature lands first; where it can't, the answer is Active with a reason and the ride goes on (see <see cref="EndAs"/>).
+    /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
+    /// ended the mod's rides when its unload began) and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
+    public static RideSnapshot End(RideSessionId id) =>
+        LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
 
-    // ---- players fly on a creature (0.2.0-dev.33.28, experimental): the ride of the calling mod, on the server tick ----
+    // ---- players fly on a creature (0.2.0-dev.33.28, experimental): the ride of the calling mod, on the server tick. A late call does
+    // nothing and answers a refusal. ----
 
     /// <summary>Takes off with the ridden creature in Kiln's hover flight with the creature's own limits. While a landing
     /// runs, breaks it off and flies on; <see cref="FlightResult.NotReady"/> once the engine sets the creature down. In the
@@ -261,12 +296,19 @@ public static class RideSeats
     /// <see cref="FlightResult.Unavailable"/>, and <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-    public static FlightReading ReadFlight(RideSessionId ride) => Seats.ReadFlight(ride, Caller(cleanup: true).Owner);
+    public static FlightReading ReadFlight(RideSessionId ride) =>
+        LiveCaller("RideSeats.ReadFlight", out _, cleanup: true) is { } owner
+            ? Seats.ReadFlight(ride, owner.Owner) : CreatureControl.NoAuthorityReading();
 
     /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-    public static RideMove Move(RideSessionId ride, AttachmentOffset to) => Seats.Move(ride, Caller().Owner, to);
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to)
+    {
+        if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+        if (ValidateOffset(to)) WarnFarOffset(to, "RideSeats.Move", owner);
+        return Seats.Move(ride, owner.Owner, to);
+    }
 
     /// <summary>Moves the rider's place on the creature in <paramref name="over"/>: straight from where they are, at an even
     /// pace. Players with this Kiln see every frame of it, not the server's steps. Since 0.2.0-dev.33.28.</summary>
@@ -284,8 +326,9 @@ public static class RideSeats
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideMove Move(RideSessionId ride, AttachmentOffset to, TimeSpan over)
     {
-        var owner = Caller();
+        if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
         ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        if (ValidateOffset(to)) WarnFarOffset(to, "RideSeats.Move", owner);
         return Seats.Move(ride, owner.Owner, to, over.TotalSeconds);
     }
 
@@ -308,8 +351,9 @@ public static class RideSeats
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
     public static RideSnapshot SetSlot(RideSessionId ride, RideSlot? slot, TimeSpan over = default)
     {
-        var owner = Caller();
+        if (LiveCaller("RideSeats.SetSlot", out var gone) is not { } owner) return Late(gone, default);
         ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        if (slot is { Rest: { } rest } && ValidateOffset(rest)) WarnFarOffset(rest, "RideSeats.SetSlot", owner);
         return Seats.SetSlot(ride, owner.Owner, slot, over.TotalSeconds);
     }
 
@@ -320,7 +364,7 @@ public static class RideSeats
     /// <param name="slot">The game's name of the slot, as in <see cref="RideSlot.Name"/>.</param>
     public static AttachmentOffset? SlotPlace(AttachmentEntity body, string slot)
     {
-        _ = Caller(cleanup: true);
+        if (LiveCaller("RideSeats.SlotPlace", out _, cleanup: true) is null) return null;
         return BodySlots.Number(slot) is { } number && Attachments.Capture(EntityRef.Of(body.Id)) is { } live && live.Equals(body)
             ? BodySlots.Place(body.Id, number) : null;
     }
@@ -330,7 +374,7 @@ public static class RideSeats
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetDrive(RideSessionId ride, RideDrive drive)
     {
-        var owner = Caller();
+        if (LiveCaller("RideSeats.SetDrive", out var gone) is not { } owner) return Late(gone, default);
         if (drive is not (RideDrive.Seat or RideDrive.Mod)) throw new ArgumentOutOfRangeException(nameof(drive), drive, null);
         return Seats.SetDrive(ride, owner.Owner, drive);
     }
@@ -344,12 +388,13 @@ public static class RideSeats
     /// <see cref="FlightLead.Drawn"/> says what it adds.</para></remarks>
     /// <param name="ride">The ride.</param>
     /// <param name="lead">How far, and how this flight leans.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A number is outside of what its property names.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is negative, non-finite, has <see cref="FlightLead.ViewForFullBank"/> at or below zero, or has a <see cref="FlightLead.Pivot"/> outside world coordinate width.</exception>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetFlightLead(RideSessionId ride, FlightLead lead)
     {
-        var owner = Caller();
+        if (LiveCaller("RideSeats.SetFlightLead", out var gone) is not { } owner) return Late(gone, default);
         if (!lead.IsOff && !lead.Sound) throw new ArgumentOutOfRangeException(nameof(lead), lead, null);
+        lead.WarnSoftLimits(owner);
         return Seats.SetFlightLead(ride, owner.Owner, lead);
     }
 
@@ -357,7 +402,8 @@ public static class RideSeats
     /// mod's. Since 0.2.0-dev.33.28.</summary>
     /// <param name="ride">The ride.</param>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-    public static FlightLead? FlightLeadOf(RideSessionId ride) => Seats.FlightLeadOf(ride, Caller().Owner);
+    public static FlightLead? FlightLeadOf(RideSessionId ride) =>
+        LiveCaller("RideSeats.FlightLeadOf", out _, cleanup: true) is { } owner ? Seats.FlightLeadOf(ride, owner.Owner) : null;
 
     /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 0.2.0-dev.33.28.</summary>
     /// <remarks><see cref="RideExit.Normal"/> in the air lands first. Over water, a forest or a slope the creature can't: the
@@ -367,19 +413,25 @@ public static class RideSeats
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot EndAs(RideSessionId ride, RideExit how)
     {
-        var owner = Caller(cleanup: true);
+        if (LiveCaller("RideSeats.EndAs", out var gone, cleanup: true) is not { } owner) return Late(gone, default);
         if (how is not (RideExit.Normal or RideExit.SafeFall or RideExit.LetGo))
             throw new ArgumentOutOfRangeException(nameof(how), how, null);
         return Seats.End(ride, owner.Owner, how: how);
     }
 
     private static FlightState TakeOffRide(RideSessionId ride, FlightTakeOff takeOff) =>
-        Seats.TakeOff(ride, Caller().Owner, takeOff);
+        LiveCaller("RideSeats.TakeOff", out _) is { } owner
+            ? Seats.TakeOff(ride, owner.Owner, takeOff) : RideSeatCoordinator.NoFlight;
 
-    private static LandingCheck LandRide(RideSessionId ride, FlightLanding landing) => Seats.Land(ride, Caller().Owner, landing);
+    private static LandingCheck LandRide(RideSessionId ride, FlightLanding landing) =>
+        LiveCaller("RideSeats.Land", out _) is { } owner
+            ? Seats.Land(ride, owner.Owner, landing) : RideSeatCoordinator.NoLanding;
 
     /// <summary>The body a player sits on in an active ride seat, or null (tick thread).</summary>
     internal static EntityId? BodyOf(EntityId rider) => Seats.BodyOf(rider);
+
+    /// <summary>True when a rider is boarding or seated on <paramref name="body"/> (tick thread).</summary>
+    internal static bool IsBodyRidden(EntityId body) => !Seats.Idle && Seats.HasRider(body);
 
     // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
     internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)
@@ -393,12 +445,29 @@ public static class RideSeats
 
     // Boarding needs a mod that is not unloading. Reading or ending a session is cleanup: an unloading mod may still do
     // it, since its unload already closed every ride it owned (EndOwner on UnloadStarting, before OnUnload).
-    private static ModContext Caller(bool cleanup = false)
+    // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) is null,
+    // logged once, before the tick check, with the gone mod when its thread still names it. The retired instance's own call
+    // (Kiln running its code as it unloads, the instance on the thread) gets its 0.2.0-dev.33.23 answer: the tick-thread
+    // refusal on a worker, else "Seat sessions require a live Kiln mod." (R6, For R6 A1-A3).
+    private static ModContext? LiveCaller(string api, out ModContext? gone, bool cleanup = false)
     {
+        if (!ModContext.TryCallerOrRetired(api, out var mod))
+        {
+            gone = mod;
+            return null;
+        }
+        gone = null;
         Services.RequireTickThread("RideSeats");
-        return ModContext.CurrentMod is { Alive: true, Owner: not 0 } owner && (cleanup || !owner.Unloading)
+        return mod is { Alive: true, Owner: not 0 } owner && (cleanup || !owner.Unloading)
             ? owner : throw new InvalidOperationException("Seat sessions require a live Kiln mod.");
     }
+
+    private static ModContext Caller(bool cleanup = false) =>
+        LiveCaller("RideSeats.GaitSource", out _, cleanup)
+        ?? throw new InvalidOperationException("Seat sessions require a live Kiln mod: the mod has unloaded (code of the mod that outlived it, a thread, a timer or an await).");
+
+    private static RideSnapshot Late(ModContext? gone, EntityId player) =>
+        new(default, player, gone?.Info.Id ?? "", RideStatus.Refused, RideReason.OwnerUnloaded);
 
     private static void Pump(in TickInfo tick)
     {
@@ -422,16 +491,22 @@ public static class RideSeats
 
     internal static void RegisterOperatorCommand()
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
         try
         {
-            RegisterOperatorCommand(Seats);
+            AsKiln(static () => RegisterOperatorCommand(Seats));
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
             Backend.Current.Log(0, LogLevel.Warn, $"kiln rides: operator command unavailable: {e.Message}");
         }
+    }
+
+    // Runs it under Kiln's own name, whichever mod's call led here.
+    internal static T AsKiln<T>(Func<T> run)
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try { return run(); }
         finally { ModContext.CurrentMod = previous; }
     }
 
@@ -693,10 +768,8 @@ public static class RideSeats
 
     // Under Kiln's own name, which kiln.world declares CurrentTransform for (no mod has to): the rider's own mod may be gone.
     // A write of World.SetTransformScale's kind, but not one of a mod's: nothing keeps it beside the save.
-    private static unsafe Task<string?> WriteSize(EntityId rider, Vector3 size)
+    private static unsafe Task<string?> WriteSize(EntityId rider, Vector3 size) => AsKiln(() =>
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;
         try
         {
             var layout = TransformScale.Require();
@@ -710,8 +783,7 @@ public static class RideSeats
         {
             return Task.FromResult<string?>(e.Message);
         }
-        finally { ModContext.CurrentMod = previous; }
-    }
+    });
 
     private sealed class LiveRide : IRideBinding
     {

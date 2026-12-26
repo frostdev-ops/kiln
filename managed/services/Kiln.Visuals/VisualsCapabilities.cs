@@ -13,6 +13,7 @@ internal static unsafe class VisualsCaps
     public const string Sync = Visuals.SyncCapability;
     public const string Colors = Visuals.ColorsCapability;
     public const string HeldGlow = Visuals.HeldGlowCapability;
+    public const string Overlay = Visuals.OverlayCapability;
     public const string ModelColors = Visuals.ModelColorsCapability;
     public const string Body = Visuals.BodyCapability;
     public const string BodyParts = Visuals.BodyPartsCapability;
@@ -35,6 +36,7 @@ internal static unsafe class VisualsCaps
         if (capability == Sync && VisualsRuntime.IsSyncAvailable()) return;
         if (capability == Colors && VisualsRuntime.IsColorsAvailable()) return;
         if (capability == HeldGlow && HeldGlowOn) return;
+        if (capability == Overlay && VisualsOverlayRuntime.IsAvailable()) return;
         if (capability == ModelColors && VisualsRuntime.IsModelColorsAvailable()) return;
         if (capability == Body && VisualsRuntime.IsBodyAvailable()) return;
         if (capability == BodyParts && VisualsRuntime.IsBodyPartsAvailable()) return;
@@ -136,6 +138,9 @@ internal static unsafe class VisualsCaps
 
         ServiceCaps.Static(Sync, here && Network.Available, CapabilityReason.ServiceMissing,
             !here ? "kiln.visuals is not loaded" : "kiln.net is not available", Service, "kiln.net");
+
+        var overlay = VisualsOverlayRuntime.Row();
+        ServiceCaps.Static(Overlay, overlay.Available, overlay.Reason, overlay.Detail, VisualsGlowNative.RenderService);
 
         var isClient = Client.Available && Client.IsClient;
         if (!isClient)

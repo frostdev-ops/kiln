@@ -61,7 +61,7 @@ copied); copies NuGet dependencies next to the mod (they load into the mod's own
 | `KilnDeployPackage` | false | true: deploy one `<id>.kiln` instead of a development folder; leaves an existing folder alone (the folder wins) |
 | `KilnReload` | false | KilnDeploy also writes `kiln/control/deploy-<id>.cmd` = `reload <id>` |
 | `KilnPackageOutputPath` | next to the output folder | where KilnPack writes the `.kiln` and its release ZIP; a relative path is relative to the project folder, wherever the build runs from (since 0.2.0-dev.32.17; before, a build run from another folder wrote the zip there) |
-| `KilnModFolders` | `content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries` | data folders copied into the mod folder. With the default list, the compiled shaders `shaders/**/*.spv` are copied too (since 0.2.0-dev.33.27; not the sources or `*.linked.spv`, [shaders.md](shaders.md)); a list of your own replaces both |
+| `KilnModFolders` | `content;assets;skills;quests;blocks;icons;impact;audio;vfx;models;registries` | data folders copied into the mod folder. With the default list, the compiled shaders `shaders/**/*.spv` are copied too (since 0.2.0-dev.33.27), and since API 1.0.0 those of transparent materials, `surfaces/**/*.spv` (not the sources or `*.linked.spv`; [shaders.md](shaders.md), [materials.md](materials.md#its-shader)); a list of your own replaces both |
 | `KilnIncludeModFolders` | true | false: copy none of them automatically |
 | `KilnPackExclude` | `assets/cooked/**` | globs KilnPack leaves out, relative to the mod folder. Cooked files are made from the player's own game, so they never ship. A list of your own replaces the default: write `assets/cooked/**` in it too. Since 0.2.0-dev.33.34 the pack stops with [KILN047](analyzers.md) where a list lets one through that holds a part of the game's own models |
 | `KilnAnalyzers` | true | false: no KILN1xx analyzers ([analyzers.md](analyzers.md)) |
@@ -90,7 +90,8 @@ validates it and copies it. Either way the result is parsed by **the loader's ow
 `managed/Kiln.Host/Manifest.cs`), so a manifest that builds is a manifest Kiln accepts. Errors: `KILN001` invalid
 manifest (the message names the field), `KILN002` `entryAssembly` is not the built assembly, `KILN004` unknown
 service in `KilnServices`; warning `KILN003` (unknown keys, short versions, id differs from `KilnModId`, a hand-written
-`built` that is not this build's). Both output copies get `kilnBuild`, `gate` and (since 0.2.0-dev.32.17) `built`,
+`built` that is not this build's). Since 1.0 the build also prints a message, not a warning, when an item has a [PNG icon](blocks.md#a-png-icon-of-your-own) and `clients` is left to the
+build, which says `kiln` (not for a `server` mod: [KL203](lint.md#kl203-side-assets)): `KilnClients` `mod` has every player install the mod (`dotnet build -tl:off` shows it; the default terminal view hides it). Both output copies get `kilnBuild`, `gate` and (since 0.2.0-dev.32.17) `built`,
 the newest artifact time of the assembly and the project's own `sigdb/client.json` and `sigdb/server.json` (omitted
 without inputs). No-op builds keep it unchanged; the source manifest is not edited. Artifact dates do not declare
 game compatibility and do not trigger launcher warnings ([manifest.md](manifest.md#built)).
@@ -128,6 +129,26 @@ installs the templates when they are missing.
 - A project names one Kiln.Sdk version (`<Project Sdk="Kiln.Sdk/<version>">`). To build it against a newer pack, change
   that version; the old packages in `~/.nuget/packages/kiln.*` can be deleted at any time.
 - To keep experiments out of your user setup: `dotnet new … --debug:custom-hive <dir>`.
+
+### A test build's SDK
+While a release is in beta, each test build has an SDK of its own: `1.0.0-beta.1`, `1.0.0-beta.2`, ... Its packages
+never carry the release's version, so using one changes nothing about the SDK you have, and nothing has to be cleared
+from NuGet's cache afterwards.
+
+**Use it.** Its feed is `https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/feed/index.json` (or a downloaded `sdk`
+folder of that test build). Install its templates from the file, and make or change a project:
+```sh
+curl -fLO https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/Kiln.Templates.1.0.0-beta.N.nupkg
+dotnet new install ./Kiln.Templates.1.0.0-beta.N.nupkg --force
+dotnet new kiln-mod -n MyMod --feed https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/feed/index.json
+```
+For a project you have: set `<Project Sdk="Kiln.Sdk/1.0.0-beta.N">` and point `kiln-local` in its `nuget.config` at the
+feed. A mod built this way records the beta (the `kilnBuild` version in its kiln.mod.json ends `.beta.N`); Kiln still loads it on later betas and on
+the release, and says to build it again.
+
+**Go back** (to the last release, or on to the release that follows the betas): set `Sdk="Kiln.Sdk/<that version>"`,
+point `kiln-local` at that version's feed or `sdk` folder, install its `Kiln.Templates` file with `--force`, and build
+again. The build of a mod made with a beta is the only thing to redo.
 
 `dotnet new kiln-service -n Weather -o <repo>` (run at the Kiln repository root) creates a native + managed service
 like `kiln.example`: `native/services/weather/`, `native/core/abi/services/kiln_weather.h`,

@@ -13,8 +13,8 @@
     "native/core/abi/services/kiln_attachments.h#KilnAttachmentsApi": [
       "KilnResult(KILN_CALL* unwatch"
     ],
-    "native/core/src/api.cpp#kBodyPhysicsService": [
-      "// kiln-visuals takes Kiln"
+    "native/core/src/api.cpp#kOverlayHostService": [
+      "// kiln-ui takes Kiln"
     ],
     "native/services/world/attachment_lab_rider.h#lab_rider": [
       "inline bool lab_rider"
@@ -26,7 +26,7 @@
       "inline bool player_rider"
     ],
     "native/services/world/attachments.cpp#LiveGame::rider_ready": [
-      "bool rider_ready(Key key, AdmittedRider"
+      "bool rider_ready(Key"
     ],
     "native/services/world/attachments.cpp#VisualHost::create": [
       "const auto rc = gf::"

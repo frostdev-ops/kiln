@@ -32,16 +32,19 @@
 #include "services/kiln_launch.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_progress.h"
+#include "services/kiln_start_guard.h"
 #include "../src/tasks_host.h"              // the lookup block names the core's managed-host table (kiln.tasks)
 #include "../src/hooks_protect_internal.h"  // and the core's kiln.internal.hooks table
 #include "../src/owners_internal.h"         // and the core's kiln.internal.owners table
 #include "../src/launch_internal.h"         // and the core's kiln.launch tables
 #include "../src/boot_internal.h"
 #include "../src/services/boot_author_internal.h"
+#include "../src/client_aim_internal.h"
 #include "../src/gate_internal.h"
 #include "../src/mod_values_host.h"
 #include "../src/tick_post_internal.h"
 #include "../src/tickstats_internal.h"
+#include "../src/ui_values_host.h"
 #include "../../plugins/compat/original_code_service.h"  // and the core's original-code table
 
 namespace {
@@ -69,9 +72,11 @@ const void* find(std::string_view, uint32_t) { return nullptr; }
 }
 namespace profile { const void* table() { return nullptr; } }
 namespace progress { const void* table() { return nullptr; } }
+namespace start_guard { const void* table() { return nullptr; } }
 namespace tasks_svc { const void* host_table() { return nullptr; } }
 const KilnBootInternalApi* boot_internal_table() { return nullptr; }
 namespace boot_svc { const AuthorApi* author_table() { return nullptr; } }
+namespace client_aim { const KilnClientAimInternalApi* internal_table() { return nullptr; } }
 namespace gate::game_functions {
 const void* observation_table() { return nullptr; }
 const void* dynamic_host_table() { return nullptr; }
@@ -82,6 +87,7 @@ const KilnTickStatsInternalApi* tickstats_internal_table() { return nullptr; }
 const KilnTickStatsHostApi* tickstats_host_table() { return nullptr; }
 const KilnTickPostInternalApi* tick_post_internal_table() { return nullptr; }
 }  // namespace tick
+namespace uivalues { const KilnUiValuesHostApi* host_table() { return nullptr; } }
 namespace compat { const OriginalCodeApi* original_code_table() { return nullptr; } }
 namespace launch {
 const KilnLaunchApi* table() { return nullptr; }

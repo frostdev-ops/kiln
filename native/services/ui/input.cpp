@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -162,7 +163,7 @@ void device_mouse_message(UINT m, LPARAM l) {
             return;
         case WM_MOUSEMOVE: {
             const int32_t x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
-            if (g_move_seen && !g_raw_motion_seen && capturing()) device_motion(x - g_move_x, y - g_move_y);
+            if (g_move_seen && !g_raw_motion_seen && mouse_captured()) device_motion(x - g_move_x, y - g_move_y);
             g_move_seen = true;
             g_move_x = x;
             g_move_y = y;
@@ -564,6 +565,20 @@ struct RawEdit {
 };
 thread_local RawEdit t_raw_edit;  // the window thread, around the call down the chain only
 
+// A mouse look filter (kiln.ui.input shares): the game's reads of this WM_INPUT get these deltas instead. Window thread.
+struct LookEdit {
+    HRAWINPUT handle = nullptr;
+    LONG x = 0, y = 0;
+    bool stop = false;  // held (scale 0): an absolute record stops being one too
+};
+thread_local LookEdit t_look;
+struct LookScope {  // around one window message: whatever the message's handling passes on reads the edit
+    const LookEdit outer = t_look;
+    ~LookScope() { t_look = outer; }
+};
+share::LookScale g_look_scale;  // the fraction carried between records (window thread)
+bool g_share_escape = false;    // a mouse panel took Escape's press: its repeats and release are kept too
+
 // Any WM_INPUT read of the record being handed on loses the taken flags; every other read is untouched (the size query
 // too: the record keeps its size).
 UINT WINAPI hk_get_raw_input_data(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
@@ -577,7 +592,29 @@ UINT WINAPI hk_get_raw_input_data(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size
             if (e.flags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL)) ri->data.mouse.usButtonData = 0;
         }
     }
+    const LookEdit look = t_look;
+    if (look.handle && h == look.handle && cmd == RID_INPUT && data && header == sizeof(RAWINPUTHEADER) &&
+        n != static_cast<UINT>(-1) && n >= sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE)) {
+        auto* ri = static_cast<RAWINPUT*>(data);
+        if (ri->header.dwType == RIM_TYPEMOUSE && (look.stop || !(ri->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE))) {
+            ri->data.mouse.usFlags = static_cast<USHORT>(ri->data.mouse.usFlags & ~(MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP));
+            ri->data.mouse.lLastX = look.x;
+            ri->data.mouse.lLastY = look.y;
+        }
+    }
     return n;
+}
+
+// What a mouse record's motion becomes for the game under a mouse look filter; nothing when none applies.
+LookEdit look_edit(HRAWINPUT handle, const RAWMOUSE& ms) {
+    if (!(g_share_mode.load(std::memory_order_relaxed) & kShareFilters) || !g_game_raw_read_hooked) return {};
+    const share::Effective e = share_effective();
+    if (!e.look) return {};
+    const bool stop = e.v.mouse_look <= 0;
+    if (!stop && (ms.usFlags & MOUSE_MOVE_ABSOLUTE)) return {};  // a position, not a motion: only holding it applies
+    int32_t x = stop ? 0 : static_cast<int32_t>(ms.lLastX), y = stop ? 0 : static_cast<int32_t>(ms.lLastY);
+    if (!stop) g_look_scale.apply(e.v.mouse_look, &x, &y);
+    return {handle, x, y, stop};
 }
 
 using SetCursorPosFn = BOOL(WINAPI*)(int, int);
@@ -661,7 +698,22 @@ bool on_key(uint32_t vk, uint32_t scan, bool down, bool from_mouse = false, hold
     k.down = down ? 1 : 0;
     k.repeat = repeat ? 1 : 0;
     k.text_input = g_text_input.load() ? 1 : 0;
-    k.captured = capturing() ? 1 : 0;
+    k.captured = (from_mouse ? mouse_captured() : capturing()) ? 1 : 0;
+    // Escape with a mouse panel share is the share's (input_share.cpp): it ends the newest one and stays from the game.
+    // With a Kiln screen open it is that screen's, and in a text field it leaves the field first.
+    if (vk == VK_ESCAPE) {
+        if (g_share_escape && (!down || repeat)) {
+            g_share_escape = down;
+            g_consumed[vk] = down;
+            return true;
+        }
+        g_share_escape = false;
+        if (down && !capturing() && !g_text_input.load() && share_escape()) {
+            g_share_escape = true;
+            g_consumed[vk] = true;
+            return true;
+        }
+    }
     // a press an owning subscriber took (kiln.ui.input): its repeats and its release are its own, before the chat field,
     // Kiln's menu key and Escape and every key subscriber; kept from the game unless the game saw the press after all
     if (own_wanted(from_mouse ? KILN_UI_OWN_MOUSE : KILN_UI_OWN_KEYS)) {
@@ -690,7 +742,7 @@ bool on_key(uint32_t vk, uint32_t scan, bool down, bool from_mouse = false, hold
     const bool chat_consumed = chat && chat->key(vk, k.mods, down, k.captured != 0, scan);
     const bool consumed = chat_consumed || dispatch_key(k, from_mouse);
     if (down && hide_x_up && (vk == VK_XBUTTON1 || vk == VK_XBUTTON2))
-        *hide_x_up = k.captured != 0 || chat_consumed || (consumed && capturing());
+        *hide_x_up = k.captured != 0 || chat_consumed || (consumed && mouse_captured());
     // an owner took a press of a key the game holds down (its WM_KEYDOWN reached the game before Kiln saw the press): the
     // stuck-press guard (kiln.ui.input), its release reaches the game
     if (down && consumed && !from_mouse && g_game_down[vk] && own_claimed() && own_hidden(vk, 0)) own_leak(vk, 0);
@@ -716,7 +768,7 @@ mouse::Twins::Follow follow_twin(mouse::Source s, uint32_t kind, int32_t delta, 
 }
 
 bool back_mouse_wanted() {
-    return capturing() || g_chat_sink.load(std::memory_order_acquire) != nullptr ||
+    return mouse_captured() || g_chat_sink.load(std::memory_order_acquire) != nullptr ||
            g_x1_hide_up.load(std::memory_order_relaxed) || g_x2_hide_up.load(std::memory_order_relaxed);
 }
 
@@ -731,11 +783,11 @@ bool mouse_button(mouse::Source s, uint32_t vk, bool down, bool* from_play = nul
         if (from_play) *from_play = twin.from_play;
         return twin.kept;
     }
-    const bool want_back = vk == VK_XBUTTON1 && (capturing() || g_chat_sink.load(std::memory_order_acquire) != nullptr ||
+    const bool want_back = vk == VK_XBUTTON1 && (mouse_captured() || g_chat_sink.load(std::memory_order_acquire) != nullptr ||
                                                  g_x1_hide_up.load(std::memory_order_relaxed));
-    const bool want_forward = vk == VK_XBUTTON2 && (capturing() || g_x2_hide_up.load(std::memory_order_relaxed));
+    const bool want_forward = vk == VK_XBUTTON2 && (mouse_captured() || g_x2_hide_up.load(std::memory_order_relaxed));
     if (!keys_mouse_wanted() && !want_back && !want_forward) return false;
-    const bool before_cap = capturing();
+    const bool before_cap = mouse_captured();
     bool kept = false;
     if (down) {
         bool hide_up = false;
@@ -766,7 +818,7 @@ bool mouse_wheel(mouse::Source s, int axis, int32_t delta) {
     const auto twin = follow_twin(s, kind, delta, time);
     if (twin.matched) delta = twin.rest;
     if (delta == 0 || !keys_mouse_wanted()) return twin.kept;
-    const bool cap = capturing();
+    const bool cap = mouse_captured();
     if (cap != g_notches_captured) {  // a notch begun in a Kiln screen does not end in play, nor the other way
         g_notches.clear();
         g_notches_captured = cap;
@@ -857,6 +909,7 @@ bool message_mouse_presses(UINT m, WPARAM w, bool over_panel, bool* from_play = 
 // and notches are forgotten, without inventing key messages for either subscribers or the game (the v5 focus record
 // lets subscribers reset their own state).
 void forget_keys() {
+    g_share_escape = false;
     for (uint32_t vk = 0; vk < 256; ++vk) g_consumed[vk] = g_up_kept[vk] = g_game_down[vk] = false;
     g_pressed_vk.store(0, std::memory_order_relaxed);
     g_twins.clear();
@@ -883,7 +936,9 @@ void set_repeat_window() {
 
 // A Kiln panel next to a game screen (set_hover_capture) has the mouse over it: its clicks and wheel are Kiln's.
 bool hover_capture() {
-    return g_hover_panels.load(std::memory_order_relaxed) > 0 && want_draw() && g_want_mouse.load(std::memory_order_relaxed);
+    return (g_hover_panels.load(std::memory_order_relaxed) > 0 ||
+            (g_share_mode.load(std::memory_order_relaxed) & kShareHover) != 0) &&
+           want_draw() && g_want_mouse.load(std::memory_order_relaxed);
 }
 
 bool is_button_up(UINT m) {
@@ -1065,7 +1120,7 @@ OwnInput pointer_input(HWND h, uint32_t vk, uint32_t time, const POINT* at) {
     e.x = static_cast<float>(pt.x);
     e.y = static_cast<float>(pt.y);
     e.text_input = g_text_input.load();
-    e.captured = capturing();
+    e.captured = mouse_captured();
     return e;
 }
 
@@ -1220,8 +1275,12 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return DefWindowProcW(h, m, w, l);
     }
-    const bool cap = capturing();
-    if (!cap || g_cursor_released.load()) {
+    const bool cap = capturing();       // a Kiln screen has the input, the keyboard with it
+    const bool mcap = mouse_captured();  // ... or the mouse alone: a panel share (input_share.cpp)
+    // the keys are Kiln's: a screen's, or a panel's text field being typed into (a panel share leaves the rest to the game)
+    const bool kcap = cap || (mcap && g_text_input.load(std::memory_order_relaxed));
+    const LookScope look_scope;
+    if (!mcap || g_cursor_released.load()) {
         release_mouse_capture(h);
         restore_arrow();
     }
@@ -1231,7 +1290,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case kShowCursorMsg:
             g_capture_events_said = 0;  // a capture starts: its own leave, focus and activation lines
             g_arrow_nonclient = false;
-            if (!cap) return 0;
+            if (!mcap) return 0;
             if (under_wine()) {
                 real_set_cursor(LoadCursorW(nullptr, IDC_ARROW));  // ends XWayland's pointer lock; WM_SETCURSOR hides it again
             } else {
@@ -1243,7 +1302,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         case kRestoreCursorMsg:
             // capture ended: the cursor the window had comes back, unless the game set its own meanwhile
-            if (!cap || g_cursor_released.load()) {
+            if (!mcap || g_cursor_released.load()) {
                 release_mouse_capture(h);
                 restore_arrow();
             }
@@ -1275,12 +1334,14 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 const RAWINPUT* ri = reinterpret_cast<const RAWINPUT*>(buf);
                 if (fed) feed_raw(*ri, m, w, l);
                 if (ri->header.dwType == RIM_TYPEMOUSE) device_raw_mouse(ri->data.mouse);  // input_device.h
+                if (ri->header.dwType == RIM_TYPEMOUSE && !mcap)
+                    t_look = look_edit(reinterpret_cast<HRAWINPUT>(l), ri->data.mouse);
                 const bool mouse_record = ri->header.dwType == RIM_TYPEMOUSE;
                 // a left/right press a pointer subscriber took (subscribe_pointer_press): kept from the game like a key
                 // binding's press; its release and the record's other input still reach it. One an owner took
                 // (kiln.ui.input) keeps its release from the game too: owned_up, the releases of owned left/right presses
                 // this record holds, decided after the record's presses (a very fast click holds both)
-                const bool pointer_record = mouse_record && !cap && pointer_wanted() &&
+                const bool pointer_record = mouse_record && !mcap && pointer_wanted() &&
                                             (ri->data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN)) &&
                                             !hover_capture();
                 USHORT owned_up = mouse_record && !pointer_record ? raw_pointer_releases(h, ri->data.mouse) : 0;
@@ -1325,7 +1386,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     const uint32_t vk = kb.VKey;
                     const bool consumed = on_key(vk, kb.MakeCode | ((kb.Flags & RI_KEY_E0) ? 0x100u : 0u), down);
                     if (vk < 256) g_up_kept[vk] = consumed && !down;
-                    if ((consumed || cap) && down) {
+                    if ((consumed || kcap) && down) {
                         DefWindowProcW(h, m, w, l);  // lets the system clean up the raw input
                         return 0;
                     }
@@ -1333,14 +1394,14 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                         DefWindowProcW(h, m, w, l);
                         return 0;
                     }
-                } else if (ri->header.dwType == RIM_TYPEMOUSE && !cap && hover_capture() &&
+                } else if (ri->header.dwType == RIM_TYPEMOUSE && !mcap && hover_capture() &&
                            (ri->data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN |
                                                             RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_WHEEL)) &&
                            !(ri->data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_UP | RI_MOUSE_RIGHT_BUTTON_UP |
                                                              RI_MOUSE_MIDDLE_BUTTON_UP))) {
                     DefWindowProcW(h, m, w, l);  // a click / wheel over a Kiln panel: not the game's
                     return 0;
-                } else if (ri->header.dwType == RIM_TYPEMOUSE && cap) {
+                } else if (ri->header.dwType == RIM_TYPEMOUSE && mcap) {
                     const RAWMOUSE& ms = ri->data.mouse;
                     // middle and side buttons and wheel notches go to the key subscribers with captured 1 (the Keys
                     // page takes one for a binding); a notch taken there does not scroll the screen too
@@ -1364,6 +1425,19 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     enqueue(h, kRawMouseMsg, pw, pl);
                     if (release_only && owned_up) return pass_raw_without(h, m, w, l, ms, owned_up);
                     if (release_only) break;
+                    // a release whose record holds motion or a notch too: the game gets the release alone (not one whose
+                    // press is in this record: it saw no press)
+                    constexpr USHORT kPressed = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN |
+                                                RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_5_DOWN;
+                    const USHORT up = static_cast<USHORT>(ms.usButtonFlags & kUp & ~owned_up & ~((ms.usButtonFlags & kPressed) << 1));
+                    if (up && g_game_raw_read_hooked) {
+                        const RawEdit outer = t_raw_edit;
+                        t_raw_edit = {reinterpret_cast<HRAWINPUT>(l), static_cast<USHORT>(~up)};
+                        t_look = {reinterpret_cast<HRAWINPUT>(l), 0, 0, true};  // LookScope puts the outer one back
+                        const LRESULT r = CallWindowProcW(g_chain.below, h, m, w, l);
+                        t_raw_edit = outer;
+                        return r;
+                    }
                     DefWindowProcW(h, m, w, l);
                     return 0;
                 } else if (ri->header.dwType == RIM_TYPEMOUSE && (ri->data.mouse.usButtonFlags & kRawButtonFlags) &&
@@ -1427,14 +1501,14 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 // Outside focused chat/search it returns false; ordinary game
                 // keys and key releases still reach Enshrouded unchanged.
                 // The router deduplicates raw/legacy twins of control keys.
-                if (!consumed && !cap) {
+                if (!consumed && !kcap) {
                     if (const ChatInputSink* chat = g_chat_sink.load(std::memory_order_acquire))
                         consumed = chat->key(vk, current_mods(), true, false, (static_cast<uint32_t>(l) >> 16) & 0x1FF);
                     if (consumed) g_consumed[vk] = true;
                 }
             }
             if (!text_kept) enqueue(h, m, w, l);
-            if (cap || consumed) {
+            if (kcap || consumed) {
                 if (m == WM_SYSKEYDOWN && vk == VK_F4) {  // Alt+F4 still closes the game
                     own_leak(vk, 0);  // stuck-press guard (kiln.ui.input): the game saw it, its release reaches it
                     g_game_down[vk] = true;
@@ -1461,7 +1535,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 // typed search query can leave that VK stuck as consumed.
                 // Releases pass through to Enshrouded, but for an owned key's.
                 if (const ChatInputSink* chat = g_chat_sink.load(std::memory_order_acquire))
-                    chat->key(vk, current_mods(), false, cap, (static_cast<uint32_t>(l) >> 16) & 0x1FF);
+                    chat->key(vk, current_mods(), false, kcap, (static_cast<uint32_t>(l) >> 16) & 0x1FF);
                 g_consumed[vk] = false;
                 // its raw release was kept, or has not come yet (the claim still holds)
                 owned = g_up_kept[vk] || own_hidden(vk, 0);
@@ -1489,11 +1563,11 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 (mods & (KILN_UI_MOD_CTRL | KILN_UI_MOD_ALT)) ==
                     (KILN_UI_MOD_CTRL | KILN_UI_MOD_ALT);
             if (const ChatInputSink* chat = g_chat_sink.load(std::memory_order_acquire);
-                chat && !cap && (m != WM_SYSCHAR || altgr_syschar) &&
+                chat && !kcap && (m != WM_SYSCHAR || altgr_syschar) &&
                 !(m == WM_UNICHAR && w == UNICODE_NOCHAR))
                 chat_consumed = chat->text(static_cast<uint32_t>(w));
             if (!g_text_field.character()) enqueue(h, m, w, l);  // not a character of a press a mod sent (text_keep.h)
-            if (cap || chat_consumed) return 0;
+            if (kcap || chat_consumed) return 0;
             break;
         }
         case WM_IME_STARTCOMPOSITION:
@@ -1506,9 +1580,9 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             rumble_focus(true);
             g_arrow_suspended = false;
             g_arrow_nonclient = false;
-            if (cap) hide_arrow();
+            if (mcap) hide_arrow();
             if (fed) feed_focus_gained();
-            if (cap) say_capture_event(h, "WM_SETFOCUS: the game window has the keyboard focus again");
+            if (mcap) say_capture_event(h, "WM_SETFOCUS: the game window has the keyboard focus again");
             note_pregame_foreground(h);
             keys_back();
             enqueue(h, m, w, l);
@@ -1520,7 +1594,8 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             release_mouse_capture(h);
             restore_arrow();
             if (fed) feed_focus_lost(m, w, l);
-            if (cap) {
+            share_focus_lost();  // every input share goes back with the focus (input_share.cpp)
+            if (mcap) {
                 char what[96];
                 std::snprintf(what, sizeof what, "WM_KILLFOCUS: the keyboard focus went to window %p", reinterpret_cast<void*>(w));
                 say_capture_event(h, what);
@@ -1555,10 +1630,11 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!w) {
                 release_mouse_capture(h);
                 restore_arrow();
-            } else if (cap) {
+            } else if (mcap) {
                 hide_arrow();
             }
-            if (cap) say_capture_event(h, w ? "WM_ACTIVATEAPP 1: the game became the active application"
+            if (!w) share_focus_lost();
+            if (mcap) say_capture_event(h, w ? "WM_ACTIVATEAPP 1: the game became the active application"
                                             : "WM_ACTIVATEAPP 0: another application became the active one");
             if (fed) {
                 if (w) feed_focus_gained();
@@ -1570,7 +1646,7 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             } else keys_back();
             break;
         case WM_SETCURSOR:
-            if (cap && !g_cursor_released.load() && (under_wine() || !g_arrow_suspended)) {
+            if (mcap && !g_cursor_released.load() && (under_wine() || !g_arrow_suspended)) {
                 if (LOWORD(l) == HTCLIENT) {
                     g_arrow_nonclient = false;
                     if (under_wine()) real_set_cursor(nullptr);  // Wine's existing unlock / WM_SETCURSOR path
@@ -1583,9 +1659,9 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         default:
             if (is_mouse_msg(m)) {
                 if (m == WM_MOUSEMOVE) g_arrow_nonclient = false;
-                update_mouse_capture(h, m, w, cap);
+                update_mouse_capture(h, m, w, mcap);
                 if (fed) feed_button_message(m, w, l);
-                if (cap && m == WM_MOUSELEAVE)
+                if (mcap && m == WM_MOUSELEAVE)
                     say_capture_event(h, "WM_MOUSELEAVE: the system cursor left the game window's client area; Kiln's "
                                          "pointer stays where it is drawn");
                 device_mouse_message(m, l);  // input_device.h
@@ -1594,24 +1670,24 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 // middle and side buttons and wheel notches as key presses (once with their raw records)
                 bool from_play = false;
                 const bool kept = m != WM_MOUSEMOVE && mouse_presses_wanted() &&
-                                  message_mouse_presses(m, w, !cap && hover_capture(), &from_play);
+                                  message_mouse_presses(m, w, !mcap && hover_capture(), &from_play);
                 const bool wheel = m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL;
                 const bool xbtn_down = m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK;
-                const bool x2_play = !cap && xbtn_down && GET_XBUTTON_WPARAM(w) == XBUTTON2;
+                const bool x2_play = !mcap && xbtn_down && GET_XBUTTON_WPARAM(w) == XBUTTON2;
                 // a notch or button press the Keys page, menu key, or window-thread Back already consumed, an in-play
                 // Mouse5 press (Forward is shell-only while capturing), or an in-play press whose raw twin already fired
                 // before capture opened, does not also run in ImGui
-                if (!(kept && (xbtn_down || (cap && wheel))) && !(from_play && capturing()) && !x2_play)
+                if (!(kept && (xbtn_down || (mcap && wheel))) && !(from_play && mouse_captured()) && !x2_play)
                     enqueue(h, m, w, l);
                 if (kept) return (xbtn_down || m == WM_XBUTTONUP) ? TRUE : 0;  // a key binding, Back, or matched release took it
-                if (cap && !is_button_up(m)) return 0;  // releases of pre-capture presses reach the game (see WM_INPUT)
+                if (mcap && !is_button_up(m)) return 0;  // releases of pre-capture presses reach the game (see WM_INPUT)
                 // the release of a left/right press an owner took (kiln.ui.input; paired with its raw record)
                 if ((m == WM_LBUTTONUP || m == WM_RBUTTONUP) && (own_claimed() || g_twins.waiting())) {
                     const POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                     if (pointer_release(h, mouse::Source::Message, m == WM_LBUTTONUP ? 1 : 3, &at)) return 0;
                 }
                 // a left/right press a pointer subscriber took (subscribe_pointer_press; paired with its raw record)
-                if (!cap && (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_RBUTTONDOWN || m == WM_RBUTTONDBLCLK) &&
+                if (!mcap && (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_RBUTTONDOWN || m == WM_RBUTTONDBLCLK) &&
                     pointer_wanted() && !hover_capture()) {
                     const POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                     if (pointer_press(h, mouse::Source::Message, (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK) ? 1 : 3, &at))
@@ -1620,6 +1696,10 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 // presses and the wheel over a Kiln panel are Kiln's; releases always reach the game (no stuck drag)
                 if ((m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN || m == WM_LBUTTONDBLCLK ||
                      m == WM_RBUTTONDBLCLK || m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) && hover_capture())
+                    return 0;
+                // a mouse panel on a screen with the game's cursor: the game keeps its cursor where it was while the pointer is
+                // over a Kiln panel, so what lies under the panel does not light up
+                if (m == WM_MOUSEMOVE && (g_share_mode.load(std::memory_order_relaxed) & kShareHover) && hover_capture())
                     return 0;
                 if (m == WM_MOUSEWHEEL) say_first_play_wheel(h);  // the turn goes on to the game (process_windows.h)
                 // a button an owner holds (kiln.ui.input) is not held for the game: its MK_* bit goes from the message's
@@ -1651,7 +1731,7 @@ HCURSOR WINAPI hk_set_cursor(HCURSOR c) {
     } leave{t_in_set_cursor};
     const DWORD wt = g_win_thread.load(std::memory_order_acquire);
     const bool win_thread = wt != 0 && GetCurrentThreadId() == wt;
-    if (win_thread && capturing() && !under_wine() && !g_cursor_released.load(std::memory_order_acquire)) {
+    if (win_thread && mouse_captured() && !under_wine() && !g_cursor_released.load(std::memory_order_acquire)) {
         if (g_arrow_suspended) return real(c);
         if (g_arrow_hidden) {
             const HCURSOR prev = g_arrow_saved;
@@ -1672,7 +1752,7 @@ HCURSOR WINAPI hk_set_cursor(HCURSOR c) {
 }
 
 BOOL WINAPI hk_set_cursor_pos(int x, int y) {
-    if (capturing()) return TRUE;  // the game recentres the cursor for mouse look: not while Kiln has it
+    if (mouse_captured()) return TRUE;  // the game recentres the cursor for mouse look: not while Kiln has it
     if (const auto real = g_real_set_cursor_pos.load(std::memory_order_acquire)) return real(x, y);
     return FALSE;
 }
@@ -1689,7 +1769,7 @@ BOOL WINAPI hk_clip_cursor(const RECT* r) {
     }
     const auto real = g_real_clip_cursor.load(std::memory_order_acquire);
     if (!real) return FALSE;
-    if (capturing()) return real(nullptr);
+    if (mouse_captured()) return real(nullptr);
     return real(r);
 }
 
@@ -1754,9 +1834,17 @@ WORD g_pad_prev[4] = {}; // protected by g_pad_mu
 kui::pad::CaptureTail g_pad_tail[4];  // protected by g_pad_mu: held as Kiln let go of the input, hidden from the game
 kui::pad::CaptureTail g_pad_head[4];  // protected by g_pad_mu: held as Kiln took the input, hidden from Kiln's screens
 kui::pad::Controllers g_pad_buttons;
+kiln::ui::PadOwners g_pad_owners;       // which source feeds each slot (protected by g_pad_mu)
+// One poll of a slot at a time, from "who has it" until its state is written. Taken before every other pad lock, never
+// under one. Recursive: a press handler may poll the same slot. Mods' handlers run under it, and a handler may itself wait
+// for the thread that polls here (for a lock of the mod's, for another controller's slot): so nobody waits for it longer
+// than kui::pad::kSlotWait (with_slot), and what could not be done then is done by the thread that had it (slot_settle).
+std::recursive_timed_mutex g_slot_mu[4];
+std::atomic<bool> g_xinput_gone[4] = {};      // a failed XInput poll found the slot busy
+std::atomic<uint32_t> g_reader_gone[4] = {};  // a DirectInput reader lost its pad while the slot was busy: its turn
 kui::pad::View g_pad_views[4];          // kiln.ui.input pad_state: the game's last poll of each (protected by g_pad_mu)
 std::atomic<bool> g_xinput_hooked{false};
-std::atomic<bool> g_xinput_gone[4] = {};  // a failed XInput poll found the slot busy (slot_settle)
+std::atomic<bool> g_reader_hooked{false};  // the game's DirectInput reads reach Kiln (dinput_pad.cpp)
 // kiln#251 rumble: the controller the player last moved (KILN_UI_PAD_ACTIVE) and which are connected, from every poll
 // (protected by g_pad_mu), and the library the game's polls go through (XInputSetState is called at its export)
 kiln::ui::PadSlots g_pad_moved;
@@ -1905,7 +1993,8 @@ KilnResult input_pad_state(uint32_t controller, KilnUiPadState* out) {
         std::lock_guard<std::mutex> lk(g_pad_mu);
         g_pad_views[controller].fill(controller, owned, out);
     }
-    return g_xinput_hooked.load(std::memory_order_acquire) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    const bool hooked = g_xinput_hooked.load(std::memory_order_acquire) || g_reader_hooked.load(std::memory_order_acquire);
+    return hooked ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 // kiln.ui.widgets input (kiln_ui_widgets.h): this overlay frame's snapshot. Before the first frame: the defaults (the
@@ -1976,6 +2065,27 @@ uint32_t pad_presses(DWORD user, const PadState& pad, bool captured, bool* b_kep
                                      : g_pad_buttons.disconnect(user, deliver)).value_or(0);
     *b_kept = (kept & 0x2000u) != 0;
     return kept;
+}
+
+// kiln.log, once: who kept a pad's button from the game.
+void say_pad_hide(uint32_t slot, uint32_t kept) {
+    if (kept == 0 || g_pad_hide_said.load(std::memory_order_relaxed) ||
+        g_pad_hide_said.exchange(true, std::memory_order_acq_rel))
+        return;
+    pregame_diag::PadKeeper keeper{};
+    {
+        std::lock_guard<std::mutex> lk(g_pad_keeper_mu);
+        for (uint32_t i = 0; i < 18; ++i) {
+            if (kept & (1u << i)) {
+                keeper = g_pad_keepers[slot][i];
+                break;
+            }
+        }
+    }
+    char owner_buf[128]{};
+    const char* resolved = resolve_pad_owner_id(keeper.owner, owner_buf, sizeof owner_buf) ? owner_buf : nullptr;
+    const auto line = pregame_diag::format_pad_hide(slot, kept, keeper, resolved);
+    logf(KILN_LOG_INFO, "ui: %s", line.c_str());
 }
 
 // ---- what kiln.log says about the XInput hooks (greeneye-pad-freeze; xinput_order.h) ----
@@ -2062,51 +2172,139 @@ void note_poll(size_t dll, size_t exp, const void* caller, DWORD user, DWORD r, 
              static_cast<unsigned>(st->pad.rt), static_cast<unsigned long>(st->packet), from);
 }
 
-// Lets go of a pad that is not there. The caller holds its slot (g_pad_buttons.take).
-void pad_lost(uint32_t user) {
-    device_pad(user, nullptr);
-    bool ignored = false;
-    pad_presses(user, {}, false, &ignored, false); // disconnect is a release, not a permanently held binding
+// Who feeds a slot now.
+kiln::ui::PadOwner pad_owner(uint32_t slot) {
     std::lock_guard<std::mutex> lk(g_pad_mu);
-    g_pad_prev[user] = 0;
-    g_pad_tail[user] = {};
-    g_pad_head[user] = {};
+    return g_pad_owners.of(slot);
+}
+
+share::HeldFor g_menu_held[4];  // Menu / Start under a whole-pad share; under g_slot_mu[slot]
+
+// The pad of `slot` is gone (unplugged, or its source left the slot): everything it held is let go, and the slot is
+// nobody's. When a release handler polled the slot itself and another source took it meanwhile, that one's state stays.
+// (XInput polled well inside its own release: its state comes back with its next poll.)
+// The caller holds g_slot_mu[slot].
+void pad_lost(uint32_t slot) {
+    const uint32_t turn = pad_owner(slot).turn;
+    device_pad(slot, nullptr);
+    g_menu_held[slot] = {};  // Menu was let go too: the time it is held starts again with the next pad
+    bool ignored = false;
+    pad_presses(slot, {}, false, &ignored, false); // disconnect is a release, not a permanently held binding
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    if (g_pad_owners.of(slot).turn != turn) return;
+    g_pad_prev[slot] = 0;
+    g_pad_tail[slot] = {};
+    g_pad_head[slot] = {};
     // unplugged (or no pad there): nothing of it may stay held in Kiln's screens (only this pad's slot goes idle)
-    g_pads.clear(user);
-    g_pad_moved.clear(user);
-    if (g_pad_connected[user]) {
-        g_probed_pads &= ~(1u << user);  // a reconnect before the next probe is a new arrival
+    g_pads.clear(slot);
+    g_pad_moved.clear(slot);
+    if (g_pad_connected[slot]) {
+        g_probed_pads &= ~(1u << slot);  // a reconnect before the next probe is a new arrival
         dualsense_devices_changed();
     }
-    g_pad_connected[user] = false;
-    g_pad_views[user].lost(now_ms());
+    g_pad_connected[slot] = false;
+    g_pad_views[slot].lost(now_ms());
+    g_pad_owners.give_back(slot);
 }
 
 // Lets go of a pad that went while its slot was busy. Whoever leaves a note tries this itself, and whoever had the slot
-// looks after it let go of the lock: one of the two finds the note with the lock free.
-void slot_settle(uint32_t user) {
-    while (g_xinput_gone[user].load()) {
-        const auto mine = g_pad_buttons.try_take(user);
-        if (!mine || g_pad_buttons.stepping(user)) return;  // the poll that has it looks after it lets go
-        if (g_xinput_gone[user].exchange(false)) pad_lost(user);
+// looks after it let go of the lock: one of the two finds the note with the lock free. A poll from inside a press handler
+// leaves it to the poll that called the handler: that one may have more presses to hand over, and the releases come after.
+void slot_settle(uint32_t slot) {
+    while (g_xinput_gone[slot].load() || g_reader_gone[slot].load()) {
+        std::unique_lock mine(g_slot_mu[slot], std::try_to_lock);
+        if (!mine || g_pad_buttons.stepping(slot)) return;
+        const bool xinput = g_xinput_gone[slot].exchange(false);
+        const uint32_t turn = g_reader_gone[slot].exchange(0);
+        const kiln::ui::PadOwner now = pad_owner(slot);
+        if (now.reader() ? now.turn == turn : xinput) pad_lost(slot);
     }
 }
 
-// A good poll that found the slot busy for all of kSlotWait (a mod's press handler runs on another thread): nothing of it is
-// kept, the next one brings it again. The game sees what was decided at the last poll; a button that went down since then
-// waits, as a mod may keep it. (The game polls from one thread, once a frame; any other comes from a mod.)
-void pad_waits(uint32_t user, PadState* pad) {
-    const uint32_t held = kui::pad::held(pad->buttons, pad->lt, pad->rt);
-    const bool idle = capturing();
-    uint32_t hidden = 0;
+// Does `work` with the slot's lock. False: another thread is still busy with the slot (a mod's handler runs), and
+// nothing was done.
+template <class Work>
+bool with_slot(uint32_t slot, Work&& work) {
     {
-        std::lock_guard<std::mutex> lk(g_pad_mu);
-        uint32_t& tail = g_pad_tail[user].mask;  // held as Kiln had the input: hidden until a poll sees it let go
-        if (idle) tail |= held;
-        hidden = g_pad_views[user].undecided(held) | (tail & held);
+        std::unique_lock mine(g_slot_mu[slot], kui::pad::kSlotWait);
+        if (!mine) return false;
+        work();
     }
-    if (idle) std::memset(pad, 0, sizeof *pad);
-    else kui::pad::hide(hidden, &pad->buttons, &pad->lt, &pad->rt);
+    slot_settle(slot);
+    return true;
+}
+
+// What the game may see of a polled pad: all of it but the `hidden` buttons (pad_keys.h held()'s bits), or an idle pad.
+// `escape`: B went down in Kiln's screens; the caller sends the Escape once it let go of the slot's lock.
+struct PadShown {
+    uint32_t hidden = 0;
+    bool idle = false, escape = false;
+    bool menu = false;  // Menu / Start held long enough under a whole-pad share (the caller tells input_share.cpp)
+};
+
+// One good poll of the pad in `slot`, from either source. `turn`: the caller's ownership of the slot (PadOwners); when a
+// press handler polled the slot itself and another source took it meanwhile, nothing of this poll is kept there. The
+// caller holds g_slot_mu[slot].
+PadShown pad_polled(uint32_t slot, uint32_t turn, const PadState& polled, uint32_t packet) {
+    device_pad(slot, &polled);        // the controller in use (input_device.h)
+    PadShown shown;
+    shown.idle = pad_captured();
+    const bool nested = g_pad_buttons.stepping(slot);  // a press handler polls its own controller
+    bool b_kept = false;
+    // captured: a Kiln screen's, so that a mod's own buttons still work under its whole-pad share
+    const uint32_t kept = pad_presses(slot, polled, capturing(), &b_kept);
+    shown.menu = g_menu_held[slot].update(
+        (g_share_mode.load(std::memory_order_relaxed) & kSharePad) != 0 && (polled.buttons & 0x0010) != 0, now_ms());
+    const uint32_t held = kui::pad::held(polled.buttons, polled.lt, polled.rt);
+    if (!shown.idle) {
+        shown.hidden = kept;
+        {
+            std::lock_guard<std::mutex> lk(g_pad_mu);
+            if (g_pad_owners.of(slot).turn != turn) return shown;
+            g_pad_prev[slot] = polled.buttons;
+            // a button held since Kiln had the input (B that closed Kiln's menu) is still not the game's
+            shown.hidden |= g_pad_tail[slot].step(false, held);
+            g_pad_head[slot].step(true, held);  // (all of it, should Kiln take the input at the next poll)
+            // from inside a press handler the press it is busy with is not decided yet: other threads still wait for it
+            const uint32_t waiting = nested ? g_pad_views[slot].undecided(held) : 0u;
+            g_pad_views[slot].poll(polled, packet, shown.hidden | waiting, now_ms());
+        }
+        say_pad_hide(slot, kept);
+        return shown;
+    }
+    shown.hidden = kept | held;  // everything held is hidden from the game
+    PadState fed = polled;
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    if (g_pad_owners.of(slot).turn != turn) return shown;
+    // nor Kiln's screens' navigation: a kept press (the Keys page took it), nor a button already held when Kiln took
+    // the input (A that chose the pause menu's Mods entry must not choose a row of Kiln's menu as it opens)
+    const uint32_t head = g_pad_head[slot].step(false, held);
+    kui::pad::hide(kept | head, &fed.buttons, &fed.lt, &fed.rt);
+    // a kept B is not Escape; under a whole-pad share B is the panel's own
+    shown.escape = capturing() && (polled.buttons & 0x2000) && !(g_pad_prev[slot] & 0x2000) && !b_kept;
+    g_pad_prev[slot] = polled.buttons;
+    g_pad_tail[slot].step(true, held);
+    g_pads.update(slot, fed);
+    g_pad_views[slot].poll(polled, packet, shown.hidden, now_ms());
+    return shown;
+}
+
+// A good poll by `who` that found the slot busy for all of kSlotWait: nothing of it is kept, the next one brings it again.
+// The game sees what was decided at the last poll; a button that went down since then waits, as a mod may keep it, and
+// one held while Kiln had the input stays hidden until a poll sees it let go.
+PadShown pad_waits(uint32_t slot, int who, const PadState& polled) {
+    const uint32_t held = kui::pad::held(polled.buttons, polled.lt, polled.rt);
+    PadShown shown;
+    shown.idle = pad_captured();
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    const bool known = g_pad_owners.of(slot).who == who;
+    shown.hidden = held;
+    if (known) {
+        uint32_t& tail = g_pad_tail[slot].mask;
+        if (shown.idle) tail |= held;
+        shown.hidden = g_pad_views[slot].undecided(held) | (tail & held);
+    }
+    return shown;
 }
 
 // One poll of the pad the game made through a hooked export (`hook`: its trampoline). XInputGetStateEx's state starts as
@@ -2119,96 +2317,45 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
     --t_xinput_depth;
     note_poll(dll, exp, caller, user, r, st);
     if (user >= 4) return r;
-    // One poll of a slot at a time. A mod's press handler runs under it and may wait for the thread that polls here, so
-    // nobody waits for it longer than kSlotWait (pad_keys.h).
-    auto mine = g_pad_buttons.take(user);
     if (r != ERROR_SUCCESS || !st) {
-        if (mine) {
-            pad_lost(user);
-            mine.unlock();
-        } else {
-            g_xinput_gone[user].store(true);  // the game may not ask for this slot again before a controller comes or goes
+        const bool done = with_slot(user, [&] {
+            // where the wired DualSense has the slot, XInput has nothing to let go
+            if (!pad_owner(user).reader()) pad_lost(user);
+        });
+        if (!done) {  // the game may not ask for this slot again before a controller comes or goes
+            g_xinput_gone[user].store(true);
+            slot_settle(user);
         }
-        slot_settle(user);
         return r;
     }
-    if (!mine) {
-        pad_waits(user, &st->pad);
-        return r;
-    }
-    const bool nested = g_pad_buttons.stepping(user);  // a press handler polls its own controller
-    const PadState polled = st->pad;  // what the pad does, before Kiln hides anything (kiln.ui.input pad_state)
-    g_poll_dll.store(static_cast<int>(dll), std::memory_order_relaxed);
-    bool was_connected = true;
-    {
-        std::lock_guard<std::mutex> lk(g_pad_mu);
-        if (g_pad_moved.update(user, polled)) g_moved_wired.store(false, std::memory_order_relaxed);
-        was_connected = g_pad_connected[user] || (g_probed_pads & (1u << user));
-        g_pad_connected[user] = true;
-    }
-    if (!was_connected) {
-        rumble_pad_connected(user);    // kiln#251: plugged in again: its motors as the effects ask
-        dualsense_devices_changed();   // XInput has this slot now: a wired DualSense there moves
-    }
-    device_pad(user, &polled);        // the controller in use (input_device.h)
-    const bool cap = capturing();
-    bool b_kept = false;
-    const uint32_t kept = pad_presses(user, st->pad, cap, &b_kept);
-    const uint32_t held = kui::pad::held(polled.buttons, polled.lt, polled.rt);
-    if (!cap) {
-        uint32_t tail = 0;
+    PadShown shown;
+    const bool done = with_slot(user, [&] {
+        g_poll_dll.store(static_cast<int>(dll), std::memory_order_relaxed);
+        if (pad_owner(user).reader()) pad_lost(user);  // XInput first: what the DualSense held here is let go
+        uint32_t turn = 0;
+        bool arrived = false;
         {
             std::lock_guard<std::mutex> lk(g_pad_mu);
-            g_pad_prev[user] = st->pad.buttons;
-            // a button held since Kiln had the input (B that closed Kiln's menu) is still not the game's
-            tail = g_pad_tail[user].step(false, held);
-            g_pad_head[user].step(true, held);  // (all of it, should Kiln take the input at the next poll)
-            // from inside a press handler the press it is busy with is not decided yet: other threads still wait for it
-            const uint32_t waiting = nested ? g_pad_views[user].undecided(held) : 0u;
-            g_pad_views[user].poll(polled, st->packet, kept | tail | waiting, now_ms());
+            turn = g_pad_owners.take(user, kiln::ui::PadOwner::kXinput);
+            if (g_pad_moved.update(user, st->pad)) g_moved_wired.store(false, std::memory_order_relaxed);
+            arrived = !g_pad_connected[user] && !(g_probed_pads & (1u << user));
+            g_pad_connected[user] = true;
         }
-        if (kept != 0 && !g_pad_hide_said.load(std::memory_order_relaxed) &&
-            !g_pad_hide_said.exchange(true, std::memory_order_acq_rel)) {
-            pregame_diag::PadKeeper keeper{};
-            {
-                std::lock_guard<std::mutex> lk(g_pad_keeper_mu);
-                for (uint32_t i = 0; i < 18; ++i) {
-                    if (kept & (1u << i)) {
-                        keeper = g_pad_keepers[user][i];
-                        break;
-                    }
-                }
-            }
-            char owner_buf[128]{};
-            const char* resolved = resolve_pad_owner_id(keeper.owner, owner_buf, sizeof owner_buf) ? owner_buf : nullptr;
-            const auto line = pregame_diag::format_pad_hide(user, kept, keeper, resolved);
-            logf(KILN_LOG_INFO, "ui: %s", line.c_str());
+        if (arrived) {
+            rumble_pad_connected(user);    // kiln#251: plugged in again: its motors as the effects ask
+            dualsense_devices_changed();   // XInput has this slot now: a wired DualSense there moves
         }
-        kui::pad::hide(kept | tail, &st->pad.buttons, &st->pad.lt, &st->pad.rt);  // a kept press never reaches the game
-        mine.unlock();
-        slot_settle(user);
-        return r;
+        shown = pad_polled(user, turn, st->pad, st->packet);
+    });
+    if (!done) shown = pad_waits(user, kiln::ui::PadOwner::kXinput, st->pad);
+    if (shown.idle) {
+        std::memset(&st->pad, 0, sizeof st->pad);  // the game sees an idle pad while Kiln has the input
+    } else {
+        kui::pad::hide(shown.hidden, &st->pad.buttons, &st->pad.lt, &st->pad.rt);  // a kept press never reaches the game
+        if (g_share_mode.load(std::memory_order_relaxed) & kShareFilters) share::apply(share_effective(), &st->pad);
     }
-    const WORD b = st->pad.buttons;
-    bool b_edge = false;
-    {
-        PadState fed = st->pad;
-        std::lock_guard<std::mutex> lk(g_pad_mu);
-        // nor Kiln's screens' navigation: a kept press (the Keys page took it), nor a button already held when Kiln took
-        // the input (A that chose the pause menu's Mods entry must not choose a row of Kiln's menu as it opens)
-        const uint32_t head = g_pad_head[user].step(false, held);
-        kui::pad::hide(kept | head, &fed.buttons, &fed.lt, &fed.rt);
-        b_edge = (b & 0x2000) && !(g_pad_prev[user] & 0x2000) && !b_kept; // a kept B is not Escape
-        g_pad_prev[user] = b;
-        g_pad_tail[user].step(true, held);
-        g_pads.update(user, fed);
-        // the game reads an idle pad while Kiln has the input: everything held is hidden from it
-        g_pad_views[user].poll(polled, st->packet, kept | held, now_ms());
-    }
-    std::memset(&st->pad, 0, sizeof st->pad);  // the game sees an idle pad while Kiln has the input
-    mine.unlock();
-    slot_settle(user);
-    if (b_edge) input_synth_escape();  // outside the slot's lock: the key subscribers have locks of their own
+    if (shown.escape) input_synth_escape();
+    if (shown.menu) share_menu_held();
     return r;
 }
 
@@ -2298,6 +2445,71 @@ void latch_snapshot(bool pointer_moved, bool feeding) {
 
 }  // namespace
 
+// ---- the slots for a wired DualSense's input (dinput_pad.cpp) ----
+uint32_t input_reader_take(int reader, uint32_t slot) {
+    if (slot >= 4) return 0;
+    uint32_t turn = 0;  // also when the slot is busy: the next read asks again
+    with_slot(slot, [&] {
+        std::lock_guard<std::mutex> lk(g_pad_mu);
+        if (g_pad_owners.of(slot).who == kiln::ui::PadOwner::kNobody) turn = g_pad_owners.take(slot, reader);
+    });
+    return turn;
+}
+
+bool input_reader_has(int reader, uint32_t slot, uint32_t turn) {
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    const kiln::ui::PadOwner o = g_pad_owners.of(slot);
+    return o.who == reader && o.turn == turn;
+}
+
+void input_reader_lost(int reader, uint32_t slot, uint32_t turn) {
+    if (slot >= 4) return;
+    const bool done = with_slot(slot, [&] {
+        if (input_reader_has(reader, slot, turn)) pad_lost(slot);
+    });
+    if (!done && input_reader_has(reader, slot, turn)) {
+        g_reader_gone[slot].store(turn);
+        slot_settle(slot);
+    }
+}
+
+kiln::ui::dinput::Fed input_reader_poll(int reader, uint32_t slot, uint32_t turn, const PadState& pad, uint32_t packet) {
+    kiln::ui::dinput::Fed fed;
+    if (slot >= 4) return fed;
+    PadShown shown;
+    const bool done = with_slot(slot, [&] {
+        if (input_reader_has(reader, slot, turn)) shown = pad_polled(slot, turn, pad, packet);
+        else shown.idle = pad_captured();
+    });
+    fed.ours = input_reader_has(reader, slot, turn);
+    if (done) {
+        fed.hidden = shown.hidden;
+    } else {
+        shown = pad_waits(slot, reader, pad);
+        if (fed.ours) fed.later = shown.hidden;
+    }
+    fed.idle = shown.idle;
+    if (shown.escape) input_synth_escape();  // outside the slot's lock, as for XInput
+    if (shown.menu) share_menu_held();
+    return fed;
+}
+
+uint32_t input_reader_slots(int but) {
+    std::lock_guard<std::mutex> lk(g_pad_mu);
+    uint32_t slots = 0;
+    for (uint32_t c = 0; c < 4; ++c) {
+        const kiln::ui::PadOwner o = g_pad_owners.of(c);
+        if (o.reader() && o.who != but) slots |= 1u << c;
+    }
+    return slots;
+}
+
+bool input_captured() { return pad_captured(); }
+
+bool input_focused() { return g_focused.load(std::memory_order_acquire); }
+
+void input_reader_hooked() { g_reader_hooked.store(true, std::memory_order_release); }
+
 void input_hook_xinput() {
     // Runs after every library load, on the thread that loaded. Two loads can end at the same moment (they no longer
     // queue behind the LoadLibraryExW hook's mutex), so one thread at a time looks for an XInput library and makes the
@@ -2382,6 +2594,7 @@ void input_xinput_after_load() {
 // start gets hooked. Cheap: a look at the three libraries, never a second hook of an export.
 void input_xinput_game_ready(const char* why) {
     if (!overlay_drawing_on()) return;
+    dinput_pad_install();
     if (!g_xinput_arm.arm()) {
         input_hook_xinput();
         return;
@@ -2709,7 +2922,7 @@ void input_replay() {
     }
     ImGuiIO& io = ImGui::GetIO();
     const uint64_t t = now_ms();
-    const bool cap = capturing();
+    const bool cap = mouse_captured();
     if (!g_legacy_buttons_seen)
         for (const auto& m : q)
             if ((m.msg >= WM_LBUTTONDOWN && m.msg <= WM_MBUTTONDBLCLK) || (m.msg >= WM_XBUTTONDOWN && m.msg <= WM_XBUTTONDBLCLK)) {
@@ -2945,12 +3158,21 @@ void input_replay() {
         g_raw_buttons.due(t, &raws);
         feed_raw_presses(io, raws, space);
     }
-    const bool feeding = capturing();  // one answer for the feed and the snapshot
+    const bool feeding = pad_captured();  // one answer for the feed and the snapshot
     if (feeding) feed_pad(io);
+    static bool fed_last = false;
+    if (fed_last && !feeding) {  // a whole-pad share ended without a capture's end: no button stays down in Dear ImGui
+        io.ClearInputKeys();
+        g_pad_fed.reset();
+        g_nav_stick.reset();
+        std::lock_guard<std::mutex> lk(g_pad_mu);
+        g_pads.reset();
+    }
+    fed_last = feeding;
     latch_snapshot(pointer_moved, feeding);
     // one line per capture, 2 s in: which input reaches the overlay (was every 2 s while open)
     static bool capture_was = false, stats_done = false;
-    const bool cap_now = capturing();
+    const bool cap_now = mouse_captured();
     if (cap_now && !capture_was) {
         g_last_stats = t;
         stats_done = false;
@@ -2991,7 +3213,7 @@ void input_new_frame(float width, float height, void (*backend_new_frame)()) {
     // the replayed input. It is in client coordinates: onto the swapchain. While Kiln has the mouse and its own pointer,
     // it is dropped: Kiln's pointer is the one drawn and hit (a press of this batch would land at Kiln's pointer and the
     // frame after draw the cursor at the system's).
-    const bool cap = capturing();
+    const bool cap = mouse_captured();
     const pointer::Space space = pointer_space(width, height);
     ImVector<ImGuiInputEvent>& events = ctx->InputEventsQueue;
     for (int i = before; i < events.Size;) {
@@ -3081,7 +3303,7 @@ void input_cursor_release() {
 }
 
 void input_capture_changed() {
-    const bool cap = capturing();
+    const bool cap = mouse_captured();
     if (cap == g_was_capturing) return;
     g_was_capturing = cap;
     const HWND attached = g_attached.load(std::memory_order_acquire);

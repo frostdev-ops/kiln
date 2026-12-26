@@ -99,6 +99,11 @@ each with its icon (or its framework's emblem), its name, its author and framewo
 - **Mods that did not start.** When any mod did not start, the first main menu of a start shows one notice: "Kiln: 3 mods
   did not start. See Mods in the Kiln menu, or the launcher's Play page." Open Mods here to see which ones are in
   **Error** (a mod that failed to start or whose folder is missing); the launcher's Play page names each with its reason.
+- **Skipped mods** (since 1.0). A mod the game crashed in while it was starting is left out of the next start and shows as
+  **Skipped**, and so is one whose start was cut off twice in a row; its page says which. **Try again** there takes it off
+  the list: in the main menu a Kiln mod starts at once; in a world, and for any other mod, it starts at the next start of the
+  game. A changed mod file does the same by itself. The launcher's Play page lists the same mods, and also names a mod that
+  is started all the same because a world would lose things without it.
 
 **The "What's new" window** (since 0.2.0-dev.32.28). When a Kiln mod you have updates, and its author wrote notes for
 the new version, the main menu shows them once, in one window for every mod that updated: each mod's icon, its name,
@@ -217,6 +222,16 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   columns, so a new choice replaces the old one.
 - **Reset** restores the selected cell to its default. **Unbind** clears that cell. You can also reset a mod's
   entire group after confirming. Saving changes in older Kiln versions can discard the extra shortcuts.
+- **A second key** (since 1.0): an action can have one more key in each column, so that two keys do the same thing (Esc
+  and a mouse side button, say). Select a cell and choose **Add a second key** (Keyboard) or **Add a second button**
+  (Controller) in the side panel: a new cell appears under it and waits for your press. With the mouse you can also
+  choose it while a cell says **Listening…**, and the key in that cell stays as it was. A listening cell takes the
+  keyboard's and a controller's presses as the new key, so without a mouse, select the cell without choosing it. At a
+  large Kiln size the buttons read **Add key** and **Add button**, and a tip has the whole label. A key the action
+  already has is refused, and Kiln keeps waiting. To take a second key away, select its cell and choose
+  **Remove this key** or **Remove this button**; resetting the mod's group takes it away too. Click modifiers, the chat
+  log, the menu's own key and EMF mods' keys have none. A shortcut that works only inside a mod's windows takes a
+  second keyboard key, but no second button.
 - **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel's
   buttons, **Up** and **Down** to move between them, and **Left** to go back to the row.
 - A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says

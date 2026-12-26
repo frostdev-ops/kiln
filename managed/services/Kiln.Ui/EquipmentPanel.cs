@@ -17,12 +17,15 @@ internal static class EquipmentPanel
     // The UI tick and the render callback can run on different threads. A visit owns
     // one menu generation and storage view, retiring focus, selection and drags when
     // the player leaves Character, the menu reopens, or the sheet empties/changes view.
-    internal sealed class Visit(uint view, ulong generation)
+    // current: whether a visit is still the live one, for EquipmentBoxes' own; the panel's by default. The boxes take the
+    // right stick when it comes up and nothing else was pressed with it: it may be the player's shortcut for the Equipment
+    // page (right stick and X, EquipmentLauncher), which works on this page too.
+    internal sealed class Visit(uint view, ulong generation, Func<Visit, bool>? current = null)
     {
         internal readonly uint View = view;
         internal readonly ulong Generation = generation;
         private readonly long _id = Interlocked.Increment(ref _visits);
-        private bool _stick, _neutral, _mouseWas;
+        private bool _stick, _chord, _neutral, _mouseWas;
         internal bool Armed { get; private set; }
         internal volatile bool Focused;
         internal int FocusFrames;
@@ -38,7 +41,7 @@ internal static class EquipmentPanel
             var stick = (pad & PadButtons.RightStick) != 0;
             if (!confirmed)
             {
-                if (!stick) _stick = false;
+                if (!stick && current == null) _stick = false;
                 return mousePressed;
             }
             // Ignore a press carried across tabs and its release frame.
@@ -48,14 +51,23 @@ internal static class EquipmentPanel
                 return false;
             }
             Armed = true;
-            if (stick && !_stick) Focus(!Focused);
+            if (current == null)
+            {
+                if (stick && !_stick) Focus(!Focused);
+            }
+            else if (stick) _chord |= (pad & ~PadButtons.RightStick) != 0;
+            else
+            {
+                if (_stick && !_chord) Focus(!Focused);
+                _chord = false;
+            }
             _stick = stick;
             return mousePressed;
         }
 
         internal void Focus(bool take)
         {
-            if (take && !ReferenceEquals(this, Current)) return;
+            if (take && !(current?.Invoke(this) ?? ReferenceEquals(this, Current))) return;
             Focused = take;
             FocusFrames = take ? 2 : 0;
             UiEngine.Recount();
@@ -64,11 +76,12 @@ internal static class EquipmentPanel
 
     internal static Visit? Current => Volatile.Read(ref _current);
     private static EquipmentSheet? ValidSheet(Visit visit) =>
-        PlayerStorageMirror.Sheet is { Slots.Length: > 0 } s && s.View == visit.View ? s : null;
+        !EquipmentOverlayHost.Installed && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } s && s.View == visit.View ? s : null;
     internal static uint Demand => Current is { } v && ValidSheet(v) != null ? 1u : 0u;
     internal static uint Capture => Current is { Focused: true } v && ValidSheet(v) != null ? 1u : 0u;
-    private static bool SharedMenu(GameScreen screen) =>
-        screen.State == GameUiState.Play && !screen.PopupOpen && screen.Crafting == null &&
+    private static bool SharedMenu(GameScreen screen) => MenuHud(screen) && screen.Crafting == null;
+    internal static bool MenuHud(GameScreen screen) =>
+        screen.State == GameUiState.Play && !screen.PopupOpen &&
         screen.Hud is HudScreen.InGameMenu or HudScreen.Map or HudScreen.Journal or HudScreen.Character
             or HudScreen.PlayerCrafting or HudScreen.Backpack or HudScreen.SkillTree or HudScreen.Social;
 
@@ -88,6 +101,12 @@ internal static class EquipmentPanel
 
     internal static void SheetChanged()
     {
+        if (EquipmentOverlayHost.Installed)
+        {
+            EquipmentMoves.SheetChanged();
+            EquipmentOverlayHost.SheetChanged();
+            EquipmentBoxes.SheetChanged();
+        }
         var visit = Current;
         if (visit != null && ValidSheet(visit) == null) Close(visit);
     }
@@ -98,7 +117,7 @@ internal static class EquipmentPanel
         catch { return default; }
     }
 
-    private static ulong TickMenu(GameScreen screen)
+    internal static ulong TickMenu(GameScreen screen)
     {
         if (!SharedMenu(screen) || screen.Frame == 0) return 0;
         var menu = ReadMenu();
@@ -107,12 +126,20 @@ internal static class EquipmentPanel
     }
 
     private static unsafe void OnTick(GameScreen screen) =>
-        Tick(screen, SharedMenu(screen) && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } &&
+        Tick(screen, MenuHud(screen) && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } &&
             UiWidgets.Available && UiNative.T3 != null && !Ui.MenuOpen);
 
     internal static void Tick(GameScreen screen, bool available = true)
     {
         var visit = Current;
+        if (EquipmentOverlayHost.Installed)  // the player's Equipment Manager shows the slots instead
+        {
+            Close(visit);
+            EquipmentOverlayHost.Tick(screen, available);
+            EquipmentBoxes.Tick(screen, available);  // and a box for each on the Character page (kiln#408)
+            return;
+        }
+        EquipmentBoxes.Close();
         var sheet = PlayerStorageMirror.Sheet;
         var generation = available && sheet is { Slots.Length: > 0 } ? TickMenu(screen) : 0;
         if (generation == 0 || sheet == null)
@@ -164,58 +191,45 @@ internal static class EquipmentPanel
         sheet = null;
         if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
         var live = ValidSheet(visit);
-        var screen = CurrentScreen();
-        if (!available || live == null || !SharedMenu(screen) || screen.Frame == 0)
+        var check = LiveMenu(visit.Generation, available && live != null);
+        if (check == MenuCheck.Closed)
         {
             Close(visit);
             return MenuCheck.Closed;
         }
+        if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+        sheet = live;
+        return check;
+    }
+
+    // Whether the menu of this generation is still on its Character tab, the screen and the tab read apart while the UI
+    // thread goes on. Also what EquipmentBoxes asks, from the server's tick too: nothing here may draw.
+    internal static MenuCheck LiveMenu(ulong generation, bool available)
+    {
+        var screen = CurrentScreen();
+        if (!available || !SharedMenu(screen) || screen.Frame == 0) return MenuCheck.Closed;
         var menu = ReadMenu();
-        if (menu.Generation == visit.Generation && menu.Frame > screen.Frame)
+        if (menu.Generation == generation && menu.Frame > screen.Frame)
         {
             // A UI frame finished between reading screen and map state; refresh screen so
             // its HUD, popup and crafting fields are at least as new as menu.Frame.
             screen = CurrentScreen();
-            if (!SharedMenu(screen) || screen.Frame == 0)
-            {
-                Close(visit);
-                return MenuCheck.Closed;
-            }
+            if (!SharedMenu(screen) || screen.Frame == 0) return MenuCheck.Closed;
         }
-        if (menu.Generation == visit.Generation && menu.Frame == screen.Frame - 1)
+        if (menu.Generation == generation && menu.Frame == screen.Frame - 1)
         {
             // Priority 0 published screen.Frame ahead of priority 90; retry once in case
             // map publication just completed.
             menu = ReadMenu();
-            if (menu.Generation == visit.Generation && menu.Frame > screen.Frame)
+            if (menu.Generation == generation && menu.Frame > screen.Frame)
             {
                 screen = CurrentScreen();
-                if (!SharedMenu(screen) || screen.Frame == 0)
-                {
-                    Close(visit);
-                    return MenuCheck.Closed;
-                }
+                if (!SharedMenu(screen) || screen.Frame == 0) return MenuCheck.Closed;
             }
         }
-        if (menu.Generation != visit.Generation || menu.Frame == 0)
-        {
-            Close(visit);
-            return MenuCheck.Closed;
-        }
-        if (menu.Frame == screen.Frame)
-        {
-            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
-            sheet = live;
-            return MenuCheck.Confirmed;
-        }
-        if (menu.Frame == screen.Frame - 1)
-        {
-            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
-            sheet = live;
-            return MenuCheck.InFlight;
-        }
-        Close(visit);
-        return MenuCheck.Closed;
+        if (menu.Generation != generation || menu.Frame == 0) return MenuCheck.Closed;
+        if (menu.Frame == screen.Frame) return MenuCheck.Confirmed;
+        return menu.Frame == screen.Frame - 1 ? MenuCheck.InFlight : MenuCheck.Closed;
     }
 
     internal static bool TryPick(Visit visit, EquipmentSheet shown, int slot, int choice, GameScreen screen, bool available) =>
@@ -276,7 +290,7 @@ internal static class EquipmentPanel
     }
 
     // The game's canvas in its units; the window's shape at the default UI scale until the game's is read.
-    private static (float W, float H) Canvas(float screenW, float screenH, UiScaleInfo game)
+    internal static (float W, float H) Canvas(float screenW, float screenH, UiScaleInfo game)
     {
         if (game.FromGame && game.CanvasWidth > 0 && game.CanvasHeight > 0) return (game.CanvasWidth, game.CanvasHeight);
         var aspect = screenW / screenH / (16f / 9);

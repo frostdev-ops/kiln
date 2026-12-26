@@ -574,4 +574,212 @@ public sealed class StatusControlsTests
         Assert.Equal((int)HitReaction.Boss, (int)Flinch.Boss);
         Assert.Equal(Flinch.LongStun, BlockJson.Parse<EffectBlock>("""{ "flinch": "longStun" }""").Flinch);
     }
+
+    // ---- 1.0 full player stun (kiln#423) ----
+
+    private sealed class FakePlayerStun : IDisposable
+    {
+        public readonly List<uint> Staggered = [], Acquired = [], Released = [];
+        public readonly HashSet<uint> Gone = [];
+        private readonly Func<EntityId, StatusControls.Spec, IDisposable?> _acquirePlayer = StatusControls.AcquirePlayer;
+        private readonly Action<EntityId, StatusControls.Spec> _longStun = StatusControls.LongStun;
+        private readonly Func<EntityId, bool> _inWorld = StatusControls.InWorld;
+
+        public FakePlayerStun()
+        {
+            StatusControls.AcquirePlayer = (e, _) =>
+            {
+                Acquired.Add(e.Value);
+                return new DisposeCallback(() => Released.Add(e.Value));
+            };
+            StatusControls.LongStun = (e, _) => Staggered.Add(e.Value);
+            StatusControls.InWorld = e => !Gone.Contains(e.Value);
+        }
+
+        public void Dispose()
+        {
+            StatusControls.AcquirePlayer = _acquirePlayer;
+            StatusControls.LongStun = _longStun;
+            StatusControls.InWorld = _inWorld;
+        }
+
+        private sealed class DisposeCallback(Action onDispose) : IDisposable
+        {
+            private int _done;
+            public void Dispose() { if (Interlocked.Exchange(ref _done, 1) == 0) onDispose(); }
+        }
+    }
+
+    private sealed class LogCapture(IKilnBackend inner) : IKilnBackend
+    {
+        public readonly List<string> Lines = [];
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public bool OnServerWorldThread => inner.OnServerWorldThread;
+        public ulong OwnerCreate(string id) => inner.OwnerCreate(id);
+        public bool CanRevokeOwners => inner.CanRevokeOwners;
+        public void OwnerRevoke(ulong owner) => inner.OwnerRevoke(owner);
+        public void Log(ulong owner, LogLevel level, string text) => Lines.Add(text);
+    }
+
+    [Fact]
+    public void Player_stun_staggers_shares_one_hold_and_cleans_up_on_every_exit()
+    {
+        using var ps = new FakePlayerStun();
+        using var w = new FakeStunWorld();
+        const string mod = "controls-player-stun";
+        var a = StatusControls.TagOf(mod, "bash");
+        var b = StatusControls.TagOf(mod, "petrify");
+        StatusControls.Add(a, new StatusControls.Spec(mod, "bash", null, null, null, true) { StunPlayers = true, Seconds = 4, Diminish = new StunDiminish { Window = 10, Factor = 0.5 } });
+        StatusControls.Add(b, new StatusControls.Spec(mod, "petrify", null, null, null, true) { StunPlayers = true, Seconds = 4 });
+        var p1 = new EntityId(1);
+        var p2 = new EntityId(2);
+        var p3 = new EntityId(3);
+        var p4 = new EntityId(4);
+        try
+        {
+            // Overlapping stuns stagger again but share one PlayerActionHold until the last ends
+            StatusControls.OnSignal(Signal(a, p1));
+            StatusControls.OnSignal(Signal(b, p1));
+            Assert.Equal([1u, 1u], ps.Staggered);
+            Assert.Equal([1u], ps.Acquired);
+            Assert.True(StatusControls.HasPlayerHold(p1));
+            StatusControls.OnSignal(Signal(a | StatusControls.EndBit, p1));
+            Assert.Empty(ps.Released);
+            Assert.True(StatusControls.HasPlayerHold(p1));
+            StatusControls.OnSignal(Signal(b | StatusControls.EndBit, p1));
+            Assert.Equal([1u], ps.Released);
+            Assert.False(StatusControls.HasPlayerHold(p1));
+
+            // Death / leave (Drop) releases the player hold
+            StatusControls.OnSignal(Signal(b, p2));
+            Assert.True(StatusControls.HasPlayerHold(p2));
+            StatusControls.Drop(p2);
+            Assert.False(StatusControls.HasPlayerHold(p2));
+            Assert.Contains(2u, ps.Released);
+
+            // Prune releases a gone player's hold
+            StatusControls.OnSignal(Signal(b, p3));
+            ps.Gone.Add(p3.Value);
+            StatusControls.Prune();
+            Assert.False(StatusControls.HasPlayerHold(p3));
+            Assert.Contains(3u, ps.Released);
+
+            // WorldEnded releases all player holds
+            StatusControls.OnSignal(Signal(b, p4));
+            StatusControls.WorldEnded();
+            Assert.False(StatusControls.HasPlayerHold(p4));
+            Assert.Contains(4u, ps.Released);
+
+            // Diminishing returns ends player stun early and releases hold
+            StatusControls.OnSignal(Signal(a, p1));
+            StatusControls.OnSignal(Signal(a | StatusControls.EndBit, p1));
+            w.Clock += 1000;
+            StatusControls.OnSignal(Signal(a, p1));  // half time = 2 s
+            Assert.True(StatusControls.HasPlayerHold(p1));
+            w.Clock += 2100;
+            StatusControls.EndDiminished();
+            Assert.False(StatusControls.HasPlayerHold(p1));
+            Assert.Contains((1u, "bash"), w.TakenOff);
+
+            // Mod unload (Forget) releases player hold
+            StatusControls.OnSignal(Signal(b, p1));
+            Assert.True(StatusControls.HasPlayerHold(p1));
+            StatusControls.Forget(mod);
+            Assert.False(StatusControls.HasPlayerHold(p1));
+        }
+        finally
+        {
+            StatusControls.Forget(mod);
+        }
+    }
+
+    [Fact]
+    public void Blocks_StatusOn_reports_Held_for_a_stunned_player()
+    {
+        using var ps = new FakePlayerStun();
+        var mod = NewMod();
+        mod.BootBuiltFor = new Version(1, 0, 0);
+        var (handle, low, _) = Compiler.Lower(mod, "shock", new StatusBlock { Name = "Shock", Seconds = 3, Controls = StatusControl.Stun });
+        low.RunAfterCommitForTests();
+        var tag = StatusControls.TagOf(mod.Id, "shock");
+        var player = new EntityId(5);
+        try
+        {
+            StatusControls.OnSignal(Signal(tag, player));
+            var state = AffixBlockFace.TheBlocks.StatusOn(player, handle);
+            Assert.NotNull(state);
+            Assert.True(state!.Held);
+            StatusControls.OnSignal(Signal(tag | StatusControls.EndBit, player));
+            Assert.Null(AffixBlockFace.TheBlocks.StatusOn(player, handle));
+        }
+        finally
+        {
+            StatusControls.Forget(mod.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("1.0.0", true, false)]
+    [InlineData("1.2.0", true, false)]
+    [InlineData("0.2.71", false, true)]
+    [InlineData(null, false, true)]
+    public void StunPlayers_defaults_by_mod_API_and_logs_once_for_0x(string? builtFor, bool expected, bool logsInfo)
+    {
+        var savedBackend = Backend.Current;
+        var cap = new LogCapture(savedBackend);
+        Backend.Current = cap;
+        var mod = NewMod();
+        mod.BootBuiltFor = builtFor is null ? null : Version.Parse(builtFor);
+        try
+        {
+            Compiler.Lower(mod, "zap", new StatusBlock { Name = "Zap", Seconds = 2, Controls = StatusControl.Stun }).Low.RunAfterCommitForTests();
+            var spec = StatusControls.SpecOf(StatusControls.TagOf(mod.Id, "zap"))!;
+            Assert.Equal(expected, spec.StunPlayers);
+            if (logsInfo)
+                Assert.Single(cap.Lines, l => l.Contains("stunPlayers") && l.Contains("before 1.0"));
+            else
+                Assert.DoesNotContain(cap.Lines, l => l.Contains("stunPlayers"));
+        }
+        finally
+        {
+            Backend.Current = savedBackend;
+            StatusControls.Forget(mod.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("0.2.71", true)]
+    [InlineData("1.0.0", false)]
+    public void Explicit_StunPlayers_overrides_the_mod_API_default_without_logging(string builtFor, bool explicitValue)
+    {
+        var savedBackend = Backend.Current;
+        var cap = new LogCapture(savedBackend);
+        Backend.Current = cap;
+        var mod = NewMod();
+        mod.BootBuiltFor = Version.Parse(builtFor);
+        try
+        {
+            var json = $$"""{ "name": "Zap", "seconds": 2, "controls": "stun", "stunPlayers": {{(explicitValue ? "true" : "false")}} }""";
+            Compiler.Lower(mod, "zap", BlockJson.Parse<StatusBlock>(json)).Low.RunAfterCommitForTests();
+            var spec = StatusControls.SpecOf(StatusControls.TagOf(mod.Id, "zap"))!;
+            Assert.Equal(explicitValue, spec.StunPlayers);
+            Assert.DoesNotContain(cap.Lines, l => l.Contains("stunPlayers"));
+        }
+        finally
+        {
+            Backend.Current = savedBackend;
+            StatusControls.Forget(mod.Id);
+        }
+    }
+
+    [Fact]
+    public void StunPlayers_is_refused_on_a_non_stun_status()
+    {
+        var e = Assert.Throws<BlockError>(() => Compiler.Lower(NewMod(), "snare",
+            BlockJson.Parse<StatusBlock>("""{ "name": "S", "seconds": 2, "controls": "root", "stunPlayers": true }""")));
+        Assert.Equal("stunPlayers", e.Field);
+    }
 }

@@ -10,7 +10,7 @@ using System.Text.Json.Serialization;
 namespace Kiln;
 
 /// <summary>
-/// One effect: particles, a light. Attach it with a <c>Vfx</c> field, or play it from code:
+/// One effect: particles, a light, decals on the ground. Attach it with a <c>Vfx</c> field, or play it from code:
 /// <code>
 /// var burst = Blocks.Define("frost_burst", new VfxBlock
 /// {
@@ -30,6 +30,9 @@ public sealed record VfxBlock : IBlock
     public IReadOnlyList<ParticleBlock>? Particles { get; init; }
     /// <summary>A point light for the life of the effect.</summary>
     public LightBlock? Light { get; init; }
+    /// <summary>Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring. Every player with Kiln near the effect sees them, and so does a player who comes later
+    /// while they last. Capability <c>vfx.decals</c>. Since 1.0.</summary>
+    public IReadOnlyList<DecalBlock>? Decals { get; init; }
     /// <summary>A sound's name. Not played yet: counted in the budget.</summary>
     public string? Sound { get; init; }
     /// <summary>Metres beyond which nothing is simulated or drawn: far, or <c>(near, far)</c>. Default (50, 75).</summary>
@@ -58,6 +61,9 @@ public sealed record ParticleBlock
     public float? Delay { get; init; }
     /// <summary>Start again after the <see cref="Duration"/>, which must be above 0.</summary>
     public bool? Loop { get; init; }
+    /// <summary>What the emitter's clock follows. <see cref="ParticleTime.Speed"/>: the play's <c>speed</c> parameter, so <see cref="Delay"/>, <see cref="Duration"/>, <see cref="Rate"/>,
+    /// bursts and loops run at half pace at speed 0.5. How long a particle lives doesn't change. Default <see cref="ParticleTime.Real"/>. Since 1.0.</summary>
+    public ParticleTime? Time { get; init; }
     /// <summary>Particles alive at once. Derived when left out, at most 4096 then. More than 4096 warns, and 798914 is the most the game has room for.</summary>
     public int? MaxCount { get; init; }
     /// <summary>Seconds a particle lives: a number, or <c>(min, max)</c>. Default 1.</summary>
@@ -217,6 +223,77 @@ public sealed record LightBlock
     public JsonElement Comment { init { } }
 }
 
+/// <summary>One flat image laid on what is under the effect: the ground, a floor, a wall. The image's top is along the effect's forward (+z) and its right along +x, not mirrored; turn the effect to put it
+/// on a wall. <see cref="Vfx"/> plays it as any other part of the effect: <c>color</c>, <c>size</c> and <c>brightness</c> apply to it. Where many lie on one spot the newest is on top. The game
+/// draws 1,024 decals at once, its own included. Since 1.0.</summary>
+public sealed record DecalBlock
+{
+    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
+    public VfxTexture? Texture { get; init; }
+    /// <summary>A normal map in your mod's folder: red points right and green to the image's top. Default flat.</summary>
+    public VfxTexture? Normal { get; init; }
+    /// <summary><c>#rrggbb</c>, sRGB, multiplied with the image. Default white.</summary>
+    public string? Color { get; init; }
+    /// <summary>0 to 1, multiplied with the image's alpha. Default 1.</summary>
+    public float? Alpha { get; init; }
+    /// <summary>Metres across, left to right. Default 1.</summary>
+    public float? Size { get; init; }
+    /// <summary>Metres from bottom to top. Default <see cref="Size"/>.</summary>
+    public float? Length { get; init; }
+    /// <summary>Metres the decal reaches above and below its plane, so that it still lies on uneven ground. Default half its longer side, at least 0.25.</summary>
+    public float? Depth { get; init; }
+    /// <summary>Seconds it stays, <see cref="FadeOut"/> included. 0, the default: as long as the effect, which for one with particles that end is as long as they take.</summary>
+    public float? Lifetime { get; init; }
+    /// <summary>Seconds it takes to appear. Default 0.</summary>
+    public float? FadeIn { get; init; }
+    /// <summary>Seconds it takes to disappear, at the end of the <see cref="Lifetime"/> or after the effect is stopped. Default 0.</summary>
+    public float? FadeOut { get; init; }
+    /// <summary>Degrees the image is turned about the surface's normal: a number, or <c>(min, max)</c>, picked from the place the decal starts at. Every player sees the same angle for a <c>PlayAt</c>; a <c>PlayOn</c> decal can differ between players.</summary>
+    public VfxRange? Rotation { get; init; }
+    /// <summary>Metres, in the effect's space.</summary>
+    public Vector3? Offset { get; init; }
+    /// <summary>0 (wet, mirror-like) to 1 (matt). Default 0.7; blood is about 0.2.</summary>
+    public float? Roughness { get; init; }
+    /// <summary>0 to 1. Default 0.</summary>
+    public float? Metallic { get; init; }
+    /// <summary>Degrees, 0 to 180 (tested 5 to 180; below 5 warns): how steep a surface may be, against the decal's plane, before nothing is painted on it. Default 66, as the game's; full strength up to about 37. 180: every side.</summary>
+    public float? MaxSlope { get; init; }
+    /// <summary>What it may paint. Default everything but <see cref="DecalSurfaces.Characters"/>.</summary>
+    [JsonConverter(typeof(DecalSurfacesConverter))] // on the property: the options' converter for enums would win over one on the type
+    public DecalSurfaces? Surfaces { get; init; }
+    /// <summary>0 to 1: how far the grass under the painted part of the image goes down, so that it does not hide the decal. A pixel at least half opaque counts as painted. 1, the default, is as under the
+    /// game's own boss decals: no grass is left there. 0 leaves the grass alone; it is the default when
+    /// <see cref="Surfaces"/> leaves out <see cref="DecalSurfaces.Terrain"/>. It fades with the decal; <see cref="Alpha"/> does not change it.</summary>
+    public float? FlattenGrass { get; init; }
+
+    /// <inheritdoc cref="VfxBlock.Comment"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public JsonElement Comment { init { } }
+}
+
+/// <summary>What a decal may paint, by the game's own kinds of surface. In a data file: a name or a list of names, <c>["terrain", "buildings"]</c>. Since 1.0.</summary>
+[Flags]
+[JsonConverter(typeof(DecalSurfacesConverter))]
+public enum DecalSurfaces
+{
+    /// <summary>The ground.</summary>
+    Terrain = 1,
+    /// <summary>What players build.</summary>
+    Buildings = 2,
+    /// <summary>Roofs.</summary>
+    Roofs = 4,
+    /// <summary>Things placed in the world.</summary>
+    Props = 8,
+    /// <summary>Players and creatures. Off unless asked for.</summary>
+    Characters = 16,
+    /// <summary>The small detail the game scatters over buildings.</summary>
+    BuildingDecorations = 32,
+    /// <summary>The small detail the game scatters over the ground: grass, pebbles.</summary>
+    ScatterDecorations = 64,
+    /// <summary>All of them.</summary>
+    All = Terrain | Buildings | Roofs | Props | Characters | BuildingDecorations | ScatterDecorations,
+}
+
 /// <summary>A number, or a range to pick from: <c>0.5f</c>, <c>(0.4f, 0.9f)</c>.</summary>
 /// <param name="Min">The lowest value.</param>
 /// <param name="Max">The highest value.</param>
@@ -293,6 +370,15 @@ public sealed record SpawnShape
     public static SpawnShape Ring(float radius) => new() { Kind = "ring", A = radius };
     /// <summary>On a line this long along the effect's x, centred.</summary>
     public static SpawnShape Line(float length) => new() { Kind = "line", A = length };
+}
+
+/// <summary>What the clock of a particle's emitter follows (<see cref="ParticleBlock.Time"/>). Since 1.0.</summary>
+public enum ParticleTime
+{
+    /// <summary>The game's time, whatever the play's speed is.</summary>
+    Real,
+    /// <summary>The game's time times the play's <c>speed</c>. At 0 it stands still.</summary>
+    Speed,
 }
 
 /// <summary>Which way a quad turns.</summary>
@@ -446,6 +532,22 @@ internal sealed class Vec3Converter : JsonConverter<Vector3>
     }
 }
 
+internal sealed class QuatConverter : JsonConverter<Quaternion>
+{
+    public override Quaternion Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        var a = JsonSerializer.Deserialize<float[]>(ref r, o);
+        return a is { Length: 4 } ? new Quaternion(a[0], a[1], a[2], a[3]) : throw new JsonException("takes [x, y, z, w]");
+    }
+
+    public override void Write(Utf8JsonWriter w, Quaternion v, JsonSerializerOptions o)
+    {
+        w.WriteStartArray();
+        w.WriteNumberValue(v.X); w.WriteNumberValue(v.Y); w.WriteNumberValue(v.Z); w.WriteNumberValue(v.W);
+        w.WriteEndArray();
+    }
+}
+
 // A model particle's model as its GameModelRef.Key: "item:0x1234abcd" (also "item:305441741"), "prop:<template name>". The native cook reads the
 // same keys (cook/define.cpp model_key). "none" names no model, and a live visual reference is never written: it belongs to one entity in one session.
 internal sealed class ModelKeyConverter : JsonConverter<GameModelRef?>
@@ -468,6 +570,46 @@ internal sealed class ModelKeyConverter : JsonConverter<GameModelRef?>
         if (v is not { Kind: GameModelRefKind.Item or GameModelRefKind.Prop } model)
             throw new JsonException($"a model particle names an item or prop model; {v?.DisplayName ?? "no model"} has no key to write");
         w.WriteStringValue(model.Key);
+    }
+}
+
+// A decal's surfaces as the native builder reads them (cook/define.cpp parse_surfaces): a name or a list of names. Written as a list of the set ones.
+internal sealed class DecalSurfacesConverter : JsonConverter<DecalSurfaces>
+{
+    private static readonly (string Name, DecalSurfaces Value)[] Names =
+    [
+        ("terrain", DecalSurfaces.Terrain), ("buildings", DecalSurfaces.Buildings), ("roofs", DecalSurfaces.Roofs), ("props", DecalSurfaces.Props),
+        ("characters", DecalSurfaces.Characters), ("buildingDecorations", DecalSurfaces.BuildingDecorations),
+        ("scatterDecorations", DecalSurfaces.ScatterDecorations), ("all", DecalSurfaces.All),
+    ];
+
+    private static string Known => string.Join(", ", Names.Select(n => n.Name));
+
+    public override DecalSurfaces Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType == JsonTokenType.String) return One(r.GetString());
+        if (r.TokenType != JsonTokenType.StartArray) throw new JsonException($"expected a list of surfaces ({Known})");
+        DecalSurfaces mask = 0;
+        while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+            mask |= One(r.TokenType == JsonTokenType.String ? r.GetString() : null);
+        return mask != 0 ? mask : throw new JsonException($"expected a list of surfaces ({Known})");
+    }
+
+    private static DecalSurfaces One(string? name)
+    {
+        foreach (var (known, value) in Names)
+            if (known == name) return value;
+        throw new JsonException($"\"{name}\" is no surface; there are {Known}");
+    }
+
+    public override void Write(Utf8JsonWriter w, DecalSurfaces v, JsonSerializerOptions o)
+    {
+        w.WriteStartArray();
+        if (v == DecalSurfaces.All) w.WriteStringValue("all");
+        else
+            foreach (var (name, value) in Names)
+                if (value != DecalSurfaces.All && (v & value) != 0) w.WriteStringValue(name);
+        w.WriteEndArray();
     }
 }
 

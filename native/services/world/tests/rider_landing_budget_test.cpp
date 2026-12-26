@@ -651,6 +651,9 @@ bool check_collider_residency(const Clock&, uint32_t, const KilnVec3&, const Kil
 VolumeResult check_collider_volume(const KilnQueryEntityRequest&, const KilnEntity*, uint32_t) {
     return {true, g_collider_occupied, g_collider_occupied ? "ColliderInBody" : nullptr};
 }
+ColliderCollectResult query_collider_volume(const KilnQueryEntityRequest&) {
+    return {false, true, false, "ColliderQueryUnavailable", {}};
+}
 
 void path_resolve() {}
 void path_ready() {}

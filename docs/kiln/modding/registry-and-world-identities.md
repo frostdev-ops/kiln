@@ -9,7 +9,6 @@ Several game items can share a name. Use the exact `RegistryId` overload in the 
 change just one of them. This example also reads the status of a fuel field. The status read is independent of the rename.
 
 ```csharp
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 using DataRegistry = Kiln.Registry.Registries;
@@ -34,7 +33,8 @@ public sealed class TkGameTextMod : Mod
 - **Languages.** The client tries the current language, its primary language, English and finally `*`. If none
   match, the original game translation remains. Omit a slot to keep the original name or description.
   `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
-- **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
+- **Conflicts.** The last writer for a slot and language wins: an object changes only the languages it names, while a
+  plain string (`*`, every language) replaces what earlier mods gave in any language. The registry report lists contributors under
   `gameTexts`. Unloading the code owner withdraws its slot and language contributions on the next client
   step. Restart to change GameStart declarations, including file-based edits. The startup report and shared
   fingerprint describe the original declarations.
@@ -77,6 +77,15 @@ code reads on the running game build. Setting it would change nothing, so an edi
 is the reason: `SymbolMissing` or `Policy` means "Kiln cannot reach it here"; `NotApplicable` means "the game ignores it
 here". Kiln gives it only from a structured record of the exact game executable (`regmap/notread.json`), never from a guess.
 A registry is `NotApplicable` only when every field of it on that side is.
+
+The two sides answer for themselves. On game build 1326332 the server gives `NotApplicable` for `perks.damage.healing`; the client gives
+`SymbolMissing`, because its tooltip shows that value. The text of a refused field's row names the field, gives the reason, and says
+when an edit would apply if it were not refused:
+
+```text
+movement.slope.steepFloor: the game reads this angle: with slope.sliding it sets how much the ground slows a moving character. No lab
+round trip has shown an edit taking effect yet; edits stay refused; applies: restart
+```
 
 `reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before 0.2.0-dev.33.3 show code 12 as
 "unavailable for another reason" with the row's text.

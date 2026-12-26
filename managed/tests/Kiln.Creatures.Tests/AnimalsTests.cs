@@ -664,6 +664,64 @@ public sealed class AnimalsTests : IDisposable
         Assert.Single(lost);
     }
 
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) used to add a request that its unload,
+    // already past, never took back (or, with no mod on its thread, one of Kiln's own): repairs on for good.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_asks_for_no_AutoRepair()
+    {
+        var old = new ModContext(new ModInfo("late-repair", "late-repair", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7b01 };
+        Kiln.TestKit.LateCalls.LateCall(old, () => Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(), () => Animals.AutoRepairAfter, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = Animals.AutoRepair(TimeSpan.FromSeconds(30)), () => Animals.AutoRepairAfter, refused: static _ => false);
+        Assert.Null(Animals.AutoRepairAfter);
+    }
+
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread; review3 For R6
+    // B10): 0.2.0-dev.33.23 made AutoRepair's checks (the tick thread and the animals rows: UseWrite, UseRead) and then asked
+    // for repairs, which its unload, already past, never took back. 1.0 makes the same checks, each throwing as there, and
+    // then asks for nothing, logged once (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instances_AutoRepair_gets_33_23s_checks_and_throws_and_then_asks_for_nothing()
+    {
+        var old = new ModContext(new ModInfo("retired-repair", "retired-repair", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7b02 };
+        old.Retire();
+        var onTick = new LogBackend(tick: true);
+        var offTick = new LogBackend(tick: false);
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = old;
+        string Try(Func<string> call)
+        {
+            try { return call(); }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+        }
+        List<string> answers = [];
+        try
+        {
+            Backend.Current = onTick;
+            answers.Add(Try(() => { Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(); return $"repair {Animals.AutoRepairAfter?.ToString() ?? "off"}"; }));
+            Backend.Current = offTick;
+            answers.Add(Try(() => { Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(); return $"repair {Animals.AutoRepairAfter?.ToString() ?? "off"}"; }));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            Backend.Current = new TickBackend();
+        }
+        Assert.Equal(["repair off", "InvalidOperationException: Animals.AutoRepair must be called on the tick thread (use Scheduler.Post)"], answers);
+        Assert.Null(Animals.AutoRepairAfter);
+        Assert.Single(onTick.Lines, l => l.Contains("retired-repair: Animals.AutoRepair was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
+        Assert.Empty(offTick.Lines);
+    }
+
+    private sealed class LogBackend(bool tick) : IKilnBackend
+    {
+        public readonly List<string> Lines = [];
+        public string Version => "test";
+        public bool IsTickThread => tick;
+        public bool HasFeature(string name) => false;
+        public nint Service(string name, uint minVersion) => 0;
+        public void Log(ulong owner, LogLevel level, string text) { lock (Lines) Lines.Add(text); }
+    }
+
     [Fact]
     public void AutoRepair_is_off_until_asked_and_resets_an_animal_whose_feeder_search_waits_on_one_query()
     {
@@ -682,7 +740,11 @@ public sealed class AnimalsTests : IDisposable
         AnimalRuntime.Look(_g, L);
         Assert.Equal(0, AnimalRuntime.Running);  // off: Kiln repairs nothing on its own
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => Animals.AutoRepair(TimeSpan.FromSeconds(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Animals.AutoRepair(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Animals.AutoRepair(TimeSpan.FromSeconds(-1)));
+        // Thresholds below 5 s are accepted with a warning (W31).
+        using (var quick = Animals.AutoRepair(TimeSpan.FromSeconds(1)))
+            Assert.Equal(TimeSpan.FromSeconds(1), Animals.AutoRepairAfter);
         using var slow = Animals.AutoRepair(TimeSpan.FromSeconds(90));
         var on = Animals.AutoRepair(TimeSpan.FromSeconds(30));
         Assert.Equal(TimeSpan.FromSeconds(30), Animals.AutoRepairAfter);  // the shortest counts

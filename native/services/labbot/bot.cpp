@@ -2,6 +2,7 @@
 // kiln.labbot's portable part: bot.h. Engine facts: docs/re/labbot.md.
 #include "bot.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -74,6 +75,25 @@ std::vector<uint8_t> save_chunk(const std::vector<uint8_t>& body) {
     put16(v, uint16_t(body.size()));
     v.insert(v.end(), body.begin(), body.end());
     return v;
+}
+
+std::vector<std::vector<uint8_t>> save_chunks(const std::vector<uint8_t>& body, size_t most) {
+    std::vector<std::vector<uint8_t>> out;
+    if (body.empty() || most == 0 || most > 0xffff || body.size() > 0xffffffffu) return out;
+    const uint32_t hash = fnv1a32(body.data(), body.size());
+    for (size_t at = 0; at < body.size(); at += most) {
+        const size_t n = body.size() - at < most ? body.size() - at : most;
+        std::vector<uint8_t> v;
+        v.reserve(15 + n);
+        v.push_back(1);
+        put32(v, hash);
+        put32(v, uint32_t(body.size()));
+        put32(v, uint32_t(at));
+        put16(v, uint16_t(n));
+        v.insert(v.end(), body.begin() + static_cast<std::ptrdiff_t>(at), body.begin() + static_cast<std::ptrdiff_t>(at + n));
+        out.push_back(std::move(v));
+    }
+    return out;
 }
 
 std::vector<uint8_t> save_ack(uint32_t version) {
@@ -445,13 +465,40 @@ void Bot::leave(bool drop_now) {
 }
 
 void Bot::ack_saves(Engine& g) {
-    const SaveView s = g.save(entry.slot);
+    const SaveView s = g.save(entry.slot, keep);
     if (!s.readable || s.handle != entry.player || s.state != kSaveWaitAck || s.version == acked) return;
+    // a keeping bot copies the save before it acknowledges it, as a client writes its file before it answers
+    SaveCopy copy;
+    if (keep) copy = g.save_copy(*this);
     bool fin = false;
-    if (g.save_receive(entry.player, save_ack(s.version), &fin)) {
-        acked = s.version;
-        ++saves_acked;
+    if (!g.save_receive(entry.player, save_ack(s.version), &fin)) return;
+    acked = s.version;
+    ++saves_acked;
+    if (!keep) return;
+    // the game took the acknowledgement of a final save (Save2 state 5, "final ack received")
+    const SaveView after = g.save(entry.slot, true);
+    final_acked = after.readable && after.handle == entry.player && after.state == kSaveFinalAcked && after.version == s.version;
+    final_confirmed = false;
+    if (!copy.ok || copy.version != s.version) {
+        keep_why = !copy.ok ? copy.why
+                            : "the copy was of save version " + std::to_string(copy.version) + ", the acknowledgement of version " +
+                                  std::to_string(s.version);
+        kept = SaveCopy{};
+        return;
     }
+    // Save2 may send another version of an old publication. The last successful copy alone cannot
+    // establish freshness after a missed copy. Compare with the slot at logout and across the ack.
+    if (copy.final && (!logout_start.readable || logout_start.handle != entry.player || !logout_start.generation_read ||
+                       !s.generation_read || !after.generation_read || s.generation != copy.generation ||
+                       after.generation != copy.generation || copy.generation <= logout_start.generation ||
+                       (kept.ok && copy.generation <= kept.generation))) {
+        keep_why = "the final save generation did not advance at logout or changed during acknowledgement";
+        kept = SaveCopy{};
+        return;
+    }
+    keep_why.clear();
+    kept = std::move(copy);
+    final_confirmed = final_sent && phase == Phase::Leaving && kept.final && final_acked && !kept.upload.empty();
 }
 
 void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim) {
@@ -473,9 +520,13 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
         entity = r.entity;
         if (r.handle != entry.player) {
             if (phase == Phase::InGame) return go(Phase::Left, now, "the game removed the bot (its record was freed)");
-            if (phase == Phase::Leaving) return go(Phase::Left, now, "logged out (the game removed the record)");
+            if (phase == Phase::Leaving) {
+                logged_out = r.handle == 0;
+                return go(Phase::Left, now, "logged out (the game removed the record)");
+            }
             return fail(now, "the bot's player record was reset or taken by another connection");
         }
+        if (keep && r.peer != entry.machine) return fail(now, "the bot's player record belongs to another machine");
     }
     switch (phase) {
         case Phase::Connecting: {
@@ -501,20 +552,29 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             const SaveView ready = g.save(entry.slot);
             const bool waits = ready.readable && ready.handle == entry.player && ready.state == kSaveWaitUpload;
             if (!upload_sent && waits) {
-                const std::vector<uint8_t> body = new_character_upload();
+                // a new character's creator choices, or (a saved rejoin) the character this name's keeping join kept
+                if (!new_character && (!keep || upload.empty()))
+                    return fail(now, "the saved login has no kept character to upload");
+                const std::vector<uint8_t> body = new_character ? new_character_upload() : upload;
                 const SaveView& cap = ready;
                 if (cap.upload_capacity && body.size() > cap.upload_capacity)
                     return fail(now, "the character upload (" + std::to_string(body.size()) + " bytes) does not fit the server's upload buffer (" +
                                          std::to_string(cap.upload_capacity) + " bytes)");
-                bool fin = false;
-                if (!g.save_receive(entry.player, save_chunk(body), &fin))
-                    return fail(now, "the game's save receive faulted on the character upload");
+                const auto chunks = save_chunks(body);
+                if (chunks.empty()) return fail(now, "the character upload cannot be sent (" + std::to_string(body.size()) + " bytes)");
+                for (const auto& chunk : chunks) {
+                    bool fin = false;
+                    if (!g.save_receive(entry.player, chunk, &fin))
+                        return fail(now, "the game's save receive faulted on the character upload");
+                }
                 upload_sent = true;
             }
             const SaveView s = g.save(entry.slot);
             if (s.readable && s.handle == entry.player && s.state != kSaveWaitUpload) {
                 if (s.status != 0)
                     return fail(now, "the game refused the character upload (save status " + std::to_string(s.status) + ")");
+                if (keep && (!upload_sent || s.state != kSaveIdle || s.has_entity != (new_character ? 0 : 1)))
+                    return fail(now, "Save2 did not take this bot's requested character upload");
                 return go(Phase::Loading, now);
             }
             if (in_phase > lim.login)
@@ -541,7 +601,8 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             if (r.state == kRecFailed) return fail(now, "the game could not spawn the player entity (record state 6)");
             if (r.state == kRecInGame && r.entity) {
                 in_game = now;
-                return go(Phase::InGame, now, "in game");
+                return go(Phase::InGame, now, upload.empty() ? std::string("in game")
+                                                             : "in game (its kept character, save version " + std::to_string(upload_version) + ")");
             }
             if (in_phase > lim.spawn) fail(now, "the record is in game but no player entity appeared");
             return;
@@ -550,9 +611,10 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             ack_saves(g);
             if (r.state != kRecInGame) return go(Phase::Left, now, "the game removed the bot (record state " + std::to_string(r.state) + ")");
             if (!leave_requested) return;
+            if (keep) logout_start = g.save(entry.slot, true);
             bool fin = false;
             if (!g.save_receive(entry.player, save_final_request(), &fin)) return go(Phase::Left, now, "the save receive faulted on the logout; dropped");
-            final_sent = true;
+            final_sent = fin;
             if (fin && !g.end_game(entry.slot)) return go(Phase::Left, now, "ending the record's game faulted; dropped");
             return go(Phase::Leaving, now);
         }
@@ -563,6 +625,95 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
         }
         default: return;
     }
+}
+
+// ------------------------------------------------------------------------------------- kept saves (lab only) ----------
+const char* kept_name(Kept k) {
+    switch (k) {
+        case Kept::Ok: return "ok";
+        case Kept::Missing: return "missing";
+        case Kept::Incomplete: return "incomplete";
+        case Kept::Stale: return "stale";
+        case Kept::Refused: return "refused";
+    }
+    return "?";
+}
+
+KeptSaves::Entry* KeptSaves::at(const uint8_t character[16], uint64_t account) {
+    for (Entry& e : list_)
+        if (e.account == account && std::memcmp(e.character, character, 16) == 0) return &e;
+    return nullptr;
+}
+const KeptSaves::Entry* KeptSaves::at(const uint8_t character[16], uint64_t account) const {
+    for (const Entry& e : list_)
+        if (e.account == account && std::memcmp(e.character, character, 16) == 0) return &e;
+    return nullptr;
+}
+
+void KeptSaves::joined(uint64_t owner, const uint8_t character[16], uint64_t account, bool keeps) {
+    Entry* e = at(character, account);
+    if (!e) {
+        if (!keeps) return;  // never kept: stays missing
+        list_.emplace_back();
+        e = &list_.back();
+        std::memcpy(e->character, character, 16);
+        e->account = account;
+    }
+    // what was kept before is this join's now (a saved join copied it into its bot); this join decides what is next
+    e->owner = owner;
+    e->upload = {};
+    e->version = 0;
+    if (keeps) {
+        e->live = true;
+        e->state = Kept::Incomplete;
+        e->why = "a keeping join of this character is still live";
+    } else {
+        e->live = false;
+        e->state = Kept::Stale;
+        e->why = "a join that kept nothing (a new character) played this character after its last kept save";
+    }
+}
+
+void KeptSaves::ended(uint64_t owner, const Bot& b) {
+    if (!b.keep) return;
+    Entry* e = at(b.character, b.account);
+    if (!e || !e->live || e->owner != owner) return;  // another join took the character over meanwhile: that one decides
+    e->live = false;
+    if (b.phase == Phase::Left && b.logged_out && !b.drop && b.kept.ok && b.final_confirmed) {
+        e->state = Kept::Ok;
+        e->upload = b.kept.upload;
+        e->version = b.kept.version;
+        e->why.clear();
+    } else if (b.final_acked) {
+        e->state = Kept::Refused;
+        e->why = "its final save was acknowledged but could not be kept: " + (b.keep_why.empty() ? std::string("no copy") : b.keep_why);
+    } else {
+        e->state = Kept::Incomplete;
+        e->why = b.kept.ok ? "its last kept save (version " + std::to_string(b.kept.version) + ") is no confirmed final save (" + b.reason + ")"
+                 : b.keep_why.empty() ? "it acknowledged no save (" + b.reason + ")"
+                                      : "no final save, and its last save could not be kept: " + b.keep_why + " (" + b.reason + ")";
+    }
+}
+
+void KeptSaves::retire(uint64_t owner) {
+    std::erase_if(list_, [owner](const Entry& e) { return e.owner == owner; });
+}
+
+Kept KeptSaves::find(uint64_t owner, const uint8_t character[16], uint64_t account, std::vector<uint8_t>* upload, uint32_t* version,
+                     std::string* why) const {
+    const Entry* e = at(character, account);
+    if (!e || e->owner != owner) {
+        if (why) *why = "no keeping join of this character in this server session";
+        return Kept::Missing;
+    }
+    if (e->state != Kept::Ok) {
+        if (why) *why = e->why;
+        return e->state;
+    }
+    if (upload) *upload = e->upload;
+    if (version) *version = e->version;
+    if (why) why->clear();
+    return Kept::Ok;
 }
 
 }  // namespace labbot

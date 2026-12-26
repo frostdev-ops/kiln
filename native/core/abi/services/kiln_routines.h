@@ -91,6 +91,32 @@
  * the fight). A release ends both. hold_flags says which flags this kiln.routines takes. A villager seen in another
  * world's copy, or at another address than this step's Pre saw, runs the game's worker as before.
  *
+ * A hold that rests the worker (since 1.0; a villager without a combat body whom a mod's own brain drives). With
+ * KILN_ROUTINES_HOLD_REST_WORKER the villager is held as above, and while he stands in the game's Idle and nobody wants
+ * anything of his worker, the worker does not run, so nothing of it writes beside the brain. It wakes by itself, in the
+ * same update, for a Reset or GoTo sent to him (it runs whole, so the command is taken as always: nothing is lost) and
+ * while a player talks with him (turning to them, greeting, a conversation). It rests again once he has stood in Idle
+ * with no command and no talk for 30 updates in a row (half a second), so commands that follow each other keep it
+ * running. While it rests there is no interrupt pass either (water, the build cursor), no way home and no base adoption:
+ * the brain walks him. A villager the worker left in another state (a seat, a bed, a walk; also one who has not seen a
+ * player since he loaded) is not at rest; the caller gets him up. worker_rests says whether he is.
+ * While a control lease (kiln.creature_control) has taken his SteeringAgent the game does not call his worker at all. A
+ * villager who was at rest then stays at rest until something wants him: this service looks at his state, at his talk and at
+ * the commands sent to him in every step. Such a command is not lost: up to 16 are kept, in their order, and his worker
+ * takes them one an update as soon as the game calls it for him again, also when the hold is gone by then; they go with him
+ * and with the world. More than 16: the oldest go, and kiln.log says so. With other flags and a routine:
+ *   - SKIP_WORKER beside it wins: the worker does not run at all, and worker_rests says no. Holding again without
+ *     SKIP_WORKER goes back to resting, after the 30 updates.
+ *   - Holding again without REST_WORKER (a Follow, HoldAt) is that hold alone; with it again, resting starts over.
+ *   - A routine that is assigned and not suspended decides for him and the worker runs for it: this hold does not
+ *     suspend it (a KEEP_HOME beside it still keeps his home). While the routine is suspended, or once it is removed, the
+ *     hold is his again.
+ *   - GET_UP, NO_ROAM and KEEP_HOME work as they do without it, whenever the worker runs.
+ * The brain has to let go of him in every step worker_rests says no. The hold goes like any other: with its release, its
+ * owner's revocation and the world's stop, and from then on his worker runs every update; nothing of it is saved. Needs
+ * the sigdb feature KILN_ROUTINES_REST_WORKER_FEATURE (the command list in the worker's context, checked against the
+ * game's reflection); without it hold_flags leaves the flag out and the feature's row says why.
+ *
  * Getting up (since 0.2.0-dev.32.3; Kiln.Creatures' Follow, Living Legends #48). With KILN_ROUTINES_HOLD_GET_UP a held
  * villager in Sleep is taken out of it the game's own way: at the SleepCheck of the interrupt pass (a player near) the
  * service calls the game's FinishState, so the game's FinishTask follows: its sequence, then the teleport back beside
@@ -122,8 +148,37 @@
  * and, at each update, against the record kiln.world names): without it hold_flags leaves them out and its row says why;
  * an update whose context record is not that one turns them off for the session (row reason "faulted").
  *
- * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold and release on the tick thread
- * (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
+ * Travel (since 1.0; capabilities routines.anchors and routines.jobs, travel_flags says which serve). A window's task may
+ * be {"kind":"goTo","place":"<local name>","radiusMm":N,"heightMm":N} or {"kind":"job","station":"<local name>",
+ * "radiusMm":N,"heightMm":N,"workMinutes":N} (every member once, any order; radiusMm and heightMm 1..2147483647,
+ * workMinutes 0..2147483647; never a fallback). In the canonical document such a task's members are in byte order too:
+ * {"heightMm":…,"kind":"goTo","place":…,"radiusMm":…} and {"heightMm":…,"kind":"job","radiusMm":…,"station":…,
+ * "workMinutes":…}; the other kinds' documents and hashes are unchanged. The place a name stands for is the owner's to
+ * set, per villager (set_place: a position, or none with why); Kiln.Blocks resolves its places and its stations'
+ * reserved slots into places. At a decision in such a window the villager walks to the place the way the game's GoTo
+ * command walks (no command: a Reset or GoTo he takes meanwhile is still a manual one and suspends the routine), or
+ * stands when Pre saw him there; a place that is not set refuses the task with its why ("PlaceMissing" when none was
+ * given) and the fallback runs once, as for any refused task. A Roam the game enters by itself during the walk (after a
+ * player's talk, after its way home) gets the place's point again; a place that moved is aimed at again; a point the
+ * game's walker gives up ends the walk where he stands. The arrival is judged at Pre from the server's own position of
+ * the villager, never from the walk: within radiusMm across and heightMm up or down of the place, with no teleport (his
+ * TeleportCount) since the last look. A goTo then completes ("Completed") and he stays: at the game's next decisions
+ * in that window he stands there again under that one invocation, and walks back (a new one) when he is no longer
+ * there. A job goes "Working" and stays so, through the game's idle cycles in the same window, until its owner settles
+ * it (settle_job: "Completed", or "Refused" with the why) or something ends it. A walk that ended elsewhere is "Refused"
+ * ("ShortOfPlace"; "OtherFloor" when he stands within radiusMm across but not heightMm up or down; "Unreachable" when
+ * the game's walker gave the point up). A teleport (the engine's, his TeleportCount) is never an arrival: one that left
+ * him nearer his home (ActiveNpcStateSaved.spawnPosition) than it moved him is the game's way home or its unstuck
+ * step's home or bed, "Refused" ("HomeReturn": the fallback once, the window again after; the way home comes again for
+ * a place beyond his leash unless the owner widens it); any other "Suspended" ("Teleported"). A villager that left the
+ * world is "Suspended" ("Unloaded"); a job worker no longer at his place "Suspended" ("LeftPlace"); a place withdrawn
+ * meanwhile "Suspended" with its why at his next update, which also ends a walk to it where he stands; the window's
+ * end, a command, a hold or water as for any task. Nothing is ever completed by a timeout or a teleport, and nothing
+ * teleports him. A travel task keeps him awake like any task of the plan but Sleep. Places go with their owner's
+ * revocation and with the world's stop.
+ *
+ * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold, release and worker_rests on the
+ * tick thread (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
  * The table grows at its end only; check header.size before a member added later.
  */
 #ifndef KILN_ROUTINES_H
@@ -148,6 +203,8 @@ extern "C" {
 #define KILN_ROUTINES_HOLD_NO_ROAM 4u     /* since 0.2.0-dev.32.3: the game's own roam never takes him (see "No roam") */
 #define KILN_ROUTINES_HOLD_KEEP_HOME 8u   /* since 0.2.0-dev.32.3: the game's base adoption never moves his home (see "Keeping the home") */
 #define KILN_ROUTINES_HOLD_PASSIVE 16u    /* since 0.2.0-dev.32.3: the hold decides nothing; with KEEP_HOME only (see "Keeping the home") */
+#define KILN_ROUTINES_HOLD_REST_WORKER 32u /* since 1.0: the worker rests while nothing asks for it (see "A hold that rests") */
+#define KILN_ROUTINES_REST_WORKER_FEATURE "routines.rest_worker" /* since 1.0: the sigdb feature REST_WORKER needs */
 #define KILN_ROUTINES_KEEP_HOME_FEATURE "routines.keep_home" /* since 0.2.0-dev.32.3: the sigdb feature KEEP_HOME needs */
 
 /* KilnRoutineResult.reason_code */
@@ -158,6 +215,29 @@ enum {
     KILN_ROUTINE_REVOKED = 3,       /* "Revoked" */
     KILN_ROUTINE_NOT_ASSIGNED = 4,  /* "NotAssigned": resume of a villager without a routine */
 };
+
+/* since 1.0: KilnRoutinePlace.why and settle_job's why: why there is no place now, or why a job failed */
+enum {
+    KILN_ROUTINE_WHY_NONE = 0,             /* a place: `position` is it; settle_job: the job is done */
+    KILN_ROUTINE_WHY_PLACE_MISSING = 1,    /* "PlaceMissing": nothing is set under that name for him */
+    KILN_ROUTINE_WHY_TARGET_GONE = 2,      /* "TargetGone": the place followed an entity that is not in the world */
+    KILN_ROUTINE_WHY_STATION_BUSY = 3,     /* "StationBusy": every slot of the station is reserved */
+    KILN_ROUTINE_WHY_NO_INGREDIENTS = 4,   /* "NoIngredients": the job's inputs are not there */
+    KILN_ROUTINE_WHY_NO_OUTPUT_SPACE = 5,  /* "NoOutputSpace": the job's output has no room */
+    KILN_ROUTINE_WHY_JOB_FAILED = 6,       /* "JobFailed": the job's result failed */
+};
+
+/* since 1.0: travel_flags */
+#define KILN_ROUTINES_TRAVEL_GOTO 1u /* goTo tasks serve (routines.anchors) */
+#define KILN_ROUTINES_TRAVEL_JOB 2u  /* job tasks serve (routines.jobs) */
+
+/* since 1.0: a place for set_place */
+typedef struct KilnRoutinePlace {
+    uint32_t size;        /* sizeof(KilnRoutinePlace) */
+    uint32_t why;         /* KILN_ROUTINE_WHY_NONE: `position` is the place; else there is none now, and why */
+    float position[3];    /* server world metres, where his feet are to stand; finite and not (0, 0, 0) (the game's "no point") */
+    uint32_t reserved;    /* 0 */
+} KilnRoutinePlace;
 
 /* restore's flags */
 #define KILN_ROUTINE_RESTORE_SUSPENDED 1u /* the saved assignment was suspended by a manual command */
@@ -223,8 +303,10 @@ typedef struct KilnRoutinesApi {
     /* Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner becomes
      * `owner`, the flags become `flags`). flags: 0, or any of KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33)
      * KILN_ROUTINES_HOLD_GET_UP, KILN_ROUTINES_HOLD_NO_ROAM, KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE
-     * (since 0.2.0-dev.32.3; PASSIVE only with KEEP_HOME); an older kiln.routines, or one whose routines.keep_home is off,
-     * refuses a flag it does not take. Holding a villager whose released hold left a tail ends the tail. KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
+     * (since 0.2.0-dev.32.3; PASSIVE only with KEEP_HOME) and KILN_ROUTINES_HOLD_REST_WORKER (since 1.0); an older
+     * kiln.routines, or one whose routines.keep_home or routines.rest_worker is off, refuses a flag it does not take.
+     * Holding a villager whose released hold left a tail ends the tail. KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a
+     * flag this one does not take;
      * KILN_ERR_BUFFER_TOO_SMALL: KILN_ROUTINES_MAX_HOLDS villagers are held; KILN_ERR_UNAVAILABLE: routines.decisions
      * is off or held, or no server world runs. */
     KilnResult(KILN_CALL* hold)(KilnOwner owner, uint32_t npc_id, uint32_t flags);
@@ -237,8 +319,42 @@ typedef struct KilnRoutinesApi {
 
     /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER; KILN_ROUTINES_HOLD_GET_UP,
      * KILN_ROUTINES_HOLD_NO_ROAM, and with routines.keep_home KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE,
-     * since 0.2.0-dev.32.3); 0 while routines.decisions is off. Any thread. */
+     * since 0.2.0-dev.32.3; with routines.rest_worker KILN_ROUTINES_HOLD_REST_WORKER, since 1.0); 0 while
+     * routines.decisions is off. Any thread. */
     uint32_t(KILN_CALL* hold_flags)(void);
+
+    /* ---- since 1.0: travel and jobs (see Travel above). A reader checks header.size before these. ---- */
+
+    /* Sets the place `name` stands for, for the villager, in the owner's mod's plans: a position (place->why 0), none now
+     * with why (place->why a KILN_ROUTINE_WHY_*), or gone (place null: the task refuses with "PlaceMissing"). From the next
+     * Pre; a position that moved makes a walk under way aim again. KILN_ERR_INVALID_ARGUMENT: owner, npc_id or name
+     * missing, an owner no mod is bound to (claim_mod, or an assign, first), a name that is not local, a size too small,
+     * a position that is not finite or is (0, 0, 0), an unknown why; KILN_ERR_UNAVAILABLE: travel is off or no server
+     * world runs. Tick thread. */
+    KilnResult(KILN_CALL* set_place)(KilnOwner owner, uint32_t npc_id, KilnStr name, const KilnRoutinePlace* place);
+    /* Settles the job the villager works now (the invocation of its task events): why KILN_ROUTINE_WHY_NONE done (the
+     * task "Completed"), another why failed ("Refused" with it), at the next Pre. Once per invocation: a second settle
+     * of it, or a settle of a job that is not at work now (it ended, or never was), is KILN_ERR_NOT_FOUND; a job that
+     * ends before that Pre (a command, the window's end) keeps how it ended and the settle is dropped.
+     * KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, another owner's routine, an unknown why; KILN_ERR_UNAVAILABLE:
+     * travel is off or no server world runs. Tick thread. */
+    KilnResult(KILN_CALL* settle_job)(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why);
+    /* KILN_ROUTINES_TRAVEL_GOTO and KILN_ROUTINES_TRAVEL_JOB when they serve here (routines.decisions on, the walk's target
+     * and the villager's TeleportCount resolved); 0 otherwise. Any thread. */
+    uint32_t(KILN_CALL* travel_flags)(void);
+
+    /* ---- since 1.0. A reader checks header.size before this. ---- */
+
+    /* Whether a villager held with KILN_ROUTINES_HOLD_REST_WORKER is at rest: KILN_OK when nothing wanted anything of his
+     * worker in the last step (it rested in it; or the game did not call it, because a control lease has his SteeringAgent,
+     * and since it rested he stood in Idle with no talk and no command) and nothing this service took since changes that (a
+     * hold without the flag, an assign, a restore or a resume queued for him, an owner that is going); KILN_ERR_NOT_FOUND
+     * otherwise, also for a villager who is not held, is held with SKIP_WORKER, or left the world. Driving him with a lease
+     * does not end it by itself. The answer is about the step that ended: it holds on the tick thread until the next step's
+     * jobs run, so ask in every step before you act on him, and never keep it. A command sent to him since that step is not
+     * in it (it is met in the next step): who sent one waits a step. Tick thread
+     * (KILN_ERR_WRONG_THREAD); KILN_ERR_INVALID_ARGUMENT: npc_id 0. */
+    KilnResult(KILN_CALL* worker_rests)(uint32_t npc_id);
 } KilnRoutinesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -249,7 +365,10 @@ static_assert(offsetof(KilnRoutinesApi, restore) == sizeof(KilnServiceHeader) + 
 static_assert(offsetof(KilnRoutinesApi, claim_mod) == sizeof(KilnServiceHeader) + 9 * sizeof(void*), "kiln.routines framework members");
 static_assert(offsetof(KilnRoutinesApi, hold) == sizeof(KilnServiceHeader) + 10 * sizeof(void*), "kiln.routines holds (0.2.0-dev.31.33)");
 static_assert(offsetof(KilnRoutinesApi, hold_flags) == sizeof(KilnServiceHeader) + 12 * sizeof(void*), "kiln.routines (0.2.0-dev.31.33)");
-static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines");
+static_assert(offsetof(KilnRoutinesApi, set_place) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines travel (1.0)");
+static_assert(sizeof(KilnRoutinePlace) == 24, "KilnRoutinePlace");
+static_assert(offsetof(KilnRoutinesApi, worker_rests) == sizeof(KilnServiceHeader) + 16 * sizeof(void*), "kiln.routines (1.0)");
+static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 17 * sizeof(void*), "kiln.routines");
 #endif
 
 #ifdef __cplusplus

@@ -217,6 +217,21 @@ sigdb `sigdb/symbols/server.d/build.json` (the client composes it), checked by
   `PlacementZones`, refusing per `checkInhibitBuild`. Not covered: the Shroud bit, the slope (a client's cursor), what the
   cursor checks for a player (reach, permission, materials, enemies, occupancy), and items with a radius placement.
 
+**The Shroud and the altar limit in the cursor's checks** (read on server 27410843, the main checks at `0x9fce0`,
+for `Build.CheckAltarPlacement`; [dis], not run in a game):
+
+- The item's `checkInhibitBuild` value picks the tests, as said above: 2 (`Strict`) samples the Shroud and both zone
+  lists, 1 (`Lenient`) the zones around NPCs only, 0 neither.
+- The Shroud is sampled at the cursor's transform position (the three `i64` at its start) with the function
+  `Queries.ShroudAt` uses (`queries/FogSample`, `0xa5a760`). Data not loaded sets no bit.
+- "Free" (leaf `0xa5a730`): `w[0] - w[17]` above every one of `w[1]` to `w[16]`. Otherwise bit `0x4`, except where
+  `w[17]` is 1 (within 0.001) and `0x95c000(BuildZoneSystem, Flame level)` holds: the level is at least the byte at
+  `[[system + 0x90] + 0x89]`. Kiln does not read that byte, so a cleared spot is "not known".
+- The altar limit, for an item with `requiresAltarSlot`: `0x40` when the world's altar count (server progress `+0x1c`)
+  is at least `0x94f7b0(BuildZoneSystem, Flame level)` (`+0x14`), what `Build.BaseLimits` reads.
+- Slope (`InvalidSurfaceNormal`) is set by the client's cursor only (docs/re/client.md, "The cursor's verdict"): a
+  server has nothing of the game's to call for it.
+
 ### Whole-stroke building-tool guard (since 0.2.0-dev.30.5)
 
 The guard in `native/services/tools/hooks/build_area.cpp` is an additional restriction **inside an existing engine

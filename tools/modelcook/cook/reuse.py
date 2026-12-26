@@ -3,7 +3,10 @@
 
 A mesh is what steps.mesh_id says: the glTF files, the skeleton and "attach", and everything else the vertex and index data follow from. Steps with the
 same one read, bind, build and check the mesh once (steps.model); what is left for each is its materials, its name, its own RenderModel and the checks of
-those. A mesh is let go after its last step, so a recipe of hundreds of looks holds as many as are being worked on."""
+those. A mesh is let go after its last step, so a recipe of hundreds of looks holds as many as are being worked on.
+
+One thing of a look's materials does reach the vertex data: a transparent one draws positions of another format (rendermodel.HALF_EFFECTS). So looks whose
+materials differ in which slots those are have a mesh each, under the one id."""
 from collections import Counter
 
 from .validate import Memo
@@ -31,11 +34,14 @@ class Shared:
             self.asked[key] = work()
         return self.asked[key]
 
-    def mesh(self, mesh_id):
-        return self.meshes.get(mesh_id)
+    def mesh(self, mesh_id, half=None):
+        """The mesh made for this id with the slots `half` transparent (rendermodel.half_slots), or None. Without `half` any of them: they have the same
+        parts in the same slots."""
+        made = self.meshes.get(mesh_id, {})
+        return next(iter(made.values()), None) if half is None else made.get(half)
 
     def keep(self, mesh_id, mesh):
-        self.meshes[mesh_id] = mesh
+        self.meshes.setdefault(mesh_id, {})[mesh.half] = mesh
 
     def used(self, mesh_id):
         """A step of this mesh is done."""

@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: MIT
 """Materials of a model step. A model draws with a game material by GUID, with a MaterialBlock of the mod by name (the "materials" section of
-blocks/*.json, docs/kiln/modding/materials.md), or with blocks made here from the glTF's own materials (`"materials": "gltf"`).
+blocks/*.json or blocks/generated/*.json, docs/kiln/modding/materials.md), or with blocks made here from the glTF's own materials (`"materials": "gltf"`).
 
 kiln.vfx builds the blocks at boot from the same JSON. A model only needs a block's GUID and the flags that pick its pipeline, so they are worked out
 here; tools/modelcook/tests holds this table to the builder's.
 """
 import json
+import math
 import re
 import struct
 import uuid
 from pathlib import Path
+
+from kfc import modjson as J
 
 from . import gltf
 
@@ -26,7 +29,11 @@ KINDS = {
     "cloth": {"doubleSided": True},
     "emissive": {},
     "dithered": {"hashed": True},
+    "transparent": {},
 }
+# The effect a kind draws with. A transparent block is a keen::GridRfxRenderMaterial on effect Grid with no flags: of the game's model pipelines only its transparent
+# pass takes that pair (docs/re/shaders.md 2). Every other kind is Pbr. kiln.vfx's builder makes the same choice (material.cpp, material_effect).
+EFFECTS = {"transparent": "Grid"}
 
 
 class MaterialError(Exception):
@@ -37,8 +44,17 @@ def block_guid(mod, name):
     return str(uuid.uuid5(NAMESPACE, f"{mod}:material:{name}"))
 
 
+def effect_of(block):
+    """keen::RenderEffectId name of the material a block builds."""
+    kind = block.get("kind", "opaque")
+    return EFFECTS.get(kind, "Pbr") if isinstance(kind, str) else "Pbr"
+
+
 def flags_of(block):
-    """keen::RenderMaterialFlag names, as the builder sets them. Those that reach a model's pipelineBits decide what it draws with."""
+    """keen::RenderMaterialFlag names, as the builder sets them. Those that reach a model's pipelineBits decide what it draws with.
+    A transparent block has none: any flag moves its draw off the one pass that takes effect Grid."""
+    if effect_of(block) != "Pbr":
+        return []
     kind = KINDS.get(block.get("kind", "opaque"), {})
     alpha = block.get("alphaTest", kind.get("alphaTest", False))
     hashed = kind.get("hashed", False)
@@ -59,29 +75,6 @@ def flags_of(block):
     return out
 
 
-def _relaxed(text):
-    """blocks/*.json may hold // and /* */ comments and a comma before } or ], as kiln.vfx's parser takes them."""
-    out, i, n = [], 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == '"':
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            out.append(text[i:j + 1])
-            i = j + 1
-        elif text.startswith("//", i):
-            while i < n and text[i] != "\n":
-                i += 1
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            i = n if end < 0 else end + 2
-        else:
-            out.append(c)
-            i += 1
-    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
-
-
 def mod_id(doc, mod_dir):
     """What a block's id follows from: the recipe's "mod", or the mod's manifest."""
     if doc.get("mod"):
@@ -89,20 +82,169 @@ def mod_id(doc, mod_dir):
     manifest = Path(mod_dir) / "kiln.mod.json"
     if not manifest.exists():
         raise MaterialError(f"no \"mod\" in the recipe and no {manifest}: a block's id needs the mod's id")
-    return json.loads(_relaxed(manifest.read_text()))["id"]
+    return J.read(manifest)["id"]
 
 
-def read_blocks(mod_dir):
-    """Every material block of a mod's blocks/*.json: {name: (block, file)}."""
-    blocks = {}
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
+def block_files(mod_dir, gltf_files=()):
+    """Match kiln.vfx read_mod: authored data first, then the SDK bake, sorted within each folder."""
+    root = Path(mod_dir) / "blocks"
+    for folder, planned in ((root, gltf_files), (root / "generated", ())):
+        yield from J.files(folder, planned)
+
+
+def _material_candidate(b):
+    """Match the definition check before cook_mods reserves a name (define.cpp, parse_material).
+
+    Only needed when claims can change a Grid pairing. The standalone model tools
+    have no VFX builder. Texture reads and hook checks happen *after* name selection.
+    """
+    def finite_f32(x):
+        if type(x) not in (int, float) or not math.isfinite(x):
+            return None
         try:
-            doc = json.loads(_relaxed(f.read_text()))
-        except ValueError as e:
-            raise MaterialError(f"{f}: {e}") from e
-        for name, block in (doc.get("materials") or {}).items():
+            f, = struct.unpack("<f", struct.pack("<f", x))
+        except OverflowError:
+            return None
+        return f if math.isfinite(f) else None
+
+    def constant(x):
+        return finite_f32(x) is not None
+
+    def number(x, lo=0, hi=1, *, positive=False):
+        f = finite_f32(x)
+        return f is not None and lo <= f <= hi and (not positive or f > 0)
+
+    def nonneg(x):
+        f = finite_f32(x)
+        return f is not None and f >= 0
+
+    def positive_inv(x):
+        f = finite_f32(x)
+        return f is not None and f > 0 and finite_f32(1.0 / f) is not None
+
+    def color(x):
+        return isinstance(x, str) and re.fullmatch(r"#?(?:[a-fA-F0-9]{3}){1,2}", x)
+
+    def path(x):
+        return isinstance(x, str) and bool(x)
+
+    def fields(obj, rules):
+        return isinstance(obj, dict) and all(k == "comment" or k in rules and rules[k](v) for k, v in obj.items())
+
+    if not isinstance(b, dict) or not isinstance(b.get("kind", "opaque"), str) or b.get("kind", "opaque") not in KINDS:
+        return False
+    if "was" in b and not path(b["was"]):
+        return False
+    if "tint" in b and not color(b["tint"]):
+        return False
+    common = {"kind", "was", "tint", "comment"}
+    if effect_of(b) == "Grid":
+        shader, constants = b.get("shader"), b.get("shaderConstants", [])
+        return (b.keys() <= common | {"shader", "shaderConstants"} and path(shader) and len(shader) > 4 and shader.lower().endswith(".spv")
+                and isinstance(constants, list) and len(constants) <= 16 and all(map(constant, constants)))
+
+    if "params" in b and ("metallicRoughness" in b or "occlusion" in b):
+        return False
+
+    def flag(x):
+        return isinstance(x, bool)
+
+    def normal(x):
+        return path(x) or fields(x, {"map": path, "strength": nonneg, "yDown": flag}) and "map" in x
+
+    def emissive(x):
+        if isinstance(x, str):
+            return not x.startswith("#") or color(x)
+        return fields(x, {"map": path, "color": color, "strength": nonneg, "exposure": constant})
+
+    def dissolve(x):
+        return flag(x) or fields(x, {"color": color, "width": positive_inv, "noiseTiling": nonneg, "noiseBlend": nonneg})
+
+    return fields({k: v for k, v in b.items() if k not in common}, {
+        "albedo": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
+        "roughness": number, "metallic": number, "reflectance": lambda x: nonneg(x) or x == "params" and "params" in b,
+        "emissive": emissive, "alphaTest": lambda x: flag(x) or number(x, positive=True),
+        "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,
+        "vertexColor": flag, "translucent": nonneg, "dissolve": dissolve,
+        "uvScale": lambda x: nonneg(x) or isinstance(x, list) and len(x) == 2 and all(map(nonneg, x)),
+        "replaces": lambda x: "was" not in b and isinstance(x, str) and GUID.fullmatch(x),
+    })
+
+
+def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
+    """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot. A name only a file has that boot passes over
+    whole is {name: (why, file)}: `entry` refuses it."""
+    definitions, blocks, repeated, grid_ids, passed_over = [], {}, set(), set(), {}
+    gltf_blocks = gltf_blocks or {}
+    for f in block_files(mod_dir, gltf_blocks):
+        materials = gltf_blocks.get(f)
+        version = 1
+        if materials is None:
+            why = None
+            try:
+                try:
+                    doc = J.read(f, finite=True)
+                except ValueError as e:  # a byte that is not UTF-8, or 1e999: Kiln.Blocks reads the file, so its other blocks work
+                    doc, why = J.read(f), e
+            except ValueError as e:
+                raise MaterialError(f"{f}: {e}") from e
+            materials = doc.get("materials") or {} if isinstance(doc, dict) else None
+            if not isinstance(materials, dict):
+                raise MaterialError(f"{f}: expected an object whose \"materials\" are blocks by name")
+            if why:
+                passed_over.update({name: (why, f) for name in materials if name not in passed_over})
+                continue
+            version = doc.get("format", 1)
+        for name, block in materials.items():
+            old = block.get("was") if isinstance(block, dict) else None
+            key = old if isinstance(old, str) and old else name  # a malformed "was" asks for no id
+            if isinstance(block, dict) and block.get("kind") == "transparent":
+                grid_ids.add(key)
+            if name in blocks:
+                repeated.add(name)
+            definitions.append((name, block, f, version, key))
             blocks.setdefault(name, (block, f))
-    return blocks
+
+    # A mesh needs the id boot serves a name under, also in a mod with no Grid: a replacement's, or that of a later
+    # definition whose first one boot refuses. Admit the definitions in boot order, then look at what is left.
+    first, blocks = blocks, {}
+    claimed, conflicts, contested = {}, {}, set()
+    for name, block, f, version, key in definitions:
+        if name in blocks:
+            continue
+        replaces = isinstance(block, dict) and "replaces" in block
+        contests = replaces and bool(grid_ids) or key in grid_ids
+        if type(version) is not int or version != 1 or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or not _material_candidate(block):
+            if isinstance(block, dict) and block.get("kind") == "transparent" and block.get("replaces") is not None:
+                conflicts[name] = (block, f)
+            if contests:
+                contested.add(name)
+            continue
+        identity = ("game", block["replaces"].lower()) if replaces else ("mod", key)
+        if identity in claimed:
+            # A name with another definition may be served under that one: only a single one is an alias.
+            if replaces or name in repeated:
+                if contests:
+                    contested.add(name)
+            elif "Grid" in (claimed[identity], effect_of(block)):
+                conflicts[name] = (block, f)
+            continue
+        # Only a client resolving the actual mesh has the original game's material keys.
+        if replaces and resolve_replacement and not resolve_replacement(name, block["replaces"]):
+            if contests:
+                contested.add(name)
+            continue
+        claimed[identity] = effect_of(block)
+        blocks[name] = (block, f)
+    # entry says why an incompatible replacement or either side of a live Grid alias can't be used.
+    for name, conflict in conflicts.items():
+        blocks.setdefault(name, conflict)
+    # An ordinary block boot refuses is the author's error there, as in a mod with no Grid: it doesn't stop the cook, unless it
+    # would replace a game material or a transparent block asks for its id too. A refused transparent block has no resource at all.
+    for name, (block, f) in first.items():
+        if name not in contested and not (isinstance(block, dict) and block.get("kind") == "transparent"):
+            blocks.setdefault(name, (block, f))
+    return {**passed_over, **blocks}
 
 
 def entry(name, blocks, mod):
@@ -110,7 +252,28 @@ def entry(name, blocks, mod):
     if name not in blocks:
         return None
     block = blocks[name][0]
-    return {"material": block_guid(mod, block.get("was") or name), "renderEffectId": "Pbr", "materialFlags": flags_of(block)}
+    if isinstance(block, ValueError):
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: {block}")
+    if not isinstance(block, dict):
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: expected an object, got {block!r}")
+    replaces = block.get("replaces")
+    if replaces is not None and effect_of(block) != "Pbr":
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: a transparent material can't replace one of the game's: it draws on another effect")
+    try:
+        flags = flags_of(block)
+    except TypeError as e:
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: \"kind\" is a word and \"translucent\" a number") from e
+    if isinstance(replaces, str) and GUID.fullmatch(replaces):  # boot serves it as the game's material, under that one's id and no other
+        return {"material": replaces.lower(), "renderEffectId": "Pbr", "materialFlags": flags}
+    identity = block.get("was") or name
+    # kiln.vfx keeps just one resource per id. A mesh naming either alias could get the
+    # other one's effect or hook, even when the model draws only one of them.
+    for other, (value, file) in blocks.items():
+        if other == name or not isinstance(value, dict) or value.get("replaces") is not None:
+            continue
+        if (value.get("was") or other) == identity and (effect_of(block) == "Grid" or effect_of(value) == "Grid"):
+            raise MaterialError(f"material {name!r} in {blocks[name][1]} and {other!r} in {file} have the same material id: check 'was'")
+    return {"material": block_guid(mod, identity), "renderEffectId": effect_of(block), "materialFlags": flags}
 
 
 # ---- a glTF material -> a block ---------------------------------------------------------------------------------------------------------------
@@ -170,8 +333,10 @@ class _Images:
         if w & (w - 1) or h & (h - 1) or min(w, h) < 4 or max(w, h) > 16384:
             raise MaterialError(f"{where}: image {name!r} is {w}x{h}: a material's textures are a power of two on both sides, 4 to 16384")
         if max(w, h) > 4096:
-            self.warnings.append(f"{where}: image {name!r} is {w}x{h}: above 4096, the most every graphics card is promised to hold "
-                                 "(more VRAM, and may fail on older cards)")
+            self.warnings.append(
+                f"{where}: image {name!r} is {w}x{h}: above 4096, the most every graphics card is promised to hold "
+                f"(more VRAM, and may fail on older cards)"
+            )
         uri = image.get("uri", "")
         if uri and not uri.startswith("data:"):
             full = (self.gltf_path.parent / uri).resolve()
@@ -237,7 +402,7 @@ def block_from_gltf(doc, index, images, has_vertex_colors, where):
         block["alphaTest"] = m.get("alphaCutoff", 0.5)
     elif mode == "BLEND":
         kind = "dithered"
-        warnings.append(f"{where}: alphaMode BLEND: the game draws no transparent surface from a material's data, so it is dithered until surface shaders exist")
+        warnings.append(f"{where}: alphaMode BLEND uses dithering. For a rigid model, materialMap can name a transparent material with a surface shader.")
     elif "emissive" in block:
         kind = "emissive"
     elif block.get("metallic", 0) >= 0.5 and "metallicRoughness" not in block:
@@ -264,15 +429,19 @@ def _vertex_colored(doc, buffers):
     return out
 
 
-def from_gltf(gltf_path, mod_dir, stem, out_rel):
-    """Blocks for every material of a glTF.
+def from_gltf(gltf_path, mod_dir, stem, out_rel, *, sources=None, mapped=()):
+    """Blocks for the glTF materials without an explicit transparent mapping.
     -> ({glTF material name: block name}, {block name: block}, {path relative to the mod: PNG bytes}, warnings). Names are <stem>.<material>."""
-    doc, buffers = gltf._load(gltf_path)
+    doc, buffers = gltf._load(gltf_path, sources=sources)
+    if not doc.get("materials"):
+        raise MaterialError(f"{gltf_path}: it has no materials to make blocks from")
     images = _Images(doc, buffers, gltf_path, mod_dir, out_rel, stem)
     colored = _vertex_colored(doc, buffers)
     names, blocks = {}, {}
     for i, m in enumerate(doc.get("materials", [])):
         key = m.get("name", f"material{i}")
+        if key in mapped:
+            continue
         name = f"{_sane(stem)}.{_sane(key)}"
         blocks[name] = block_from_gltf(doc, i, images, i in colored, f"glTF material {key!r}")
         names[key] = name

@@ -4,19 +4,27 @@
 // The playerState binder (gate_players.h). Portable C++20 with no Windows dependency: its game access is the Backend's
 // (gate_players_live.cpp in kiln-players.dll, fakes in tests/gate_players_test.cpp).
 #include "gate_players.h"
+#include "gate_ledger.h"
+#include "kiln_players_gate_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <tuple>
+#include <utility>
 
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_schema.g.h"
 #include "services/kiln_combat.h"
+#include "step_holds.h"
 
 namespace kiln::gate_players {
 
@@ -123,42 +131,40 @@ std::string format_char(uint64_t a, uint64_t b, uint64_t account) {
 
 // ======================================================================================================== list ops ==
 
-bool list_op(std::string_view text, const std::vector<uint32_t>& now, std::vector<uint32_t>* add, std::vector<uint32_t>* remove,
-             std::string* why) {
+bool list_op(std::string_view text, const std::vector<uint32_t>& now, const std::set<uint32_t>& open, std::vector<uint32_t>* add,
+             std::vector<uint32_t>* remove, std::string* why) {
     add->clear(), remove->clear();
     const json j = json::parse(text.begin(), text.end(), nullptr, false);
-    auto ids = [&](const json& a, std::vector<uint32_t>* out) {
+    auto ids = [&](const json& a, std::vector<uint32_t>* out, std::set<uint32_t>* in) {
         if (!a.is_array()) return false;
         for (const auto& v : a) {
             if (!v.is_number_unsigned() && !(v.is_number_integer() && v.get<int64_t>() > 0)) return false;
             const uint64_t x = v.get<uint64_t>();
             if (x == 0 || x > 0xffffffffull) return false;
-            if (std::find(out->begin(), out->end(), static_cast<uint32_t>(x)) == out->end()) out->push_back(static_cast<uint32_t>(x));
+            if (in->insert(static_cast<uint32_t>(x)).second) out->push_back(static_cast<uint32_t>(x));
         }
         return true;
     };
     const std::set<uint32_t> have(now.begin(), now.end());
-    if (j.is_array()) {
-        std::vector<uint32_t> want;
-        if (!ids(j, &want)) return *why = "gate:range: a list of ids (whole numbers 1..4294967295)", false;
-        for (uint32_t x : want)
-            if (!have.count(x)) add->push_back(x);
-        const std::set<uint32_t> w(want.begin(), want.end());
-        for (uint32_t x : now)
-            if (!w.count(x)) remove->push_back(x);
-        return true;
-    }
-    if (!j.is_object() || j.empty()) return *why = "gate:range: a list op is [ids], {\"add\": [ids]} or {\"remove\": [ids]}", false;
-    for (auto it = j.begin(); it != j.end(); ++it)
-        if (it.key() != "add" && it.key() != "remove")
-            return *why = "gate:range: a list op takes add and remove only (not " + it.key() + ")", false;
     std::vector<uint32_t> a, r;
-    if (j.contains("add") && !ids(j["add"], &a)) return *why = "gate:range: add is a list of ids", false;
-    if (j.contains("remove") && !ids(j["remove"], &r)) return *why = "gate:range: remove is a list of ids", false;
+    std::set<uint32_t> in_a, in_r;
+    if (j.is_array()) {
+        if (!ids(j, &a, &in_a)) return *why = "gate:range: a list of ids (whole numbers 1..4294967295)", false;
+        r = now;
+        for (uint32_t x : open)
+            if (!have.count(x)) r.push_back(x);
+    } else {
+        if (!j.is_object() || j.empty()) return *why = "gate:range: a list op is [ids], {\"add\": [ids]} or {\"remove\": [ids]}", false;
+        for (auto it = j.begin(); it != j.end(); ++it)
+            if (it.key() != "add" && it.key() != "remove")
+                return *why = "gate:range: a list op takes add and remove only (not " + it.key() + ")", false;
+        if (j.contains("add") && !ids(j["add"], &a, &in_a)) return *why = "gate:range: add is a list of ids", false;
+        if (j.contains("remove") && !ids(j["remove"], &r, &in_r)) return *why = "gate:range: remove is a list of ids", false;
+    }
     for (uint32_t x : a)
-        if (!have.count(x)) add->push_back(x);
+        if (!have.count(x) || open.count(x)) add->push_back(x);
     for (uint32_t x : r)
-        if (have.count(x) && std::find(add->begin(), add->end(), x) == add->end()) remove->push_back(x);
+        if ((have.count(x) || open.count(x)) && !in_a.count(x)) remove->push_back(x);
     return true;
 }
 
@@ -169,10 +175,90 @@ namespace {
 enum class Rule { Flag, Cost, Refund, Dig };
 struct RuleField {
     uint32_t index = 0;
+    uint32_t store_field = 0;  // KILN_RULES_FIELD_* (0..22)
     Rule kind = Rule::Flag;
     uint32_t bit = 0;
+    const char* name = "";
 };
 
+// Per-character Gate rules layer kept for the session so Gate ONCE writes and active holds re-project cleanly across
+// relogs (new entity ids or reused entity ids) and clear back to `below` on revert without resurrecting stale values.
+struct CharRules {
+    KilnRulesGateLayer layer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
+    uint32_t saved_below_mask = 0;  // bit i (0..22): saved_below[i] holds the below value remembered for revert matching
+    uint32_t once_mask = 0;         // bit i (0..22): a Gate ONCE write owns saved_below[i]
+    double saved_below[KILN_RULES_FIELD_COUNT] = {};
+    bool empty() const { return layer.present_mask == 0 && saved_below_mask == 0; }
+};
+struct BoundRule {
+    KilnEntity entity = 0;
+    uint64_t place = 0;   // session_stamp (else entity): distinguishes same-entity-id relogs
+    uint32_t handle = 0;  // connection handle tagged onto ent.gate.owner_handle
+};
+using CharPair = std::pair<uint64_t, uint64_t>;
+
+// ---- list changes (gate_ledger.h: what each entry held before any mod, and every change since) ----
+// A mod's list changes of one character's nodes or knowledge. By mod, not by owner, as the Gate's own list row is: a reload
+// gives the mod a new owner, whose removal puts back what it changed before the reload too.
+struct Layer {
+    uint64_t id = 0;              // its ops' name in the ledger
+    uint32_t flying = 0;          // its requests the game has not finished: they may still change the list
+    std::weak_ptr<struct Job> job;  // the mod was removed: its list on its way back
+};
+// A removed mod's list on its way back
+struct Job {
+    std::shared_ptr<Layer> layer;
+    uint64_t ticket = 0;          // the Gate's revert, answered once (0: answered, or none)
+    std::vector<uint32_t> todo;   // what is still to ask, its last change first: a node goes before the one it hangs on
+    uint32_t asked = 0;           // entries whose put-back the game has not finished
+    uint32_t total = 0;
+    std::vector<uint32_t> kept;   // what the game refused to put back (why: the first reason); asked again when others moved
+    uint64_t moved = 0;
+    uint32_t rounds = 0;
+    std::string why;
+};
+// Requests one step's put-backs may ask of one character: no more than half of what each service queues, the mods' own calls of
+// the step go on (kiln.progression 256, kiln.knowledge 4096)
+constexpr uint32_t kNodeRoom = 128, kKnowledgeRoom = 2048;
+struct Held {
+    ledger::Entry e;
+    uint32_t flying = 0;          // requests on it the game has not finished: one change of an entry at a time
+    std::shared_ptr<Job> back;    // they are this removal's
+    uint64_t place = 0, moved = 0;  // at that ask: the character's session, and how often the book had moved
+    uint64_t asked = 0;           // the step they were asked in: what they read was the game's then
+    uint32_t tries = 0;
+    std::string refused;
+};
+struct Group;
+// A list change that waits for the game's answer to another one of the same entry: it finds what that one left
+struct Wait {
+    std::shared_ptr<Group> group;
+    std::shared_ptr<Layer> layer;
+    uint32_t id = 0;
+    bool add = false;
+};
+// A list write that waits for the character's record: the record replaces the lists a joining character starts with
+struct Early {
+    std::shared_ptr<Group> group;
+    std::shared_ptr<Layer> layer;
+    std::string json;
+};
+// one character's nodes, or its knowledge, as far as mods' lists changed it. Tick thread
+struct Book {
+    KilnGateKey key{};
+    uint32_t field = 0;
+    std::map<uint32_t, Held> held;
+    std::map<std::string, std::shared_ptr<Layer>> layers;  // by mod
+    std::vector<std::shared_ptr<Job>> jobs;
+    std::vector<Wait> waits;
+    std::vector<Early> early;
+    std::set<uint32_t> others;    // nodes: bought ones no list changed, at the last read (all gone: the character was reset)
+    uint64_t place = 0;           // nodes: the character's session at the last read (a respec answered after it left finds it)
+    uint64_t moved = 0;           // node changes the game made, for lists or not: what it refused before may go now
+    uint64_t shape = 0;           // nodes: the levels at the last read (a hash), to see the character's own changes move them
+    bool look = false;            // read the nodes again: something changed them
+    bool blind = false;           // knowledge: the game's own grants were not told while a list held some (Backend::knowledge_tell)
+};
 // one in-flight Gate write or action the game finishes later
 struct Group {
     uint64_t ticket = 0;
@@ -181,18 +267,32 @@ struct Group {
     KilnOwner owner = 0;
     KilnGateKey key{};
     KilnEntity entity = 0;
-    int remaining = 0;
+    int remaining = 0;           // requests the game has not finished, and list changes that wait
     std::string refused;         // the first refusal
+    std::string note;            // an action's: what the service said of a change it made (fewer points, forced, no change)
+    std::string receipt;         // an action's
+    KilnContentValue after{};    // a value write's: what was read after it
     uint32_t done = 0;           // requests that went through
+    uint32_t total = 0;          // a list write's: the changes asked
+    bool unread = false;         // the game has the change waiting, and the character was gone before anyone saw it made
     int64_t asked = 0;           // a value write's value (the game may keep another: CLAMPED)
 };
-struct Pend {  // one kiln.progression request of a Group
+struct Pend {  // one kiln.progression request: a Group's, a list change's (book), or a removal's put-back (book, no group)
     std::shared_ptr<Group> group;
+    std::shared_ptr<Book> book;
+    std::shared_ptr<Layer> layer;  // the mod whose list change it is
+    uint32_t item = 0;             // the node
+    bool add = false;              // its unlock (else its lock)
 };
-struct Layer {  // one owner's own list changes of one (key, field): put back at its removal
-    std::set<uint32_t> added, removed;
+struct Poll {  // one kiln.knowledge request, as Pend, polled until kiln.knowledge finished it
+    uint64_t request = 0;
+    std::shared_ptr<Group> group;
+    std::shared_ptr<Book> book;
+    std::shared_ptr<Layer> layer;
+    uint32_t item = 0;             // the knowledge id
+    uint32_t op = 0, value = 0;    // as asked
 };
-using LayerKey = std::tuple<KilnOwner, uint64_t, uint64_t, uint32_t>;
+using BookKey = std::tuple<uint64_t, uint64_t, uint32_t>;  // (key words, field)
 
 struct State {
     const KilnGateInternalApi* gate = nullptr;
@@ -201,16 +301,28 @@ struct State {
     KilnGateKindDesc desc{};
     uint32_t kind = 0, first = 0;
     std::unique_ptr<act::Table> table;
+    std::vector<KilnGateFieldDesc> fields;
     uint32_t level = 0, experience = 0, needed = 0, points = 0, points_total = 0, nodes = 0, knowledge = 0;
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
-    std::mutex mu;  // a leaf: accounts, layers, knowledge polls, the dedupe of held writes (never across a Gate call)
+    uint32_t step_index[stepholds::kFields] = {};  // stepholds::Field -> field
+    uint32_t move_index[kMoves] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};  // Move -> field
+    std::mutex mu;  // a leaf: accounts, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
-    std::map<LayerKey, Layer> layers;
-    std::vector<std::pair<uint64_t, std::shared_ptr<Group>>> polls;  // knowledge requests
+    // tick thread: the lists' books, the knowledge requests (in the game's order) and the groups to answer at the next pump
+    std::map<BookKey, std::shared_ptr<Book>> books;
+    std::deque<Poll> polls;
+    std::vector<std::shared_ptr<Group>> finished;
+    uint64_t layer_ids = 0, seq = 0;
+    bool telling = false;  // kiln.knowledge tells the game's own grants (Backend::knowledge_tell)
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, uint64_t>> sent;  // (entity, field) -> (value, step)
     // (entity, field) -> (asked, kept): the last request of a value the game kept another value of (the level cap)
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, int64_t>> kept;
+    // tick thread: character-keyed Gate rules layers projected onto whichever entity plays the character now
+    std::map<CharPair, CharRules> char_rules;
+    std::map<CharPair, BoundRule> rules_bound;
+    std::map<KilnEntity, CharPair> rules_entity_char;
+    uint64_t last_rules_ext_rev = UINT64_MAX;
 };
 std::unique_ptr<State> S;
 
@@ -223,6 +335,18 @@ uint32_t attr_of(uint32_t field) {
     for (uint32_t a = 1; a <= 5; ++a)
         if (S->attr_index[a] == field) return a;
     return 0;
+}
+// the Move of a field (kMoves: not one of the movement values)
+uint32_t move_of(uint32_t field) {
+    for (uint32_t m = 0; m < kMoves; ++m)
+        if (S->move_index[m] == field) return m;
+    return kMoves;
+}
+// the stepholds::Field of a field (kFields: the game's step does not keep it)
+uint32_t step_of(uint32_t field) {
+    for (uint32_t s = 0; s < stepholds::kFields; ++s)
+        if (S->step_index[s] == field) return s;
+    return stepholds::kFields;
 }
 const RuleField* rule_of(uint32_t field) {
     for (const auto& r : S->rules)
@@ -268,12 +392,146 @@ KilnEntity entity_of(const KilnGateKey* key) {
 }
 const char* away() { return "gate:no_key: the character is not in game now (playerState is a value of a character that plays)"; }
 
+bool use_rules_store() {
+    return S && S->be.rules_effective && S->be.rules_below_gate && S->be.rules_set_gate_field && S->be.rules_set_gate_layer;
+}
+uint32_t handle_of(KilnEntity e) { return S && S->be.handle_of ? S->be.handle_of(S->be.user, e) : 0; }
+uint64_t place_of(KilnEntity e);
+KilnContentValue rule_value_cv(const RuleField& r, const KilnRulesPlayer& p) {
+    switch (r.kind) {
+        case Rule::Flag: return vbool((p.flags & r.bit) != 0);
+        case Rule::Cost: return vflt(p.build_cost);
+        case Rule::Refund: return vflt(p.build_refund);
+        case Rule::Dig: return vflt(p.dig_damage);
+    }
+    return KilnContentValue{};
+}
+double rule_value_d(const RuleField& r, const KilnRulesPlayer& p) {
+    switch (r.kind) {
+        case Rule::Flag: return (p.flags & r.bit) != 0 ? 1.0 : 0.0;
+        case Rule::Cost: return static_cast<double>(p.build_cost);
+        case Rule::Refund: return static_cast<double>(p.build_refund);
+        case Rule::Dig: return static_cast<double>(p.dig_damage);
+    }
+    return 0.0;
+}
+bool rule_same(const RuleField& r, double a, double b) {
+    return r.kind == Rule::Flag ? (a != 0.0) == (b != 0.0) : static_cast<float>(a) == static_cast<float>(b);
+}
+void sync_char_layer_from_store(CharPair cp, KilnEntity e) {
+    if (!S->be.rules_get_gate_layer) return;
+    auto crit = S->char_rules.find(cp);
+    if (crit == S->char_rules.end()) return;
+    KilnRulesGateLayer cur{};
+    cur.size = sizeof cur;
+    if (S->be.rules_get_gate_layer(S->be.user, e, &cur) != KILN_OK) return;
+    CharRules& cr = crit->second;
+    cr.layer = cur;
+    cr.once_mask &= cur.present_mask;
+    cr.saved_below_mask &= cur.present_mask;
+    if (cr.layer.present_mask == 0) {
+        if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+            S->rules_entity_char.erase(bit->second.entity);
+            S->rules_bound.erase(bit);
+        }
+    }
+    if (cr.empty()) S->char_rules.erase(crit);
+}
+void detach_rules_entity(KilnEntity e) {
+    auto eit = S->rules_entity_char.find(e);
+    if (eit == S->rules_entity_char.end()) return;
+    const CharPair cp = eit->second;
+    S->rules_entity_char.erase(eit);
+    if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end() && bit->second.entity == e) S->rules_bound.erase(bit);
+    S->be.rules_set_gate_layer(S->be.user, e, nullptr);
+}
+void ensure_char_rules_bound(const KilnGateKey& key, KilnEntity e) {
+    if (!use_rules_store() || !e) return;
+    const CharPair cp{key.a, key.b};
+    const uint64_t pl = place_of(e);
+    const uint32_t h = handle_of(e);
+    if (auto eit = S->rules_entity_char.find(e); eit != S->rules_entity_char.end() && eit->second != cp) detach_rules_entity(e);
+    if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+        if (bit->second.entity == e && bit->second.place == pl && bit->second.handle == h) {
+            sync_char_layer_from_store(cp, e);
+            return;
+        }
+        const KilnEntity old_e = bit->second.entity;
+        S->rules_bound.erase(bit);
+        if (auto oit = S->rules_entity_char.find(old_e); oit != S->rules_entity_char.end() && oit->second == cp) {
+            S->rules_entity_char.erase(oit);
+            if (old_e != e) S->be.rules_set_gate_layer(S->be.user, old_e, nullptr);
+        }
+    }
+    auto crit = S->char_rules.find(cp);
+    if (crit != S->char_rules.end() && crit->second.layer.present_mask != 0) {
+        crit->second.layer.owner_handle = h;
+        S->rules_bound[cp] = BoundRule{e, pl, h};
+        S->rules_entity_char[e] = cp;
+        S->be.rules_set_gate_layer(S->be.user, e, &crit->second.layer);
+        sync_char_layer_from_store(cp, e);
+    }
+}
+void sync_char_rules() {
+    if (!use_rules_store() || (S->rules_bound.empty() && S->char_rules.empty())) return;
+    const bool have_rev = S->be.rules_external_rev != nullptr;
+    const uint64_t rev = have_rev ? S->be.rules_external_rev(S->be.user) : 0;
+    const bool need_layer_sync = !have_rev || rev != S->last_rules_ext_rev;
+    std::vector<KilnEntity> to_detach;
+    std::vector<std::pair<CharPair, KilnEntity>> to_sync;
+    std::vector<std::pair<KilnGateKey, KilnEntity>> to_bind;
+    if (S->be.live_chars) {
+        constexpr size_t kCap = 64;
+        LiveChar live_buf[kCap];
+        const size_t live_n = S->be.live_chars(S->be.user, live_buf, kCap);
+        auto find_live = [&](CharPair cp) -> const LiveChar* {
+            for (size_t i = 0; i < live_n; ++i)
+                if (live_buf[i].a == cp.first && live_buf[i].b == cp.second) return &live_buf[i];
+            return nullptr;
+        };
+        for (const auto& [cp, br] : S->rules_bound) {
+            const LiveChar* lc = find_live(cp);
+            if (!lc || lc->entity != br.entity || lc->place != br.place || lc->handle != br.handle)
+                to_detach.push_back(br.entity);
+            else if (need_layer_sync) to_sync.emplace_back(cp, lc->entity);
+        }
+        for (KilnEntity e : to_detach) detach_rules_entity(e);
+        for (const auto& [cp, e] : to_sync) sync_char_layer_from_store(cp, e);
+        for (size_t i = 0; i < live_n; ++i) {
+            const CharPair cp{live_buf[i].a, live_buf[i].b};
+            if (S->rules_bound.count(cp)) continue;
+            const auto crit = S->char_rules.find(cp);
+            if (crit != S->char_rules.end() && crit->second.layer.present_mask != 0)
+                to_bind.emplace_back(key_of_words(cp.first, cp.second), live_buf[i].entity);
+        }
+    } else {
+        for (const auto& [cp, br] : S->rules_bound) {
+            const KilnGateKey k = key_of_words(cp.first, cp.second);
+            const KilnEntity live = entity_of(&k);
+            if (live != br.entity || (live != 0 && (place_of(live) != br.place || handle_of(live) != br.handle)))
+                to_detach.push_back(br.entity);
+            else if (live != 0 && need_layer_sync) to_sync.emplace_back(cp, live);
+        }
+        for (KilnEntity e : to_detach) detach_rules_entity(e);
+        for (const auto& [cp, e] : to_sync) sync_char_layer_from_store(cp, e);
+        for (const auto& [cp, cr] : S->char_rules) {
+            if (cr.layer.present_mask == 0 || S->rules_bound.count(cp)) continue;
+            const KilnGateKey k = key_of_words(cp.first, cp.second);
+            if (const KilnEntity live = entity_of(&k)) to_bind.emplace_back(k, live);
+        }
+    }
+    for (const auto& [k, live] : to_bind) ensure_char_rules_bound(k, live);
+    // Keep the revision read before syncing so a concurrent mod-thread set_by / revoke_owner bump is never swallowed.
+    if (have_rev) S->last_rules_ext_rev = rev;
+}
+
 // ---- reads ----
 KilnResult prog(KilnEntity e, KilnProgression* p) {
     *p = KilnProgression{};
     p->size = sizeof *p;
     return S->be.progression ? S->be.progression(S->be.user, e, p) : KILN_ERR_UNAVAILABLE;
 }
+// one entry per id: a node with levels once, whatever its level (Progression.UnlockedNodes)
 KilnResult list_now(KilnEntity e, uint32_t field, std::vector<uint32_t>* out) {
     out->clear();
     if (field == S->nodes) {
@@ -323,19 +581,34 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
     if (const RuleField* r = rule_of(f)) {
         KilnRulesPlayer p{};
         p.size = sizeof p;
-        if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
-        switch (r->kind) {
-            case Rule::Flag: *out = vbool((p.flags & r->bit) != 0); break;
-            case Rule::Cost: *out = vflt(p.build_cost); break;
-            case Rule::Refund: *out = vflt(p.build_refund); break;
-            case Rule::Dig: *out = vflt(p.dig_damage); break;
+        if (use_rules_store()) {
+            ensure_char_rules_bound(*key, e);
+            if (S->be.rules_effective(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+            *out = rule_value_cv(*r, p);
+            return KILN_OK;
         }
+        if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        *out = rule_value_cv(*r, p);
         return KILN_OK;
     }
     if (const uint32_t attr = attr_of(f)) {
         int32_t v = 0;
         if (!S->be.combat_get || S->be.combat_get(S->be.user, e, attr, &v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
         *out = attr == KILN_ATTR_HEALTH ? vint(v) : vflt(v);
+        return KILN_OK;
+    }
+    if (const uint32_t m = move_of(f); m < kMoves) {
+        int32_t v = 0;
+        if (!S->be.move_get) return KILN_ERR_UNAVAILABLE;
+        if (const KilnResult rc = S->be.move_get(S->be.user, e, m, &v)) return rc;
+        *out = move_is_flag(m) ? vbool(v != 0) : vint(v);
+        return KILN_OK;
+    }
+    if (const uint32_t s = step_of(f); s < stepholds::kFields) {  // velocity and the other fields only the step holds
+        double v = 0;
+        if (!S->be.step_read) return KILN_ERR_UNAVAILABLE;
+        if (const KilnResult rc = S->be.step_read(S->be.user, e, s, &v)) return rc;
+        *out = vflt(v);
         return KILN_OK;
     }
     if (f == S->level || f == S->experience || f == S->needed || f == S->points || f == S->points_total) {
@@ -363,10 +636,261 @@ KilnResult KILN_CALL k_read_json(void*, const KilnGateKey* key, uint32_t f, char
     return KILN_OK;
 }
 
+// ---- the books ----
+std::string mod_of(KilnOwner owner) {
+    KilnGateOwnerInfo i{};
+    i.size = sizeof i;
+    const KilnResult rc = S->gate->owner_info(owner, &i);  // a revoked owner's mod is still known
+    return (rc == KILN_OK || rc == KILN_ERR_REVOKED) && i.mod[0] ? std::string(i.mod) : "owner " + std::to_string(owner);
+}
+std::shared_ptr<Book> book_at(uint64_t a, uint64_t b, uint32_t field) {
+    const auto it = S->books.find(BookKey{a, b, field});
+    return it == S->books.end() ? nullptr : it->second;
+}
+// The game's own grants are asked for while a mod's list holds knowledge of some character, and only then
+void tell(bool on) {
+    if (S->telling == on) return;
+    const bool went = S->be.knowledge_tell && S->be.knowledge_tell(S->be.user, on);
+    S->telling = on && went;
+}
+void tell_while_held() {
+    if (S->telling && std::none_of(S->books.begin(), S->books.end(), [](const auto& b) { return b.second->field == S->knowledge && !b.second->held.empty(); }))
+        tell(false);
+}
+// The character's lists are in the game: it plays and its record arrived (the record replaces what a joining character
+// starts with, so a change before it would be lost, and nothing read before it is the character's)
+bool loaded(KilnEntity e) { return e && (!S->be.loaded || S->be.loaded(S->be.user, e)); }
+// the session a character's put-back was asked in
+uint64_t place_of(KilnEntity e) {
+    uint64_t stamp = 0;
+    return S->be.session_stamp && S->be.session_stamp(S->be.user, e, &stamp) ? stamp : e;
+}
+// an entry no mod's list says anything of any more is the character's own
+void forget(Book& b, uint32_t id) {
+    const auto it = b.held.find(id);
+    if (it != b.held.end() && !it->second.flying && it->second.e.ops.empty() && it->second.e.base == it->second.e.value) b.held.erase(it);
+}
+struct View {  // what the game holds now
+    KilnEntity e = 0;
+    std::map<uint32_t, KilnSkillNodeState> nodes;
+};
+bool look(Book& b, KilnEntity e, View* v) {
+    v->e = e;
+    if (b.field != S->nodes) return true;  // knowledge is read entry by entry
+    std::vector<KilnSkillNodeState> list;
+    if (!S->be.nodes || S->be.nodes(S->be.user, e, &list) != KILN_OK) return false;
+    b.look = false, b.place = place_of(e);
+    for (const auto& n : list) v->nodes[n.id] = n;
+    // the player bought or reset nodes, or a mod's own call changed them: a put-back the game refused (a node whose parent was
+    // gone) may go now, as after a list's change
+    uint64_t shape = 14695981039346656037ull;
+    for (const auto& [id, n] : v->nodes) shape = (shape ^ (uint64_t{id} << 32 | n.level)) * 1099511628211ull;
+    if (shape != b.shape) b.shape = shape, ++b.moved;
+    // Every bought node that no list changed is gone: the character was reset (the game's or a mod's), and a node a list had
+    // changed before is nobody's any more. A list that took every node leaves no such trace: its own are held here
+    bool had = false, has = false;
+    for (uint32_t id : b.others)
+        if (!b.held.count(id)) had = true, has |= v->nodes.count(id) != 0;
+    const bool reset = had && !has;
+    b.others.clear();
+    for (const auto& [id, n] : v->nodes)
+        if (n.cost && !b.held.count(id)) b.others.insert(id);
+    for (auto it = b.held.begin(); it != b.held.end();) {
+        auto& [id, h] = *it++;  // forget() may erase this one
+        if (h.flying) continue;
+        if (reset) h.e.own(ledger::exactly(0));
+        const auto n = v->nodes.find(id);
+        if (n != v->nodes.end()) h.e.most = std::max<uint32_t>(n->second.max_level, 1);
+        h.e.seen(n == v->nodes.end() ? 0 : std::max<uint32_t>(n->second.level, 1));
+        forget(b, id);
+    }
+    return true;
+}
+// Entry id as the game holds it now; none of its requests may be on their way. nullptr: it does not read
+Held* hold(Book& b, const View& v, uint32_t id) {
+    const auto known = b.held.find(id);
+    if (b.field == S->nodes) {
+        if (known != b.held.end()) return &known->second;  // look() read it
+        Held& h = b.held[id];
+        const auto n = v.nodes.find(id);
+        if (n == v.nodes.end()) return &h;
+        h.e.most = std::max<uint32_t>(n->second.max_level, 1);
+        h.e.base = h.e.value = std::max<uint32_t>(n->second.level, 1);
+        return &h;
+    }
+    uint32_t value = 0, type = 0;
+    const KilnResult rc = S->be.knowledge_get ? S->be.knowledge_get(S->be.user, v.e, id, &value, &type) : KILN_ERR_UNAVAILABLE;
+    if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND) return nullptr;  // no such entry: its request says so
+    Held& h = known == b.held.end() ? b.held[id] : known->second;
+    h.e.flags = type == KILN_KNOW_FLAGS;
+    h.e.most = type == KILN_KNOW_BOOL ? 1 : ledger::kMost;
+    h.e.seen(value);
+    return &h;
+}
+// why kiln.knowledge did not take a grant or revoke of id (its submit's answer)
+std::string know_refusal(KilnResult rc, uint32_t id) {
+    switch (rc) {
+        case KILN_ERR_NOT_FOUND: return "gate:range: no knowledge entry " + std::to_string(id) + " for a player";
+        case KILN_ERR_INVALID_ARGUMENT:
+            return "gate:range: kiln.knowledge refused the value for knowledge entry " + std::to_string(id) +
+                   " (a Counter adds 1 or more, a Flags entry takes one of its own flags 0..31)";
+        case KILN_ERR_BUFFER_TOO_SMALL: return "gate:queue_full: kiln.knowledge has 4096 requests waiting";
+        default: return "gate:unmapped: kiln.knowledge cannot change this now";
+    }
+}
+
+// ---- answers ----
+// a list write that went through in part says how much
+std::string in_part(const Group& g) {
+    return g.done && g.total > 1 ? " (" + std::to_string(g.done) + " of " + std::to_string(g.total) + " list changes went through)" : std::string();
+}
+// A finished write's or action's outcome and its reason. Refused wins
+uint32_t answer_of(const Group& g, std::string* reason) {
+    if (!g.refused.empty()) {
+        *reason = g.refused + in_part(g);
+        return KILN_GATE_REFUSED;
+    }
+    if (g.unread) return *reason = "gate:uncertain: " + g.note, KILN_GATE_UNCERTAIN;
+    return *reason = g.note, KILN_GATE_APPLIED;
+}
+void complete(uint64_t ticket, uint32_t field, uint32_t outcome, const KilnContentValue& after, std::string_view why) {
+    KilnGateResult res{};
+    res.size = sizeof res, res.ticket = ticket, res.step = step_now(), res.field = S->first + field, res.outcome = outcome, res.after = after;
+    std::snprintf(res.reason, sizeof res.reason, "%.*s", static_cast<int>(why.size()), why.data());
+    S->gate->complete(ticket, &res);
+}
+// every request of the write or action is finished: its ticket's one answer. An action answers through its table: its record in
+// kiln.gate.actions is answered too. Never inside the binder's own write or action call: that one answers itself
+void answer(Group& g) {
+    if (!g.ticket) return;
+    const uint64_t ticket = std::exchange(g.ticket, 0);
+    std::string why;
+    uint32_t outcome = answer_of(g, &why);
+    if (g.action >= 0) {
+        S->table->complete(S->gate, ticket, static_cast<uint32_t>(g.action), g.owner, g.key, step_now(), outcome,
+                           outcome == KILN_GATE_APPLIED ? g.receipt : std::string(), why);
+        return;
+    }
+    // the game kept another value than the one asked (SET_LEVEL within the level cap): CLAMPED with it (review of G8)
+    if (outcome == KILN_GATE_APPLIED && g.after.type != KILN_CV_NONE && g.after.i != g.asked) {
+        outcome = KILN_GATE_CLAMPED;
+        why = "gate:range: the game kept " + std::to_string(g.after.i) + " (asked " + std::to_string(g.asked) + ")";
+    }
+    complete(ticket, g.field, outcome, g.after, why);
+}
+// one request, or one list change that waited, of the group is finished
+void part(const std::shared_ptr<Group>& g) {
+    if (--g->remaining == 0 && g->ticket) S->finished.push_back(g);
+}
+void answer_finished() {
+    for (const auto& g : std::exchange(S->finished, {})) answer(*g);
+}
+// the world is gone before the game answered all of the group's changes
+void drop(const std::shared_ptr<Group>& g, const char* why) {
+    if (!g || !g->ticket) return;
+    const uint64_t ticket = std::exchange(g->ticket, 0);
+    if (g->action >= 0)
+        S->table->complete(S->gate, ticket, static_cast<uint32_t>(g->action), g->owner, g->key, step_now(), KILN_GATE_DROPPED, {}, why);
+    else complete(ticket, g->field, KILN_GATE_DROPPED, KilnContentValue{}, why + in_part(*g));
+}
+// A progression action's receipt: what was read after the change, only what was read (a character that left between the change
+// and its result has no values then, and 0 nodes would be a claim). giveSkillPoints: the points the game gave, which can be
+// fewer than asked when no more unowned skill-point knowledge fits
+std::string progression_receipt(uint32_t op, const KilnProgressionResult& r) {
+    json rc = json::object();
+    const uint32_t has = r.after.flags;
+    if (has & KILN_PROG_HAS_LEVEL) rc["level"] = r.after.level, rc["experience"] = r.after.experience;
+    if (has & KILN_PROG_HAS_SKILLS) rc["nodes"] = r.after.nodes;
+    if ((has & KILN_PROG_HAS_SKILLS) && (has & KILN_PROG_HAS_POINTS)) rc["skillPoints"] = r.after.points_available;
+    if (op == KILN_PROG_OP_GIVE_POINTS) rc["given"] = r.applied;
+    return rc.dump();
+}
+
+// ---- what the game did to an entry ----
+// A list change's request is finished. `c`: what the game made of it (nullptr: nothing)
+void changed(Book& b, uint32_t id, Held& h, const std::shared_ptr<Layer>& l, const ledger::Change* c) {
+    --h.flying, --l->flying;
+    if (c) {
+        h.e.by(l->id, ++S->seq, *c);
+        if (const auto j = l->job.lock()) j->todo.insert(j->todo.begin(), id);  // the mod was removed meanwhile: this goes back first
+    }
+    forget(b, id);
+}
+// Every request of a removal's put-back of one entry is finished
+void went_back(Book& b, uint32_t id, Held& h) {
+    const auto j = std::move(h.back);
+    h.back = nullptr;
+    --j->asked;
+    std::string why = std::exchange(h.refused, {});
+    if (h.e.due() == h.e.value) return h.tries = 0, forget(b, id);
+    // Not there yet. The game or the player changed the entry in between, the character left, or other nodes moved that this one
+    // hangs on: asked again. Refused with nothing changed since: it stays, and the Gate's row says why
+    const KilnEntity e = entity_of(&b.key);
+    const bool again = why.empty() ? ++h.tries < 64 : !e || place_of(e) != h.place || (b.moved != h.moved && ++h.tries < 64);
+    if (again) return j->todo.push_back(id);
+    h.tries = 0;
+    j->kept.push_back(id);
+    if (j->why.empty()) j->why = why.empty() ? "the game keeps changing it" : why;
+}
+// A respec the program made in step `applied` (UINT64_MAX: not known): nothing a list gave before it is there any more
+void respecced(Book& b, uint64_t applied) {
+    b.look = true;
+    b.others.clear();
+    for (auto it = b.held.begin(); it != b.held.end();) {
+        const uint32_t id = it->first;
+        Held& h = (it++)->second;
+        // its answer comes two steps after the program made it: a request on its way that read the entry since found it
+        // respecced, and what it read then is the character's own
+        h.e.own(ledger::exactly(h.flying && h.asked > applied ? h.e.value : 0));
+        forget(b, id);
+    }
+}
+// The character's own changes: the game's, or a mod's one-shot call. No removal takes them back. applied: the step the program
+// made it in (UINT64_MAX: not known)
+void own_node(const KilnGateKey& key, uint32_t op, uint32_t node, uint64_t applied) {
+    const auto b = book_at(key.a, key.b, S->nodes);
+    if (!b) return;
+    b->look = true;
+    if (op == KILN_PROG_OP_RESPEC) return respecced(*b, applied);
+    if (op == KILN_PROG_OP_LOCK) b->others.erase(node);
+    const auto it = b->held.find(node);
+    if (it == b->held.end()) return;
+    it->second.e.own(op == KILN_PROG_OP_LOCK ? ledger::lower(1, it->second.e.most) : ledger::raise(1, it->second.e.most));
+    forget(*b, node);
+}
+void own_knowledge(const KilnGateKey& key, uint32_t id, uint32_t op, uint32_t value) {
+    const auto b = book_at(key.a, key.b, S->knowledge);
+    const auto it = b ? b->held.find(id) : decltype(b->held.find(id)){};
+    if (!b || it == b->held.end()) return;
+    ledger::Entry& e = it->second.e;
+    const bool one = e.flags && value < 32;
+    if (op == KILN_KNOW_OP_SET) e.own(ledger::exactly(value));
+    else if (op == KILN_PLAYERS_GATE_KNOW_AT_LEAST) e.own(e.flags ? ledger::bits(value) : ledger::at_least(value, e.most));
+    else if (op == KILN_KNOW_OP_GRANT) e.own(one ? ledger::bits(1u << value) : ledger::raise(e.most == 1 ? 1 : value, e.most));
+    else e.own(one ? ledger::bits(0, 1u << value) : ledger::exactly(0));
+    forget(*b, id);
+}
+
 // ---- progression requests ----
 void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     std::unique_ptr<Pend> p(static_cast<Pend*>(user));
-    if (!S || !p || !p->group) return;
+    if (!S || !p) return;
+    const std::string why = r->reason[0] ? r->reason : "the game did not take the change";
+    if (p->book) {
+        Book& b = *p->book;
+        Held& h = b.held[p->item];
+        const uint32_t was = h.e.value;
+        const ledger::Change c = !p->add ? ledger::lower(1, h.e.most) : was ? ledger::raise(1, h.e.most) : ledger::give(1);
+        if (r->applied) h.e.value = p->add ? was + 1 : was ? was - 1 : 0, ++b.moved;
+        b.look = true;
+        if (p->layer) {
+            changed(b, p->item, h, p->layer, r->applied ? &c : nullptr);
+        } else {
+            if (!r->applied && h.refused.empty()) h.refused = why;
+            if (--h.flying == 0) went_back(b, p->item, h);
+        }
+    }
+    if (!p->group) return;
     Group& g = *p->group;
     const bool read = (r->after.flags & KILN_PROG_HAS_LEVEL) != 0;  // the level and experience after it were read
     if (g.action < 0 && (g.field == S->level || g.field == S->experience)) {  // it arrived: a hold may send it again
@@ -377,129 +901,404 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
         // still holds that one, not sent again (each SET_LEVEL zeroes the experience into the level)
         if (r->status == KILN_OK && read && after != g.asked) S->kept[{g.entity, g.field}] = {g.asked, after};
         else S->kept.erase({g.entity, g.field});
+        if (read) g.after = vint(after);
     }
-    if (r->status == KILN_OK) ++g.done;
-    else if (g.refused.empty()) g.refused = std::string("gate:refused: ") + (r->reason[0] ? r->reason : "the game did not take the change");
-    if (--g.remaining > 0 || !g.ticket) return;
-    // every request of the write ran: the ticket's answer
-    const uint32_t outcome = g.refused.empty() ? KILN_GATE_APPLIED : KILN_GATE_REFUSED;
-    if (g.action >= 0) {
-        json rc = {{"given", g.done}};
-        if (read) rc["level"] = r->after.level, rc["experience"] = r->after.experience;
-        if (r->after.flags & KILN_PROG_HAS_SKILLS) rc["nodes"] = r->after.nodes;
-        // points_available needs the points spent as well (kiln_progression.h)
-        if ((r->after.flags & KILN_PROG_HAS_SKILLS) && (r->after.flags & KILN_PROG_HAS_POINTS))
-            rc["skillPoints"] = r->after.points_available;
-        S->table->complete(S->gate, g.ticket, static_cast<uint32_t>(g.action), g.owner, g.key, step_now(), outcome,
-                           outcome == KILN_GATE_APPLIED ? rc.dump() : std::string(), g.refused);
-        return;
+    if (g.action >= 0 && (r->status == KILN_OK || r->applied)) own_node(g.key, r->op, p->item, UINT64_MAX);
+    if (r->status == KILN_OK) {
+        ++g.done;
+        if (g.action >= 0 && r->reason[0]) g.note = r->reason;
+        // points go through the game's knowledge queue, which drops them when the character or the world is gone first; every
+        // other change was made when the program ran
+        g.unread = r->op == KILN_PROG_OP_GIVE_POINTS && !r->after.size;
+    } else if (g.refused.empty()) {
+        g.refused = "gate:refused: " + why;
     }
-    KilnGateResult res{};
-    res.size = sizeof res;
-    res.ticket = g.ticket;
-    res.step = step_now();
-    res.field = S->first + g.field;
-    res.outcome = outcome;
-    if (read && g.field == S->level) res.after = vint(r->after.level);
-    else if (read && g.field == S->experience) res.after = vint(r->after.experience);
-    std::snprintf(res.reason, sizeof res.reason, "%s", g.refused.c_str());
-    // the game kept another value than the one asked (SET_LEVEL within the level cap): CLAMPED with it (review of G8)
-    if (outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE && res.after.i != g.asked) {
-        res.outcome = KILN_GATE_CLAMPED;
-        std::snprintf(res.reason, sizeof res.reason, "gate:range: the game kept %lld (asked %lld)", static_cast<long long>(res.after.i),
-                      static_cast<long long>(g.asked));
-    }
-    S->gate->complete(g.ticket, &res);
+    if (g.action >= 0) g.receipt = progression_receipt(r->op, *r);
+    if (--g.remaining == 0) answer(g);
 }
-// one progression request of a group; false: refused at once (why)
-bool submit(const std::shared_ptr<Group>& g, uint32_t op, uint32_t value, uint32_t node, uint32_t flags, uint32_t source, std::string* why) {
+// one progression request; false: refused at once (why, full: the queue takes no more now)
+bool submit(KilnEntity e, Pend&& pend, uint32_t op, uint32_t value, uint32_t flags, uint32_t source, std::string* why, bool* full = nullptr) {
     KilnProgressionRequest rq{};
     rq.size = sizeof rq;
-    rq.op = op, rq.entity = g->entity, rq.value = value, rq.node = node, rq.flags = flags, rq.source = source;
+    rq.op = op, rq.entity = e, rq.value = value, rq.node = pend.item, rq.flags = flags, rq.source = source;
     rq.callback = &on_prog;
-    auto* p = new Pend{g};
-    rq.user = p;
+    auto p = std::make_unique<Pend>(std::move(pend));
+    rq.user = p.get();
     uint64_t id = 0;
     const KilnResult rc = S->be.submit ? S->be.submit(S->be.user, rq, &id) : KILN_ERR_UNAVAILABLE;
-    if (rc != KILN_OK) {
-        delete p;
-        *why = rc == KILN_ERR_NOT_FOUND ? away()
-             : rc == KILN_ERR_BUFFER_TOO_SMALL ? "gate:queue_full: kiln.progression has 256 requests waiting"
-             : rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range: kiln.progression refused the value"
-                                              : "gate:unmapped: kiln.progression cannot change this on this build";
-        return false;
-    }
-    ++g->remaining;
-    return true;
+    if (rc == KILN_OK) return p.release(), true;  // on_prog takes it back
+    if (full) *full = rc == KILN_ERR_BUFFER_TOO_SMALL;
+    *why = rc == KILN_ERR_NOT_FOUND ? away()
+         : rc == KILN_ERR_BUFFER_TOO_SMALL ? "gate:queue_full: kiln.progression has 256 requests waiting"
+         : rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range: kiln.progression refused the value"
+                                          : "gate:unmapped: kiln.progression cannot change this on this build";
+    return false;
+}
+// one knowledge request, polled by pump; false: refused at once (why, full)
+bool submit_knowledge(KilnEntity e, Poll&& poll, std::string* why, bool* full = nullptr) {
+    const KilnResult rc = S->be.knowledge_change ? S->be.knowledge_change(S->be.user, e, poll.item, poll.op, poll.value, &poll.request) : KILN_ERR_UNAVAILABLE;
+    if (rc == KILN_OK) return S->polls.push_back(std::move(poll)), true;
+    if (full) *full = rc == KILN_ERR_BUFFER_TOO_SMALL;
+    return *why = know_refusal(rc, poll.item), false;
 }
 
 // ---- writes ----
-void list_write(const KilnGateKey* key, const KilnGateBindWrite* w, KilnEntity e, KilnGateResult* out) {
-    const LayerKey lk{w->owner, key->a, key->b, w->field};
+// One list change of a mod: asked of the game, or kept back while the game has not answered another one of the entry (Waits),
+// or nothing to do (Same: the entry is so already; an entry other mods' lists changed keeps that this one says so too)
+enum class Went { Asked, Waits, Same, Refused };
+Went change(const std::shared_ptr<Book>& b, const View& v, const std::shared_ptr<Group>& g, const std::shared_ptr<Layer>& l, uint32_t id,
+            bool add, std::string* why) {
+    if (const auto it = b->held.find(id); it != b->held.end() && it->second.flying) {
+        b->waits.push_back(Wait{g, l, id, add});
+        return Went::Waits;
+    }
+    const bool node = b->field == S->nodes;
+    Held* h = hold(*b, v, id);
+    if (!h) return *why = "gate:unmapped: the list cannot be read now", Went::Refused;
+    if ((h->e.value != 0) == add) {
+        const uint32_t one = h->e.flags ? h->e.value & (0 - h->e.value) : 1;  // any of its flags keeps a Flags entry known
+        if (h->e.open()) h->e.by(l->id, ++S->seq, add ? ledger::give(one) : node ? ledger::lower(1, h->e.most) : ledger::exactly(0));
+        forget(*b, id);
+        return Went::Same;
+    }
+    // a revoke takes the whole entry (KILN_KNOW_ALL: every flag of a Flags entry, as Knowledge.Revoke(id) does), a grant is the
+    // list's +1 (Knowledge.Grant(id))
+    const bool sent = node ? submit(v.e, Pend{g, b, l, id, add}, add ? KILN_PROG_OP_UNLOCK : KILN_PROG_OP_LOCK, 0, 0, 0, why)
+                           : submit_knowledge(v.e, Poll{0, g, b, l, id, static_cast<uint32_t>(add ? KILN_KNOW_OP_GRANT : KILN_KNOW_OP_REVOKE), add ? 1u : static_cast<uint32_t>(KILN_KNOW_ALL)}, why);
+    if (!sent) return forget(*b, id), Went::Refused;
+    ++h->flying, ++l->flying, h->asked = step_now();
+    return Went::Asked;
+}
+// A list write on a character whose lists are there. What goes first (a respec-like change keeps the tree connected), then what
+// comes. The mod's layer takes each change when the game made it, never at the ask
+void list_apply(const std::shared_ptr<Book>& b, KilnEntity e, const std::shared_ptr<Group>& g, const std::shared_ptr<Layer>& l, std::string_view text) {
     std::vector<uint32_t> now, add, remove;
-    if (const KilnResult rc = list_now(e, w->field, &now); rc != KILN_OK) return refuse(out, "gate:unmapped: the list cannot be read now");
-    if (w->bind == KILN_GATE_BIND_REVERT) {
-        // put back this owner's own changes: lock / revoke what it added, unlock / grant what it removed
-        Layer l;
-        {
-            std::lock_guard lock(S->mu);
-            auto it = S->layers.find(lk);
-            if (it == S->layers.end()) return;  // nothing of this owner's: nothing to put back
-            l = it->second;
-            S->layers.erase(it);
-        }
-        const std::set<uint32_t> have(now.begin(), now.end());
-        for (uint32_t x : l.added)
-            if (have.count(x)) remove.push_back(x);
-        for (uint32_t x : l.removed)
-            if (!have.count(x)) add.push_back(x);
-    } else {
-        std::string why;
-        if (!list_op(act::sv(w->json), now, &add, &remove, &why)) return refuse(out, why);
-        std::lock_guard lock(S->mu);
-        Layer& l = S->layers[lk];
-        for (uint32_t x : add) l.removed.count(x) ? (void)l.removed.erase(x) : (void)l.added.insert(x);
-        for (uint32_t x : remove) l.added.count(x) ? (void)l.added.erase(x) : (void)l.removed.insert(x);
-        if (l.added.empty() && l.removed.empty()) S->layers.erase(lk);
+    View v;
+    if (!look(*b, e, &v) || list_now(e, b->field, &now) != KILN_OK) {
+        g->refused = "gate:unmapped: the list cannot be read now";
+        return;
     }
-    if (add.empty() && remove.empty()) return;  // APPLIED: the list already is what was asked
-    auto g = std::make_shared<Group>();
-    g->ticket = w->bind == KILN_GATE_BIND_REVERT ? 0 : w->ticket, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
-    std::string why;
-    if (w->field == S->nodes) {
-        // locks first (a respec-like change keeps the tree connected), then unlocks
-        for (uint32_t x : remove)
-            if (!submit(g, KILN_PROG_OP_LOCK, 0, x, 0, 0, &why)) break;
-        if (why.empty())
-            for (uint32_t x : add)
-                if (!submit(g, KILN_PROG_OP_UNLOCK, 0, x, 0, 0, &why)) break;
-    } else {
-        for (int pass = 0; pass < 2 && why.empty(); ++pass)
-            for (uint32_t x : pass ? add : remove) {
-                uint64_t req = 0;
-                const KilnResult rc = S->be.knowledge_change ? S->be.knowledge_change(S->be.user, e, x, 1, pass == 0, &req) : KILN_ERR_UNAVAILABLE;
-                if (rc != KILN_OK) {
-                    why = rc == KILN_ERR_NOT_FOUND ? "gate:range: no knowledge entry " + std::to_string(x) + " for a player"
-                                                   : "gate:unmapped: kiln.knowledge cannot change this now";
-                    break;
-                }
-                ++g->remaining;
-                std::lock_guard lock(S->mu);
-                S->polls.emplace_back(req, g);
+    if (b->field == S->knowledge) tell(true), b->blind |= !S->telling;  // before the first change: from here on none is missed
+    std::set<uint32_t> open;
+    for (const auto& [id, h] : b->held) open.insert(id);
+    if (!list_op(text, now, open, &add, &remove, &g->refused)) return;
+    for (const bool adds : {false, true})
+        for (uint32_t id : adds ? add : remove) {
+            if (!g->refused.empty()) {  // one was not taken: the rest is not asked
+                ++g->total;
+                continue;
             }
+            switch (change(b, v, g, l, id, adds, &g->refused)) {
+                case Went::Asked:
+                case Went::Waits: ++g->remaining; [[fallthrough]];
+                case Went::Refused: ++g->total; break;
+                case Went::Same: break;
+            }
+        }
+}
+// Puts back what is left to put back of a removed mod's list: each entry holds again what is due without the mod (gate_ledger.h).
+// A knowledge entry gets its value (kiln.knowledge's set: a grant would be 1 of a Counter's 57, and pay its experience again),
+// a node each level. room: how many requests this step's put-backs may still ask (half a service's queue: mods' own calls go on)
+void put_back(const std::shared_ptr<Book>& b, const View& v, const std::shared_ptr<Job>& j, uint32_t* room) {
+    const bool node = b->field == S->nodes;
+    const auto keep = [&](uint32_t id, const std::string& why) {
+        j->kept.push_back(id);
+        if (j->why.empty()) j->why = why;
+    };
+    std::vector<uint32_t> todo = std::exchange(j->todo, {});
+    // a node that comes back goes first, while what it hangs on is still there
+    if (node)
+        std::stable_partition(todo.begin(), todo.end(), [&](uint32_t id) {
+            const auto it = b->held.find(id);
+            if (it == b->held.end()) return false;
+            ledger::Entry e = it->second.e;
+            return e.drop(j->layer->id), e.due() > e.value;
+        });
+    size_t i = 0;
+    for (; i < todo.size() && *room; ++i) {
+        const uint32_t id = todo[i];
+        const auto it = b->held.find(id);
+        if (it == b->held.end()) continue;  // the character's own by now
+        if (it->second.flying) {
+            j->todo.push_back(id);
+            continue;
+        }
+        Held* h = hold(*b, v, id);
+        it->second.e.drop(j->layer->id);
+        if (!h) {
+            keep(id, "gate:unmapped: the list cannot be read now");
+            continue;
+        }
+        if (b->blind) {
+            keep(id, "gate:unmapped: the game's own grants are not seen on this build, so what the character earned meanwhile cannot be told from what the mod gave");
+            continue;
+        }
+        const uint32_t due = h->e.due(), now = h->e.value;
+        if (due == now) {
+            forget(*b, id);
+            continue;
+        }
+        std::string why;
+        bool full = false;
+        if (node) {
+            for (uint32_t n = due > now ? due - now : now - due; n && *room; --n, --*room) {
+                if (!submit(v.e, Pend{nullptr, b, nullptr, id, due > now}, due > now ? KILN_PROG_OP_UNLOCK : KILN_PROG_OP_LOCK, 0, 0, 0, &why, &full)) break;
+                ++h->flying;
+            }
+        } else if (submit_knowledge(v.e, Poll{0, nullptr, b, nullptr, id, static_cast<uint32_t>(due ? KILN_KNOW_OP_SET : KILN_KNOW_OP_REVOKE), due ? due : static_cast<uint32_t>(KILN_KNOW_ALL)}, &why, &full)) {
+            ++h->flying, --*room;
+        }
+        if (h->flying) {
+            h->back = j, h->moved = b->moved, h->place = place_of(v.e), h->asked = step_now();
+            ++j->asked;
+        } else if (full) {
+            break;
+        } else {
+            keep(id, why);
+        }
     }
-    if (!why.empty() && g->remaining == 0) return refuse(out, why);
-    if (!why.empty()) g->refused = why;  // some went: the ticket answers when they did, refused
-    if (g->ticket) out->outcome = KILN_GATE_PENDING;
+    j->todo.insert(j->todo.end(), todo.begin() + static_cast<ptrdiff_t>(i), todo.end());
+}
+bool over(const Job& j) { return j.todo.empty() && !j.asked && !j.layer->flying; }
+std::string kept_why(const Job& j) {
+    const bool gate = j.why.rfind("gate:", 0) == 0;
+    return (gate ? j.why : "gate:refused: " + j.why) + " (" + std::to_string(j.kept.size()) + " of " + std::to_string(j.total) + " list changes stay)";
+}
+std::shared_ptr<Book> book_of(const KilnGateKey& key, uint32_t field) {
+    auto& b = S->books[BookKey{key.a, key.b, field}];
+    if (!b) b = std::make_shared<Book>(), b->key = key, b->field = field;
+    return b;
+}
+std::shared_ptr<Layer> layer_of(Book& b, KilnOwner owner) {
+    auto& l = b.layers[mod_of(owner)];
+    if (!l) l = std::make_shared<Layer>(), l->id = ++S->layer_ids;
+    return l;
+}
+// what a removed mod asked and the game was not told yet goes with it
+void drop_waiting(Book& b, const std::shared_ptr<Layer>& l) {
+    const char* why = "gate:stale_key: the mod was removed before the change";
+    std::erase_if(b.waits, [&](const Wait& w) {
+        if (w.layer != l) return false;
+        if (w.group->refused.empty()) w.group->refused = why;
+        part(w.group);
+        return true;
+    });
+    std::erase_if(b.early, [&](const Early& w) {
+        if (w.layer != l) return false;
+        w.group->refused = why;
+        part(w.group);
+        return true;
+    });
+}
+void list_revert(const KilnGateKey* key, const KilnGateBindWrite* w, KilnEntity e, KilnGateResult* out) {
+    const auto b = book_at(key->a, key->b, w->field);
+    const auto at = b ? b->layers.find(mod_of(w->owner)) : decltype(b->layers.begin()){};
+    if (!b || at == b->layers.end()) return;  // nothing of this mod's: nothing to put back
+    auto j = std::make_shared<Job>();
+    j->layer = std::move(at->second);
+    j->layer->job = j;
+    b->layers.erase(at);  // the same mod back later starts a list of its own
+    drop_waiting(*b, j->layer);
+    std::vector<std::pair<uint64_t, uint32_t>> ids;
+    for (const auto& [id, h] : b->held)
+        if (h.e.has(j->layer->id)) ids.emplace_back(h.e.last_seq(j->layer->id), id);
+    std::sort(ids.rbegin(), ids.rend());
+    for (const auto& [seq, id] : ids) j->todo.push_back(id);
+    j->total = static_cast<uint32_t>(ids.size()) + j->layer->flying;
+    View v;
+    if (loaded(e)) {
+        if (!look(*b, e, &v)) return refuse(out, "gate:unmapped: the list cannot be read now");
+        uint32_t room = b->field == S->nodes ? kNodeRoom : kKnowledgeRoom;
+        put_back(b, v, j, &room);
+    }
+    if (over(*j) && j->kept.empty()) return;
+    b->jobs.push_back(j);
+    if (over(*j)) return refuse(out, kept_why(*j));
+    // the game answers in a later step, and pump() the ticket then, whatever becomes of it
+    if (!w->ticket) return;
+    j->ticket = w->ticket;
+    out->outcome = KILN_GATE_PENDING;
+}
+void list_write(const KilnGateKey* key, const KilnGateBindWrite* w, KilnEntity e, KilnGateResult* out) {
+    if (w->bind == KILN_GATE_BIND_REVERT) return list_revert(key, w, e, out);
+    const auto b = book_of(*key, w->field);
+    auto g = std::make_shared<Group>();
+    g->ticket = w->ticket, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
+    const auto l = layer_of(*b, w->owner);
+    if (loaded(e)) {
+        // the writes said before the record arrived, which the binder's step asks otherwise, go first: in the order the mods said
+        // them, so a later write never overtakes an earlier one (their answers wait for the next pump, as from the step)
+        for (const Early& x : std::exchange(b->early, {})) {
+            list_apply(b, e, x.group, x.layer, x.json);
+            part(x.group);
+        }
+        list_apply(b, e, g, l, act::sv(w->json));
+    } else {
+        b->early.push_back(Early{g, l, std::string(act::sv(w->json))});
+        ++g->remaining;
+    }
+    if (g->remaining == 0) {
+        g->ticket = 0;
+        if (!g->refused.empty()) refuse(out, g->refused);
+        return;  // else APPLIED: the list already is what was asked
+    }
+    if (g->ticket) out->outcome = KILN_GATE_PENDING;  // some went: the ticket answers when they did, refused if one was
 }
 
+// KILN_GATE_BIND_ARM / DISARM of a field the game's step keeps
+void step_bind(const KilnGateKey* key, const KilnGateBindWrite* w, uint32_t s, KilnGateResult* out) {
+    if (w->bind == KILN_GATE_BIND_DISARM) {
+        if (S->be.step_disarm) S->be.step_disarm(S->be.user, key->a, key->b, s);
+        return;
+    }
+    if (!S->be.step_arm) return refuse(out, "gate:unmapped: this build of the game cannot hold this inside its step");
+    const auto bound = [](const KilnContentValue& v) {
+        if (v.type == KILN_CV_FLOAT) return static_cast<float>(v.f);
+        constexpr float inf = std::numeric_limits<float>::infinity();
+        return v.i == INT64_MIN ? -inf : v.i == INT64_MAX ? inf : static_cast<float>(v.i);
+    };
+    if (!S->be.step_arm(S->be.user, key->a, key->b, s, bound(w->value), bound(w->hi)))
+        refuse(out, "gate:unmapped: the game's step cannot hold this now: Kiln could not hook its place (kiln.log says which)");
+}
 KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
     if (!S || !key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
     out->outcome = KILN_GATE_APPLIED;
+    // a hold inside the game's step: the range is kept by character, so one that is away gets it when it plays again
+    if (w->bind == KILN_GATE_BIND_ARM || w->bind == KILN_GATE_BIND_DISARM) {
+        if (const uint32_t s = step_of(w->field); s < stepholds::kFields) return step_bind(key, w, s, out), KILN_OK;
+    }
     const KilnEntity e = entity_of(key);
     if (!e) return refuse(out, away()), KILN_OK;
     if (w->field == S->nodes || w->field == S->knowledge) return list_write(key, w, e, out), KILN_OK;
     if (const RuleField* r = rule_of(w->field)) {
+        if (use_rules_store()) {
+            ensure_char_rules_bound(*key, e);
+            KilnRulesPlayer below_p{};
+            below_p.size = sizeof below_p;
+            if (S->be.rules_below_gate(S->be.user, e, &below_p) != KILN_OK)
+                return refuse(out, "gate:unmapped: kiln.rules is not here"), KILN_OK;
+            if (r->kind != Rule::Flag && (!std::isfinite(w->value.f) || w->value.f < 0.0 || !std::isfinite(static_cast<float>(w->value.f))))
+                return refuse(out, "gate:range: the rule value must be a finite non-negative float"), KILN_OK;
+            const double below = rule_value_d(*r, below_p);
+            const double asked = r->kind == Rule::Flag ? (w->value.i ? 1.0 : 0.0) : static_cast<double>(static_cast<float>(w->value.f));
+            const CharPair cp{key->a, key->b};
+            const uint32_t sf = r->store_field;
+            const uint32_t fbit = 1u << sf;
+            const auto crit = S->char_rules.find(cp);
+            const bool has_layer = crit != S->char_rules.end() && (crit->second.layer.present_mask & fbit) != 0;
+            const bool has_saved = crit != S->char_rules.end() && (crit->second.saved_below_mask & fbit) != 0;
+            const bool has_once = crit != S->char_rules.end() && (crit->second.once_mask & fbit) != 0;
+
+            auto clear_gate_field = [&](double* out_after) -> bool {
+                if (has_layer || has_saved) {
+                    uint32_t status = KILN_RULES_GATE_OK;
+                    const KilnResult rc = S->be.rules_set_gate_field(S->be.user, e, sf, 0u, 0u, 0.0, 0.0, 0u, out_after, &status);
+                    if (rc != KILN_OK) return false;
+                    CharRules& cr = crit->second;
+                    cr.layer.present_mask &= ~fbit;
+                    cr.layer.hold_mask &= ~fbit;
+                    cr.saved_below_mask &= ~fbit;
+                    cr.once_mask &= ~fbit;
+                    if (cr.layer.present_mask == 0) {
+                        cr.layer.owner_handle = 0;
+                        if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+                            S->rules_entity_char.erase(bit->second.entity);
+                            S->rules_bound.erase(bit);
+                        }
+                    }
+                    if (cr.empty()) S->char_rules.erase(crit);
+                }
+                return true;
+            };
+
+            auto default_value = [&]() -> double { return r->kind == Rule::Flag ? 0.0 : 1.0; };
+            if (w->bind == KILN_GATE_BIND_REVERT) {
+                if ((w->flags & KILN_GATE_BIND_F_CLEAR_LAYER) || !has_once) {
+                    if (!has_layer && !has_saved && !(w->flags & KILN_GATE_BIND_F_CLEAR_LAYER)) {
+                        if (rule_same(*r, asked, below)) {
+                            out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
+                            out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                            return KILN_OK;
+                        }
+                        return refuse(out, "gate:drifted: another layer holds this rule"), KILN_OK;
+                    }
+                    double after = below;
+                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                    return KILN_OK;
+                }
+                if (rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
+                    double after = below;
+                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                    return KILN_OK;
+                }
+                // Reverting to a surviving active Gate ONCE row (has_once == true, no CLEAR_LAYER): fall through and
+                // write `asked` with once_mask set so a matching Rules.Apply value beneath cannot wipe the ONCE row.
+            }
+            const bool is_pin_hold = w->bind == KILN_GATE_BIND_HOLD && w->hold_kind == KILN_GATE_PIN;
+            if (w->bind == KILN_GATE_BIND_ONCE && rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
+                double after = below;
+                if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                return KILN_OK;
+            }
+            if (w->bind == KILN_GATE_BIND_HOLD && !is_pin_hold && !has_once && rule_same(*r, asked, below)) {
+                double after = below;
+                if ((has_layer || has_saved) && !clear_gate_field(&after))
+                    return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                return KILN_OK;
+            }
+            // Keep hold_mask off for constant (PIN) holds and whenever a Gate ONCE write owns this field, so
+            // Rules.Apply or Creative matching the value beneath never drops the Gate layer or clears OtherOwners.
+            const bool from_hold = w->bind == KILN_GATE_BIND_HOLD && !has_once && !is_pin_hold;
+            const double store_sb = from_hold ? below : (has_saved ? crit->second.saved_below[sf] : below);
+            const uint32_t owner_h = handle_of(e);
+            double after = asked;
+            uint32_t status = KILN_RULES_GATE_OK;
+            const KilnResult rc =
+                S->be.rules_set_gate_field(S->be.user, e, sf, 1u, from_hold ? 1u : 0u, asked, store_sb, owner_h, &after, &status);
+            if (rc != KILN_OK) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+            if (status == KILN_RULES_GATE_POLICY_DENIED)
+                return refuse(out, std::string("gate:refused: rules.json denies ") + r->name), KILN_OK;
+            if (status == KILN_RULES_GATE_HOOK_UNAVAILABLE)
+                return refuse(out, std::string("gate:unmapped: this build has no native hook for ") + r->name), KILN_OK;
+            CharRules& cr = S->char_rules[cp];
+            cr.layer.present_mask |= fbit;
+            cr.layer.owner_handle = owner_h;
+            if (from_hold) {
+                cr.layer.hold_mask |= fbit;
+            } else {
+                cr.layer.hold_mask &= ~fbit;
+                if (w->bind != KILN_GATE_BIND_HOLD) cr.once_mask |= fbit;
+            }
+            if (sf < KILN_RULES_FIELD_BOOL_COUNT) {
+                if (after != 0.0) cr.layer.bool_values |= fbit;
+                else cr.layer.bool_values &= ~fbit;
+                if (store_sb != 0.0) cr.layer.saved_bool_below |= fbit;
+                else cr.layer.saved_bool_below &= ~fbit;
+            } else {
+                const uint32_t fi = sf - KILN_RULES_FIELD_BOOL_COUNT;
+                cr.layer.floats[fi] = static_cast<float>(after);
+                cr.layer.saved_float_below[fi] = static_cast<float>(store_sb);
+            }
+            if (!has_saved || (from_hold && !(cr.once_mask & fbit))) {
+                cr.saved_below_mask |= fbit;
+                cr.saved_below[sf] = below;
+            }
+            S->rules_bound[cp] = BoundRule{e, place_of(e), owner_h};
+            S->rules_entity_char[e] = cp;
+            out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+            if (status == KILN_RULES_GATE_POLICY_CLAMPED) {
+                out->outcome = KILN_GATE_CLAMPED;
+                std::snprintf(out->reason, sizeof out->reason, "gate:range: rules.json holds %s to %g", r->name, after);
+            }
+            return KILN_OK;
+        }
         KilnRulesPlayer p{};
         p.size = sizeof p;
         if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK)
@@ -539,6 +1338,20 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
         }
         return KILN_OK;
     }
+    if (const uint32_t m = move_of(w->field); m < kMoves) {
+        const double d = w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME ? w->value.f : static_cast<double>(w->value.i);
+        const int32_t v = static_cast<int32_t>(std::clamp(d, -2147483648.0, 2147483647.0));
+        if (!S->be.move_set || S->be.move_set(S->be.user, e, m, v) != KILN_OK)
+            return refuse(out, "gate:unmapped: the game has no place for this value here now"), KILN_OK;
+        int32_t now = v;  // what the game keeps (a value it holds within its own bounds)
+        if (S->be.move_get && S->be.move_get(S->be.user, e, m, &now) != KILN_OK) now = v;
+        out->after = move_is_flag(m) ? vbool(now != 0) : vint(now);
+        if (now != v) {
+            out->outcome = KILN_GATE_CLAMPED;
+            std::snprintf(out->reason, sizeof out->reason, "gate:range: the game keeps the character's value within its bounds (%d)", now);
+        }
+        return KILN_OK;
+    }
     if (w->field != S->level && w->field != S->experience)
         return refuse(out, "gate:read_only: this playerState field cannot be written"), KILN_OK;
     const int64_t v = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
@@ -573,8 +1386,10 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
     g->ticket = w->bind == KILN_GATE_BIND_ONCE ? w->ticket : 0, g->field = w->field, g->owner = w->owner, g->key = *key, g->entity = e;
     g->asked = v;
     std::string why;
-    if (!submit(g, w->field == S->level ? KILN_PROG_OP_SET_LEVEL : KILN_PROG_OP_SET_EXPERIENCE, static_cast<uint32_t>(v), 0, 0, 0, &why))
+    if (!submit(e, Pend{g, nullptr, nullptr, 0, false}, w->field == S->level ? KILN_PROG_OP_SET_LEVEL : KILN_PROG_OP_SET_EXPERIENCE,
+                static_cast<uint32_t>(v), 0, 0, &why))
         return refuse(out, why), KILN_OK;
+    ++g->remaining;
     if (g->ticket) out->outcome = KILN_GATE_PENDING;
     return KILN_OK;
 }
@@ -586,7 +1401,8 @@ void begin_action(act::Call& c, uint32_t op, uint32_t value, uint32_t node, uint
     auto g = std::make_shared<Group>();
     g->ticket = c.w.ticket, g->action = static_cast<int32_t>(c.index), g->owner = c.w.owner, g->key = c.key, g->entity = e;
     std::string why;
-    if (!submit(g, op, value, node, flags, source, &why)) return c.refuse(why);
+    if (!submit(e, Pend{g, nullptr, nullptr, node, false}, op, value, flags, source, &why)) return c.refuse(why);
+    ++g->remaining;
     c.pending();
 }
 void a_add_xp(void*, act::Call& c) {
@@ -601,19 +1417,18 @@ void a_unlock(void*, act::Call& c) {
 void a_lock(void*, act::Call& c) {
     begin_action(c, KILN_PROG_OP_LOCK, 0, static_cast<uint32_t>(c.args.integer("node")), c.args.flag("force") ? KILN_PROG_FORCE : 0, 0);
 }
+// grantKnowledge: the asked value as it is (left out: 1), as Knowledge.Grant(id, value) passes it (a Counter's amount, a
+// Flags entry's flag, ignored for a Bool); revokeKnowledge takes the whole entry (KILN_KNOW_ALL), as Knowledge.Revoke(id)
 void know_action(act::Call& c, bool revoke) {
     const KilnEntity e = entity_of(&c.key);
     if (!e) return c.refuse(away());
-    uint64_t req = 0;
-    const KilnResult rc = S->be.knowledge_change
-                              ? S->be.knowledge_change(S->be.user, e, static_cast<uint32_t>(c.args.integer("id")),
-                                                       static_cast<uint32_t>(c.args.integer("value", 1)), revoke, &req)
-                              : KILN_ERR_UNAVAILABLE;
-    if (rc != KILN_OK) return c.refuse(rc == KILN_ERR_NOT_FOUND ? "gate:range: no such knowledge entry for a player" : "gate:unmapped: kiln.knowledge cannot change this now");
+    const uint32_t id = static_cast<uint32_t>(c.args.integer("id"));
+    const uint32_t value = revoke ? KILN_KNOW_ALL : static_cast<uint32_t>(c.args.integer("value", 1));
     auto g = std::make_shared<Group>();
-    g->ticket = c.w.ticket, g->action = static_cast<int32_t>(c.index), g->owner = c.w.owner, g->key = c.key, g->entity = e, g->remaining = 1;
-    std::lock_guard lock(S->mu);
-    S->polls.emplace_back(req, g);
+    g->ticket = c.w.ticket, g->action = static_cast<int32_t>(c.index), g->owner = c.w.owner, g->key = c.key, g->entity = e;
+    std::string why;
+    if (!submit_knowledge(e, Poll{0, g, nullptr, nullptr, id, static_cast<uint32_t>(revoke ? KILN_KNOW_OP_REVOKE : KILN_KNOW_OP_GRANT), value}, &why)) return c.refuse(why);
+    ++g->remaining;
     c.pending();
 }
 void a_grant(void*, act::Call& c) { know_action(c, false); }
@@ -677,28 +1492,66 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
     S->level = index_of("level"), S->experience = index_of("experience"), S->needed = index_of("experienceNeeded");
     S->points = index_of("skillPoints"), S->points_total = index_of("skillPointsTotal"), S->nodes = index_of("nodes");
     S->knowledge = index_of("knowledge");
-    const std::pair<const char*, uint32_t> flags[] = {
-        {"rules.flyAnywhere", KILN_RULES_FLY_ANYWHERE}, {"rules.buildOutsideBases", KILN_RULES_BUILD_OUTSIDE_BASES},
-        {"rules.ignoreNoBuildZones", KILN_RULES_IGNORE_NO_BUILD_ZONES}, {"rules.ignoreEnemies", KILN_RULES_IGNORE_ENEMIES},
-        {"rules.ignoreShroud", KILN_RULES_IGNORE_SHROUD}, {"rules.ignoreBasePermissions", KILN_RULES_IGNORE_BASE_PERMISSIONS},
-        {"rules.shroudFreeze", KILN_RULES_SHROUD_FREEZE}, {"rules.glideUnlimited", KILN_RULES_GLIDE_UNLIMITED},
-        {"rules.glideBoost", KILN_RULES_GLIDE_BOOST}, {"rules.glideSteer", KILN_RULES_GLIDE_STEER},
-        {"rules.freeCrafting", KILN_RULES_FREE_CRAFTING}, {"rules.keepConsumables", KILN_RULES_KEEP_CONSUMABLES},
-        {"rules.flight", KILN_RULES_CHARACTER_FLIGHT}, {"rules.noclip", KILN_RULES_NOCLIP},
-        // since 0.2.0-dev.32.2 (EMBER #12): more build-cursor refusals waived
-        {"rules.ignoreTooFar", KILN_RULES_IGNORE_TOO_FAR}, {"rules.ignoreOccupied", KILN_RULES_IGNORE_OCCUPIED},
-        {"rules.ignoreSurfaceAngle", KILN_RULES_IGNORE_SURFACE_ANGLE},
-        {"rules.ignoreTerrainMaterial", KILN_RULES_IGNORE_TERRAIN_MATERIAL}, {"rules.ignoreWater", KILN_RULES_IGNORE_WATER},
-        {"rules.noGlider", KILN_RULES_NO_GLIDER}};  // since 0.2.0-dev.32.12
-    for (const auto& [n, bit] : flags)
-        if (const uint32_t i = index_of(n); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Flag, bit});
-    if (const uint32_t i = index_of("rules.buildCost"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Cost, 0});
-    if (const uint32_t i = index_of("rules.buildRefund"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Refund, 0});
-    if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Dig, 0});
+    struct FlagSpec {
+        const char* name;
+        uint32_t store_field;
+        uint32_t bit;
+    };
+    const FlagSpec flags[] = {
+        {"rules.flyAnywhere", KILN_RULES_FIELD_FLY_ANYWHERE, KILN_RULES_FLY_ANYWHERE},
+        {"rules.buildOutsideBases", KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, KILN_RULES_BUILD_OUTSIDE_BASES},
+        {"rules.ignoreNoBuildZones", KILN_RULES_FIELD_IGNORE_NO_BUILD_ZONES, KILN_RULES_IGNORE_NO_BUILD_ZONES},
+        {"rules.ignoreEnemies", KILN_RULES_FIELD_IGNORE_ENEMIES, KILN_RULES_IGNORE_ENEMIES},
+        {"rules.ignoreShroud", KILN_RULES_FIELD_IGNORE_SHROUD, KILN_RULES_IGNORE_SHROUD},
+        {"rules.ignoreBasePermissions", KILN_RULES_FIELD_IGNORE_BASE_PERMISSIONS, KILN_RULES_IGNORE_BASE_PERMISSIONS},
+        {"rules.ignoreTooFar", KILN_RULES_FIELD_IGNORE_TOO_FAR, KILN_RULES_IGNORE_TOO_FAR},
+        {"rules.ignoreOccupied", KILN_RULES_FIELD_IGNORE_OCCUPIED, KILN_RULES_IGNORE_OCCUPIED},
+        {"rules.ignoreSurfaceAngle", KILN_RULES_FIELD_IGNORE_SURFACE_ANGLE, KILN_RULES_IGNORE_SURFACE_ANGLE},
+        {"rules.ignoreTerrainMaterial", KILN_RULES_FIELD_IGNORE_TERRAIN_MATERIAL, KILN_RULES_IGNORE_TERRAIN_MATERIAL},
+        {"rules.ignoreWater", KILN_RULES_FIELD_IGNORE_WATER, KILN_RULES_IGNORE_WATER},
+        {"rules.shroudFreeze", KILN_RULES_FIELD_SHROUD_FREEZE, KILN_RULES_SHROUD_FREEZE},
+        {"rules.glideUnlimited", KILN_RULES_FIELD_GLIDE_UNLIMITED, KILN_RULES_GLIDE_UNLIMITED},
+        {"rules.glideBoost", KILN_RULES_FIELD_GLIDE_BOOST, KILN_RULES_GLIDE_BOOST},
+        {"rules.glideSteer", KILN_RULES_FIELD_GLIDE_STEER, KILN_RULES_GLIDE_STEER},
+        {"rules.noGlider", KILN_RULES_FIELD_NO_GLIDER, KILN_RULES_NO_GLIDER},
+        {"rules.freeCrafting", KILN_RULES_FIELD_FREE_CRAFTING, KILN_RULES_FREE_CRAFTING},
+        {"rules.keepConsumables", KILN_RULES_FIELD_KEEP_CONSUMABLES, KILN_RULES_KEEP_CONSUMABLES},
+        {"rules.flight", KILN_RULES_FIELD_FLIGHT, KILN_RULES_CHARACTER_FLIGHT},
+        {"rules.noclip", KILN_RULES_FIELD_NOCLIP, KILN_RULES_NOCLIP},
+    };
+    for (const auto& f : flags)
+        if (const uint32_t i = index_of(f.name); i != UINT32_MAX)
+            S->rules.push_back(RuleField{i, f.store_field, Rule::Flag, f.bit, f.name});
+    if (const uint32_t i = index_of("rules.buildCost"); i != UINT32_MAX)
+        S->rules.push_back(RuleField{i, KILN_RULES_FIELD_BUILD_COST, Rule::Cost, 0, "rules.buildCost"});
+    if (const uint32_t i = index_of("rules.buildRefund"); i != UINT32_MAX)
+        S->rules.push_back(RuleField{i, KILN_RULES_FIELD_BUILD_REFUND, Rule::Refund, 0, "rules.buildRefund"});
+    if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX)
+        S->rules.push_back(RuleField{i, KILN_RULES_FIELD_DIG_DAMAGE, Rule::Dig, 0, "rules.digDamage"});
+    S->fields.assign(schema::kCharacterStateFields, schema::kCharacterStateFields + schema::kCharacterStateFieldCount);
+    for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT;
+    const uint32_t moves = S->be.move_fields ? S->be.move_fields(S->be.user) : 0;
+    for (uint32_t m = 0; m < kMoves; ++m) {
+        const uint32_t i = S->move_index[m] = index_of(kMoveNames[m]);
+        if (i == UINT32_MAX || (moves & (1u << m))) continue;
+        constexpr std::string_view why = "the game's place for it was not found on this build";
+        S->fields[i].mapping = KILN_REGISTRY_UNMAPPED;
+        S->fields[i].reason = KilnStr{why.data(), why.size()};
+    }
+    const uint32_t in_step = S->be.step_fields ? S->be.step_fields(S->be.user) : 0;
+    for (uint32_t f = 0; f < stepholds::kFields; ++f) {
+        const uint32_t i = S->step_index[f] = index_of(stepholds::kFieldNames[f]);
+        if (i == UINT32_MAX || (in_step & (1u << f))) continue;
+        S->fields[i].flags &= ~KILN_GATE_F_IN_STEP;  // it says it cannot: a mod can ask
+        if (f == stepholds::kStamina || f == stepholds::kMana) continue;  // still held between steps, as before
+        constexpr std::string_view why = "the game's place for it was not found on this build";
+        S->fields[i].mapping = KILN_REGISTRY_UNMAPPED;
+        S->fields[i].reason = KilnStr{why.data(), why.size()};
+    }
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
     d.registry = KilnStr{schema::kCharacterStateRegistry, sizeof(schema::kCharacterStateRegistry) - 1};
-    d.fields = schema::kCharacterStateFields, d.field_count = schema::kCharacterStateFieldCount;
+    d.fields = S->fields.data(), d.field_count = static_cast<uint32_t>(S->fields.size());
     d.key_kind = schema::kCharacterStateKey, d.world_kind = KILN_WORLD_SERVER, d.side = schema::kCharacterStateSide;
     d.hold_point = KILN_GATE_POINT_PRE, d.user = S.get();
     d.resolve_key = &k_resolve, d.format_key = &k_format, d.key_alive = &k_alive, d.read = &k_read, d.read_json = &k_read_json;
@@ -728,7 +1581,9 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
 }
 
 void stop() {
+    if (S && S->be.step_clear) S->be.step_clear(S->be.user);
     if (S && S->gate && S->kind) S->gate->unregister_kind(S->service, S->kind);
+    if (S) tell(false);
     S.reset();
 }
 bool started() { return S != nullptr; }
@@ -736,66 +1591,180 @@ uint32_t field(std::string_view name) {
     const uint32_t i = S ? index_of(name) : UINT32_MAX;
     return i == UINT32_MAX ? 0 : S->first + i;
 }
+uint32_t rules_once_mask(uint64_t a, uint64_t b) {
+    if (!S) return 0;
+    auto it = S->char_rules.find(CharPair{a, b});
+    return it == S->char_rules.end() ? 0 : it->second.once_mask;
+}
 
-void pump() {
-    if (!S || !S->be.knowledge_done) return;
-    std::vector<std::pair<std::shared_ptr<Group>, std::string>> finished;  // group, refusal
-    {
-        std::lock_guard l(S->mu);
-        for (auto it = S->polls.begin(); it != S->polls.end();) {
-            std::string why;
-            const int st = S->be.knowledge_done(S->be.user, it->first, &why);
-            if (st == 0) {
-                ++it;
-                continue;
-            }
-            finished.emplace_back(it->second, st == 1 ? std::string() : "gate:refused: " + (why.empty() ? std::string("kiln.knowledge refused it") : why));
-            it = S->polls.erase(it);
-        }
-    }
-    for (auto& [g, why] : finished) {
-        if (why.empty()) ++g->done;
-        else if (g->refused.empty()) g->refused = why;
-        if (--g->remaining > 0 || !g->ticket) continue;
-        const uint32_t outcome = g->refused.empty() ? KILN_GATE_APPLIED : KILN_GATE_REFUSED;
-        if (g->action >= 0) {
-            S->table->complete(S->gate, g->ticket, static_cast<uint32_t>(g->action), g->owner, g->key, step_now(), outcome,
-                               outcome == KILN_GATE_APPLIED ? "{\"status\":\"done\"}" : "", g->refused);
+namespace {
+// What kiln.knowledge answered, in the order the game made it: the entries first, the tickets at the next pump. in_order: up
+// to the first request it has not answered (the rest were asked later)
+void take_answers(bool in_order) {
+    if (!S->be.knowledge_done) return;
+    std::deque<Poll> waiting;
+    while (!S->polls.empty()) {
+        KnowledgeAnswer a;
+        if (!S->be.knowledge_done(S->be.user, S->polls.front().request, &a)) {
+            if (in_order) break;
+            waiting.push_back(std::move(S->polls.front()));
+            S->polls.pop_front();
             continue;
         }
-        KilnGateResult res{};
-        res.size = sizeof res, res.ticket = g->ticket, res.step = step_now(), res.field = S->first + g->field, res.outcome = outcome;
-        std::snprintf(res.reason, sizeof res.reason, "%s", g->refused.c_str());
-        S->gate->complete(g->ticket, &res);
+        const Poll p = std::move(S->polls.front());
+        S->polls.pop_front();
+        const bool grant = p.op == KILN_KNOW_OP_GRANT;
+        const std::string why = a.why.empty() ? "kiln.knowledge refused it" : a.why;
+        if (p.book) {
+            Book& b = *p.book;
+            Held& h = b.held[p.item];
+            uint32_t before = a.before, after = a.after;
+            // a grant kiln.knowledge only queued (its fallback) has no values: the entry was not set when the list asked
+            if (a.applied && grant && !before && !after) before = h.e.value, after = before ? before : 1;
+            if (a.applied) h.e.seen(before), h.e.value = after;  // what the game or the player changed until then is the character's
+            if (p.layer) {
+                const ledger::Change c = !grant ? ledger::exactly(0) : !before ? ledger::give(after)
+                                         : h.e.flags ? ledger::bits(after & ~before) : ledger::raise(after - before, h.e.most);
+                changed(b, p.item, h, p.layer, a.applied && (before != after || h.e.open()) ? &c : nullptr);
+            } else {
+                if (!a.applied) h.refused = why;
+                --h.flying;
+                went_back(b, p.item, h);
+            }
+        }
+        if (!p.group) continue;
+        Group& g = *p.group;
+        if (a.applied) ++g.done;
+        else if (g.refused.empty()) g.refused = "gate:refused: " + why;
+        if (g.action >= 0) {
+            if (a.applied) g.note = a.why, own_knowledge(g.key, p.item, p.op, p.value);
+            // done: the value changed. unchanged: it was that already. unconfirmed: a grant whose value did not read as set (on a
+            // build where kiln.knowledge only queues it, before and after are not measured); the reason has its words
+            const char* status = a.before != a.after ? "done" : grant && !a.after ? "unconfirmed" : "unchanged";
+            g.receipt = json{{"status", status}}.dump();
+        }
+        part(p.group);
     }
+    if (!in_order) S->polls = std::move(waiting);
+}
+// A book's step: the writes that waited for the character's record, what is to put back, the changes that waited for another
+void step_book(const std::shared_ptr<Book>& b) {
+    const KilnEntity e = entity_of(&b->key);
+    if (!e) {
+        for (const Early& w : std::exchange(b->early, {})) w.group->refused = away(), part(w.group);
+        for (const Wait& w : std::exchange(b->waits, {})) {
+            if (w.group->refused.empty()) w.group->refused = away();
+            part(w.group);
+        }
+        return;
+    }
+    if (!loaded(e)) return;
+    for (const Early& w : std::exchange(b->early, {})) {
+        list_apply(b, e, w.group, w.layer, w.json);
+        part(w.group);
+    }
+    View v;
+    const bool work = !b->waits.empty() || std::any_of(b->jobs.begin(), b->jobs.end(), [](const auto& j) { return !j->todo.empty(); });
+    if ((work || b->look) && !look(*b, e, &v)) return;
+    uint32_t room = b->field == S->nodes ? kNodeRoom : kKnowledgeRoom;
+    for (const auto& j : b->jobs)
+        if (!j->todo.empty()) put_back(b, v, j, &room);
+    for (const Wait& w : std::exchange(b->waits, {})) {
+        if (w.group->refused.empty()) {
+            const Went went = change(b, v, w.group, w.layer, w.id, w.add, &w.group->refused);
+            if (went == Went::Waits) continue;
+            if (went == Went::Asked) continue;  // its answer finishes it
+            if (went == Went::Same) ++w.group->done;
+        }
+        part(w.group);
+    }
+}
+// The tickets of removed mods' lists: answered when all of it is back, or the game refused what is left, or the character is
+// gone (what is left goes back when it plays again in this session, as the Gate's own rows of an away key do)
+void step_jobs(Book& b) {
+    if (b.jobs.empty()) return;
+    const bool here = entity_of(&b.key) != 0;
+    std::erase_if(b.jobs, [&](const std::shared_ptr<Job>& j) {
+        if (!over(*j)) {
+            if (here || j->asked || j->layer->flying || !j->ticket) return false;
+            complete(std::exchange(j->ticket, 0), b.field, KILN_GATE_DROPPED, KilnContentValue{},
+                     "gate:no_key: the character left before its list was put back; it goes back when it plays again in this session");
+            return false;
+        }
+        if (j->kept.empty()) {
+            if (j->ticket) complete(j->ticket, b.field, KILN_GATE_APPLIED, KilnContentValue{}, {});
+            return true;
+        }
+        // other nodes moved since the game refused these: they may go now
+        if (j->moved != b.moved && (!j->ticket || ++j->rounds < 16)) {
+            j->moved = b.moved, j->why.clear();
+            j->todo = std::exchange(j->kept, {});
+            return false;
+        }
+        if (j->ticket) complete(std::exchange(j->ticket, 0), b.field, KILN_GATE_REFUSED, KilnContentValue{}, kept_why(*j));
+        return false;
+    });
+}
+}  // namespace
+
+void sync_rules() {
+    if (!S) return;
+    sync_char_rules();
+}
+
+void pump() {
+    if (!S) return;
+    sync_char_rules();
+    take_answers(false);
+    if (!S->books.empty()) {
+        std::vector<std::shared_ptr<Book>> books;
+        for (const auto& [k, b] : S->books)
+            if (b->look || !b->jobs.empty() || !b->waits.empty() || !b->early.empty() || b->held.empty()) books.push_back(b);
+        for (const auto& b : books) {
+            step_book(b), step_jobs(*b);
+            if (b->held.empty() && b->jobs.empty() && b->waits.empty() && b->early.empty()) S->books.erase(BookKey{b->key.a, b->key.b, b->field});
+        }
+    }
+    tell_while_held();
+    answer_finished();
 }
 
 void session_end() {
     if (!S) return;
-    std::vector<std::shared_ptr<Group>> drop;
-    {
-        std::lock_guard l(S->mu);
-        for (auto& [r, g] : S->polls) drop.push_back(g);
-        S->polls.clear();
-        S->layers.clear();
-        S->sent.clear();
-        S->kept.clear();
+    take_answers(false);  // what the game did in the last step is answered as done, not dropped
+    const char* why = "gate:stale_key: the server world's session ended";
+    for (const auto& [k, b] : S->books) step_jobs(*b);
+    answer_finished();
+    for (const Poll& p : std::exchange(S->polls, {})) drop(p.group, why);
+    for (const auto& [k, b] : std::exchange(S->books, {})) {
+        for (const Wait& w : b->waits) drop(w.group, why);
+        for (const Early& w : b->early) drop(w.group, why);
+        for (const auto& j : b->jobs)
+            if (j->ticket)
+                complete(std::exchange(j->ticket, 0), b->field, KILN_GATE_DROPPED, KilnContentValue{},
+                         "gate:stale_key: the server world's session ended before the list was put back");
     }
-    for (auto& g : drop) {
-        if (!g->ticket) continue;
-        KilnGateResult res{};
-        res.size = sizeof res, res.ticket = g->ticket, res.outcome = KILN_GATE_DROPPED, res.field = S->first + g->field;
-        std::snprintf(res.reason, sizeof res.reason, "gate:stale_key: the server world's session ended");
-        S->gate->complete(g->ticket, &res);
-    }
+    tell(false);
+    S->char_rules.clear();
+    S->rules_bound.clear();
+    S->rules_entity_char.clear();
+    S->last_rules_ext_rev = UINT64_MAX;
+    if (S->be.step_clear) S->be.step_clear(S->be.user);  // the Gate dropped the holds without a DISARM
+    std::lock_guard l(S->mu);
+    S->sent.clear();
+    S->kept.clear();
 }
 
 // ===================================================================================================== front-ends ==
 
-void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const KilnProgressionResult& r) {
-    if (!S || !owner || owner == S->service) return;
+void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const KilnProgressionResult& r, uint64_t applied) {
+    if (!S || owner == S->service) return;
+    const bool node = rq.op == KILN_PROG_OP_RESPEC || rq.op == KILN_PROG_OP_UNLOCK || rq.op == KILN_PROG_OP_LOCK;
+    if (!owner && (!node || S->books.empty())) return;
     KilnGateKey key;
     if (!entity_key(rq.entity, &key)) return;
+    if (node && (r.status == KILN_OK || r.applied)) own_node(key, rq.op, rq.node, applied);
+    if (!owner) return;
     const uint64_t step = step_now();
     if (rq.op == KILN_PROG_OP_SET_LEVEL || rq.op == KILN_PROG_OP_SET_EXPERIENCE) {
         if (r.status != KILN_OK) return;
@@ -816,21 +1785,37 @@ void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const K
         case KILN_PROG_OP_LOCK: index = schema::kCharacterStateActLock, args = {{"node", rq.node}, {"force", (rq.flags & KILN_PROG_FORCE) != 0}}, src = "Progression.Lock"; break;
         default: return;
     }
-    json rc = {{"level", r.after.level}, {"experience", r.after.experience}, {"nodes", r.after.nodes}, {"skillPoints", r.after.points_available}};
-    if (rq.op == KILN_PROG_OP_GIVE_POINTS) rc["given"] = r.applied;
-    S->table->noted(owner, index, key, step, args.dump(), r.status == KILN_OK ? rc.dump() : std::string(), src,
+    S->table->noted(owner, index, key, step, args.dump(), r.status == KILN_OK ? progression_receipt(rq.op, r) : std::string(), src,
                     r.status == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, r.status == KILN_OK ? std::string_view() : std::string_view(r.reason));
 }
 
-void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, bool revoke, bool ok, std::string_view why) {
-    if (!S || !owner || owner == S->service) return;
+void respec_left(uint64_t session, uint64_t applied) {
+    if (!S || !session) return;
+    for (const auto& [k, b] : S->books)
+        if (b->field == S->nodes && b->place == session) respecced(*b, applied);
+}
+
+void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, uint32_t op, bool ok, std::string_view why) {
+    if (!S || owner == S->service) return;
+    if (!owner && !S->telling) return;
     KilnGateKey key;
     if (!entity_key(e, &key)) return;
+    if (S->telling && ok) {
+        take_answers(true);  // the binder's own requests the game made before this one
+        own_knowledge(key, id, op, value);
+    }
+    if (!owner || op == KILN_KNOW_OP_SET || op == KILN_PLAYERS_GATE_KNOW_AT_LEAST) return;  // no playerState action
+    const bool revoke = op == KILN_KNOW_OP_REVOKE;
     json args = {{"id", id}};
     if (!revoke) args["value"] = value;
     S->table->noted(owner, revoke ? schema::kCharacterStateActRevokeKnowledge : schema::kCharacterStateActGrantKnowledge, key, step_now(),
                     args.dump(), ok ? "{\"status\":\"done\"}" : "", revoke ? "Knowledge.Revoke" : "Knowledge.Grant",
                     ok ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, why);
+}
+void nodes_changed(KilnEntity e) {
+    KilnGateKey key;
+    if (!S || S->books.empty() || !entity_key(e, &key)) return;
+    if (const auto b = book_at(key.a, key.b, S->nodes)) b->look = true;
 }
 
 void rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer& before, const KilnRulesPlayer& after) {

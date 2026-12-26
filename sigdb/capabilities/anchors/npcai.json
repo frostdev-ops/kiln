@@ -8,7 +8,8 @@
       "if (g_sight_gate.owns"
     ],
     "native/services/npcai/npcai.cpp#resolve": [
-      "if (gf::npcai::factionHostileValue"
+      "if (gf::npcai::factionHostile::",
+      "if (gf::npcai::factionFriend::"
     ],
     "native/services/npcai/npcai.cpp#sight_set": [
       "KilnResult KILN_CALL sight_set"

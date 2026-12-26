@@ -45,6 +45,7 @@ KilnStr kstr(const char* s) { return KilnStr{s, std::strlen(s)}; }
 KilnStr kstr(const std::string& s) { return KilnStr{s.data(), s.size()}; }
 void late_whole(const std::string&) {}
 uint32_t kind_of_tree(uintptr_t) { return KILN_WORLD_SERVER; }
+void run_prepare_once() {}  // 1.0's pre-tree-build callback (kiln#389): no mod registers one here
 #define SI(...) ((void)0)
 #define SW(...) ((void)0)
 #include "tree_served_names.inc"

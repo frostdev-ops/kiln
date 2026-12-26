@@ -60,5 +60,6 @@ internal static class QuestCharacters
             }
             if (cleared > 0) QuestsInternals.Info($"{who.Key} {q.FullId}: {cleared} knowledge id(s) from another world cleared: no record of this quest in this world");
         }
+        Guides.ClearOtherWorld(e);
     }
 }

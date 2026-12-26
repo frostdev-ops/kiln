@@ -313,7 +313,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 libraries = libraries with { MissingGameRegistry = true };
         }
         if (_config.CommunityLibraries && libraries is null)
-            Log(LogLevel.Warn, "Community libraries unavailable. Restore matching Kiln.Host and Kiln.Api components and restart.");
+            Log(LogLevel.Warn, "Community libraries unavailable. Restore matching kiln-core, Kiln.Host and Kiln.Api components and restart.");
         _mods = new ModManager(this, modsDir, data, new ModManagerOptions
         {
             Probation = _staged,
@@ -399,6 +399,8 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         {
             host.Log(LogLevel.Warn, $"kiln.pacing is not available: {e.Message}");
         }
+        // before any mod code runs: the crash guard hears of an exception that ends the process in a mod's start
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => host.Unhandled(e.ExceptionObject as Exception, e.IsTerminating);
         // Mod.OnBoot's generation (kiln.boot, chapter 08): in a boot profile Kiln.Host commits it here, on the boot thread, before the tick
         // subscriptions and the game's entry point (BootPhase.cs)
         using var oneReading = host._mods.ReadPackagesOnce();  // the lists up to the boot phase look at the same files
@@ -409,11 +411,11 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         catch (Exception e) { host.Log(LogLevel.Warn, $"registry: not prepared: {e.Message}"); }
         var onBoot = BootPhase.Run(host.Service, host._owner, host._mods, host.Log);
         RegistryHost.CompareWithOnBoot(host._mods, onBoot, host.Log);
+        GameTreePrepareHost.Register(host.Service, host._owner, host._mods, host.Log);
         oneReading.Dispose();
         // the files the first mod load and the first service tick read on the game's thread, read now on another one (a
         // hard disk the game loads from made them slow there: ModPrefetch.cs); after the DLLs of chain.ini [late] when there are any
         LatePhase.Run(host.Service("kiln.internal.boot", 1), () => ModPrefetch.Start(host._mods.PrefetchFiles, host.Log), host.Log);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => host.Unhandled(e.ExceptionObject as Exception, e.IsTerminating);
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             host._mods.ReportUnobserved(e.Exception);
@@ -1349,6 +1351,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
 
     private void Unhandled(Exception? e, bool terminating)
     {
+        if (terminating) _mods.Crashing(unchecked((uint)(e?.HResult ?? 0)));  // first: the rest may not get its turn
         var who = e is null ? null : ModOf(e);
         Log(LogLevel.Error, $"unhandled exception{(who is null ? "" : $" from mod {who}")} on thread '{Thread.CurrentThread.Name}'" +
                             $"{(terminating ? "; the process is going down" : "")}: {e}");

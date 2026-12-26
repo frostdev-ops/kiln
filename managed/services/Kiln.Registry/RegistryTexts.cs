@@ -3,7 +3,6 @@
 // language, as kiln.content's definitions take texts (an item's displayName / description / texts). The IR's "name" and
 // "description" (native ir.h text_set_of): a lone every-language text is written as a plain string, the rest as an object.
 using System.Collections;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 
 namespace Kiln.Registry;
@@ -11,9 +10,10 @@ namespace Kiln.Registry;
 /// <summary>A text players see, in every language or per language: <c>new RegistryText("Frost Lance") { ["de"] = "Frostlanze" }</c>.
 /// A language key is <c>"en"</c>, <c>"de"</c>, <c>"pt-BR"</c> (case and <c>_</c> or <c>-</c> do not matter), or <c>"*"</c> for every
 /// language; the game's language picks its own key, then its primary language (<c>"pt"</c>), then <c>"en"</c>, then <c>"*"</c>;
-/// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text. Since
+/// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text
+/// (<c>"*"</c>): in a later edit it replaces what earlier mods gave in any language, while an object with language keys changes only
+/// the languages it names. Since
 /// 0.2.0-dev.32.37.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 {
     /// <summary>The longest name or description of an item, a perk or a buff, in UTF-8 bytes (kiln.content's longest name).
@@ -91,7 +91,6 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 /// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Stock
 /// items, perks, buffs and lore notes support per-entry text edits. Clients without Kiln see the original stock text. An
 /// item's, perk's or buff's text is at most <see cref="RegistryText.MaxBytes"/> bytes; a lore note's has no limit.</remarks>
-[Experimental("KILNX031")]
 public sealed record RegistryTexts
 {
     /// <summary>The name players see.</summary>

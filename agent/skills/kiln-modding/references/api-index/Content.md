@@ -89,6 +89,7 @@ enum: Set, Reset, Applied, Reverted
 - `Owner { get; init; } -> string?` — The owner that registered it, as kiln.content reports it; null right after `Register`.
 - `Problem { get; init; } -> string?` — Why it is not (yet) in a world, if it is not.
 - `State { get; init; } -> string` — `defined` / `unchanged` / `redefined` / `adopted` right after Register; in `NewContent.Definitions`: `pending` (no...
+- `UnlockedBy { get; } -> string?` `1.0.0` — A recipe's `RecipeDefinition.UnlockedBy` words (`"unlockedBy"` of the definition); null for a recipe without them...
 - `Warnings { get; init; } -> IReadOnlyList<string>` — Parts of the definition that were skipped (a kitbash reference that is not loaded, ...).
 - `Worlds { get; init; } -> IReadOnlyList<string>` — The worlds whose registries hold it (`server`, `client`).
 
@@ -547,6 +548,7 @@ enum: None, Bool, Int, Float, Time, Guid
 
 ## GameDataClone — A clone definition for `GameDataRegistry.Define`: the data-pack `"add"` entry as an object.
 - `AddComponents { get; init; } -> List<string>` `0.2.51` — Templates: components of the game's types the clone gets zeroed when its base lacks them.
+- `AddEvents { get; init; } -> List<GameDataEventCopy>` `1.0.0` — Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time (the...
 - `Base { get; init; } -> string` — The entry to copy: a name, GUID or `0x` id of the same section (a clone too).
 - `CopyComponents { get; init; } -> Dictionary<string, string>` `0.2.51` — Templates: component type name to donor template (name, GUID, `0x` id, or `item:<name>`) whose component is...
 - `Description { get; init; } -> string?` — Perks, buffs: the shown description in every language.
@@ -620,6 +622,14 @@ enum: None, Bool, Int, Float, Time, Guid
 - `Path { get; } -> string` — The event's path in the entry.
 - `SetJson(string field, string json) -> void` — Sets a field of the event from a JSON value, as `GameDataEntry.SetJson` does.
 - `Time { get; set; } -> TimeSpan` — The event's `time` field.
+
+## GameDataEventCopy `1.0.0` — One event a sequence clone gets (`GameDataClone.AddEvents`): a copy of an event of the game, or of another sequence clone, with everything hanging on it (its lists...
+- `Event { get; init; } -> string` — The event to copy: its type, and which of that type counted from 0 (`"SpawnImpact#1"`; `"SpawnImpact"` is the first).
+- `Extend { get; init; } -> bool` — Makes the sub-sequence longer when the event would end after it.
+- `Fields { get; init; } -> Dictionary<string, Json.Nodes.JsonNode?>` — Values inside the copied event, by path (`"duration"`, `"scaleMod.z"`), as a data pack writes them.
+- `From { get; init; } -> string?` — The sub-sequence to copy it from: a name, a sequence's GUID, `"<guid>#k"`, `"item:<name>"` (the sequence that item...
+- `SubSequence { get; init; } -> int` — The clone's sub-sequence it goes into, counted from 0.
+- `Time { get; init; } -> TimeSpan?` — When it happens, counted from the sub-sequence's start.
 
 ## GameDataField — One leaf below an entry (from the game's reflection).
 - `GameDataField(string Path, string Type, Json.Nodes.JsonNode? Value, bool Writable, Json.Nodes.JsonNode? Original)`
@@ -823,13 +833,16 @@ enum: Container
 - `Menu { get; init; } -> string?` — The workshop (`"0x..."`) whose crafting menu lists it, when that is not the one it is crafted at.
 - `MenuGroup { get; init; } -> CraftingGroupRef?` `0.2.14` — The tab (and subcategory) of the game's crafting menu that lists it, one the game already has: a `CraftingGroups`...
 - `Name { get; init; } -> string` — The debug name, unique.
+- `NpcWorkshop { get; init; } -> bool` `1.0.0` — At a `"workshop:<guid>"` of a mod's own: marks the client's `WorkshopResource` as an NPC workshop (`isNpc = 1`), so...
 - `Outputs { get; init; } -> IReadOnlyList<RecipeIngredient>` — What a craft makes.
 - `Props { get; init; } -> IReadOnlyList<RecipeProp>?` — Crafting props that must be near the station, added to those a `RecipeDefinition.BaseOn` recipe asks for: each one's...
 - `Station { get; init; } -> string?` — Where it is crafted: a recipe whose station to use, a workshop id (`"0x..."`), `"hand"` (the player's own crafting...
 - `StationItem { get; init; } -> string?` — At a `"workshop:<guid>"` of a mod's own: the item (name or GUID) that places its station.
 - `TrackCrafted { get; init; } -> bool` `0.2.14` — Keeps the game's "crafted once" tracking of the recipe: its completion query reads flag 2 of the player's knowledge...
 - `Unlock { get; init; } -> RecipeUnlock` — How the recipe is unlocked in the crafting UI (default `RecipeUnlock.Always`).
+- `UnlockedBy { get; init; } -> string?` `1.0.0` — What unlocks the recipe, said in words, in place of `RecipeDefinition.Unlock` (leave that at `RecipeUnlock.Always`).
 - `Water { get; init; } -> int?` `0.2.13` — The recipe's tank water, in water charges per craft (the game's own `waterCharges`; one charge is 64 of the game's...
+- `WorkshopNameTag { get; init; } -> uint?` `1.0.0` — At a `"workshop:<guid>"` of a mod's own: the `LocaTagId` written into `WorkshopResource.name`, overriding the...
 
 ## RecipeIngredient — One ingredient or result of a `RecipeDefinition`.
 - `RecipeIngredient()`

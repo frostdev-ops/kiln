@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>One server-wide job budget, shared by every mod and job. Since 0.2.0-dev.32.18 a job given its own pace
@@ -8,9 +11,11 @@ public sealed record BuildJobSettings
 {
     /// <summary>Maximum cells processed (including rollback) each tick. Default 8192. Since 0.2.0-dev.32.18 each undo or
     /// redo also goes at most this many cells a tick (its own pace, beside the jobs' shared budget), in whole engine
-    /// blocks.</summary>
+    /// blocks; since 1.0 the undo and redo of a paced job's entry keep that job's pace instead.</summary>
     public int CellsPerTick { get; init; } = 8192;
-    /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.</summary>
+    /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.
+    /// Undo and redo never pause; since 1.0 one with a pace of its own does at most one slice of
+    /// <see cref="CellsPerTick"/> cells a tick while the rate is below this.</summary>
     public double MinimumTicksPerSecond { get; init; } = 15;
     /// <summary>Server-wide bound on recorded history cells across every owner (undo and redo), on top of each owner's
     /// <see cref="BuildHistoryDepth"/>. Over it, the globally oldest entries are evicted, never an owner's newest.
@@ -65,6 +70,10 @@ public sealed record BuildJobResult(bool Succeeded, bool Canceled, bool Rollback
     public bool NotUndoable { get; init; }
     /// <summary>Why <see cref="NotUndoable"/> is set; empty otherwise. Never null. Since 0.2.0-dev.32.16.</summary>
     public string NotUndoableReason { get; init; } = "";
+    /// <summary>How much the job wrote before it ended: <see cref="BuildJobProgress.CellsChanged"/> at that point (a
+    /// throwing partial native write is not counted). A job that did not succeed put them back when
+    /// <see cref="RollbackComplete"/>; otherwise some may remain, and <see cref="JournalId"/> undoes them. Since 1.0.</summary>
+    public long CellsChanged { get; init; }
     /// <summary>Never-null outcome name.</summary>
     public string DisplayName => Succeeded ? "Completed" : Canceled ? "Canceled" : "Failed";
 }
@@ -76,7 +85,12 @@ public sealed partial class BuildJob
     private readonly CellBox _box;
     private Func<CellPos, Voxel, Voxel>? _edit;
     private readonly BuildTransaction _transaction;
-    private readonly ModContext? _mod;
+    private readonly ModContext? _mod;  // the mod the job's kernel runs as
+    // The mod whose unload cancels it: _mod, and the calling mod of an await that had no mod on its thread.
+    private readonly ModContext? _lifetime;
+    // What a late call gets (Kiln 1.0, services/README.md "Late calls"): completed, canceled, and no member of it throws.
+    private readonly bool _inert;
+    private const string Unloaded = "the calling mod has unloaded";
     private readonly TaskCompletionSource<BuildJobResult> _completed = new();
     private JournalReversal? _rollback;
     private CellSlabs? _slabs;
@@ -85,17 +99,18 @@ public sealed partial class BuildJob
     private string _reason = "";
     private DateTime? _loadingSince;
     private readonly string _notUndoable;
-    // The job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18); both null: it shares
-    // the server's budget.
-    private readonly int? _cellsPerTick;
-    private readonly double? _millisecondsPerTick;
+    // The job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18); null: it shares the
+    // server's budget.
+    private readonly EditPace? _pace;
     // Open holds (Hold, since 0.2.0-dev.32.18): the job finishes only when its cells are done and this is 0. Released
     // with Interlocked from any thread; read on the tick.
     private int _holds;
-    internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options)
+    internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options, ModContext? lifetime)
     {
-        _box = box; _edit = edit; _transaction = new(options, jobOwned: true); _mod = ModContext.CurrentMod;
-        _cellsPerTick = options.CellsPerTick; _millisecondsPerTick = options.MillisecondsPerTick;
+        _mod = ModContext.CurrentMod; _lifetime = lifetime;
+        _box = box; _edit = edit; _transaction = new(options, lifetime, jobOwned: true);
+        // the undo and redo of the entry it leaves go at this pace too (since 1.0)
+        _transaction.Entry.Pace = _pace = EditPace.Of(options.CellsPerTick, options.MillisecondsPerTick);
         // Up front, from the box: a job records at most every cell of it. Over the owner's bound the entry survives only
         // while it is the owner's newest (neither bound evicts that), so say so now instead of refusing.
         var depth = Journal.Depth(_transaction.Owner);
@@ -103,7 +118,14 @@ public sealed partial class BuildJob
             : box.Count > depth.Cells ? $"the job can record {box.Count} cells, above {_transaction.Owner}'s history limit of {depth.Cells} cells; it stays undoable only while it is that owner's newest edit"
             : "";
         Set(BuildJobState.Waiting, "waiting for a server tick");
-        if (_mod is not null) _mod.Retiring += Cancel;
+        _lifetime?.TryOnRetiring(Cancel);
+    }
+    internal BuildJob(CellBox box, BuildOptions? options, BuildPatchSet? set)  // inert: what a late call gets
+    {
+        _box = box; _patches = set; _inert = true; _cancel = true; _notUndoable = "";
+        _transaction = BuildTransaction.Inert(options, jobOwned: true);
+        Set(BuildJobState.Completed, Unloaded);
+        _completed.SetResult(new(false, true, true, 0, Unloaded));
     }
     /// <summary>Latest immutable progress snapshot. Tick thread.</summary>
     public BuildJobProgress Progress { get; private set; }
@@ -127,24 +149,28 @@ public sealed partial class BuildJob
     /// holding mod unloading, when another mod took the hold (that releases the hold); or the server stopping (that ends
     /// every job unfinished, see <see cref="Completed"/>'s Reason). Tick thread. Since 0.2.0-dev.32.18.</summary>
     /// <returns>The hold; dispose it when your last call has joined.</returns>
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) gets a
+    /// hold that holds nothing, as every call does on the job a late <see cref="Build.StartJob"/> returned. Since 1.0.</remarks>
     /// <exception cref="InvalidOperationException">The job has completed, or its cancel or rollback has begun (no more
     /// calls can join it).</exception>
-    [TickThreadOnly]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public IDisposable Hold()
     {
+        if (_inert || !ModContext.TryCallerOrRetired("BuildJob.Hold", Assembly.GetCallingAssembly(), out var holder))
+            return new JobHold(this, null, released: true);
         Services.RequireTickThread("BuildJob.Hold");
         if (Completed.IsCompleted) throw new InvalidOperationException("the build job has completed; a hold cannot reopen its edit");
         if (_cancel || _rollbackRequested) throw new InvalidOperationException("the build job is canceling or rolling back; no more edits can join it");
-        var holder = ModContext.CurrentMod;
+        if (ModContext.LateCall("BuildJob.Hold", holder)) return new JobHold(this, null, released: true);  // the retired instance
         Interlocked.Increment(ref _holds);
-        var hold = new JobHold(this, holder is null || ReferenceEquals(holder, _mod) ? null : holder);
-        // The job's own mod unloading cancels the job (Retiring += Cancel); another mod's unload releases its holds.
-        if (hold.Holder is not null) hold.Holder.Retiring += hold.Dispose;
+        var hold = new JobHold(this, holder is null || ReferenceEquals(holder, _lifetime) ? null : holder);
+        // The job's own mod unloading cancels the job (Cancel); another mod's unload releases its holds.
+        if (hold.Holder is not null && !hold.Holder.TryOnRetiring(hold.Dispose)) hold.Dispose();
         return hold;
     }
-    private sealed class JobHold(BuildJob job, ModContext? holder) : IDisposable
+    private sealed class JobHold(BuildJob job, ModContext? holder, bool released = false) : IDisposable
     {
-        private int _released;
+        private int _released = released ? 1 : 0;
         public ModContext? Holder { get; } = holder;
         public void Dispose()
         {
@@ -163,28 +189,16 @@ public sealed partial class BuildJob
         return true;
     }
     // The job's own pace (since 0.2.0-dev.32.18): PumpJobs runs such a job beside the shared budget.
-    internal bool OwnPace => _cellsPerTick is not null || _millisecondsPerTick is not null;
+    internal bool OwnPace => _pace is not null;
     // An own-paced job's cells a tick: its CellsPerTick, or no cell bound when only its time paces it.
-    internal int OwnCellsPerTick => _cellsPerTick ?? int.MaxValue;
-    // One slice is one native write: kiln_build.h bounds a write to 4,194,304 cells (voxel.cpp box_ok, kMaxCells), a limit
-    // of the native call, not a pace. A job's bigger budget runs several slices.
-    private const int MaxSliceCells = 1 << 22;
-    // The next slice's budget out of what the visit has left. A time-paced job's slices are at most the server's
-    // CellsPerTick (or one whole engine block, when that is more, so no slice after the first has to split one), so the
-    // clock, checked between slices, is looked at often. It caps a slice, never the tick: more slices follow until the
-    // time (or the job's CellsPerTick) is used.
-    private int SliceBudget(int left)
-    {
-        var slice = Math.Min(left, MaxSliceCells);
-        if (_millisecondsPerTick is null) return slice;
-        long edge = Build.BlockEdge;
-        var block = (int)Math.Min(edge * edge * edge, MaxSliceCells);
-        return Math.Min(slice, Math.Max(Build.JobSettings.CellsPerTick, block));
-    }
+    internal int OwnCellsPerTick => _pace?.PerTick ?? int.MaxValue;
+    // The next slice's budget out of what the visit has left (EditPace.Slice); a job with the server's pace has no time.
+    private int SliceBudget(int left) => _pace?.Slice(left) ?? Math.Min(left, EditPace.MaxSliceCells);
     /// <summary>Requests compare-and-write rollback on subsequent ticks; idempotent. Tick thread.</summary>
     [TickThreadOnly]
     public void Cancel()
     {
+        if (_inert) return;
         Services.RequireTickThread("BuildJob.Cancel");
         if (!Completed.IsCompleted) { _cancel = true; _transaction.Seal(); }
     }
@@ -193,19 +207,24 @@ public sealed partial class BuildJob
     internal void EndSession()
     {
         if (Completed.IsCompleted) return;
-        if (_mod is not null) _mod.Retiring -= Cancel;
+        if (_lifetime is not null) _lifetime.Retiring -= Cancel;
         var complete = !_transaction.Entry.HasContent && !_transaction.PendingWater;
+        var taken = TakenBack();
         _transaction.Seal();
         _transaction.FinishJob(false);
+        if (taken is not null) Events.Post(taken);
         _cancel = true;
         _edit = null;
         _reason = "server stopped before the build job could finish; no old-world writes will run in another session";
         Set(BuildJobState.Completed, _reason);
-        _completed.TrySetResult(new(false, true, complete, 0, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
+        _completed.TrySetResult(new(false, true, complete, 0, _reason)
+            { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable, CellsChanged = _changed });
     }
     // split: budget is the whole per-tick budget, so a block bigger than it may go in parts (CellSlabs). Since
     // 0.2.0-dev.32.18 a visit uses all of the budget it is given: more slices follow while it lasts, of whole blocks only
-    // (a leftover smaller than the next block waits for the next tick). Rollback water still goes one step a visit.
+    // (a leftover smaller than the next block waits for the next tick). Since 1.0 a rollback's water goes at the pace of an
+    // undo's (Build.TakeRollbackWater), where it took one step a visit: a job that had drained or filled a pool was minutes
+    // rolling back. Water takes no cells of the budget; like one cell, so that the visit counts, when it did nothing else.
     internal int Tick(int budget, bool paused, bool split)
     {
         if (Completed.IsCompleted) return 0;
@@ -222,20 +241,26 @@ public sealed partial class BuildJob
             if (_rollbackRequested && _rollback is null) _rollback = Rollback();
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
+            // Count down a post-cut settle wait once per server tick so rollback never hangs before pouring water back.
+            _rollback?.Settled();
             var used = 0;
-            var started = _millisecondsPerTick is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-            for (var first = true; used < budget && !Completed.IsCompleted && !_transaction.PendingWater; first = false)
+            var water = false;
+            var started = _pace?.Start() ?? 0;
+            while (used < budget && !Completed.IsCompleted && !_transaction.PendingWater)
             {
                 var rollingBack = _rollback is not null;
                 var slice = SliceBudget(budget - used);
-                var count = rollingBack ? RollbackSlice(slice, split && first) : WriteSlice(slice, split && first);
-                used += count;
-                // Stop at a wait, a water step or a change of phase (a rollback that began starts on the next visit).
-                if (count == 0 || rollingBack != (_rollback is not null) || rollingBack && _rollback!.StepWasWater) break;
+                var whole = split && used == 0;
+                var count = rollingBack ? RollbackSlice(slice, whole) : WriteSlice(slice, whole);
+                var wasWater = rollingBack && _rollback!.StepWasWater;
+                if (wasWater) water |= count > 0; else used += count;
+                // Stop at a wait or a change of phase (a rollback that began starts on the next visit).
+                if (count == 0 || rollingBack != (_rollback is not null)) break;
+                if (wasWater && !Build.TakeRollbackWater()) break;
                 // A time pace (since 0.2.0-dev.32.18): checked between slices, never inside one.
-                if (_millisecondsPerTick is double ms && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= ms) break;
+                if (_pace?.TimeUp(started) == true) break;
             }
-            return used;
+            return used == 0 && water ? 1 : used;
         }
         catch (Exception e)
         {
@@ -251,6 +276,7 @@ public sealed partial class BuildJob
         var count = _rollback!.Step(budget, split);
         if (_rollback.Done) Finish(false, _rollback.Result.Complete);
         else if (count == 0 && _rollback.NeedsRoom) { }  // the rest of this tick's budget holds no whole block
+        else if (count == 0 && _rollback.WaitingToSettle) _loadingSince = null;  // wait after a cut never counts against LoadTimeout
         else if (count == 0 && TileWaitExpired())
         { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : _rollback.WaitingForItems ? "; rollback could not give a container's items back in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
         else if (count > 0) _loadingSince = null;
@@ -299,7 +325,15 @@ public sealed partial class BuildJob
     }
     // A container a rollback puts back may take until the job's LoadTimeout (the caller's) to set up its inventory, the same
     // wait as its tiles get (since 0.2.0-dev.32.18).
-    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout };
+    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout, RollingBack = true };
+    // What the rollback wrote, as one event of kind Undo (since 1.0; before, none): whoever follows the edits by their events
+    // heard of every slice, so must hear that they were taken back. Null when it wrote nothing.
+    private BuildEditEvent? TakenBack()
+    {
+        if (_rollback is null || !Events.HasSubscribers<BuildEditEvent>()) return null;
+        try { return _rollback.RunEvent(_mod?.Info.Id ?? "kiln", finished: false); }
+        catch (BuildException) { return null; }  // no voxel world any more; the job must still end
+    }
     private bool TileWaitExpired()
     {
         // Timeout.InfiniteTimeSpan is no deadline, as for Build.Load and the edits that wait through it (since
@@ -328,13 +362,16 @@ public sealed partial class BuildJob
         // Every way a job's writes end well comes here (since 0.2.0-dev.32.18): holds keep a finished edit open, and the
         // next visit asks again. A rollback's end (success false) never waits for them.
         if (success && HeldOpen()) return;
-        if (_mod is not null) _mod.Retiring -= Cancel;
+        if (_lifetime is not null) _lifetime.Retiring -= Cancel;
+        var taken = TakenBack();  // before the group gets an id: a rollback reverses no history entry
         // An incomplete rollback keeps a recoverable history record, rather than losing the part that may remain.
         var id = _transaction.FinishJob(success || !rollbackComplete);
         if (!rollbackComplete) _reason += "; rollback left later changes or could not restore every write";
         _edit = null;
         Set(BuildJobState.Completed, _reason);
-        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
+        if (taken is not null) Events.Post(taken);
+        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason)
+            { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable, CellsChanged = _changed });
     }
 }
 
@@ -373,9 +410,13 @@ public static partial class Build
     /// depend on it. Since 0.2.0-dev.32.18 a job can have its own pace (<see cref="BuildOptions.CellsPerTick"/>,
     /// <see cref="BuildOptions.MillisecondsPerTick"/>) instead of sharing the server's, and <see cref="BuildJob.Hold"/>
     /// keeps its edit open for the caller's later calls.</summary>
-    [TickThreadOnly, RequiresCapability("build.jobs")]
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) starts
+    /// nothing: the returned job is already completed and canceled, and calls edit for no cell. Since 1.0.</remarks>
+    [TickThreadOnly, RequiresCapability("build.jobs"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static BuildJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.StartJob", Assembly.GetCallingAssembly(), out var mod, edit))
+            return new BuildJob(box, options, null);
         Ensure("Build.StartJob");
         if (Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
             throw new InvalidOperationException("cannot start a build job while the server is stopping or no server world runs");
@@ -390,25 +431,22 @@ public static partial class Build
             throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
                                         "and no dry run", nameof(options));
         CheckJobPace(o);
+        if (ModContext.LateCall("Build.StartJob", mod)) return new BuildJob(box, o, null);  // the retired instance
         EnsurePump();
-        var job = new BuildJob(box, edit, o);
+        var job = new BuildJob(box, edit, o, mod);
         Jobs.Add(job);
         return job;
     }
     // A job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18): any count from 1 and any
     // finite time above 0; no upper bound. Every call that starts a job checks it.
-    internal static void CheckJobPace(BuildOptions options)
-    {
-        if (options.CellsPerTick is < 1)
-            throw new ArgumentOutOfRangeException(nameof(options), options.CellsPerTick, "a job's CellsPerTick must be at least 1 (null shares the server's budget)");
-        if (options.MillisecondsPerTick is double ms && !(double.IsFinite(ms) && ms > 0))
-            throw new ArgumentOutOfRangeException(nameof(options), ms, "a job's MillisecondsPerTick must be finite and above 0 (null sets no time bound)");
-    }
+    internal static void CheckJobPace(BuildOptions options) =>
+        EditPace.Check(options.CellsPerTick, options.MillisecondsPerTick, "a job's ");
+
     // The pump of queued jobs and paced undo/redo (since 0.2.0-dev.32.18), added again in each service-tick generation.
     internal static void EnsurePump()
     {
         if (_jobGeneration == ServiceTick.Generation) return;
-        _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0;
+        _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0; _lastTickMs = 0;
         _history = new();
         _jobGeneration = ServiceTick.Generation;
         _jobTick = ServiceTick.Add("kiln.build jobs", PumpJobs);
@@ -421,16 +459,25 @@ public static partial class Build
     private static void EndJobs()
     {
         var pending = Jobs.ToArray();
-        Jobs.Clear();
+        Jobs.Clear(); _jobCursor = 0;  // the next server's first job goes first
         foreach (var job in pending) job.EndSession();
         EndHistory();
     }
+    // The jobs' tick rate test, as of the last tick: the server is behind (since 1.0 a paced undo or redo asks it too).
+    private static double _lastTickMs;
+    private static bool TickSlow => _jobSettings.MinimumTicksPerSecond > 0 && _lastTickMs > 1000 / _jobSettings.MinimumTicksPerSecond;
+    // The water steps the rollbacks of a tick have left, all jobs together: as many as one undo takes (since 1.0). Every
+    // rollback gets one step a tick, also once they are used up.
+    private static int _rollbackWater;
+    internal static bool TakeRollbackWater() => --_rollbackWater > 0;
     private static void PumpJobs(in TickInfo tick)
     {
+        _lastTickMs = tick.WallDeltaMs;
+        _rollbackWater = WaterStepsPerTick;
         // Undo/redo first: each paced reversal has its own CellsPerTick a tick, beside the jobs' shared budget.
         RunHistorySteps();
         var budget = _jobSettings.CellsPerTick;
-        var paused = _jobSettings.MinimumTicksPerSecond > 0 && tick.WallDeltaMs > 1000 / _jobSettings.MinimumTicksPerSecond;
+        var paused = TickSlow;
         PumpOwnPaced(paused);
         var visits = Jobs.Count;
         BuildJob? starved = null;
@@ -551,6 +598,18 @@ internal sealed class CellSlabs(CellBox box, int edge)
         if (!split) return false;
         slice = Within(block, 0, budget);
         return true;
+    }
+
+    /// <summary>The cells not passed yet, as boxes (a block a split has begun counts whole).</summary>
+    public IEnumerable<CellBox> Remaining()
+    {
+        if (Finished) yield break;
+        var block = Block;
+        yield return new(_x, _y, _z, _endX - _x, block.SizeY, block.SizeZ);  // the rest of this row of blocks
+        var y = _y + block.SizeY;
+        if (y < _endY) yield return new(box.X, y, _z, box.SizeX, _endY - y, block.SizeZ);  // the rows after it
+        var z = _z + block.SizeZ;
+        if (z < _endZ) yield return new(box.X, box.Y, z, box.SizeX, box.SizeY, _endZ - z);  // the layers after that
     }
 
     /// <summary>Moves past <paramref name="slice"/>, the slice <see cref="TryNext"/> returned.</summary>

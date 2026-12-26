@@ -45,20 +45,26 @@ internal static class NpcBodyGate
 
     internal static Dictionary<string, string> Properties(IReadOnlyList<string> lines, IReadOnlyList<string> late)
     {
-        var d = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [KeyHash] = Hash(lines),
-            [KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture),
-        };
-        if (lines.Count > 0) d[KeyList] = Within(lines);
-        // never empty: a body waiting for a restart decides a join, so one too long for the list is cut, not left out
-        if (late.Count > 0) d[KeyPending] = Within([Wire.Cut(late[0], MaxValueBytes / 4), .. late.Skip(1)]);
-        return d;
+        var forms = new HandshakeForms();
+        Add(forms, lines, late);
+        return forms.Framed;
     }
 
-    /// <summary>The first lines that fit <see cref="MaxValueBytes"/> (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.
+    public static void Add(HandshakeForms forms) => Add(forms, Lines(NpcBodyRows.All), NpcBodyRows.Late);
+
+    private static void Add(HandshakeForms forms, IReadOnlyList<string> lines, IReadOnlyList<string> late)
+    {
+        forms[KeyHash] = Hash(lines);
+        forms[KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture);
+        if (lines.Count > 0) forms.Set(KeyList, PlayerGraphGate.Join(lines, int.MaxValue, int.MaxValue), Within(lines));
+        // never empty: a body waiting for a restart decides a join, so one too long for the list is cut, not left out
+        if (late.Count > 0)
+            forms.Set(KeyPending, PlayerGraphGate.Join(late, int.MaxValue, int.MaxValue), Within([Wire.Cut(late[0], MaxValueBytes / 4), .. late.Skip(1)]));
+    }
+
+    /// <summary>The first lines that fit <paramref name="max"/> bytes (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.
     /// A line that alone is longer than the budget ends the list there.</summary>
-    internal static string Within(IEnumerable<string> lines) => PlayerGraphGate.Join(lines, MaxNames, MaxValueBytes);
+    internal static string Within(IEnumerable<string> lines, int max = MaxValueBytes) => PlayerGraphGate.Join(lines, MaxNames, max);
 
     /// <summary>Null when a client with these handshake properties built the same bodies as this server and has none waiting for a
     /// restart; else what the player reads.</summary>

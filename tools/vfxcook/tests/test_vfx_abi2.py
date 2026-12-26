@@ -136,9 +136,9 @@ class Parameters(Base):
             v = c.decoded(c.blocks()[name]["guid"], "keen::VfxResource")
             self.assertEqual(checks._check_kiln(v), [])
             names = [p["dataRange"]["start"] for p in v["parameters"]]
-            self.assertEqual(names, [P["KX_COLOR"], P["KX_SIZE"], P["KX_SPEED"], P["KX_BRIGHTNESS"], P["KX_COUNT"]]
+            self.assertEqual(names, [P["KX_COLOR"], P["KX_SIZE"], P["KX_SPEED"], P["KX_BRIGHTNESS"], P["KX_COUNT"], P["KX_AGE"]]
                              + [P["KX_NUMBERS"] + 4 * i for i in range(P["KX_NUMBER_COUNT"])])
-            self.assertEqual(v["defaultParameterData"]["data"][6:14], [0] * 8)
+            self.assertEqual(v["defaultParameterData"]["data"][5:14], [0] * 9)
             self.assertEqual(v["defaultParameterData"]["data"][15], 0x4E4C494B)
 
 

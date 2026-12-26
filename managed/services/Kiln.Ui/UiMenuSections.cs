@@ -23,7 +23,6 @@ namespace Kiln;
 /// <see cref="Title"/> under the rail's "Mods" caption, and your page in the work area when it is chosen. Every member is read
 /// once, when the section is added: add it again to change it. Callbacks run on the render thread as your mod's code (an
 /// <c>await</c> continues on your mod's scheduler); keep them cheap and do world changes on the tick thread.
-/// Experimental (KILNX033).
 /// </summary>
 /// <example><code>
 /// Ui.AddMenuSection("lantern-keeper", new UiMenuSection
@@ -32,7 +31,6 @@ namespace Kiln;
 ///     Draw = (ui, page) => ui.Text($"{Lit} lanterns lit"),
 /// });
 /// </code></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuSection
 {
     /// <summary>Tells your sections apart (<see cref="Ui.OpenMenuSection"/>); never shown to the player. Null or blank:
@@ -87,9 +85,8 @@ public sealed class UiMenuSection
 /// What your page knows about the Kiln menu and tells it, this frame (<see cref="UiMenuSection.Draw"/>,
 /// <see cref="UiMenuSection.Back"/>). One instance per section, valid inside its callbacks; its requests act only on the
 /// render thread, while the section is the one shown and has not been removed (one from an <c>await</c>'s continuation on
-/// your mod's scheduler, or from a section you disposed, does nothing). Experimental (KILNX033).
+/// your mod's scheduler, or from a section you disposed, does nothing).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuPageContext
 {
     private readonly MenuSections.Entry? _entry;
@@ -194,9 +191,8 @@ public sealed class UiMenuPageContext
 /// <summary>
 /// The answer of <see cref="Ui.AddMenuSection"/>: Dispose removes the section. A section the Kiln menu refused (a mod's third
 /// section, one Id twice, a full rail) is not shown: <see cref="Added"/> is false and <see cref="RefusedReason"/> says why
-/// (kiln.log has the same line). Experimental (KILNX033).
+/// (kiln.log has the same line).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuSectionHandle : IDisposable
 {
     private readonly Action? _dispose;
@@ -230,8 +226,9 @@ public static unsafe partial class Ui
     /// <see cref="UiMenuSection.Id"/>, or one more than the rail holds is refused: the handle says why
     /// (<see cref="UiMenuSectionHandle.RefusedReason"/>) and so does kiln.log. Owned by the calling mod (off the tick thread:
     /// the mod whose code the callbacks are): Dispose removes the section, and so does the mod unloading. Any thread. Shown in
-    /// the Kiln menu of kiln.ui with the redesign's layout (0.2.0-dev.32.2 and later); an older menu has no rail.
-    /// Experimental (KILNX033).
+    /// the Kiln menu of kiln.ui with the redesign's layout (0.2.0-dev.32.2 and later); an older menu has no rail. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) is refused:
+    /// <see cref="UiMenuSectionHandle.RefusedReason"/> says the mod has unloaded (since 1.0).
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="modId"/> or <see cref="UiMenuSection.Title"/> is blank, or
     /// <see cref="UiMenuSection.Draw"/> is null.</exception>
@@ -249,23 +246,26 @@ public static unsafe partial class Ui
     /// if (!lanterns.Added) Log.Warn(lanterns.RefusedReason!);
     /// </code></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static UiMenuSectionHandle AddMenuSection(string modId, UiMenuSection section)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentNullException.ThrowIfNull(section);
-        return MenuSections.Add(modId, section, UiModCalls.Caller ?? MenuSections.OwnerOf(section));
+        // a late call (the calling mod, or the mod whose code the callbacks are, has unloaded): refused, never Kiln's own
+        // no mod on the thread: the callbacks' mod, then the mod whose thread it is
+        if (!UiModCalls.TryThreadsMod("Ui.AddMenuSection", out var owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
+        owner ??= MenuSections.OwnerOf(section);
+        if (owner is null && !UiModCalls.TryCaller("Ui.AddMenuSection", out owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
+        if (UiModCalls.Late("Ui.AddMenuSection", owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
+        return MenuSections.Add(modId, section, owner);
     }
 
     /// <summary>
     /// Opens the Kiln menu on a section of <paramref name="modId"/> (<see cref="AddMenuSection"/>): the one with
     /// <paramref name="sectionId"/>, or with none the mod's first on the rail; <paramref name="target"/> goes to its page's
-    /// <see cref="UiMenuSection.Open"/>. False when the mod has no such section (nothing opens). Any thread. Experimental
-    /// (KILNX033).
+    /// <see cref="UiMenuSection.Open"/>. False when the mod has no such section (nothing opens). Any thread.
     /// </summary>
     /// <example><c>Ui.OpenMenuSection("lantern-keeper", target: "lantern:12")</c></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static bool OpenMenuSection(string modId, string? sectionId = null, string? target = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
@@ -279,11 +279,9 @@ public static unsafe partial class Ui
     /// owners, with one on that mod's settings form (the directory's row focused, as the Mods page's Settings button does).
     /// False when Kiln's overlay is unavailable (such as on a dedicated server or with overlay drawing off) or the mod has
     /// nothing in Settings (a typed config, a page of its own, an action row, an EMF setting), and nothing opens. Any thread.
-    /// Experimental (KILNX033).
     /// </summary>
     /// <example><c>Ui.OpenSettings("lantern-keeper")</c></example>
     [ClientOnly, AnyThread]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static bool OpenSettings(string? modId = null)
     {
         if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
@@ -298,6 +296,62 @@ public static unsafe partial class Ui
         UiEngine.EnsureStarted();
         KilnShell.Request(ShellSection.Settings, "owner:" + ownerId);  // the owner is checked again on the render thread: the mod may unload before
         return true;
+    }
+
+    /// <summary>
+    /// Opens the Kiln menu on its Server section with the offered server window identified by <paramref name="modId"/> and
+    /// <paramref name="windowId"/> chosen (selected in the offered list; the player still presses Open to open it, and the
+    /// player's server-window switches still govern what may show). Returns <see langword="false"/> without opening the
+    /// menu when Kiln's overlay is unavailable (such as on a dedicated server or with overlay drawing off), server windows
+    /// are blocked by the player's switches or connection state, or the server is not currently offering that window.
+    /// Any thread. Since 1.0.
+    /// </summary>
+    /// <param name="modId">The id of the server mod that registered the window.</param>
+    /// <param name="windowId">The window's id within that mod.</param>
+    /// <exception cref="ArgumentException"><paramref name="modId"/> or <paramref name="windowId"/> is null or blank.</exception>
+    /// <example><c>Ui.OpenServerWindow("my-mod", "setup")</c></example>
+    [ClientOnly, AnyThread]
+    public static bool OpenServerWindow(string modId, string windowId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(windowId);
+        if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
+            return false;
+        if (modId.Contains('/') || windowId.Contains('/')) return false;
+        if (ServerSection.State?.Invoke() is not { Blocked: null } state || state.Windows is null) return false;
+        var key = modId + "/" + windowId;
+        var offered = false;
+        foreach (var w in state.Windows)
+            if (string.Equals(w.Key, key, StringComparison.Ordinal)) { offered = true; break; }
+        if (!offered) return false;
+        UiEngine.EnsureStarted();
+        KilnShell.Request(ShellSection.Server, "window:" + key);
+        return true;
+    }
+
+    /// <summary>
+    /// The server window currently chosen on the Kiln menu's Server page as <c>(ModId, WindowId)</c> (what
+    /// <see cref="OpenServerWindow"/> chose, or what the Server page has selected), or <see langword="null"/> when no
+    /// offered window is chosen, Kiln's overlay is unavailable, or server windows are blocked or no longer offer it.
+    /// Any thread. Since 1.0.
+    /// </summary>
+    [ClientOnly, AnyThread]
+    public static (string ModId, string WindowId)? SelectedServerWindow
+    {
+        get
+        {
+            if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
+                return null;
+            if (KilnShell.ServerWindowChoice() is not { Length: > 0 } key) return null;
+            if (ServerSection.State?.Invoke() is not { Blocked: null } state || state.Windows is null) return null;
+            var offered = false;
+            foreach (var w in state.Windows)
+                if (string.Equals(w.Key, key, StringComparison.Ordinal)) { offered = true; break; }
+            if (!offered) return null;
+            var slash = key.IndexOf('/');
+            if (slash <= 0 || slash >= key.Length - 1 || key.IndexOf('/', slash + 1) >= 0) return null;
+            return (key[..slash], key[(slash + 1)..]);
+        }
     }
 }
 
@@ -457,9 +511,8 @@ internal static class MenuSections
         }
         if (owner is not null)
         {
-            owner.Retiring += retired;
-            if (!owner.Alive) retired!();  // its unload took the Retiring list between RequireAlive and the line above
-            if (entry!.Removed) owner.Retiring -= retired;  // gone meanwhile (Dispose, a Draw that threw): nothing left to do
+            if (!owner.TryOnRetiring(retired!)) retired!();  // its unload ran between RequireAlive and here
+            else if (entry!.Removed) owner.Retiring -= retired;  // gone meanwhile (Dispose, a Draw that threw): nothing left to do
         }
         return entry!.Handle;
     }

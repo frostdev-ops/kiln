@@ -31,7 +31,9 @@ using Guid = std::array<uint8_t, 16>;
 // kiln-game-value: not a game value: Kiln's own table size (16,384 x 0xA8 bytes, 2.6 MiB a world)
 inline constexpr uint64_t kPlaces = 16384;
 // kiln-game-value: not a game value: Kiln's own margin, fewer free places than this in the game's table and the larger one is used
-inline constexpr uint64_t kSpare = 32;
+// (not fewer than gamedata_clones.cpp keeps free of stand-ins for missing mods: else those would be refused in a table that
+// never becomes the larger one)
+inline constexpr uint64_t kSpare = 64;
 // kiln-game-value: not a game value: Kiln's own bound on the blocks it keeps (two worlds live at once when hosting)
 inline constexpr size_t kMaxBlocks = 8;
 

@@ -3,6 +3,17 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnChatReceiveFn = Option<unsafe extern "C" fn(*const KilnChatMessage, *mut core::ffi::c_void) -> bool>;
+pub type KilnChatHiddenFn = Option<unsafe extern "C" fn(*const KilnChatHidden, *mut core::ffi::c_void)>;
+pub const KILN_CHAT_HIDDEN_FROM_ECHO: i32 = 1;
+pub const KILN_CHAT_HIDDEN_FROM_PLAYER: i32 = 0;
+pub const KILN_CHAT_HIDDEN_FROM_SERVER: i32 = 2;
+pub const KILN_CHAT_HIDDEN_KEEP: i32 = 1;
+pub const KILN_CHAT_HIDDEN_MAX_BYTES: u32 = 4096;
+pub const KILN_CHAT_HIDDEN_MAX_CHANNEL: u32 = 32;
+pub const KILN_CHAT_HIDDEN_NOT_IN_GAME: i32 = 1;
+pub const KILN_CHAT_HIDDEN_REFUSED: i32 = 2;
+pub const KILN_CHAT_HIDDEN_UNSUPPORTED: i32 = 3;
+pub const KILN_CHAT_HIDDEN_WORKS: i32 = 0;
 pub const KILN_CHAT_MAX_TEXT: u32 = 1024;
 pub const KILN_CHAT_PERM_ACCESS_INVENTORIES: i32 = 2;
 pub const KILN_CHAT_PERM_EDIT_BASE: i32 = 4;
@@ -65,6 +76,36 @@ pub struct KilnChatLineInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnChatHidden {
+    pub size: u32,
+    pub side: u32,
+    pub from: u32,
+    pub connection: u32,
+    pub entity: KilnEntity,
+    pub reserved: u32,
+    pub account: u64,
+    pub channel: KilnStr,
+    pub data: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnChatHiddenStatus {
+    pub size: u32,
+    pub client: u8,
+    pub server: u8,
+    pub reserved: u16,
+    pub waiting: u32,
+    pub reserved2: u32,
+    pub sent: u64,
+    pub received: u64,
+    pub dropped: u64,
+    pub client_reason: [core::ffi::c_char; 128],
+    pub server_reason: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnChatApi {
     pub header: KilnServiceHeader,
     pub subscribe: Option<unsafe extern "C" fn(KilnOwner, KilnChatReceiveFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
@@ -80,4 +121,10 @@ pub struct KilnChatApi {
     pub say_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, KilnEntity) -> KilnResult>,
     pub inject_by: Option<unsafe extern "C" fn(KilnOwner, u32, KilnStr) -> KilnResult>,
     pub send_tagged_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, u32, *mut u32) -> KilnResult>,
+    pub hidden_send: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr) -> KilnResult>,
+    pub hidden_send_to: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, KilnStr) -> KilnResult>,
+    pub hidden_subscribe: Option<unsafe extern "C" fn(KilnOwner, u32, u32, KilnStr, KilnChatHiddenFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub hidden_unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub hidden_status: Option<unsafe extern "C" fn(*mut KilnChatHiddenStatus) -> KilnResult>,
+    pub hidden_refuse: Option<unsafe extern "C" fn(u32, u32) -> KilnResult>,
 }

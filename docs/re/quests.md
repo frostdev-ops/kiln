@@ -77,7 +77,44 @@ Q 0c476979 "Cat Search" Alchemist/WorldQuest, 5 steps (craft bait → reach the 
 - `itemSetCategories` (20) / `itemSetRewards` (126): the collection sets (fossils, music sheets…): `{rewardKnowledge,
   experienceValueId, knowledgeQueryData}`; program `trigger_item_set_rewards` (#463, `0x1bcef0`) pays them like quest
   rewards.
-- UI config: `FbUiQuestlogNpcViews` (the NPC portraits per quest source), `FbUiLocaMenuJournal` (journal texts).
+- UI config: `FbUiQuestlogNpcViews` (the NPC portraits per quest source), `FbUiLocaMenuJournal` (journal texts),
+  `FbUiBundle` (`46e14df6-fb8f-4f66-9463-e23b9e19e48e`, type `0xfef918b8`, client-only: 83,600 B on client `27410447`,
+  absent on dedicated server `27410843`).
+
+#### 1.2a Journal collections, lore categories, page thumbnails, and unread state **[refl] [data] [dis]** (client `27410447` sha256 `189a2b13…` / server `27410843` sha256 `8fbc801b…`)
+- **`JournalCollectionResource`** (32 B, `0xfbeeacf5`): `+0x00 entryId`, `+0x04 loreCategory` (LocaTagId), `+0x08 name`,
+  `+0x0c referencedDocumentName`, `+0x10 priority`, `+0x14 isTutorial`, `+0x18 entries: BlobArray<JournalEntryResource>`.
+  Identical layout on client `27410447` and server `27410843`.
+- **Sorting and visibility (`journal_ui`, client `0x311b31`):** `journal_ui` iterates `JournalRegistryResource.collections`
+  and evaluates each entry's `knowledgeRequirement` via `0x2ffe62 -> 0x2fffc0`. When `knowledgeOrQueryId == 0`, `0x2fffc0`
+  returns `holds = 1` unconditionally (always visible from the start, no unlock toast). When `knowledgeOrQueryId != 0`,
+  `0xf2ba70` evaluates it and emits `KnowledgeGained` (`0xa138813f`, type 1) on live unlock (`!isSaveGameStates`), driving
+  the HUD toast `0xb399e0` (`notificationNewJournalEntry`). Collections are sorted **descending** by `priority` at
+  `0xb0f8f0` (higher `priority` appears first).
+- **Custom lore categories (`FbUiBundle.loreCategories`):** `FbUiBundle` (`+0x140b0`) holds
+  `BlobArray<keen::FbUiLoreCategory>` (44 B each: `+0x00 categoryName: UiLocaTagReference` 16 B GUID hashed with FNV-1a-32
+  via `0x433de0`, `+0x10 artConfig: FbUiTileArtConfig` 28 B = `+0x00 pivot: float2`, `+0x08 scaleTweak: float32`,
+  `+0x0c texture: UiTexture` 16 B GUID).
+- **Room of the journal screen (client `27410447`, static; no run):** the screen's lists are fixed. A collection's page
+  list and a quest's step list hold **8** (`0x2fbc20` sets the capacity, the grow callback `0x304740` refuses): pages past
+  the 8th are never listed, locked ones included (`0x311c22..0x311d4f`); a quest with more than 8 steps ends the quest
+  loop (`0x311ecf -> 0x3124e9`), so the quests after it are missing. Tutorials hold **32** collections, Lore **384**, the
+  quest list 384 (constructor `0x83cab0`; grow callbacks `0x870d20`, `0x870b60`); when either collection list is full the
+  loop over collections ends (`0x311ba5 -> 0x311d78`). The game has 26 tutorials, 294 lore collections and 188 quests,
+  none with more than 8 pages or 6 steps (server data `27410843`). The Lore tab holds **20** categories (`0x840150`; the
+  builder in `0xd77a00` logs "Too many loreCategories" and leaves the rest out); the game's lore collections use 13.
+  Every one of the game's lore collections has a category and no tutorial has one. Every entry of a tutorial has query
+  id 0: visible from the start, as `"unlock": "start"` writes it. The same capacities (8, 32, 384, 20; element 0x310) are in the constructors of clients `26430625`, `27054636`, `27063612`, `27093864` and `27234833`.
+- **Page thumbnails vs arbitrary images:** `JournalEntryResource` (72 B, `0x39004d5b`) and `JournalEntryBase` have
+  **no arbitrary image / `UiTexture` field**. They expose `itemIconId` (`+0x40`), which Document Reader (`0xb94d40`,
+  thumbnail path `0xb94e21..0xb94ed3 -> 0xc0a460(itemId)`) renders in its `"thumbnail"` box when non-zero. The runtime UI
+  entry struct (`0x50` B) reserves `+0x40..+0x4f` that Document Reader (`0xb95549..0xb955d7`) checks, but `journal_ui`
+  zeroes the entire `0x50`-byte struct (`0x2fbc80`/`0x311ea0`) and never populates `+0x40..+0x4f`.
+- **No unread mark or "has read it" state:** Document Reader list items (`0xba3b9c`), lore category tiles (`0xc34547`),
+  and page navigation dots (`0xc593af`) read `[entryUi + 0x17]` to draw `bundle + 0xbee8`, but an exhaustive per-`.pdata`
+  scan of `enshrouded.exe` `27410447` confirmed nothing in the binary ever writes `[entryUi + 0x17]` after zeroing at
+  `0x2fbc80`/`0x311ea0`. `isNewMarker` (`0xd92cb0`) is called only for backpack items (`0xc11422`) and crafting recipes
+  (`0xc8b49f`). Opening or paging a journal entry writes no client state and sends no message to the server.
 
 ### 1.3 Scene quest records
 `SceneQuestEntity` (200 B: `transform`, `unlockOperations: StaticArray<KnowledgeTriggerOperation,8>`, `templateGuid`)
@@ -311,8 +348,33 @@ Each pattern matches once per build, and the wrapper has 9 call sites in each bu
 functions on 27234833 and 27410447 with mode 0 / use 1 and reported them working live on a joined client (160 of 474
 lore pages read, plus one more right after a new page). kiln.knowledge's `local_watch` asks with `{mode, 1}`, encodes
 queries with the build's KnowledgeQueryData layout (by name, as `query()` does) and reads again when the version or the
-client world changes (native/services/quests/local_journal.cpp). Not proven by Kiln in a real client yet, so the API
-is experimental (`KILNX002`).
+client world changes (native/services/quests/local_journal.cpp).
+
+### Client-side per-NPC dialogue record map **[dis]** (1.0, kiln#435; static on clients 26404966 to 27410447)
+Client ECS program `ui_dialog` (`0x466e40..0x4681c0` on client 27410447) runs on every loaded entity carrying
+`NpcDialog` + `DynamicNpcDialog` (not limited by HUD/camera range) and writes an `NpcDialogRecord` (`sizeof = 0x14b80`)
+into an inline open-addressing hash map inside the client world's `G38UiPlayData` singleton. Despawned entities are
+removed from that map (`0x28aad6` -> `0x28b1b0` on 27410447).
+
+- **Map offset in `G38UiPlayData`** (`quests/play.dialog_map`): `0x463de0` on 26404966 and 26430625; `0x4673b0` on
+  27054636 to 27410447 (captured from `npcdialog/DialogUpdate` via `quests/DialogUpdateMap`).
+- **Hash map fields** (captured from `quests/DialogRecordMapFind`, byte-identical across all 7 builds: `0xd28cd0` on
+  26404966, `0xd28db0` on 26430625, `0xd410f0` on 27054636, `0xd40fa0` on 27063612, `0xd41630` on 27093864,
+  `0xd418b0` on 27234833, `0xd41980` on 27410447): occupancy bitmap `u64*` at `+0x08`, capacity `u64` at `+0x10`,
+  entity-id keys `u32*` at `+0x28`, `NpcDialogRecord*` values at `+0x40`, live count `u32` at `+0x54`, record stride
+  `0x14b80`.
+- **`NpcDialogRecord` fields**: `+0x00` `u32 status` (`2` = evaluated cleanly, `1` = evaluation error/incomplete,
+  written at `0x468007`/`0x468046`), `+0x04` `u8 isFlame`, `+0xf8d0`/`+0xf8d8` eligible `dialogOptions` (`LineEntry*`,
+  `u64 count`, stride `0x294`, `optionId +0x00`, live `uiHintType +0x290`, captured via `@quests/BuildTopics.options`),
+  `+0x14b78` `u8 maxUiHintType` (overhead hint across eligible priority init lines and options, captured via
+  `quests/NpcBubbleMaxHint`).
+- **Exact "heard" rule (`0x467d57..0x467eb6`, `0xf28240`, `0xf2b9b0`)**: `ui_dialog` builds a `SimpleBool` query for
+  `optionId` and evaluates it in both mode `0` (Shared) and mode `2` (Personal) through `0xf2b9b0`, which wraps the
+  same evaluator as `quests/LocalQueryEval` (`0xf26620`) and maps missing-object error `0x1f` (`quests/eval.not_found`,
+  captured via `quests/LocalQueryEvalNotFound`) to unmet. Only when both Shared and Personal hold does `ui_dialog` force
+  `entry+0x290` (`liveHint`) to `0` (`None`).
+- Verified offline across all 7 client builds (`native/services/quests/tests/local_npc_dialogue_sigdb_test.py`). Not
+  yet exercised in a live game client.
 
 ## 5. Dialogue, NPC interaction and their knowledge
 In `docs/re/creatures.md` §7 (layout, the select/unlock programs, what the server trusts, hooks). Summary: the client

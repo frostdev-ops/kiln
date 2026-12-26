@@ -214,14 +214,15 @@ Frame* frame() {
     return t_frame;
 }
 
-void handle_bar(uintptr_t& span_ptr, uintptr_t rsp) {
+// site is where the game's code called the bar: its return address tells one bar from another. The tap has it as its
+// caller; [rsp] is only right while no other hook runs in front of Kiln's (a mod's hook on ui.actionHints calls the rest
+// of the chain itself, so [rsp] is then an address of Kiln's own).
+void handle_bar(uintptr_t& span_ptr, uintptr_t site) {
     if (t_frame) t_frame->kiln = 0, t_frame->entry = 0;
     if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_HINTS) || !g_count_hint.load(std::memory_order_relaxed))
         return;
     Span game{};
-    uintptr_t site = 0;
-    if (!game_read(span_ptr, &game) || !game.data || !game.count || game.count >= KILN_UI_GAMEHUD_BAR_MAX ||
-        !game_read(rsp, &site))
+    if (!site || !game_read(span_ptr, &game) || !game.data || !game.count || game.count >= KILN_UI_GAMEHUD_BAR_MAX)
         return;
     const gamehud::EntryLayout& el = g_l.entry;
     Frame* f = frame();
@@ -250,8 +251,9 @@ void handle_bar(uintptr_t& span_ptr, uintptr_t rsp) {
 
 void KILN_CALL on_bar(KilnRegisters* r, void*) {
     if (!r) return;
-    uintptr_t span_ptr = r->rcx;
-    handle_bar(span_ptr, r->rsp);
+    uintptr_t span_ptr = r->rcx, site = 0;
+    if (!game_read(r->rsp, &site)) site = 0;
+    handle_bar(span_ptr, site);
     r->rcx = span_ptr;
 }
 
@@ -466,8 +468,9 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiGameHudState* out) {
                         g_gf_subs->bar = gf::ui::actionHints::tap_entry::modify(
                             api, 0,
                             [](gf::ui::actionHints::tap_entry::ModifyEvent& ev) {
-                                uintptr_t span_ptr = reinterpret_cast<uintptr_t>(ev.span);
-                                handle_bar(span_ptr, reinterpret_cast<uintptr_t>(ev.stackPtr));
+                                uintptr_t span_ptr = reinterpret_cast<uintptr_t>(ev.span), site = ev.caller;
+                                if (!site && !game_read(reinterpret_cast<uintptr_t>(ev.stackPtr), &site)) site = 0;
+                                handle_bar(span_ptr, site);
                                 ev.span = reinterpret_cast<void*>(span_ptr);
                             },
                             0, 0, "ui.gamehud/ActionHints");

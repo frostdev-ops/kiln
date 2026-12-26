@@ -520,8 +520,15 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>Switches the look (the player's, the game's, Kiln's) for the windows begun inside the scope:
     /// <c>using (ui.Look(UiStyle.Game)) { ... }</c>. For a mod's own theme: <see cref="Theme(UiTheme)"/>. A mod made for a mod
-    /// API older than 0.2.35 gets the game's and the player's look as they were before 0.2.0-dev.32.2.</summary>
-    public LookScope Look(UiStyle style) => PushWindowLook(null, style, ModContext.CurrentMod, ClassicHere) ? new LookScope(TopLook) : default;
+    /// API older than 0.2.35 gets the game's and the player's look as they were before 0.2.0-dev.32.2. A late call (no mod's
+    /// code on the thread, from a mod that has unloaded) pushes no look (since 1.0).</summary>
+    public LookScope Look(UiStyle style)
+    {
+        // a late call with no mod on the thread pushes nothing (not Kiln's look); a gone mod's own leftover draw code (a boot
+        // author's window after its OnBoot) keeps its look for the scope, which changes nothing beyond it
+        if (!ModContext.TryCaller("UiDraw.Look", out var owner, LateCallKind.StillReads) && owner is null) return default;
+        return PushWindowLook(null, style, owner, ClassicHere) ? new LookScope(TopLook) : default;
+    }
 
     /// <summary>Ends a <see cref="Look(UiStyle)"/> or <see cref="Theme(UiTheme)"/>. It pops only its own look, while it is the
     /// one on top: one Kiln already took off (a callback that ended without disposing it) is not popped again.</summary>
@@ -540,7 +547,25 @@ public sealed unsafe partial class UiDraw
         }
     }
 
-    /// <summary>Position and size of the current window in pixels.</summary>
+    /// <summary>Position and size of the window being drawn, in pixels, also inside a child region: inside
+    /// <c>UiKit.BeginBody</c>, <see cref="BeginChild"/> or a scrolling table it is the window around it, where
+    /// <see cref="WindowRect"/> gives the region. A popup is its own window. (0, 0, 0, 0) without the game's UI; on a
+    /// kiln-ui before 1.0 it is <see cref="WindowRect"/>. Since 1.0.</summary>
+    public (float X, float Y, float Width, float Height) OuterWindowRect
+    {
+        get
+        {
+            if (!UiNative.HasGameUi) return (0, 0, 0, 0);
+            var f = UiNative.OuterRectSlot;
+            if (f == null) return WindowRect;
+            float x = 0, y = 0, w = 0, h = 0;
+            f(&x, &y, &w, &h);
+            return (x, y, w, h);
+        }
+    }
+
+    /// <summary>Position and size of the current window in pixels. Inside a child region (<c>UiKit.BeginBody</c>,
+    /// <see cref="BeginChild"/>) it is the region's; <see cref="OuterWindowRect"/> is the window's.</summary>
     public (float X, float Y, float Width, float Height) WindowRect
     {
         get
@@ -737,8 +762,7 @@ public sealed record UiWindowOptions
     /// <summary>While the window takes the mouse and keys (<see cref="Interactive"/>), the world behind Kiln's windows is blurred
     /// and dimmed as the player's setting says (Kiln's backdrop, like behind the game's own menus). False keeps the world sharp
     /// for this window: a utility the player keeps open while playing, or a window that is part of your HUD. Default true.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     public bool Backdrop { get; init; } = true;
 
     /// <summary>Draws the window as Kiln drew windows before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
@@ -750,8 +774,7 @@ public sealed record UiWindowOptions
     /// made with <c>UiThemeSpec { Base = UiStyle.Game }</c> also draws in the classic recipe at the DPI scale and without the
     /// frame, with the colours you changed; ClassicLook is that look without a theme, the player's translucent setting included.
     /// Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>, which are drawn as they always were.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     public bool ClassicLook { get; init; }
 
     /// <summary>The picture at the start of the title row when the window wears the game look's frame: <see cref="UiTitleMark.OwnerIcon"/>
@@ -763,8 +786,7 @@ public sealed record UiWindowOptions
     /// shows it from this Kiln on (set <see cref="UiTitleMark.KilnMark"/> to keep Kiln's mark). No effect where the window
     /// has no frame or no title row (<see cref="TitleBar"/> false, a theme of your own,
     /// <see cref="UiStyle.Kiln"/>, <see cref="ClassicLook"/>). A null value is Kiln's mark.</summary>
-    /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256).</remarks>
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
 
     private float _contentScale = 1;
@@ -793,7 +815,9 @@ public sealed record UiWindowOptions
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
 public sealed partial class UiWindow : IDisposable
 {
-    internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
+    /// <param name="filedAsKilns">A live mod made it with no mod on the thread: 33.x kept it under "kiln"
+    /// (<see cref="ModContext.FiledAsKilns"/>), so what the player saved and what other mods call it is looked up there too.</param>
+    internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner, bool filedAsKilns = false)
     {
         UiPlacer.CheckPivot(options.FirstUsePivot, nameof(UiWindowOptions.FirstUsePivot));
         UiPlacer.CheckPivot(options.RememberPivot, nameof(UiWindowOptions.RememberPivot));
@@ -803,27 +827,38 @@ public sealed partial class UiWindow : IDisposable
         _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
-            options.RememberPlacement ? options.RememberPivot : null);
+            options.RememberPlacement ? options.RememberPivot : null, filedAsKilns);
         DockKey = options.PlacementId ?? title;
+        FiledAsKilns = filedAsKilns;
 #pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
 #pragma warning restore KILNX033
         // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
-        _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", UiWindowIds.KeyOf(options.PlacementId, title));
+        var key = UiWindowIds.KeyOf(options.PlacementId, title);
+        if (filedAsKilns && owner is not null) (_id, _otherId) = UiWindowIds.AcquireOffTick(owner.Info.Id, key);
+        else _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", key);
         _shown = new ShownTitle(title, null, _id);
     }
 
     // "###kiln.w." + the owner + the key + a hash (UiWindowIds.cs): the same every session, never another live window's
     private readonly string _id;
+    // a window made with no mod on the thread also holds the id it does not use (UiWindowIds.AcquireOffTick)
+    private readonly string? _otherId;
     private int _idReleased;
+
+    /// <summary>33.x kept this mod's window under "kiln": made with no mod on the thread (docking finds it by that name too).</summary>
+    internal bool FiledAsKilns { get; }
+
     internal UiPlacer Placer { get; }
 
     /// <summary>The window is gone (removed, or its mod unloaded): its id is free for the next window of the same name, which
     /// then finds this one's saved place and size. Once.</summary>
     internal void ReleaseId()
     {
-        if (Interlocked.Exchange(ref _idReleased, 1) == 0) UiWindowIds.Release(_id);
+        if (Interlocked.Exchange(ref _idReleased, 1) != 0) return;
+        UiWindowIds.Release(_id);
+        if (_otherId is not null) UiWindowIds.Release(_otherId);
     }
 
     // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
@@ -977,8 +1012,25 @@ public sealed partial class UiWindow : IDisposable
             if (value) Placer.Opened();  // before _open: the render thread's first frame of this open is always its appearing one
             _open = value;
             UiEngine.Recount();
+            if (!value) EndShare();
         }
     }
+
+    // The input share tied to this window (GameInputShareOptions.Window): it ends when the window closes or goes.
+    private GameInputShare? _share;
+    internal GameInputShare? InputShare => Volatile.Read(ref _share);
+
+    internal void Attach(GameInputShare share)
+    {
+        var was = Interlocked.Exchange(ref _share, share);
+        if (was != null && !ReferenceEquals(was, share)) was.Dispose();  // one share a window
+        if (!share.Active) Detach(share);                               // ended while it was taken
+        else if (Disposed || !_open) share.Dispose();                   // closed while it was taken
+    }
+
+    internal void Detach(GameInputShare share) => Interlocked.CompareExchange(ref _share, null, share);
+
+    internal void EndShare() => Volatile.Read(ref _share)?.Dispose();
 
     /// <summary>Opens the window (<see cref="Open"/> = true).</summary>
     public void Show() => Open = true;
@@ -1032,6 +1084,7 @@ public sealed partial class UiWindow : IDisposable
         if (_open == open) return;
         _open = open;
         UiEngine.Recount();
+        if (!open) EndShare();
     }
 }
 
@@ -1064,17 +1117,15 @@ public sealed class HudLine : IDisposable
     /// <summary>A picture before the text (<see cref="Ui.LoadImage(byte[])"/>, <see cref="Ui.ItemImage"/>), drawn as it is, 23
     /// units square, in the game's look (the player's look is the game's): the design's HUD line ("[icon] Cinderwatch · 84 m").
     /// Null (the default): none. The line keeps the image only while you do: dispose it after the line. Any thread.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiImage? Icon { get; set; }
 
     /// <summary>A value drawn bold after the text and a dot ("Cinderwatch · 84 m": the text "Cinderwatch", the value "84 m"), in
     /// the line's colour; in another look than the game's it follows the text as " · value". Null or empty (the default): none.
     /// Any thread.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Value { get; set; }
 
     /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world
@@ -1118,15 +1169,20 @@ public static partial class Hud
     /// <summary>Removes <paramref name="line"/> from the screen.</summary>
     public static void Remove(HudLine line) => UiEngine.RemoveHud(line);
 
-    /// <summary>Removes the line with <paramref name="id"/>, if there is one.</summary>
+    /// <summary>Removes the line with <paramref name="id"/>, if there is one and it is your mod's (shown by your mod's
+    /// <see cref="Show(string,string,HudAnchor,Color?)"/>). Since 1.0 another mod's line of that id, and Kiln's own, stay; a
+    /// late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) removes nothing (before,
+    /// any line of that id went, also the one the next load of your mod shows).</summary>
     public static void Remove(string id)
     {
-        if (UiEngine.FindHud(id) is { } l) UiEngine.RemoveHud(l);
+        // a mod removes only its own line (Kiln's own code only Kiln's): never another mod's, nor the next load's of that id
+        if (!UiModCalls.TryOwner("Hud.Remove", out var mod)) return;
+        if (UiEngine.FindHud(id) is { } l && ReferenceEquals(l.Owner, mod)) UiEngine.RemoveHud(l);
     }
 
     /// <summary>The line <see cref="Show(string,string,HudAnchor,Color?)"/> made with <paramref name="id"/>, or null when there
     /// is none (never shown, or removed). Lines are kept by id alone, as <see cref="Show(string,string,HudAnchor,Color?)"/>
-    /// and <see cref="Remove(string)"/> take them: read its <see cref="HudLine.Text"/>, <see cref="HudLine.Anchor"/> and
+    /// takes them (<see cref="Remove(string)"/> removes only your mod's own): read its <see cref="HudLine.Text"/>, <see cref="HudLine.Anchor"/> and
     /// <see cref="HudLine.Color"/>, or change them. Any thread. Since 0.2.0-dev.33.23.</summary>
     /// <param name="id">The line's id.</param>
     /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
@@ -1158,13 +1214,21 @@ public static partial class Ui
     public static bool Available => UiNative.Available;
 
     /// <summary>Creates a window drawn by <paramref name="draw"/> every frame while open. Owned by the calling mod
-    /// (removed when it unloads).</summary>
+    /// (removed when it unloads). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets a window that is never drawn and that Kiln does not keep (since 1.0).</summary>
     public static UiWindow Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(draw);
+        if (!UiModCalls.TryCaller("Ui.Window", draw, out var owner))
+        {
+            // a late call: a window no list holds (so it is never drawn), not even as Kiln's own, and its id is free again
+            var none = new UiWindow(title, draw, options ?? new UiWindowOptions(), null);
+            none.ReleaseId();
+            return none;
+        }
         UiEngine.EnsureStarted();
-        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), UiModCalls.Caller));
+        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), owner, ModContext.FiledAsKilns(owner)));
     }
 
     /// <summary>Every overlay frame (render thread). While someone listens the overlay draws every frame.</summary>
@@ -1256,17 +1320,19 @@ public sealed class UiImage : IDisposable
 public static unsafe partial class Ui
 {
     /// <summary>A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or
-    /// there is no overlay.</summary>
+    /// there is no overlay, and for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// (since 1.0).</summary>
     public static UiImage? LoadImage(byte[] png)
     {
         ArgumentNullException.ThrowIfNull(png);
         if (!UiNative.HasGameUi) return null;
+        if (!UiModCalls.TryCaller("Ui.LoadImage", out var owner)) return null;  // a late call loads nothing, not even as Kiln's own
         ulong h;
         fixed (byte* p = png) h = UiNative.T->ImageLoad(0, p, (nuint)png.Length);
         if (h == 0) return null;
         uint w = 0, hh = 0;
         UiNative.T->ImageSize(h, &w, &hh);
-        var img = new UiImage { Handle = h, Owner = UiModCalls.Caller, Width = (int)w, Height = (int)hh };
+        var img = new UiImage { Handle = h, Owner = owner, Width = (int)w, Height = (int)hh };
         UiEngine.TrackImage(img);
         return img;
     }
@@ -1274,7 +1340,8 @@ public static unsafe partial class Ui
     /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
     public static UiImage? LoadImage(string path)
     {
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!UiModCalls.TryCaller("Ui.LoadImage", out var mod)) return null;  // a late call reads and loads nothing
+        var full = UiModCalls.FileOf(mod, path);
         return File.Exists(full) ? LoadImage(File.ReadAllBytes(full)) : null;
     }
 

@@ -5,6 +5,8 @@
 // Everything runs on the tick thread (QuestTick.cs). Objectives: Objectives.cs. Actions and conditions: Actions.cs. Places and
 // creatures in the world: Places.cs. What players see: the game's journal, Native/. Chat conversations for mods vanilla clients
 // join: EngineConversations.cs. Usage: docs/kiln/services/quests.md.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
 namespace Kiln;
@@ -68,7 +70,7 @@ public static partial class Quests
     internal static readonly Dictionary<string, (DialogueDefinition Def, ModContext? Owner, bool FromJson)> DialogueRegistry = new(StringComparer.Ordinal);
     internal static readonly Dictionary<string, (QuestNpcDefinition Def, ModContext? Owner, bool FromJson)> NpcRegistry = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, (Func<QuestActionContext, Task> Run, ModContext? Owner)> NamedActions = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, Func<QuestContext, bool>> NamedPredicates = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (Func<QuestContext, bool> Check, ModContext? Owner)> NamedPredicates = new(StringComparer.Ordinal);
     private static readonly List<string> LoadErrorList = new();
     private static readonly HashSet<string> JsonMods = new(StringComparer.Ordinal);
     // The load whose quests/*.json JsonMods holds, per mod (its owner: Kiln.Host makes one per load; 0 = not known). A
@@ -169,8 +171,8 @@ public static partial class Quests
     public static QuestDefinition Define(QuestDefinition quest)
     {
         ArgumentNullException.ThrowIfNull(quest);
-        var mod = QuestsInternals.CurrentMod;
-        quest.ModId = mod?.Info.Id ?? quest.ModId;
+        if (!QuestsInternals.TryCaller("Quests.Define", out var mod)) return quest;
+        quest.ModId = QuestsInternals.IdPrefix(mod, quest.ModId);
         return Add(quest, mod, false);
     }
 
@@ -178,14 +180,22 @@ public static partial class Quests
     public static QuestNpcDefinition DefineNpc(QuestNpcDefinition npc)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        var mod = QuestsInternals.CurrentMod;
-        npc.ModId = mod?.Info.Id ?? npc.ModId;
+        if (!QuestsInternals.TryCaller("Quests.DefineNpc", out var mod)) return npc;
+        npc.ModId = QuestsInternals.IdPrefix(mod, npc.ModId);
         CheckId(npc.Id, "npc");
         EnsureStarted();
-        lock (Gate) NpcRegistry[npc.FullId] = (npc, mod, false);
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Gate) NpcRegistry.Remove(npc.FullId); });
+        if (!QuestsInternals.Register(mod, () => { lock (Gate) NpcRegistry[npc.FullId] = (npc, mod, false); },
+                () => { lock (Gate) RemoveOwn(NpcRegistry, npc.FullId, e => ReferenceEquals(e.Def, npc) && ReferenceEquals(e.Owner, mod)); }))
+            return npc;
         NativeExport.Changed(npc.ModId);
         return npc;
+    }
+
+    // A mod's unload takes out what it put there and nothing else: from its own thread a definition has its plain id
+    // (33.x's), which another mod's later definition may hold by now. Under Gate.
+    internal static void RemoveOwn<T>(Dictionary<string, T> registry, string id, Func<T, bool> own)
+    {
+        if (registry.TryGetValue(id, out var current) && own(current)) registry.Remove(id);
     }
 
     private static QuestDefinition Add(QuestDefinition q, ModContext? owner, bool fromJson)
@@ -193,19 +203,29 @@ public static partial class Quests
         Validate(q);
         EnsureStarted();
         var entry = new Entry(q, owner, fromJson);
-        lock (Gate) Registry[q.FullId] = entry;
-        if (owner is not null) QuestsInternals.OnRetiring(owner, () => Remove(entry));
+        // the undo runs on the caller's thread (its mod went while the definition was added): the places it held are the
+        // tick's, so it lets go of them at the next tick (QuestTick); the unload's own removal runs on the tick. Only a
+        // definition that is added shows again (QuestPlaces.Defined): one refused because its mod is gone stays let go of.
+        if (!QuestsInternals.Register(owner, () =>
+            {
+                QuestPlaces.Defined(q);
+                lock (Gate) Registry[q.FullId] = entry;
+            }, () => Remove(entry), () => Remove(entry, onTick: false))) return q;
+        if (owner is not null) CodeOwners.AddOrUpdate(q, owner);
         QuestObjectives.Rebuild();
         if (!fromJson) NativeExport.Changed(q.ModId);
         QuestsInternals.Info($"quest {q.FullId} defined ({q.Scope}, {q.Steps.Count} steps, journal {q.Journal}, owner {owner?.Info.Id ?? (fromJson ? q.ModId + " data" : "kiln")})");
         return q;
     }
 
-    private static void Remove(Entry e)
+    private static void Remove(Entry e, bool onTick = true)
     {
         lock (Gate)
             if (Registry.TryGetValue(e.Def.FullId, out var cur) && ReferenceEquals(cur, e))
                 Registry.Remove(e.Def.FullId);
+        // its encounters hold the definition (and the mod's code in it): they let go of it (QuestPlaces is the tick thread's)
+        if (onTick) QuestPlaces.Removed(e.Def);
+        else QuestTick.Post(() => QuestPlaces.Removed(e.Def));
         QuestObjectives.Rebuild();
         QuestsInternals.Info($"quest {e.Def.FullId} removed (its mod unloaded)");
     }
@@ -304,24 +324,107 @@ public static partial class Quests
         return Dialogues.BoundEntity(fullNpcId);
     }
 
-    /// <summary>A code action for JSON's <c>{"call": "name"}</c>.</summary>
+    /// <summary>A code action for JSON's <c>{"call": "name"}</c>, as the calling mod's. A name is the last registration's:
+    /// a later one (this mod's or another's) replaces it, and a mod's unload takes only its own. Read it back with
+    /// <see cref="FindAction"/>.</summary>
+    /// <seealso cref="FindAction"/>
+    /// <seealso cref="Actions"/>
     public static void RegisterAction(string name, Func<QuestActionContext, Task> action)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(action);
-        var mod = QuestsInternals.CurrentMod;
-        lock (Gate) NamedActions[name] = (action, mod);
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Gate) NamedActions.Remove(name); });
+        if (!QuestsInternals.TryCaller("Quests.RegisterAction", out var mod, action)) return;
+        // the unload removes this registration only: a later one under the name (another mod's, even with the same cached
+        // delegate of a static method) stays
+        QuestsInternals.Register(mod, () => { lock (Gate) NamedActions[name] = (action, mod); },
+            () => { lock (Gate) if (NamedActions.TryGetValue(name, out var a) && ReferenceEquals(a.Owner, mod) && ReferenceEquals(a.Run, action)) NamedActions.Remove(name); });
     }
 
-    /// <summary>A code condition for JSON's <c>{"predicate": "name"}</c>.</summary>
+    /// <summary>A code condition for JSON's <c>{"predicate": "name"}</c>, as the calling mod's. A name is the last
+    /// registration's: a later one (this mod's or another's) replaces it, and a mod's unload takes only its own. Read it back
+    /// with <see cref="FindPredicate"/>.</summary>
+    /// <seealso cref="FindPredicate"/>
+    /// <seealso cref="Predicates"/>
     public static void RegisterPredicate(string name, Func<QuestContext, bool> predicate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(predicate);
-        var mod = QuestsInternals.CurrentMod;
-        lock (Gate) NamedPredicates[name] = predicate;
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Gate) NamedPredicates.Remove(name); });
+        if (!QuestsInternals.TryCaller("Quests.RegisterPredicate", out var mod, predicate)) return;
+        QuestsInternals.Register(mod, () => { lock (Gate) NamedPredicates[name] = (predicate, mod); },
+            () => { lock (Gate) if (NamedPredicates.TryGetValue(name, out var p) && ReferenceEquals(p.Owner, mod) && ReferenceEquals(p.Check, predicate)) NamedPredicates.Remove(name); });
+    }
+
+    /// <summary>The code action <see cref="RegisterAction"/> registered under <paramref name="name"/>, as JSON's
+    /// <c>{"call": name}</c> names it: whose it is (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never
+    /// the code. Null when none is registered under it (a quest may name it before it is: running it then fails), once its
+    /// mod unloaded (its actions go with it), and for a late call (code of a mod that already unloaded: its thread, a timer,
+    /// an await that resumed after the unload), which reads null and never throws. A name registered in a mod's OnLoad reads
+    /// back at once. Any thread. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="RegisterAction"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <seealso cref="RegisterAction"/>
+    /// <seealso cref="Actions"/>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static NamedCodeInfo? FindAction(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return ModContext.TryReader("Quests.FindAction", Assembly.GetCallingAssembly(), out var reader) ? NamedInfo(NamedActions, name, reader) : null;
+    }
+
+    /// <summary>Every code action registered now (<see cref="RegisterAction"/>), by name (ordinal): every mod's and Kiln's,
+    /// <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Names that quests give but nothing registered are not in
+    /// it. Empty for a late call, without a throw. Any thread. Since 1.0.</summary>
+    /// <seealso cref="FindAction"/>
+    [AnyThread]
+    public static IReadOnlyList<NamedCodeInfo> Actions
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => ModContext.TryReader("Quests.Actions", Assembly.GetCallingAssembly(), out var reader) ? NamedInfos(NamedActions, reader) : [];
+    }
+
+    /// <summary>The code condition <see cref="RegisterPredicate"/> registered under <paramref name="name"/>, as JSON's
+    /// <c>{"predicate": name}</c> names it: whose it is, never the code. Null when none is registered under it (a quest may
+    /// name it before it is: the condition is false then), once its mod unloaded, and for a late call, which reads null and
+    /// never throws. Any thread. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="RegisterPredicate"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <seealso cref="RegisterPredicate"/>
+    /// <seealso cref="Predicates"/>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static NamedCodeInfo? FindPredicate(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return ModContext.TryReader("Quests.FindPredicate", Assembly.GetCallingAssembly(), out var reader) ? NamedInfo(NamedPredicates, name, reader) : null;
+    }
+
+    /// <summary>Every code condition registered now (<see cref="RegisterPredicate"/>), by name (ordinal): every mod's and
+    /// Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call, without a throw. Any
+    /// thread. Since 1.0.</summary>
+    /// <seealso cref="FindPredicate"/>
+    [AnyThread]
+    public static IReadOnlyList<NamedCodeInfo> Predicates
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => ModContext.TryReader("Quests.Predicates", Assembly.GetCallingAssembly(), out var reader) ? NamedInfos(NamedPredicates, reader) : [];
+    }
+
+    // ---- the read-back of RegisterAction and RegisterPredicate (FindAction, FindPredicate and their lists; since 1.0) ----
+    // Read under Gate from the tables the registrations keep (no copy); an entry whose owner is already gone (between its
+    // retirement and its cleanup) is never reported. The record keeps no code, context or assembly.
+
+    private static NamedCodeInfo? NamedInfo<TCode>(Dictionary<string, (TCode Code, ModContext? Owner)> table, string name, ModContext? reader)
+    {
+        lock (Gate)
+            return table.TryGetValue(name, out var e) && e.Owner is not { Gone: true } ? NamedCodeInfo.Of(name, e.Owner, reader) : null;
+    }
+
+    private static IReadOnlyList<NamedCodeInfo> NamedInfos<TCode>(Dictionary<string, (TCode Code, ModContext? Owner)> table, ModContext? reader)
+    {
+        lock (Gate)
+            return table.Where(kv => kv.Value.Owner is not { Gone: true }).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => NamedCodeInfo.Of(kv.Key, kv.Value.Owner, reader)).ToList();
     }
 
     internal static (Func<QuestActionContext, Task> Run, ModContext? Owner)? NamedAction(string name)
@@ -333,12 +436,24 @@ public static partial class Quests
     internal static ModContext? OwnerOf(QuestDefinition? q)
     {
         if (q is null) return null;
+        // the mod instance that defined this very definition, also once it unloaded (a quest's actions that run on after its
+        // mod unloaded are its code, never Kiln's: QuestsInternals.CallAs runs none of them)
+        if (CodeOwners.TryGetValue(q, out var owner)) return owner;
         lock (Gate) return Registry.TryGetValue(q.FullId, out var e) ? e.Owner : null;
     }
 
+    // weak: a definition its mod's unload dropped takes its owner with it once nothing runs it any more
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestDefinition, ModContext> CodeOwners = new();
+
+    // The predicate a condition runs: none of a gone mod's (a boot author's after its OnBoot, whose registrations stay; a
+    // retired one's before its cleanup), logged once, so the condition reads as one nothing registered, as FindPredicate
+    // reads it (R6: before, its code ran; a named action of a gone mod already ran none, CallAs)
     internal static Func<QuestContext, bool>? NamedPredicate(string name)
     {
-        lock (Gate) return NamedPredicates.GetValueOrDefault(name);
+        (Func<QuestContext, bool> Check, ModContext? Owner) p;
+        lock (Gate)
+            if (!NamedPredicates.TryGetValue(name, out p)) return null;
+        return ModContext.Skips("Quests.RegisterPredicate", p.Owner) ? null : p.Check;
     }
 
     // ---------------------------------------------------------------------------------------- JSON of the mods -----
@@ -353,6 +468,7 @@ public static partial class Quests
             foreach (var k in Registry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == modId).Select(kv => kv.Key).ToArray()) Registry.Remove(k);
             foreach (var k in DialogueRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == modId).Select(kv => kv.Key).ToArray()) DialogueRegistry.Remove(k);
             foreach (var k in NpcRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == modId).Select(kv => kv.Key).ToArray()) NpcRegistry.Remove(k);
+            Guides.RemoveJsonOfLocked(modId);
             JsonMods.Add(modId);
             JsonLoads[modId] = LoadOf(Mods.Get(modId));
             foreach (var n in pack.Npcs)
@@ -374,6 +490,18 @@ public static partial class Quests
             {
                 Add(q, null, true);
                 count++;
+            }
+            catch (ArgumentException e)
+            {
+                pack.Errors.Add(e.Message);
+            }
+        }
+        foreach (var g in pack.Guides)
+        {
+            g.ModId = modId;
+            try
+            {
+                Guides.AddFromJson(g);
             }
             catch (ArgumentException e)
             {
@@ -446,6 +574,7 @@ public static partial class Quests
                 foreach (var k in Registry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == id).Select(kv => kv.Key).ToArray()) Registry.Remove(k);
                 foreach (var k in DialogueRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == id).Select(kv => kv.Key).ToArray()) DialogueRegistry.Remove(k);
                 foreach (var k in NpcRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == id).Select(kv => kv.Key).ToArray()) NpcRegistry.Remove(k);
+                Guides.RemoveJsonOfLocked(id);
             }
             QuestObjectives.Rebuild();
             QuestsInternals.Info($"definitions of {id} removed (it is no longer loaded)");
@@ -465,8 +594,9 @@ public static partial class Quests
             _commands = true;
             QuestCommands.Start();
         }
+        QuestPlaces.SweepParked();  // a removed quest's steps: taken over by its next definition, else its creatures go
         lock (Gate)
-            if (Registry.Count == 0 && DialogueRegistry.Count == 0) return;
+            if (Registry.Count == 0 && DialogueRegistry.Count == 0 && Guides.RegistryCount == 0) return;
         if (_ticks % 12 == 0) QuestObjectives.PollFast();
         if (_ticks % 25 == 0)
         {
@@ -955,10 +1085,45 @@ public static partial class Quests
 /// the data owner of quest state, Kiln's log.</summary>
 internal static class QuestsInternals
 {
+    /// <summary>The raw field, for the NpcCopies tick-thread checks that compare it with their owner. A service member that
+    /// acts for its caller resolves it with <see cref="TryCaller"/>.</summary>
     public static ModContext? CurrentMod
     {
         get => ModContext.CurrentMod;
         set => ModContext.CurrentMod = value;
+    }
+
+    /// <summary>The calling mod (null: Kiln's own call), or false when the call is a late call of an unloaded mod: then it
+    /// logs once and the member does nothing (<see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/>).
+    /// A LIVE mod's call with no mod on the thread (its own thread, a timer, an await; off the tick thread) is that mod's:
+    /// the mod of <paramref name="code"/> when given (the action or predicate it hands over), else its flow (1.0, the
+    /// late-call plan's decision 3, R6), so its unload removes what it registered and reads show it as the mod's; before, it
+    /// was Kiln's own, never removed.</summary>
+    public static bool TryCaller(string api, out ModContext? mod, Delegate? code = null) => ModContext.TryCaller(api, null, out mod, code);
+
+    /// <summary>The mod id in the full id of a definition <paramref name="mod"/> registers, else <paramref name="have"/>, the
+    /// definition's. A mod's call with no mod on the thread (its own thread, the rest of an await) keeps the id 33.x gave it,
+    /// the plain one: players' progress, the baked journal entry and other mods' references are under it. The definition is
+    /// that mod's all the same and goes with it. Ask right after the caller, on the calling thread.</summary>
+    public static string IdPrefix(ModContext? mod, string have) => mod is null || ModContext.FiledAsKilns(mod) ? have : mod.Info.Id;
+
+    /// <summary><see cref="TryCaller"/> for a member that gives the retired instance's own call (Kiln running the mod's code
+    /// as it unloads) 0.2.0-dev.33.23's checks (DECISIONS "Late calls R6", rule (b)): true with that instance; the member
+    /// makes its checks, then does nothing, logged once (<c>ModContext.LateCall</c>).</summary>
+    public static bool TryCallerOrRetired(string api, out ModContext? mod) => ModContext.TryCallerOrRetired(api, null, out mod);
+
+    /// <summary>Adds a registration of <paramref name="mod"/> that its unload removes with <paramref name="remove"/>, race-free
+    /// (<see cref="ModContext.TryRegister(Action, Action, Action)"/>): false, and nothing stays, when the mod is gone. A null
+    /// mod (Kiln's own) adds for good. <paramref name="undo"/> (default <paramref name="remove"/>) takes the add back when the
+    /// mod went while it was added; it runs on the caller's thread, the removal at the unload on the tick.</summary>
+    public static bool Register(ModContext? mod, Action add, Action remove, Action? undo = null)
+    {
+        if (mod is null)
+        {
+            add();
+            return true;
+        }
+        return mod.TryRegister(add, undo ?? remove, remove);
     }
 
     public static void RunAs(ModContext? mod, Action action)
@@ -989,11 +1154,15 @@ internal static class QuestsInternals
         }
     }
 
-    public static void OnRetiring(ModContext mod, Action cleanup) => mod.Retiring += cleanup;
+    /// <summary>Runs <paramref name="cleanup"/> at the mod's unload: false (not subscribed) when the mod is already gone.</summary>
+    public static bool OnRetiring(ModContext mod, Action cleanup) => mod.TryOnRetiring(cleanup);
 
     /// <summary>Calls a mod's code as that mod: its log, and <c>await</c> in it comes back to the tick thread through its scheduler.</summary>
     public static Task CallAs(ModContext? mod, Func<Task> run)
     {
+        // a quest that runs on after its mod unloaded (or a late registration that left an action) runs none of its code
+        if (ModContext.Skips("Quests.RegisterAction", mod))
+            return Task.FromException(new InvalidOperationException($"{mod.Info.Id} has unloaded."));
         using var admission = ModAttribution.Admit(mod);
         if (admission.Refused) return Task.FromException(new InvalidOperationException("Quest action owner is unavailable."));
         var outerMod = ModAttribution.Capture();

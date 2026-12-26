@@ -231,10 +231,10 @@ internal static class NativeBaitRuntime
     // subscribed on it then. Under Gate.
     private static bool Watch(object? owner)
     {
-        if (owner is not ModContext mod) return true;
-        if (!mod.Alive) return false;
-        if (WatchedMods.TryAdd(mod, new object())) mod.Retiring += () => Retire(mod);
-        return mod.Alive;
+        if (owner is not ModContext mod || !WatchedMods.TryAdd(mod, new object())) return true;
+        if (mod.TryOnRetiring(() => Retire(mod))) return true;
+        WatchedMods.Remove(mod);
+        return false;
     }
 
     private static Task<EntityId> WaitForGround(object? owner, BaitIdentity creature, double distance, ulong epoch, long binding, string why)

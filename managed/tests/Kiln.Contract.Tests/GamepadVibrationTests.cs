@@ -153,14 +153,15 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
 
     /// <summary>kiln.audio reports one vibration sound, as audio.cpp does.</summary>
     private static void Send(float intensity = 1, string name = "", long durationNs = 0, bool positional = false, WorldPosition at = default,
-        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null)
+        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null,
+        delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> late = null, void* lateUser = null)
     {
         delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> fn;
         void* user;
         lock (FlightGate)
         {
-            fn = _fn;
-            user = _user;
+            fn = late != null ? late : _fn;
+            user = late != null ? lateUser : _user;
             Assert.True(fn != null, "no vibration subscription");
             _inFlight++;
         }
@@ -241,6 +242,29 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     }
 
     [Fact]
+    public void A_late_subscription_adds_no_handler_and_a_live_mods_own_thread_is_that_mods()
+    {
+        // Kiln 1.0's late calls: a gone mod's thread, timer or await subscribes nothing, where its handler was kept as Kiln's
+        var gone = HostAccess.CreateContext(new ModInfo("late.rumble", "late.rumble", "1.0.0", "."), 63, ".");
+        TestKit.LateCalls.LateCall(gone, () => Audio.OnGamepadVibration(_ => { }).Dispose(), () => (GamepadVibrations.Count, Got().Length));
+        TestKit.LateCalls.LateCall(gone, () => Audio.OnGamepadVibration(_ => { }), () => (GamepadVibrations.Count, Got().Length));
+
+        var live = HostAccess.CreateContext(new ModInfo("live.rumble", "live.rumble", "1.0.0", "."), 64, ".");
+        HostAccess.Current = null;
+        var backend = (OfflineBackend)Kiln.Backend.Current;
+        backend.TickThread = false;  // the mod's own thread is not the tick thread
+        var flow = ModAttribution.Enter(live);
+        var thread = new Thread(() => Audio.OnGamepadVibration(_ => { }));
+        thread.Start();
+        ModAttribution.Restore(flow);
+        thread.Join();
+        backend.TickThread = true;
+        Assert.Equal(1, GamepadVibrations.Count);
+        live.Retire();
+        Assert.Equal(0, GamepadVibrations.Count);  // its unload takes it out
+    }
+
+    [Fact]
     public void A_handler_runs_as_its_mod_logs_its_first_throw_and_ends_with_the_mod()
     {
         var other = HostAccess.CreateContext(new ModInfo("thumper", "Thumper", "1.0.0", "."), 62, ".");
@@ -269,6 +293,8 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         var other = HostAccess.CreateContext(new ModInfo("worker", "Worker", "1.0.0", "."), 63, ".");
         var ran = new List<string?>();
         HostAccess.Current = null;  // a thread of the mod's own: no callback of it is running here
+        var backend = (OfflineBackend)Kiln.Backend.Current;
+        backend.TickThread = false;
         var outer = ModAttribution.Enter(other);
         try
         {
@@ -277,13 +303,17 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         finally
         {
             ModAttribution.Restore(outer);
+            backend.TickThread = true;
         }
         Send();
         Assert.Equal(["worker"], ran);
+        var fn = _fn;  // a report kiln.audio began before the unload: the unsubscribe runs on its own thread
+        var user = _user;
         other.Retire();
-        Send();
+        Send(late: fn, lateUser: user);
         Assert.Equal(["worker"], ran);
         Assert.Equal(0, GamepadVibrations.Count);
+        Assert.True(GamepadVibrations.WaitUnsubscribeIdleForTests());
     }
 
     [Fact]
@@ -340,6 +370,23 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Equal(1f, GameRumble.Attenuation(Event(at: new WorldPosition(20, 0, 0), min: 3, max: 13), at));  // not positional
         Assert.Equal(0f, GameRumble.Attenuation(Event(positional: true, at: new WorldPosition(5, 0, 0), min: 3, max: 3), at));  // no range
         Assert.Null(GameRumble.Map(Event(positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13), 1, at));
+    }
+
+    // kiln#271: "a menu click rumbles as hard as a heavy attack". The volumes are those heard in play (about 0.9 to 3) and
+    // the ones most of the game's heavier vibration sounds have (docs/re/pad-rumble.md).
+    [Theory]
+    [InlineData(1.8f)]
+    [InlineData(2.04f)]
+    [InlineData(3f)]
+    public void A_heavy_hit_is_clearly_stronger_than_a_menu_click(float heavy)
+    {
+        var click = GameRumble.Map(Event(0.92f), 1, null)!.Value;
+        var hit = GameRumble.Map(Event(heavy), 1, null)!.Value;
+        Assert.True(hit.Low >= click.Low + 0.4f, $"low motor: click {click.Low}, hit {hit.Low}");
+        Assert.True(hit.High >= click.High * 1.9f, $"high motor: click {click.High}, hit {hit.High}");
+        // and a lower strength keeps the same order
+        var quiet = GameRumble.Map(Event(heavy), 0.5f, null)!.Value;
+        Assert.True(quiet.Low > GameRumble.Map(Event(0.92f), 0.5f, null)!.Value.Low * 1.8f);
     }
 
     private void InstallPad()

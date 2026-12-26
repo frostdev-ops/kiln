@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-// A mod's declared ECS program on a kiln.world that lays it out by each world's type order (on 33.x the Kiln-internal
-// KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X, 1u << 8): the fake answers program_slot from the layout of the world that runs
-// now, -1 outside a world, and bumps game_world_session at every start and stop, as the native service does. A
-// declaration whose names are not in the engine's type order (DynamicAggro is type #7, CurrentTransform #129) reads and
-// writes its own components in two worlds whose type indices differ; on a kiln.world without the capability nothing
-// changes. The native side's own tests: native/services/world/tests/programs_test.cpp and client_world_test.cpp
-// (KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X).
+// A mod's declared ECS program on a kiln.world that lays it out by each world's type order (KILN_WORLD_CAP_WORLD_SLOTS,
+// since 1.0): the fake answers program_slot from the layout of the world that runs now, -1 outside a world, and bumps
+// game_world_session at every start and stop, as the native service does. A declaration whose names are not in the
+// engine's type order (DynamicAggro is type #7, CurrentTransform #129) reads and writes its own components in two worlds
+// whose type indices differ; on a kiln.world without the capability nothing changes. The native side's own tests:
+// native/services/world/tests/programs_test.cpp and client_world_test.cpp (KILN_PROGRAM_WORLD_SLOTS).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -229,8 +228,8 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
     }
 
     // kiln.world lays a mod's declaration out by each world's type order only for a binding whose owner Kiln.Host made
-    // (kiln.internal.owners managed_host); a native plugin's binding keeps name order and the raw-layout guard, as in
-    // 33.23 (programs.cpp native_name_order). So Kiln.Api binds with the mod's own owner, every time, also when
+    // (kiln.internal.owners managed_host); a native plugin's binding keeps name order and the raw-layout guard, as
+    // before 1.0 (programs.cpp native_name_order). So Kiln.Api binds with the mod's own owner, every time, also when
     // bound again after a reload. A slot is one world's, so it asks one only inside a call, whose world it reads:
     // binding, world changes, disposal and binding again ask nothing outside a call.
     [Theory]

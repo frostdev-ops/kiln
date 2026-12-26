@@ -1,1 +1,155 @@
 #nullable enable
+Kiln.HitDealtOptions.Targets.get -> Kiln.TriggerTargets
+Kiln.HitDealtOptions.Targets.init -> void
+Kiln.SequenceDroppedEvent
+Kiln.SequenceDroppedEvent.Actor.get -> Kiln.EntityId
+Kiln.SequenceDroppedEvent.DisplayName.get -> string!
+Kiln.SequenceDroppedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SequenceDroppedEvent.Reason.get -> string!
+Kiln.SequenceDroppedEvent.Sequence.get -> System.Guid
+Kiln.SequenceDroppedEvent.SequenceId.get -> uint
+Kiln.SequenceDroppedEvent.Step.get -> ulong
+Kiln.SequenceDroppedEvent.StepsWaited.get -> int
+Kiln.SequenceDroppedEvent.TriggerTime.get -> long
+Kiln.SequencePlayRecord
+Kiln.SequencePlayRecord.<Clone>$() -> Kiln.SequencePlayRecord!
+Kiln.SequencePlayRecord.Actor.get -> Kiln.EntityId
+Kiln.SequencePlayRecord.Actor.init -> void
+Kiln.SequencePlayRecord.Deconstruct(out Kiln.EntityId Actor, out System.Guid Sequence, out uint SequenceId, out long TriggerTime, out Kiln.SequencePlayStatus Status, out string! Reason, out int StepsWaited, out ulong Step) -> void
+Kiln.SequencePlayRecord.DisplayName.get -> string!
+Kiln.SequencePlayRecord.Equals(Kiln.SequencePlayRecord? other) -> bool
+Kiln.SequencePlayRecord.Reason.get -> string!
+Kiln.SequencePlayRecord.Reason.init -> void
+Kiln.SequencePlayRecord.Sequence.get -> System.Guid
+Kiln.SequencePlayRecord.Sequence.init -> void
+Kiln.SequencePlayRecord.SequenceId.get -> uint
+Kiln.SequencePlayRecord.SequenceId.init -> void
+Kiln.SequencePlayRecord.SequencePlayRecord(Kiln.EntityId Actor, System.Guid Sequence, uint SequenceId, long TriggerTime, Kiln.SequencePlayStatus Status, string! Reason, int StepsWaited, ulong Step) -> void
+Kiln.SequencePlayRecord.Status.get -> Kiln.SequencePlayStatus
+Kiln.SequencePlayRecord.Status.init -> void
+Kiln.SequencePlayRecord.Step.get -> ulong
+Kiln.SequencePlayRecord.Step.init -> void
+Kiln.SequencePlayRecord.StepsWaited.get -> int
+Kiln.SequencePlayRecord.StepsWaited.init -> void
+Kiln.SequencePlayRecord.TriggerTime.get -> long
+Kiln.SequencePlayRecord.TriggerTime.init -> void
+Kiln.SequencePlayResult.RequirementsNotMet = 13 -> Kiln.SequencePlayResult
+Kiln.SequencePlayStatus
+Kiln.SequencePlayStatus.Dropped = 2 -> Kiln.SequencePlayStatus
+Kiln.SequencePlayStatus.Pending = 0 -> Kiln.SequencePlayStatus
+Kiln.SequencePlayStatus.Started = 1 -> Kiln.SequencePlayStatus
+Kiln.TriggerTargetNames
+Kiln.TriggerTargets
+Kiln.TriggerTargets.All = 0 -> Kiln.TriggerTargets
+Kiln.TriggerTargets.Creatures = 1 -> Kiln.TriggerTargets
+Kiln.TriggerTargets.Objects = 2 -> Kiln.TriggerTargets
+override Kiln.SequencePlayRecord.Equals(object? obj) -> bool
+override Kiln.SequencePlayRecord.GetHashCode() -> int
+override Kiln.SequencePlayRecord.ToString() -> string!
+static Kiln.Abilities.HeldPrograms.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
+static Kiln.Abilities.LastSequencePlay(Kiln.EntityId actor) -> Kiln.SequencePlayRecord?
+static Kiln.SequencePlayRecord.operator !=(Kiln.SequencePlayRecord? left, Kiln.SequencePlayRecord? right) -> bool
+static Kiln.SequencePlayRecord.operator ==(Kiln.SequencePlayRecord? left, Kiln.SequencePlayRecord? right) -> bool
+static Kiln.TriggerTargetNames.DisplayName(this Kiln.TriggerTargets targets) -> string!
+*REMOVED*[KILNX034]Kiln.PreviewValue.HasBounds.get -> bool
+Kiln.PreviewValue.HasBounds.get -> bool
+*REMOVED*[KILNX034]Kiln.PreviewValue.Max.get -> double?
+Kiln.PreviewValue.Max.get -> double?
+*REMOVED*[KILNX034]Kiln.PreviewValue.Max.init -> void
+Kiln.PreviewValue.Max.init -> void
+*REMOVED*[KILNX034]Kiln.PreviewValue.Min.get -> double?
+Kiln.PreviewValue.Min.get -> double?
+*REMOVED*[KILNX034]Kiln.PreviewValue.Min.init -> void
+Kiln.PreviewValue.Min.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect
+Kiln.SpellAppliedEffect
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.<Clone>$() -> Kiln.SpellAppliedEffect!
+Kiln.SpellAppliedEffect.<Clone>$() -> Kiln.SpellAppliedEffect!
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.DamagePerTick.get -> Kiln.PreviewValue
+Kiln.SpellAppliedEffect.DamagePerTick.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.DamagePerTick.init -> void
+Kiln.SpellAppliedEffect.DamagePerTick.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Deconstruct(out string! Id, out string! DisplayName, out Kiln.DisplayNameSource DisplayNameSource, out Kiln.SpellAppliedEffectKind Kind, out Kiln.PreviewValue Duration, out Kiln.PreviewValue TickInterval, out Kiln.PreviewValue DamagePerTick) -> void
+Kiln.SpellAppliedEffect.Deconstruct(out string! Id, out string! DisplayName, out Kiln.DisplayNameSource DisplayNameSource, out Kiln.SpellAppliedEffectKind Kind, out Kiln.PreviewValue Duration, out Kiln.PreviewValue TickInterval, out Kiln.PreviewValue DamagePerTick) -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.DisplayName.get -> string!
+Kiln.SpellAppliedEffect.DisplayName.get -> string!
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.DisplayName.init -> void
+Kiln.SpellAppliedEffect.DisplayName.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SpellAppliedEffect.DisplayNameSource.get -> Kiln.DisplayNameSource
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.DisplayNameSource.init -> void
+Kiln.SpellAppliedEffect.DisplayNameSource.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Duration.get -> Kiln.PreviewValue
+Kiln.SpellAppliedEffect.Duration.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Duration.init -> void
+Kiln.SpellAppliedEffect.Duration.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Equals(Kiln.SpellAppliedEffect? other) -> bool
+Kiln.SpellAppliedEffect.Equals(Kiln.SpellAppliedEffect? other) -> bool
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Id.get -> string!
+Kiln.SpellAppliedEffect.Id.get -> string!
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Id.init -> void
+Kiln.SpellAppliedEffect.Id.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Kind.get -> Kiln.SpellAppliedEffectKind
+Kiln.SpellAppliedEffect.Kind.get -> Kiln.SpellAppliedEffectKind
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.Kind.init -> void
+Kiln.SpellAppliedEffect.Kind.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.SpellAppliedEffect(string! Id, string! DisplayName, Kiln.DisplayNameSource DisplayNameSource, Kiln.SpellAppliedEffectKind Kind, Kiln.PreviewValue Duration, Kiln.PreviewValue TickInterval, Kiln.PreviewValue DamagePerTick) -> void
+Kiln.SpellAppliedEffect.SpellAppliedEffect(string! Id, string! DisplayName, Kiln.DisplayNameSource DisplayNameSource, Kiln.SpellAppliedEffectKind Kind, Kiln.PreviewValue Duration, Kiln.PreviewValue TickInterval, Kiln.PreviewValue DamagePerTick) -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.TickInterval.get -> Kiln.PreviewValue
+Kiln.SpellAppliedEffect.TickInterval.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffect.TickInterval.init -> void
+Kiln.SpellAppliedEffect.TickInterval.init -> void
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffectKind
+Kiln.SpellAppliedEffectKind
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffectKind.Buff = 2 -> Kiln.SpellAppliedEffectKind
+Kiln.SpellAppliedEffectKind.Buff = 2 -> Kiln.SpellAppliedEffectKind
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffectKind.Debuff = 1 -> Kiln.SpellAppliedEffectKind
+Kiln.SpellAppliedEffectKind.Debuff = 1 -> Kiln.SpellAppliedEffectKind
+*REMOVED*[KILNX034]Kiln.SpellAppliedEffectKind.Periodic = 0 -> Kiln.SpellAppliedEffectKind
+Kiln.SpellAppliedEffectKind.Periodic = 0 -> Kiln.SpellAppliedEffectKind
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpellAppliedEffect!>!
+Kiln.SpellCombatPreview.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.SpellAppliedEffect!>!
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.Applied.init -> void
+Kiln.SpellCombatPreview.Applied.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.ChargeTime.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.ChargeTime.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.ChargeTime.init -> void
+Kiln.SpellCombatPreview.ChargeTime.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.CritDamageMax.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.CritDamageMax.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.CritDamageMax.init -> void
+Kiln.SpellCombatPreview.CritDamageMax.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.DamagePerSecond.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.DamagePerSecond.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.DamagePerSecond.init -> void
+Kiln.SpellCombatPreview.DamagePerSecond.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.FireTime.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.FireTime.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.FireTime.init -> void
+Kiln.SpellCombatPreview.FireTime.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.Hit.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.Hit.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.Hit.init -> void
+Kiln.SpellCombatPreview.Hit.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.HitMax.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.HitMax.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.HitMax.init -> void
+Kiln.SpellCombatPreview.HitMax.init -> void
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.HitsPerCast.get -> Kiln.PreviewValue
+Kiln.SpellCombatPreview.HitsPerCast.get -> Kiln.PreviewValue
+*REMOVED*[KILNX034]Kiln.SpellCombatPreview.HitsPerCast.init -> void
+Kiln.SpellCombatPreview.HitsPerCast.init -> void
+*REMOVED*[KILNX034]Kiln.SpellPreviewStatus.StaleSpell = 7 -> Kiln.SpellPreviewStatus
+Kiln.SpellPreviewStatus.StaleSpell = 7 -> Kiln.SpellPreviewStatus
+*REMOVED*[KILNX034]override Kiln.SpellAppliedEffect.Equals(object? obj) -> bool
+override Kiln.SpellAppliedEffect.Equals(object? obj) -> bool
+*REMOVED*[KILNX034]override Kiln.SpellAppliedEffect.GetHashCode() -> int
+override Kiln.SpellAppliedEffect.GetHashCode() -> int
+*REMOVED*[KILNX034]override Kiln.SpellAppliedEffect.ToString() -> string!
+override Kiln.SpellAppliedEffect.ToString() -> string!
+*REMOVED*[KILNX034]static Kiln.CombatPreview.PreviewSpellInstance(Kiln.EntityId actor, Kiln.ItemInstanceRef staff, Kiln.ItemInstanceRef spell, Kiln.SpellTargetProfile! target, ulong expectedContextRevision) -> Kiln.SpellCombatPreview!
+static Kiln.CombatPreview.PreviewSpellInstance(Kiln.EntityId actor, Kiln.ItemInstanceRef staff, Kiln.ItemInstanceRef spell, Kiln.SpellTargetProfile! target, ulong expectedContextRevision) -> Kiln.SpellCombatPreview!
+*REMOVED*[KILNX034]static Kiln.SpellAppliedEffect.operator !=(Kiln.SpellAppliedEffect? left, Kiln.SpellAppliedEffect? right) -> bool
+static Kiln.SpellAppliedEffect.operator !=(Kiln.SpellAppliedEffect? left, Kiln.SpellAppliedEffect? right) -> bool
+*REMOVED*[KILNX034]static Kiln.SpellAppliedEffect.operator ==(Kiln.SpellAppliedEffect? left, Kiln.SpellAppliedEffect? right) -> bool
+static Kiln.SpellAppliedEffect.operator ==(Kiln.SpellAppliedEffect? left, Kiln.SpellAppliedEffect? right) -> bool

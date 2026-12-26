@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -766,11 +767,11 @@ public static unsafe partial class Abilities
         /// <see cref="KilnOwned"/>, which a static initializer builds from it in this order.</summary>
         internal static readonly string[] Routers = [.. Enumerable.Range(0, 32).Select(a => $"kiln.Route{a}")];
 
-        /// <summary>The natives Kiln registers itself (owner 0; natives_core.h kKilnOwnedNatives: kiln.AimPoint, kiln.ZoneGround, kiln.Summon, and since
-        /// 0.2.0-dev.33.23 kiln.ZoneLine and Kiln.Blocks' kiln.MaxHealthShare) and its routers
-        /// "kiln.Route0".."kiln.Route31" (natives_core.h router_hash: the keys its natives' calls go through). Since
+        /// <summary>The natives Kiln registers itself (owner 0; natives_core.h kKilnOwnedNatives: kiln.AimPoint, kiln.ZoneGround, kiln.Summon,
+        /// 0.2.0-dev.33.23 kiln.ZoneLine and Kiln.Blocks' kiln.MaxHealthShare, and since 1.0 kiln.HasMovement, kiln.AreaProps, kiln.AreaPropNext)
+        /// and its routers "kiln.Route0".."kiln.Route31" (natives_core.h router_hash: the keys its natives' calls go through). Since
         /// 0.2.0-dev.32.37.</summary>
-        internal static readonly string[] KilnOwned = ["kiln.AimPoint", "kiln.ZoneGround", "kiln.Summon", "kiln.ZoneLine", "kiln.MaxHealthShare", .. Routers];
+        internal static readonly string[] KilnOwned = ["kiln.AimPoint", "kiln.ZoneGround", "kiln.Summon", "kiln.ZoneLine", "kiln.MaxHealthShare", "kiln.HasMovement", "kiln.AreaProps", "kiln.AreaPropNext", .. Routers];
 
         // Since 0.2.0-dev.32.37: a mod neither registers nor declares a "kiln.*" name, nor a name whose hash is a Kiln
         // native's or a router's (an FNV-1a-32 collision, e.g. "spoof.XxHpgN7" for kiln.AimPoint, "spoof.dFmadsX" for
@@ -979,22 +980,29 @@ public static unsafe partial class Abilities
         /// <summary>Wraps a vanilla native: <paramref name="handler"/> runs synchronously on the game's job thread for
         /// every call, before the game's function (see <see cref="NativeCall"/> for the rules). Several handlers run by
         /// <paramref name="priority"/> (highest first). Dispose the handle, or it ends when the mod unloads.</summary>
+        /// <remarks>Since 1.0, a call from a mod that has unloaded wraps nothing: the handle it answers does
+        /// nothing.</remarks>
         [TickThreadOnly]
         [RequiresCapability(AbilitiesCaps.Service)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static IDisposable Wrap(string nameOrHash, NativeWrapHandler handler, int priority = 0)
         {
+            var calling = Assembly.GetCallingAssembly();
             ArgumentNullException.ThrowIfNull(handler);
-            return AbilitiesDispatch.AddWrap(Resolve(nameOrHash), handler, priority);
+            return AbilitiesDispatch.AddWrap(Resolve(nameOrHash), handler, priority, "Abilities.Natives.Wrap", calling);
         }
     }
 
     /// <summary>Synchronous applyDamage hook (job thread): scale or cancel a program's hit before the game computes it
-    /// (armour, crit and resistances still apply after). <see cref="DamageCall.AttackMod"/> changes only this call.</summary>
+    /// (armour, crit and resistances still apply after). <see cref="DamageCall.AttackMod"/> changes only this call. Since
+    /// 1.0, a call from a mod that has unloaded hooks nothing: the handle it answers does nothing.</summary>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnDamage(DamageHandler handler, int priority = 0)
     {
+        var calling = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(handler);
-        return AbilitiesDispatch.AddWrap(DamageHash, DamageWrap(handler), priority);
+        return AbilitiesDispatch.AddWrap(DamageHash, DamageWrap(handler), priority, "Abilities.OnDamage", calling, handler);
     }
 
     internal const uint DamageHash = 0xb04d0e7a;  // applyDamage
@@ -1017,5 +1025,10 @@ public static unsafe partial class Abilities
 
     /// <summary>Holds only instances of these programs for <see cref="ImpactStartingEvent"/> (the union over all
     /// callers; no filter = every new instance is held while anyone subscribes). Dispose to drop the filter.</summary>
-    public static IDisposable HoldPrograms(params uint[] programIds) => AbilitiesDispatch.AddHoldFilter(programIds);
+    /// <remarks>Since 1.0, a call from a mod that has unloaded holds nothing: the handle it answers does
+    /// nothing.</remarks>
+    /// <seealso cref="HeldPrograms"/>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static IDisposable HoldPrograms(params uint[] programIds) =>
+        AbilitiesDispatch.AddHoldFilter(programIds, Assembly.GetCallingAssembly());
 }

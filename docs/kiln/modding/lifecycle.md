@@ -148,6 +148,39 @@ var r = await Mods.ReloadAsync("my-mod");  // also UnloadAsync(id), LoadAsync(fo
 `BootModState`, its committed definitions and its issues ([onboot.md](onboot.md#afterwards)). `ModInfo` (on `Context.Info` and `ModEntry.Info`) carries the whole manifest: side,
 authors, description, license, url, apiVersion, dependencies, exports, features, `Advanced`.
 
+## A mod that crashes the start (since 1.0)
+Before a mod's start code runs, Kiln writes down which mod is starting, and takes the note away when the start returns.
+This covers .NET mods (`OnGameTree`, `OnBoot`, `OnLoad`), native mods, Enshrouded ModLoader DLL mods, Greeneye, EMF (each DLL
+mod and each Lua script), Flame, Shroudtopia, Shroudlink and SET. What a start that did not return leads to:
+
+- **Kiln saw the game crash:** the next start leaves the mod out: "skipped, the game crashed while it was starting". That is
+  an exception nobody handled, in native code or in .NET, on any thread.
+- **Kiln saw no crash** (a power cut, a killed process, a game closed while it loads, `abort`, `Environment.FailFast`, a stack
+  overflow): the next start tries the mod once more. Cut off again, it is left out: "skipped, its start was cut off twice (the
+  game crashed, was closed or was ended)".
+- A changed file, or one press of **Try again** (launcher or Mods page), brings the mod back.
+- **A mod is never skipped when a world would lose things for it.** If a world on this side was last saved with placed things
+  of the mod, or of a mod that needs it, that get no stand-in ([gamedata.md](../services/gamedata.md)), it is started all the
+  same; the log and the launcher name the world and the things.
+- Only the mod whose own start was running counts. A crash on the thread of one start is that start's; when starts ran on two
+  threads and the crash was on another, or was not seen, each of them counts: Kiln cannot tell which one it was.
+- A loader that starts other mods from inside its own start (EMF's Lua host) is skipped only when it had written those
+  starts down.
+- A skipped .NET mod is `ModState.Skipped` with that text in `Error`, and a mod that needs it is skipped with it. What they
+  changed and saved in a world waits for them.
+- A start that returned, also by throwing, is not this: such a mod is `Failed`, as before.
+- The list is each game folder's own, one for the client and one for the server, and nothing about it goes over the
+  network.
+
+```csharp
+// every loader's skipped mods on this side, not only .NET mods
+foreach (var skipped in Mods.SkippedStarts)
+    Log.Warn($"{skipped.Name} ({skipped.Loader}) skipped since {skipped.Since:u}");
+// take one off the list: it starts at the next start of the game; a .NET mod can be started at once with a reload
+if (Mods.SkippedStarts.FirstOrDefault(s => s.Id == "my-mod") is { } held && Mods.TryAgain(held.Kind, held.Id))
+    Mods.Reload(held.Id, result => Log.Info(result.Message));
+```
+
 ## Inter-mod messages (Forge's InterModComms)
 ```csharp
 // receiver (in OnLoad)
@@ -174,6 +207,11 @@ Control folder (`kiln/control/<name>.cmd` → `<name>.result.json`), or `Mods.Re
 | `reload-test <id> <n>` | n reloads, one per step (auto-run tests paused), then a leak check |
 | `test <id> [filter]` | run its `[KilnTest]` methods (testing.md) |
 | `gc` | full collection; how many unloaded mod contexts are still alive |
+
+`Mods.ReloadAsync` and `Mods.UnloadAsync` complete once Kiln.Host has finished reloading or unloading the mod. A mod's
+data packs (`content/*.json`) are re-applied by `kiln.content` on its next world tick (`ContentReadyEvent` with `Reload`
+true, or `Content.OnReady`), not before those tasks return; items the mod added stay registered and keep their names
+until the server or game restarts so saved stacks stay valid ([content.md](../services/content.md#reloads-and-edits-020-dev3113)).
 
 Kiln watches `.kiln` files in `kiln/mods/` and enabled profile package locations. A replacement is validated and read into
 memory before the running mod retires; the accepted snapshot is used throughout the reload, even if another update
@@ -202,6 +240,49 @@ type metadata of shared options such as `JsonSerializerOptions.Default`, reflect
 hot-reload `ClearCache` handlers). Without that, a mod serializing its own types with the default options never
 unloads. What a mod must still release itself: threads, timers, sockets, files, static references held by *other*
 (non-mod) code.
+
+Code of a mod that outlives its unload still runs: its own thread, a timer, a `Task.Run`, or the rest of an `await`
+that finishes after the unload. When that code calls Kiln, it makes a *late call*. Since 1.0 a Kiln member that keeps
+something for its calling mod does nothing for a late call: it changes nothing, registers nothing and throws nothing, and it
+returns what it returns when there is nothing to do (`false`, `null`, an empty result, `Ok = false` with a reason). So a
+leftover thread never changes what the next load of the same mod sees after a `reload`. Kiln logs one line per mod and member, for example
+`my-mod: Hud.Show was called after the mod unloaded, so it did nothing`, so you can find the code that outlived the unload.
+Stop such code in `OnUnload`: cancel your loops, dispose your timers and watchers, and end your threads
+([KILN106](analyzers.md#kiln106) points at the ones it can see). Kiln cancels the mod's own Kiln tasks for you
+([tasks.md](tasks.md)). Calls made in `OnUnload` itself still act, and what they register is removed right after it. A
+handle that a late call returns (an affix pool of nothing defined, a refused `RegistryChange`, a `Systems.Wrap` that was
+not made, a component watch that has ended) never throws later: each of its members answers "nothing".
+
+Some calls that do one thing and keep nothing still go through, or throw off the tick thread, as before 1.0: one spawn, one
+block or water edit, one item moved, equipped, renamed, changed or upgraded, a buff, a station's start or stop, a pet request, the
+preferred respawn altar, a load or unload of another mod, and setting the time of day, a one-off weather change or a game
+setting. Don't count on Kiln to stop those. A held clock speed or held weather is not one of them (since 1.0): it is the
+mod's own, an unload ends it, and a late call takes none.
+
+Kiln can still run some of your code after `OnUnload` returns, while it takes the mod down (the rest of a Kiln task it
+cancelled, a `finally`, something it disposes). A call from that code gets every check 0.2.0-dev.33.23 made for it, in the
+same order, and each one throws as it did then: a wrong argument, a name already taken, a missing capability, a call off
+the tick thread, "the mod is unloading" (for example `Registries.Change` throws that the mod retired, `Attachments.Watch`
+that it requires a live Kiln mod context). When the checks pass, a member that would change, register or send something
+does nothing instead, and Kiln logs one line per mod and member. A refusal that only Kiln's native code makes is not
+repeated.
+
+What is kept with the world or a player, and what a player would lose, are the exception. `RuleZones.Set` and `Remove`
+and `AltarClasses.Set` and `Remove` still act from that code, so a zone your mod takes away as it unloads is gone from the
+world. `Items.Give`, `GiveOrDrop`, `Take` and `Replace`, the water writes (`Items.Fuel.Set`, `Add`, `Fill`, `FillAll`,
+`SetAll`), an item's power and armor, and which gear a player shows still act from that code, so what your mod hands back
+as it unloads arrives. `Set` and `Remove` on `WorldData`, `PlayerData`, `CharacterData`, `CharacterData.Carried` and
+`EntityData`, `EntityData.Clear`, and `OwnedEntityRecords.Create`, `Update` and `Delete` still save from it too, so nothing
+written there is lost and what you delete there stays deleted. The value is stored as JSON
+at once, and what you read there is a copy: change it and `Set` it again to save it. Once a later load of the mod has
+started, its data wins and the old instance writes and deletes nothing, also after that load has unloaded in its turn.
+`CharacterData.MigrateFromPlayerData` moves nothing from that code: the value stays where it was, and the next load moves it.
+
+A *loaded* mod may call Kiln from its own thread, a timer or the rest of an `await` too, where the member allows it. Since
+1.0 what such a call adds belongs to your mod and is removed when it unloads; before, Kiln kept it as its own (`kiln`)
+until the game closed. What players and server owners saved under the old name still counts: a window's place, a theme the
+player picked, a permission given for `kiln.command.<name>`. A quest, quest NPC or dialogue defined that way keeps its plain
+id (`x`, not `<mod>:x`), because players' progress is saved under it.
 
 ## Per-world config (`WorldConfig<T>`)
 Settings that an admin tunes for each world: one file per world, in the world's folder next to `WorldData`
@@ -273,6 +354,8 @@ var l = Context.Locale;                                      // Languages, Keys,
 - **Translators:** `Context.Locale.Missing("de")` lists the keys English has and German lacks; `kiln lint` says the same
   ([KL212](lint.md#kl212-locale-key)). A translation can be late: its player reads English meanwhile.
 - A mod's items, talents and other block texts have their own per-language fields (`Texts`); this is for the strings your code shows.
+- **Settings:** keys under `config.` name and describe your config's settings in Kiln's Settings form, in the language of Kiln's menu
+  ([config.md](../config.md#settings-in-the-players-language)).
 
 | Other loader | Kiln |
 |---|---|

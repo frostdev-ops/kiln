@@ -7,7 +7,7 @@ namespace Kiln;
 /// <summary>Kiln.Saves' engine room: the native pump, event dispatch, pending requests.</summary>
 /// <remarks>Started by the module initializer (any first use of this assembly: a mod subscribing to one of its events,
 /// or calling one of its classes), so mods that only use <c>[Subscribe]</c> need nothing else.</remarks>
-internal static unsafe class SavesRuntime
+internal static unsafe partial class SavesRuntime
 {
     private const uint PumpEverySteps = 25;  // ~1 s: EntityData's destroy checks and re-matching
     private static readonly object Gate = new();
@@ -161,6 +161,7 @@ internal static unsafe class SavesRuntime
         if (e.Reason == "world-stopping")
         {
             CharacterSync.OnWorldClosing();
+            CarriedSync.OnWorldClosing();
             CloseHostedWorld();
             return;
         }
@@ -220,6 +221,7 @@ internal static unsafe class SavesRuntime
     {
         _worldFile = null;
         _loadedEventSeen = true;
+        Reading = null;
         NewWorldSession = newWorld;
         Store.OnWorldLoaded(id, revision, unix, newWorld);
         InstanceCapabilities.Refresh();
@@ -243,6 +245,8 @@ internal static unsafe class SavesRuntime
         _savingSeq = _snapshotSeq = _hostLoadSeq = 0;
         _savingRevision = 0;
         _loadedEventDeferred = null;
+        _loading = null;
+        Reading = null;
         lock (Gate)
         {
             Requests.Clear();
@@ -250,6 +254,7 @@ internal static unsafe class SavesRuntime
         }
         InstanceCapabilities.Forget();
         InstanceCapabilities.Refresh();
+        CarriedSync.ResetForTests();
     }
 
     /// <summary>The world's own data can be read: always on a dedicated server (its one world's data opens before the game loads
@@ -260,10 +265,11 @@ internal static unsafe class SavesRuntime
         {
             if (!Ensure()) return true;
             if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
+            if (_loadedEventSeen) return true;     // the usual case, asked for every player at every tick: no call into native
             var st = SavesNative.ReadStatus();
             var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
-            return !hosted || _loadedEventSeen || (_boundFromSave && Store.WorldId != null);
+            return !hosted || (_boundFromSave && Store.WorldId != null);
         }
     }
 
@@ -407,7 +413,8 @@ internal static unsafe class SavesRuntime
     {
         try
         {
-            Pump();
+            if (kind == SavesNative.EvLoading) PumpLoading();
+            else Pump();
         }
         catch (Exception e)
         {
@@ -430,16 +437,19 @@ internal static unsafe class SavesRuntime
         try
         {
             DrainEvents();
+            HandleLoading();  // a LOADING that waited for the previous world's close
             if (Store.LoadDeferred && Store.RetryLoad()) LoadedAfterAll();
             Store.Entities.Tick();
             Store.Entities.HandOverServiceValues();
             GateRecords.Pump();
             PlayerStorageNative.Attach();
             Store.Storage.PollWrites();
+            Store.Carried.PollWrites();
             Store.Instances.Tick();
             PaidChanges.Flush();
             OwnedEntityRuntime.Tick();
             InstanceCapabilities.Refresh();
+            InstanceCapabilities.ReportCarried();
         }
         finally
         {
@@ -490,6 +500,7 @@ internal static unsafe class SavesRuntime
             return;
         switch (ev.Kind)
         {
+            case SavesNative.EvLoading: QueueLoading(ev, id); break;
             case SavesNative.EvSaving:
             {
                 _savingSeq = ev.Seq;
@@ -510,6 +521,7 @@ internal static unsafe class SavesRuntime
                 if (!announced && Events.HasSubscribers<WorldSavingEvent>())
                     Events.Post(new WorldSavingEvent(reason, ev.Revision, Store.WorldId ?? id, WorldFile, sync, ev.Step));
                 CharacterSync.OnWorldSaving(reason);
+                CarriedSync.OnWorldSaving();
                 Store.Stage(ev.Revision, reason, late: false, queued: !sync);
                 break;
             }
@@ -535,14 +547,14 @@ internal static unsafe class SavesRuntime
                     OpenBeforeSave(id, ev.Revision);
                 }
                 if (id != null) Store.AdoptWorld(id);
-                var matchingOwnedSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
+                var matchingSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
-                Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingOwnedSave);
+                Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingSave, carriedSequence: matchingSave ? ev.SaveSeq : 0);
                 CharacterSync.OnWorldSaving(reason);  // storage is published only by the matching world-written event
                 if (reason == SaveReason.Shutdown)
                 {
-                    // Commit publishes storage, whose final sidecar is queued above. One bounded drain, after BOTH jobs.
-                    Store.Writer.Drain("the shutdown save and character sidecars");
+                    // Publish any staging that finished after the world, including the host's final carried copy.
+                    Store.DrainFinalWrites("the shutdown save and character sidecars");
                     Store.Writer.Release();
                 }
                 var dur = TimeSpan.FromMilliseconds(ev.DurationMs);
@@ -567,6 +579,8 @@ internal static unsafe class SavesRuntime
             }
             case SavesNative.EvLoaded:
             {
+                _loading = null;  // the game has read the save
+                Reading = null;
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;

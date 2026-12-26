@@ -21,6 +21,7 @@
 // here runs on the host against the real Gate core (tests/gate_players_test.cpp).
 #pragma once
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,8 @@
 #include "kiln_api.h"
 #include "kiln_progression.h"
 #include "services/kiln_rules.h"
+#include "../rules/kiln_rules_internal.h"
+#include "../quests/kiln_knowledge.h"
 #include "../../core/src/gate_internal.h"
 #include "../../core/src/gate_actions.h"
 
@@ -69,10 +72,32 @@ inline bool char_matches_player(uint32_t info_flags, uint32_t info_handle, const
 // ---- list ops (pure) ----
 // A list field's write: a JSON array (the list it must be: add what is missing, remove what is not in it), or an object
 // {"add": [ids]} / {"remove": [ids]} (both may be given). ids are whole numbers 1..2^32-1. false: malformed (why).
-bool list_op(std::string_view json, const std::vector<uint32_t>& now, std::vector<uint32_t>* add, std::vector<uint32_t>* remove,
-             std::string* why);
+// add / remove: what differs from `now`, and what the write says of an id in `open` whatever `now` holds (another change of it is
+// on its way, or other mods' lists hold it too).
+bool list_op(std::string_view json, const std::vector<uint32_t>& now, const std::set<uint32_t>& open, std::vector<uint32_t>* add,
+             std::vector<uint32_t>* remove, std::string* why);
 
 // ---- the game, as the binder sees it ----
+// kiln.knowledge's answer to one request of the binder's (KilnKnowledgeResult)
+struct KnowledgeAnswer {
+    bool applied = false;            // its status was KILN_OK
+    uint32_t before = 0, after = 0;  // the entry's value before and after the apply (both 0 when a grant was only queued)
+    std::string why;                 // refused: why; applied: its note, "" when the value changed as asked
+};
+struct LiveChar {
+    uint64_t a = 0, b = 0;
+    KilnEntity entity = 0;
+    uint64_t place = 0;
+    uint32_t handle = 0;
+};
+// A character's movement values the game keeps with it (read, some written, never held): the jumps and the updraft on its
+// DynamicLocomotion, the glider's answer on its PlayerState
+enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoveUpdraftUsed, kMoveGliderBlocked, kMoves };
+inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed", "updraftUsed", "gliderBlocked"};  // playerState's field names
+inline constexpr bool move_is_flag(uint32_t which) { return which != kMoveAirJumpsUsed; }  // a bool field: 0 or 1
+// PlayerState.playerStateMask holds keen::ecs::PlayerFlags; CanTriggerGlider clear = the glider may not open now
+inline constexpr bool glider_blocked(uint32_t mask, uint32_t can_trigger_bit) { return !(mask >> can_trigger_bit & 1u); }
+
 struct Backend {
     void* user = nullptr;
     // the player entity a character key plays now (0: not in game). Any thread
@@ -85,12 +110,37 @@ struct Backend {
     // a kiln.progression request of the binder's own (no front-end note); rq.callback / rq.user are the binder's
     KilnResult (*submit)(void* user, const KilnProgressionRequest& rq, uint64_t* id) = nullptr;
     KilnResult (*knowledge)(void* user, KilnEntity e, std::vector<uint32_t>* ids) = nullptr;
-    // grant (revoke false) or revoke one knowledge id under the binder's owner; *request: to poll
-    KilnResult (*knowledge_change)(void* user, KilnEntity e, uint32_t id, uint32_t value, bool revoke, uint64_t* request) = nullptr;
-    // a knowledge request's state: 0 waiting, 1 done, 2 refused (why)
-    int (*knowledge_done)(void* user, uint64_t request, std::string* why) = nullptr;
+    // one knowledge entry: its value and type (KILN_KNOW_BOOL / COUNTER / FLAGS; NOT_FOUND: a player has no such entry)
+    KilnResult (*knowledge_get)(void* user, KilnEntity e, uint32_t id, uint32_t* value, uint32_t* type) = nullptr;
+    // the character's record arrived: its nodes and knowledge are its own now, no longer what a joining character starts with
+    // (none: always)
+    bool (*loaded)(void* user, KilnEntity e) = nullptr;
+    // on: knowledge_done below is told the game's own grants too (owner 0), until it is off. false: this build cannot (a removed
+    // mod's knowledge list then stays, with that reason: what the character earned cannot be told from what the mod gave)
+    bool (*knowledge_tell)(void* user, bool on) = nullptr;
+    // a kiln.knowledge request (op: KILN_KNOW_OP_*) for one knowledge id under the binder's owner; *request: to poll. value is
+    // kiln.knowledge's own as it is (grant: a Counter's amount, a Flags entry's flag, ignored for a Bool; revoke: a flag, or
+    // KILN_KNOW_ALL for the whole entry, which the binder's revokes ask; set: the exact value, what a put-back asks)
+    KilnResult (*knowledge_change)(void* user, KilnEntity e, uint32_t id, uint32_t op, uint32_t value, uint64_t* request) = nullptr;
+    // a knowledge request's answer; false: still waiting. Every request the binder made is answered once
+    // (the live backend keeps kiln.knowledge's callback answers by request: its result() ring holds the last 256 only)
+    bool (*knowledge_done)(void* user, uint64_t request, KnowledgeAnswer* out) = nullptr;
     KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
+    // kiln.internal.rules v1: one-truth layered store shared with Kiln.Rules and kiln.rules native mods (when wired,
+    // used in place of rules_get / rules_set so Gate rules compose with Rules.Apply, rules.json and native set_by).
+    KilnResult (*rules_effective)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_below_gate)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_set_gate_field)(void* user, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold,
+                                       double value, double saved_below, uint32_t owner_handle, double* out_after,
+                                       uint32_t* out_status) = nullptr;
+    KilnResult (*rules_set_gate_layer)(void* user, KilnEntity e, const KilnRulesGateLayer* layer) = nullptr;
+    KilnResult (*rules_get_gate_layer)(void* user, KilnEntity e, KilnRulesGateLayer* out) = nullptr;
+    // Optional fast-path hooks for sync_char_rules(): lock-free external_revision + single-pass live roster snapshot
+    // + current player connection handle (KilnPlayer::handle) for Gate layer ownership tagging.
+    uint64_t (*rules_external_rev)(void* user) = nullptr;
+    size_t (*live_chars)(void* user, LiveChar* out, size_t cap) = nullptr;
+    uint32_t (*handle_of)(void* user, KilnEntity e) = nullptr;
     // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
     KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
     KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;
@@ -103,6 +153,22 @@ struct Backend {
     bool (*session_stamp)(void* user, KilnEntity e, uint64_t* out) = nullptr;
     // the world step (results and notes carry it)
     uint64_t (*step)(void* user) = nullptr;
+    // values the game's own step keeps (step_holds.h; all optional: none set, no field can be held there).
+    // bit (1 << stepholds::Field): this build has the field's place in the step
+    uint32_t (*step_fields)(void* user) = nullptr;
+    // the Gate's composed holds of a field, inside the step (lo/hi may be infinite), and their end. Any thread the Gate binds
+    // on. step_arm false: its place in the step does not work now, and nothing of it (nor of the one before) is held there
+    bool (*step_arm)(void* user, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) = nullptr;
+    void (*step_disarm)(void* user, uint64_t a, uint64_t b, uint32_t field) = nullptr;
+    // the server world's session ended: every range is gone
+    void (*step_clear)(void* user) = nullptr;
+    // tick thread: a field only the step holds (velocity, countdown, pending fall damage), as the entity has it now
+    KilnResult (*step_read)(void* user, KilnEntity e, uint32_t field, double* out) = nullptr;
+    // the movement values (Move). bit (1 << Move): this build has the value's place. none set: none can be read or written
+    uint32_t (*move_fields)(void* user) = nullptr;
+    // tick thread; value: the field's own units. NOT_FOUND / UNAVAILABLE: the entity has no such component now
+    KilnResult (*move_get)(void* user, KilnEntity e, uint32_t which, int32_t* out) = nullptr;
+    KilnResult (*move_set)(void* user, KilnEntity e, uint32_t which, int32_t value) = nullptr;
 };
 
 // Registers playerState (register_kind, the actions table, the aliases). service: kiln-players' own owner (its writes
@@ -111,21 +177,36 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
            std::string* why);
 void stop();
 bool started();
-// tick thread, every server-world Pre: completes the binder's knowledge requests that finished
+// tick thread, every server-world Pre (before player join/leave events are delivered): detaches departing characters'
+// Gate rules and projects incoming characters' Gate rules onto their entities.
+void sync_rules();
+// tick thread, every server-world Pre (after kiln.progression's): completes the binder's requests that finished, asks the list
+// changes that waited, and puts back what is left of removed mods' lists
 void pump();
-// the server world's session ended: requests in flight are dropped (their tickets DROPPED), layers forgotten
+// the server world's session ended (after kiln.progression's session_end): what the game did is answered, every other ticket is
+// DROPPED (a removed mod's list on its way back too), the lists' changes are forgotten
 void session_end();
 
 // ---- front-ends (old APIs, not the binder's own calls): tell the Gate ----
 // A kiln.progression request of `owner` the game finished (finish(), tick thread): SET_LEVEL / SET_EXPERIENCE note() the
 // value under the owner (ONCE, revertible); ADD_EXPERIENCE, GIVE_POINTS, UNLOCK, LOCK and RESPEC are actions: noted().
-void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const KilnProgressionResult& r);
-// kiln.knowledge's grant / revoke of `owner` the game applied (an action: noted())
-void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, bool revoke, bool ok, std::string_view why);
+// applied: the step its program made the change in (the result comes two steps later)
+void progression_done(KilnOwner owner, const KilnProgressionRequest& rq, const KilnProgressionResult& r, uint64_t applied);
+// Another owner's respec answered after its character left (session: kiln.progression's session_of then; applied: the step its
+// program made it in): the character's skill tree was reset all the same
+void respec_left(uint64_t session, uint64_t applied);
+// kiln.knowledge's change of `owner` (op: KILN_KNOW_OP_*), in the order the game made them, the binder's own answers included: a
+// grant or revoke is an action: noted(). Any change, also the game's own grant (owner 0), is the character's own: no removed
+// mod's list takes it back
+void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, uint32_t op, bool ok, std::string_view why);
+// tick thread: the nodes of the player on e are not what they were (its points or node count changed): they are read again
+void nodes_changed(KilnEntity e);
 // kiln.rules' set of `owner` (or kiln.rules' own owner for the unowned set): each changed rule note()d ONCE
 void rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer& before, const KilnRulesPlayer& after);
 
 // for tests: the handle of field `name` (0: none)
 uint32_t field(std::string_view name);
+// for tests: the character's active Gate ONCE rule mask (bit i = KILN_RULES_FIELD_*)
+uint32_t rules_once_mask(uint64_t a, uint64_t b);
 
 }  // namespace kiln::gate_players

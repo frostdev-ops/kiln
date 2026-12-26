@@ -55,6 +55,8 @@ internal sealed partial class JournalEntry
     internal bool ForgetPlaced(EntityId id)
     {
         if (!Placed.Remove(id)) return false;
+        _placedAt?.Remove(id);
+        _boundsStale = true;
         PlacedState.Remove(id);
         PlacedItems.Remove(id);
         States.RemoveAll(s => s.Entity == id);
@@ -241,7 +243,8 @@ internal static class JournalStates
         }
         entry.States.Add(patch);
         long id = 0;
-        if (options.Transaction is { } transaction)
+        // A late call's transaction records nothing: a change that was made all the same keeps its own history entry.
+        if (options.Transaction is { IsInert: false } transaction)
         {
             transaction.Append(entry);
             Journal.Edited(entry.Owner);

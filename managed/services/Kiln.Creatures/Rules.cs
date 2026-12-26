@@ -7,6 +7,7 @@
 // tick and publishes its value to a table; an action's code is queued and runs on the tick. There is no way to pass a
 // delegate to the job-thread side.
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -681,7 +682,7 @@ public readonly unsafe struct AttackControl
     public void Clear()
     {
         var t = Creatures.Tick("AttackControl.Clear");
-        var o = Creatures.RequireOwner(_owner, "AttackControl.Clear");
+        if (!Creatures.TryOwner(_owner, "AttackControl.Clear", out var o)) return;
         Creatures.Check(t->SetAttackOverride(o.Native, _entity.Value, null), $"entity {_entity}: attack override");
         Creatures.Held(o, _entity, Creatures.Hold.Attack, false);
     }
@@ -689,7 +690,7 @@ public readonly unsafe struct AttackControl
     private void Set(int forced, uint allow)
     {
         var t = Creatures.Tick("AttackControl");
-        var o = Creatures.RequireOwner(_owner, "AttackControl");
+        if (!Creatures.TryOwner(_owner, "AttackControl", out var o)) return;
         var v = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = forced, Allow = allow };
         var rc = t->SetAttackOverride(o.Native, _entity.Value, &v);
         if (forced >= 0 && rc == CreaturesNative.InvalidArgument)
@@ -712,6 +713,11 @@ public static unsafe class Arsenals
 {
     private static readonly List<ArsenalHandle> Handles = [];
     private static int _generation;
+
+    /// <summary>Told on the tick thread before an owner's additions are written to an arsenal, with the arsenal, that owner and the source it writes
+    /// for. Kiln.Blocks takes the rule it adds to a creature block's arsenal out again where another owner adds to that arsenal
+    /// (NpcCompiler.OnArsenalWrite).</summary>
+    internal static Action<Guid, Creatures.OwnerKey, string>? Writing;
 
     /// <summary>True when arsenals can be written on this build.</summary>
     public static bool Available => RulesState is { Writer: true };
@@ -760,7 +766,9 @@ public static unsafe class Arsenals
     public static ArsenalHandle Define(string name, ArsenalSpec spec)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Define");
+        // a late call: nothing (the retired instance's own call: Write's 33.23 checks first, its tick check included)
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Define", retiredChecks: true), "Arsenals.Define", out var owner, () => RequireDefinable(spec)))
+            return new ArsenalHandle(RuleIds.Derive(owner.Name, "arsenal", name), default, "") { Removed = true };
         return Write(RuleIds.Derive(owner.Name, "arsenal", name), spec, owner, owner.Name, "");
     }
 
@@ -785,7 +793,8 @@ public static unsafe class Arsenals
     [TickThreadOnly]
     public static ArsenalHandle Extend(Guid arsenal, ArsenalSpec spec)
     {
-        var owner = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Extend");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Extend", retiredChecks: true), "Arsenals.Extend", out var owner, () => RequireDefinable(spec)))
+            return new ArsenalHandle(arsenal, default, "") { Removed = true };  // a late call of an unloaded mod: nothing
         return Write(arsenal, spec, owner, owner.Name, "");
     }
 
@@ -802,40 +811,168 @@ public static unsafe class Arsenals
     public static Guid? OfTemplate(string template) => Creatures.Template(template)?.Arsenal;
 
     /// <summary>Registers a condition by name for rules that name it (<see cref="Is.Named"/>, <c>{"custom": name}</c> in a data
-    /// pack). Runs on the tick thread, as <see cref="Is.Custom"/>.</summary>
+    /// pack). Runs on the tick thread, as <see cref="Is.Custom"/>. A name is one mod's while its condition is there: another
+    /// mod's registration of it throws. Read it back with <see cref="FindCondition"/>.</summary>
+    /// <seealso cref="FindCondition"/>
+    /// <seealso cref="Conditions"/>
     public static void Condition(string name, Func<NpcView, bool> check, double every = 1)
     {
         ArgumentNullException.ThrowIfNull(check);
-        Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Condition");
-        RulePump.BindCondition(name, check, every, ModContext.CurrentMod);
+        // a late call: nothing (the retired instance's own call: 33.23's refusal of a name another mod holds first)
+        var key = Creatures.OwnerKey.Caller("Arsenals.Condition", retiredChecks: true);
+        if (!Creatures.TryOwner(key, "Arsenals.Condition", out var owner, () => RulePump.ConditionFree(name, key.Mod))) return;
+        RulePump.BindCondition(name, check, every, owner.Mod);
     }
 
     /// <summary>Registers an action by name for rules that name it (<see cref="Act.Named"/>, <c>{"custom": name}</c> in a data pack).
-    /// Runs on the tick thread, as <see cref="Act.Custom"/>.</summary>
+    /// Runs on the tick thread, as <see cref="Act.Custom"/>. A name is one mod's while its action is there: another mod's
+    /// registration of it throws. Read it back with <see cref="FindAction"/>.</summary>
+    /// <seealso cref="FindAction"/>
+    /// <seealso cref="Actions"/>
     public static void Action(string name, Action<NpcView> run)
     {
         ArgumentNullException.ThrowIfNull(run);
-        Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.Action");
-        RulePump.BindAction(name, run, ModContext.CurrentMod);
+        var key = Creatures.OwnerKey.Caller("Arsenals.Action", retiredChecks: true);
+        if (!Creatures.TryOwner(key, "Arsenals.Action", out var owner, () => RulePump.ActionFree(name, key.Mod))) return;
+        RulePump.BindAction(name, run, owner.Mod);
     }
 
-    /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, id 1 to 63: an
+    /// <summary>The condition <see cref="Condition"/> (or <c>Blocks.Condition</c>) registered under <paramref name="name"/>,
+    /// as rules name it: whose it is (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never the code.
+    /// Null when none is registered under it (a rule may name it before it is: it is false until it is), once its mod
+    /// unloaded (its conditions go with it), and for a late call (code of a mod that already unloaded: its thread, a timer,
+    /// an await that resumed after the unload), which reads null on any thread and never throws. A name registered in a
+    /// mod's OnLoad reads back at once. Tick thread: the conditions are the tick's. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="Condition"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread (a live mod's or Kiln's code).</exception>
+    /// <seealso cref="Condition"/>
+    /// <seealso cref="Conditions"/>
+    [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static NamedCodeInfo? FindCondition(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return NamedReader("Arsenals.FindCondition", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ConditionInfo(name, reader)
+            : null;
+    }
+
+    /// <summary>Every condition registered by name now (<see cref="Condition"/>, <c>Blocks.Condition</c>), by name
+    /// (ordinal): every mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Names that rules
+    /// give but nothing registered are not in it. Empty for a late call, on any thread, without a throw. Tick thread.
+    /// Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Read off the tick thread (a live mod's or Kiln's code).</exception>
+    /// <seealso cref="FindCondition"/>
+    [TickThreadOnly]
+    public static IReadOnlyList<NamedCodeInfo> Conditions
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => NamedReader("Arsenals.Conditions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ConditionInfos(reader)
+            : [];
+    }
+
+    /// <summary>The action <see cref="Action"/> (or <c>Blocks.Action</c>) registered under <paramref name="name"/>, as rules
+    /// name it: whose it is, never the code. Null when none is registered under it, once its mod unloaded, and for a late
+    /// call, which reads null on any thread and never throws. Tick thread: the actions are the tick's. Since 1.0.</summary>
+    /// <param name="name">The name as given to <see cref="Action"/> (ordinal).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread (a live mod's or Kiln's code).</exception>
+    /// <seealso cref="Action"/>
+    /// <seealso cref="Actions"/>
+    [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static NamedCodeInfo? FindAction(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return NamedReader("Arsenals.FindAction", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ActionInfo(name, reader)
+            : null;
+    }
+
+    /// <summary>Every action registered by name now (<see cref="Action"/>, <c>Blocks.Action</c>), by name (ordinal): every
+    /// mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call, on any thread,
+    /// without a throw. Tick thread. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Read off the tick thread (a live mod's or Kiln's code).</exception>
+    /// <seealso cref="FindAction"/>
+    [TickThreadOnly]
+    public static IReadOnlyList<NamedCodeInfo> Actions
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => NamedReader("Arsenals.Actions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ActionInfos(reader)
+            : [];
+    }
+
+    // The mod whose code reads a named condition or action (ModContext.TryReader), as OwnedEntityRecords.Body finds it. A late
+    // call answers false first, on any thread and without the tick check (its tick frame, its flow, or its own thread with
+    // nothing flowed to it): the "nothing" answer, never a throw on a thread nobody watches. Then the tick-thread rule, which
+    // throws for a live caller off the tick. Null with true: no mod's code (Kiln's own).
+    private static bool NamedReader(string api, System.Reflection.Assembly calling, out ModContext? reader)
+    {
+        if (!ModContext.TryReader(api, calling, out reader)) return false;
+        Services.RequireTickThread(api);
+        return true;
+    }
+
+    /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, with any id but 0: an
     /// <c>[UnmanagedCallersOnly]</c> function <c>uint (uint entity, uint id, uint arg, void* user)</c>. It runs on the game's job
-    /// threads inside the sim step. Zero removes it; it also goes when the mod unloads. Requires a current mod context.</summary>
+    /// threads inside the sim step. Zero removes it; it also goes when the mod unloads. Requires a current mod context. An id
+    /// is one mod's while its handler is there: another mod's handler for the same id is refused. A late call (code of the
+    /// mod after it unloaded: from a thread, a timer or an await) registers nothing and returns (since 1.0). Read it back with
+    /// <see cref="FindJobHandler"/> and <see cref="JobHandlers"/> (since 1.0).</summary>
     /// <remarks>Register on the tick thread with the calling mod context (OnLoad or a Kiln callback). The raw function
     /// runs directly from native code, without that context or a managed exception boundary. It must catch all its own
     /// exceptions: an exception escaping UnmanagedCallersOnly terminates the process. In particular, Keep and
     /// OriginalCode require a mod context and refuse this unattributed job thread; cache their pointers,
     /// bytes or addresses during OnLoad instead of calling them in the handler.</remarks>
+    /// <seealso cref="FindJobHandler"/>
+    /// <seealso cref="JobHandlers"/>
     [RequiresCapability("kiln.creatures")]
     [AdvancedApi]
     [TickThreadOnly]
     public static void JobHandler(uint id, nint function, nint user = 0)
     {
-        CreaturesGate.RequireMod("Arsenals.JobHandler");
+        // a late call (code of the mod after it unloaded: from a thread, a timer or an await) registers nothing, before the
+        // tick check, so it never throws there. The retired instance's own call gets 33.23's tick check, then registers nothing.
+        if (!ModContext.TryCallerOrRetired("Arsenals.JobHandler", out var caller)) return;
+        if (caller is null) throw new InvalidOperationException("Arsenals.JobHandler must be called from a mod (on the tick thread or in OnLoad)");
         var t = Creatures.Tick("Arsenals.JobHandler");
-        var o = Creatures.RequireOwner(Creatures.OwnerKey.Caller, "Arsenals.JobHandler");
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.JobHandler"), "Arsenals.JobHandler", out var o)) return;
+        JobHandlerReads.Remember(o.Native, caller);  // before native holds it: FindJobHandler then never reads it as native code's
         Creatures.Check(t->RulesJobHandler(o.Native, id, (void*)function, (void*)user), $"job handler {id}");
+    }
+
+    /// <summary>The job handler <see cref="JobHandler"/> registered under <paramref name="id"/>, as kiln.creatures holds it now:
+    /// whose it is (<see cref="JobHandlerInfo.Mod"/>, <see cref="JobHandlerInfo.Mine"/>), never its function or user. Null when
+    /// no handler has the id (a rule may name it before one does: the rule then does nothing), after
+    /// <c>JobHandler(id, 0)</c> removed it, once its mod unloaded (its handlers go with it), with no kiln.creatures or one
+    /// older than 1.0, and for a late call (code of a mod that already unloaded: its thread, a timer, an await that resumed
+    /// after the unload), which reads null and never throws. A handler registered in OnLoad reads back at once. Any thread:
+    /// kiln.creatures reads its handlers under their own lock. Since 1.0.</summary>
+    /// <param name="id">The handler id (0 is none: null).</param>
+    /// <seealso cref="JobHandler"/>
+    /// <seealso cref="JobHandlers"/>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static JobHandlerInfo? FindJobHandler(uint id) =>
+        ModContext.TryReader("Arsenals.FindJobHandler", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? JobHandlerReads.Find(id, reader)
+            : null;
+
+    /// <summary>Every job handler kiln.creatures holds now (<see cref="JobHandler"/>), by id: every mod's and native code's,
+    /// <see cref="JobHandlerInfo.Mine"/> marking the calling mod's. Ids that rules name but no handler has are not in it.
+    /// Empty with no kiln.creatures or one older than 1.0, and for a late call, without a throw. Any thread. Since
+    /// 1.0.</summary>
+    /// <seealso cref="FindJobHandler"/>
+    [AnyThread]
+    public static IReadOnlyList<JobHandlerInfo> JobHandlers
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => ModContext.TryReader("Arsenals.JobHandlers", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? JobHandlerReads.All(reader)
+            : [];
     }
 
     /// <summary>What the tick side of Kiln's kinds has cost so far: this mod's and other mods' conditions, actions and picks, in the Pre they ran in.</summary>
@@ -1038,11 +1175,33 @@ public static unsafe class Arsenals
         };
     }
 
-    private static ArsenalHandle Write(Guid id, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string source)
+    // Write's checks before it acts: also the retired instance's own Define and Extend (which then write nothing).
+    private static CreaturesNative.Table* RequireWritable(ArsenalSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
         var t = Creatures.Tick("Arsenals");
         if (t->Header.Size < (uint)sizeof(CreaturesNative.Table)) throw CreaturesCaps.Older("Arsenals needs a newer kiln.creatures");
+        return t;
+    }
+
+    // The retired instance's own Define and Extend: Write's checks, then the refusal it meets while it builds the arsenal,
+    // before anything goes to kiln.creatures (a new attack with neither a Name nor an Id).
+    private static void RequireDefinable(ArsenalSpec spec)
+    {
+        RequireWritable(spec);
+        foreach (var a in spec.Attacks) RequireNamed(a);
+    }
+
+    private static void RequireNamed(ArsenalAttack a)
+    {
+        if (a.Modify is null && a.ModifyIndex is null && a.Id is null && a.Name is null)
+            throw new ArgumentException("a new attack needs a Name or an Id");
+    }
+
+    private static ArsenalHandle Write(Guid id, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string source)
+    {
+        var t = RequireWritable(spec);
+        Writing?.Invoke(id, owner, source);
         // A new handle replaces what this owner wrote here before.
         foreach (var old in HandlesOf(id).Where(h => h.Owner.Native == owner.Native).ToList()) Remove(old);
         var h = new ArsenalHandle(id, owner, source) { PickAttack = spec.PickAttack, PickTarget = spec.PickTarget, PickEvery = spec.PickEvery };
@@ -1107,8 +1266,8 @@ public static unsafe class Arsenals
         else if (a.ModifyIndex is { } mi) j["index"] = mi;
         else
         {
-            var id = a.Id ?? (a.Name is null ? throw new ArgumentException("a new attack needs a Name or an Id") : RuleIds.Derive(mod, "attack", a.Name));
-            j["guid"] = id.ToString();
+            RequireNamed(a);
+            j["guid"] = (a.Id ?? RuleIds.Derive(mod, "attack", a.Name!)).ToString();
         }
         if (a.Sequence is { } s) j["sequence"] = s.ToString();
         if (a.Style != null) j["attackStyle"] = RuleJson.Value(a.Style);
@@ -1120,9 +1279,9 @@ public static unsafe class Arsenals
         if (a.Fields != null)
             foreach (var (k, v) in a.Fields)
                 j[k] = RuleJson.Value(v);
-        if (a.Selection != null) j["selectionConstrain"] = Conditions(a.Selection, h);
-        if (a.Execution != null) j["executionConstrain"] = Conditions(a.Execution, h);
-        if (a.Abort != null) j["abortConstraints"] = Conditions(a.Abort, h);
+        if (a.Selection != null) j["selectionConstrain"] = ConditionsJson(a.Selection, h);
+        if (a.Execution != null) j["executionConstrain"] = ConditionsJson(a.Execution, h);
+        if (a.Abort != null) j["abortConstraints"] = ConditionsJson(a.Abort, h);
         return j;
     }
 
@@ -1140,15 +1299,15 @@ public static unsafe class Arsenals
             j["cooldown"] = r.Cooldown;
         }
         if (r.Chance < 1) j["chance"] = r.Chance;
-        j["when"] = Conditions(r.If, h);
-        if (r.AbortIf != null) j["abort"] = Conditions(r.AbortIf, h);
+        j["when"] = ConditionsJson(r.If, h);
+        if (r.AbortIf != null) j["abort"] = ConditionsJson(r.AbortIf, h);
         var actions = new JsonArray();
         foreach (var a in r.Do) actions.Add(RulePump.Bind(a, h));
         j["do"] = actions;
         return j;
     }
 
-    private static JsonArray Conditions(List<RuleCondition> list, ArsenalHandle h)
+    private static JsonArray ConditionsJson(List<RuleCondition> list, ArsenalHandle h)
     {
         var a = new JsonArray();
         foreach (var c in list) a.Add(RulePump.Bind(c, h));
@@ -1220,7 +1379,8 @@ internal static unsafe class RulePump
         public long Runs;
     }
 
-    private static readonly Slot?[] Slots = new Slot?[256];
+    private static readonly List<Slot?> Slots = [];  // by index; a freed place is null until it is taken again
+    private static readonly Stack<int> FreeSlots = [];
     private static readonly Dictionary<RuleSlotUse, Slot> SlotsByUse = [];
     private static readonly Dictionary<string, Slot> SlotsByName = [];
     private static readonly Dictionary<uint, ActionEntry> ActionsById = [];
@@ -1259,12 +1419,23 @@ internal static unsafe class RulePump
 
     private static Slot NewSlot()
     {
-        for (var i = 0; i < Slots.Length; i++)
+        if (!FreeSlots.TryPop(out var i))
         {
-            if (Slots[i] != null) continue;
-            return Slots[i] = new Slot { Index = i };
+            i = Slots.Count;
+            Slots.Add(null);
         }
-        throw new InvalidOperationException("more than 256 custom conditions in this process");
+        else
+        {
+            // a creature that read this place between its release and now is marked as having asked: it would never ask for the new condition
+            Forget(i);
+        }
+        return Slots[i] = new Slot { Index = i };
+    }
+
+    private static void Forget(int slot)
+    {
+        var t = CreaturesNative.T;
+        if (t != null && Game.IsTickThread) t->RulesConditionClear((uint)slot);
     }
 
     internal static JsonObject Bind(RuleCondition c, ArsenalHandle h)
@@ -1321,38 +1492,68 @@ internal static unsafe class RulePump
         return j;
     }
 
+    // BindCondition's refusal before it binds (also the retired instance's own Arsenals.Condition, which then binds nothing):
+    // another mod's code is bound to the name.
+    internal static void ConditionFree(string name, ModContext? mod)
+    {
+        if (SlotsByName.TryGetValue(name, out var s) && s.Fn != null && s.Mod != mod)
+            throw new InvalidOperationException($"condition '{name}' is already registered by {s.Mod?.Info.Id}");
+    }
+
     internal static void BindCondition(string name, Func<NpcView, bool> check, double every, ModContext? mod)
     {
+        ConditionFree(name, mod);
         if (!SlotsByName.TryGetValue(name, out var s))
         {
             s = NewSlot();
             s.Name = name;
             SlotsByName[name] = s;
         }
-        else if (s.Fn != null && s.Mod != mod)
-        {
-            throw new InvalidOperationException($"condition '{name}' is already registered by {s.Mod?.Info.Id}");
-        }
         s.Fn = check;
         s.Every = every;
         s.Mod = mod;
     }
 
+    // BindAction's refusal before it binds (also the retired instance's own Arsenals.Action, which then binds nothing).
+    internal static void ActionFree(string name, ModContext? mod)
+    {
+        if (ActionsByName.TryGetValue(name, out var e) && e.Fn != null && e.Mod != mod)
+            throw new InvalidOperationException($"action '{name}' is already registered by {e.Mod?.Info.Id}");
+    }
+
     internal static void BindAction(string name, Action<NpcView> run, ModContext? mod)
     {
+        ActionFree(name, mod);
         if (!ActionsByName.TryGetValue(name, out var e))
         {
             e = new ActionEntry { Id = _nextAction++, Name = name };
             ActionsByName[name] = e;
             ActionsById[e.Id] = e;
         }
-        else if (e.Fn != null && e.Mod != mod)
-        {
-            throw new InvalidOperationException($"action '{name}' is already registered by {e.Mod?.Info.Id}");
-        }
         e.Fn = run;
         e.Mod = mod;
     }
+
+    // ---- the read-back of BindCondition and BindAction (Arsenals.FindCondition, FindAction and their lists; since 1.0) ----
+    // A name is registered while code is bound to it (a rule can name it before, and Retire unbinds a gone mod's); an owner
+    // already gone is never reported. Tick thread, as everything here.
+
+    internal static NamedCodeInfo? ConditionInfo(string name, ModContext? reader) =>
+        SlotsByName.TryGetValue(name, out var s) ? Registered(name, s.Fn, s.Mod, reader) : null;
+
+    internal static IReadOnlyList<NamedCodeInfo> ConditionInfos(ModContext? reader) =>
+        SlotsByName.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Registered(kv.Key, kv.Value.Fn, kv.Value.Mod, reader))
+            .OfType<NamedCodeInfo>().ToList();
+
+    internal static NamedCodeInfo? ActionInfo(string name, ModContext? reader) =>
+        ActionsByName.TryGetValue(name, out var e) ? Registered(name, e.Fn, e.Mod, reader) : null;
+
+    internal static IReadOnlyList<NamedCodeInfo> ActionInfos(ModContext? reader) =>
+        ActionsByName.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Registered(kv.Key, kv.Value.Fn, kv.Value.Mod, reader))
+            .OfType<NamedCodeInfo>().ToList();
+
+    private static NamedCodeInfo? Registered(string name, Delegate? code, ModContext? owner, ModContext? reader) =>
+        code is null || owner is { Gone: true } ? null : NamedCodeInfo.Of(name, owner, reader);
 
     internal static void ApplyTargetPick(NpcView npc, Func<NpcView, EntityId> pick, double every)
     {
@@ -1363,9 +1564,9 @@ internal static unsafe class RulePump
 
     private static void FreeSlot(Slot s)
     {
-        var t = CreaturesNative.T;
-        if (t != null && Game.IsTickThread) t->RulesConditionClear((uint)s.Index);
+        Forget(s.Index);
         Slots[s.Index] = null;
+        FreeSlots.Push(s.Index);
         foreach (var k in SlotsByUse.Where(kv => kv.Value == s).Select(kv => kv.Key).ToList()) SlotsByUse.Remove(k);
         if (s.Name != null) SlotsByName.Remove(s.Name);
     }
@@ -1391,7 +1592,13 @@ internal static unsafe class RulePump
             if (--e.Uses <= 0 && (e.Name is null || e.Fn is null)) FreeAction(e);
         }
         h.Actions.Clear();
-        foreach (var k in Picks.Where(kv => kv.Value.Handle == h).Select(kv => kv.Key).ToList()) Picks.Remove(k);
+        var t = CreaturesNative.T;
+        foreach (var k in Picks.Where(kv => kv.Value.Handle == h).Select(kv => kv.Key).ToList())
+        {
+            Picks.Remove(k);
+            // its last answer goes with it: the creature asks again, the picker of a new definition or the game
+            if (t != null) t->SetAttackOverride(h.Owner.Native, k, null);
+        }
         Arsenals.ForgetCache();
         Flags();
     }
@@ -1399,7 +1606,7 @@ internal static unsafe class RulePump
     // A mod is gone: nothing of its code may stay reachable.
     internal static void Retire(ModContext mod)
     {
-        foreach (var s in Slots)
+        foreach (var s in Slots.ToList())
         {
             if (s == null || s.Mod != mod) continue;
             s.Fn = null;
@@ -1454,7 +1661,7 @@ internal static unsafe class RulePump
                         RunAction(w.Id, new EntityId(w.Entity));
                         break;
                     case CreaturesNative.WorkCondition:
-                        if (w.Id < 256 && Slots[w.Id] is { } s)
+                        if (w.Id < (uint)Slots.Count && Slots[(int)w.Id] is { } s)
                         {
                             s.Due[w.Entity] = now;
                             changed = true;
@@ -1471,9 +1678,9 @@ internal static unsafe class RulePump
                 }
             }
         }
-        foreach (var s in Slots)
+        for (var at = 0; at < Slots.Count; at++)  // a condition's code may define arsenals, and so add slots
         {
-            if (s == null || s.Due.Count == 0) continue;
+            if (Slots[at] is not { Due.Count: > 0 } s) continue;
             List<uint>? due = null;
             foreach (var kv in s.Due)
                 if (kv.Value <= now) (due ??= []).Add(kv.Key);
@@ -1493,6 +1700,7 @@ internal static unsafe class RulePump
     {
         var fn = s.Fn;
         if (fn == null) return false;
+        if (ModContext.Skips("Arsenals.Condition", s.Mod)) return false;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(s.Mod);
         if (admission.Refused) return false;
@@ -1513,6 +1721,7 @@ internal static unsafe class RulePump
     private static void RunAction(uint id, EntityId e)
     {
         if (!ActionsById.TryGetValue(id, out var a) || a.Fn is not { } fn) return;
+        if (ModContext.Skips("Arsenals.Action", a.Mod)) return;  // a gone mod's code never runs again
         var outer = ModAttribution.Capture();
         using var admission = ModAttribution.Admit(a.Mod);
         if (admission.Refused) return;
@@ -1533,16 +1742,25 @@ internal static unsafe class RulePump
         finally { outer.Restore(); }
     }
 
+    private static readonly ulong NoAnswer = Creatures.OwnerKey.Named("kiln:attack-picks").Native;
+
     private static bool AddPick(CreaturesNative.Table* t, uint entity, long now)
     {
         CreaturesNative.GuidBytes g;
         uint known = 0;
-        if (t->ArsenalOf(entity, &g, &known) != CreaturesNative.Ok) return false;
-        if (VillagerAttackChoices.Asked(entity, g.ToGuid())) return true;  // ask S2 (0.2.0-dev.33.3): a fighting villager's attack choice
-        var handle = Arsenals.HandlesOf(g.ToGuid()).FirstOrDefault(h => h.PickAttack != null);
-        if (handle == null) return false;
-        Picks[entity] = (handle, now);
-        return true;
+        if (t->ArsenalOf(entity, &g, &known) == CreaturesNative.Ok)
+        {
+            if (VillagerAttackChoices.Asked(entity, g.ToGuid())) return true;  // ask S2 (0.2.0-dev.33.3): a fighting villager's attack choice
+            if (Arsenals.HandlesOf(g.ToGuid()).FirstOrDefault(h => h.PickAttack != null) is { } handle)
+            {
+                Picks[entity] = (handle, now);
+                return true;
+            }
+        }
+        // Nobody answers (its arsenal changed since it asked: a villager's order, say), and it is asked about once and waits for an override
+        // (rules.cpp pick_asked): clearing one, though none is set, has its next attack ask again.
+        t->SetAttackOverride(NoAnswer, entity, null);
+        return false;
     }
 
     private static void RunPicks(CreaturesNative.Table* t, long now)
@@ -1555,6 +1773,7 @@ internal static unsafe class RulePump
         {
             var (h, _) = Picks[e];
             Picks[e] = (h, now + (long)(h.PickEvery * 1000));
+            if (ModContext.Skips("AttackControl", h.Owner.Mod)) continue;  // a gone mod's code never runs again
             var o = new CreaturesNative.AttackOverride { Size = (uint)sizeof(CreaturesNative.AttackOverride), Forced = -1, Allow = ~0u };
             var outer = ModAttribution.Capture();
             using var admission = ModAttribution.Admit(h.Owner.Mod);

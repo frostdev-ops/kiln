@@ -447,6 +447,62 @@
       "confidence": "checked",
       "note": "the offset is captured twice by sigdb client.actionbar_input (the input sample's call of its client-only fill and the action-bar update's read) and checked against the build's reflection at the first use; a mismatch turns only this row off (client.game_input stays on)"
     },
+    "client.actionbar_page": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "client.input_observation"
+        ]
+      },
+      "api": [
+        "ToolInputOptions.Hotbar"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/client-actionbar.json",
+        "native/core/src/services/client_game_input_service.cpp#ready_swap",
+        "tools/sigport/tests/test_client_actionbar_input.py#ActionbarSignatures.test_the_page_swap_question_is_in_the_update_before_the_read"
+      ],
+      "confidence": "checked",
+      "note": "read only: locates the action-bar update's question about ActionbarSwapPage and where the input mapper keeps an action's binding down; what answers it is client.actionbar_page_hold's"
+    },
+    "client.actionbar_page_hold": {
+      "kind": "core",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.client.game_input",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "client.actionbar_hold",
+          "client.actionbar_page"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/ActionbarPageQuery",
+          "mode": "steer",
+          "at": "native/core/src/services/client_game_input_service.cpp#install_swap_hook"
+        }
+      ],
+      "api": [
+        "kiln.client.game_input hold",
+        "ToolInputOptions.Hotbar"
+      ],
+      "evidence": [
+        "native/core/src/services/caps.cpp#set_actionbar_page_hold_locked",
+        "native/core/src/services/client_game_input.cpp#swap_query",
+        "native/core/src/services/client_game_input_service.cpp#install_swap_hook"
+      ],
+      "confidence": "checked",
+      "note": "one mid link in the action-bar update, at the first action-bar hold; it changes the query's answer (a register), writes no game memory, and reads the input mapper only while a hold asks or a press from one is not over. Off: the hold still holds the selection, the page can change"
+    },
     "client.actionbar_input": {
       "kind": "sigdb-feature",
       "sides": [
@@ -511,7 +567,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp#install_producer"
+          "at": "native/core/src/services/client_game_input_service.cpp#ensure_message"
         }
       ],
       "writes": [
@@ -627,7 +683,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp#install_producer"
+          "at": "native/core/src/services/client_game_input_service.cpp#ensure_message"
         },
         {
           "symbol": "client/InputObserved",
@@ -690,7 +746,7 @@
         "GameInput.Available"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp#install_producer",
+        "native/core/src/services/client_game_input_service.cpp#ensure_message",
         "native/core/src/services/client_game_input_service.cpp#resolve_names",
         "native/core/src/services/client_game_input.cpp#resolve_bits",
         "native/core/src/services/client_game_input.cpp#observe",
@@ -728,7 +784,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp#install_producer"
+          "at": "native/core/src/services/client_game_input_service.cpp#ensure_message"
         }
       ],
       "writes": [
@@ -1479,7 +1535,10 @@
     },
     "kiln.chat.commands": {
       "kind": "service",
-      "sides": ["client", "server"],
+      "sides": [
+        "client",
+        "server"
+      ],
       "producer": "kiln.chat.commands",
       "class": 1,
       "game": false,
@@ -1648,7 +1707,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp#install_producer"
+          "at": "native/core/src/services/client_game_input_service.cpp#ensure_message"
         }
       ],
       "writes": [
@@ -1912,6 +1971,78 @@
       ],
       "confidence": "checked",
       "note": "this boot's bootId for Kiln.Host to stamp into state/mods.json; Kiln bookkeeping, no game access"
+    },
+    "kiln.internal.client.aim": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.client",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "client.game_input_sites",
+          "render.camera"
+        ],
+        "capabilities": [
+          "kiln.client",
+          "client.input_observation",
+          "client.local_player"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/InputObserved",
+          "mode": "steer",
+          "at": "native/core/src/services/client.cpp#ensure_link"
+        },
+        {
+          "symbol": "client/InputMessageCopy",
+          "mode": "steer",
+          "at": "native/core/src/services/client_game_input_service.cpp#ensure_message"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local player's ClientPlayerInput camera position and rotation, written last in kiln.client's input visit after game, skill and building input and the rules camera check (priority -1). The message guard checks the same step's bytes and restores only Kiln's bytes on a skipped writer, cancellation or expiry",
+          "via": [
+            "client/InputObserved",
+            "client/InputWriter",
+            "client/InputMessageCopy"
+          ],
+          "constants": [
+            "client/msg.step_modrm",
+            "render/client.cpi.camera",
+            "render/client.cpi.position_z",
+            "render/client.cpi.rotation"
+          ],
+          "literals": [
+            "native/core/src/services/client_aim.h#kPositionBytes the copy's sizes: keen::WorldPosition int64[3] = 24 bytes, the rotation quaternion float[4] = 16 bytes (the offsets are sigdb's render.camera constants)"
+          ],
+          "at": "native/core/src/services/client_aim.cpp#visit"
+        }
+      ],
+      "api": [
+        "KilnClientAimInternalApi.ready",
+        "KilnClientAimInternalApi.bind",
+        "KilnClientAimInternalApi.publish",
+        "KilnClientAimInternalApi.clear",
+        "KilnClientAimInternalApi.stats"
+      ],
+      "evidence": [
+        "native/core/src/client_aim_internal.h#KILN_CLIENT_AIM_INTERNAL_SERVICE",
+        "native/core/src/services/client.cpp#ready_aim",
+        "native/core/src/services/client.cpp#aim_visit",
+        "native/core/src/services/client.cpp#aim_bind",
+        "native/core/src/services/client.cpp#kAimTable",
+        "native/core/src/services/client.cpp#aim_message",
+        "native/core/src/services/client_aim.cpp#restore",
+        "native/core/src/services/client_game_input_service.cpp#ensure_message",
+        "native/core/src/api.cpp#lookup_service",
+        "native/core/src/api.cpp#register_published"
+      ],
+      "confidence": "guess",
+      "note": "Private table for kiln.camera (camera.local_aim), available only through the services' view. The name is reserved and has no public capability row. Binding needs the shared input observation, the message copy site and step register, and render.camera's input layout. Matching bytes at the copy point confirm a generation. No game client has shown the server's Player.Aim follow a carried pose"
     },
     "kiln.internal.gate": {
       "kind": "service",
@@ -2295,7 +2426,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/profile.cpp"
+        "native/core/src/services/profile.cpp#p_get"
       ],
       "confidence": "checked",
       "note": "the boot profile (mods, dirs) read once from Kiln's own files"
@@ -2359,6 +2490,22 @@
       ],
       "confidence": "checked",
       "note": "the core's row of a kiln/services DLL it refused Kiln-internal tables: a load status"
+    },
+    "kiln.start_guard": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.start_guard",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/abi/services/kiln_start_guard.h",
+        "native/core/src/start_guard.cpp#api_begin"
+      ],
+      "confidence": "checked",
+      "note": "the crash guard: which mod's start is running, and the mods skipped because the game crashed in their start or it was cut off twice; Kiln's own files under state/start-guard and an unhandled-exception filter, touches no game memory, code or hook"
     },
     "kiln.stationmenus": {
       "kind": "service",
@@ -2789,7 +2936,7 @@
         "managed/services/Kiln.Creatures/ReflectedShape.cs"
       ],
       "confidence": "checked",
-      "note": "a read that steers: DynamicWildlife size and named state/bait/progress offsets come from kiln.types, cached once; only taming.native and its dependent observation are held if that layout is unavailable. The state numbers and sequence GUIDs remain as listed. The unused ate offset was deleted. PlaceBait remains held by taming.native_bait (policy)."
+      "note": "a read that steers: DynamicWildlife size and named state/bait/progress offsets come from kiln.types, cached once; only taming.native and its dependent observation are held if that layout is unavailable. The state numbers and sequence GUIDs remain as listed. The unused ate offset was deleted. PlaceBait also needs taming.native_bait, on while a server world runs."
     },
     "taming.native_flow": {
       "kind": "sigdb-feature",

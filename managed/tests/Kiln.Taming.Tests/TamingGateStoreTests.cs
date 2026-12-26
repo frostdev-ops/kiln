@@ -165,6 +165,7 @@ public sealed class TamingGateStoreTests
         var savedBundles = new Dictionary<string, string>(StringComparer.Ordinal);
         var activeLists = new Dictionary<string, string>(StringComparer.Ordinal);
         var loadedMods = new HashSet<string>(StringComparer.Ordinal) { "mod-a", "mod-b" };
+        var savedCopies = new Dictionary<string, string>(StringComparer.Ordinal);
 
         void SaveWorld()
         {
@@ -177,9 +178,13 @@ public sealed class TamingGateStoreTests
         {
             loadedMods = new HashSet<string>(installed, StringComparer.Ordinal);
             activeLists.Clear();
+            savedCopies.Clear();
             foreach (var mod in loadedMods)
                 if (savedBundles.TryGetValue(mod, out var list))
+                {
                     activeLists[mod] = list;
+                    savedCopies[mod] = list;
+                }
         }
 
         TamingGateStore MakeStore(FakeTamingWorld w, Func<IEnumerable<string>> mods) => new()
@@ -192,6 +197,7 @@ public sealed class TamingGateStoreTests
                 return true;
             },
             Read = mod => activeLists.TryGetValue(mod, out var l) ? l : null,
+            Saved = mod => savedCopies.TryGetValue(mod, out var s) ? s : null,
             Now = () => w.Now,
             Mods = mods,
             Epoch = () => w.WorldEpoch,
@@ -209,6 +215,7 @@ public sealed class TamingGateStoreTests
                 return true;
             },
             Read = mod => activeLists.TryGetValue(mod, out var l) ? l : null,
+            Saved = mod => savedCopies.TryGetValue(mod, out var s) ? s : null,
             Now = () => w1!.Now,
             Mods = () => ["mod-a", "mod-b"],
             Epoch = () => w1!.WorldEpoch,

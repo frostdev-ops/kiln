@@ -193,6 +193,14 @@ internal sealed class VersionRange
 
     public bool Satisfies(SemVersion v) => _sets.Exists(set => set.TrueForAll(c => c.Test(v)));
 
+    /// <summary>Every alternative has an upper bound (or a pin) that <paramref name="v"/> is past.</summary>
+    public bool EndsBelow(SemVersion v) => _sets.TrueForAll(set => set.Exists(c =>
+        c.Op is Op.Lt or Op.Le ? !c.Test(v) : c.Op is Op.Eq && v > c.Version));
+
+    /// <summary>Every alternative has a lower bound (or a pin) that <paramref name="v"/> has not reached.</summary>
+    public bool StartsAbove(SemVersion v) => _sets.TrueForAll(set => set.Exists(c =>
+        c.Op is Op.Gt or Op.Ge ? !c.Test(v) : c.Op is Op.Eq && v < c.Version));
+
     /// <summary>Only for the Kiln core dependency: a plain alternative also accepts a dev build as its release.
     /// An alternative mentioning a pre-release must match the actual version; generated -0 upper bounds do not count.</summary>
     public bool SatisfiesKiln(SemVersion v)
@@ -203,7 +211,8 @@ internal sealed class VersionRange
     }
 
     /// <summary><paramref name="v"/> or any later version with the same major (an <c>apiVersion</c> written as a bare
-    /// version: Kiln's API is additive within a major, 0.x included).</summary>
+    /// version: Kiln's API is additive within a major, 0.x included). The loader's decision adds the Kiln 1.0 rule on top:
+    /// <c>ApiRequirement</c> (ApiRequirement.cs, in Kiln.Host only).</summary>
     public static VersionRange AtLeastSameMajor(SemVersion v) =>
         new(v.ToString(), [[new Comparator(Op.Ge, v.Release), new Comparator(Op.Lt, new SemVersion(v.Major + 1, 0, 0).Lowest)]]);
 

@@ -36,10 +36,14 @@
 #include "render_texture.h"
 #include "faces.h"
 #include "scene_surface.h"
+#include "surface_shader.h"
 #include "mesh_glow.h"
 #include "model_colors.h"
+#include "overlay.h"
 #include "gpu_frames.h"
 #include "native_images.h"
+#include "native_pass.h"
+#include "overlay_store.h"
 #include "load_hook.h"
 #include "slider.h"
 #include "overlay_guard_runtime.h"
@@ -629,6 +633,10 @@ void KILN_CALL t_set_hover_capture(uint32_t n) { if (overlay_drawing_on()) g_hov
 KilnResult KILN_CALL t_wheel_open(KilnOwner o, const KilnUiWheel* def, KilnUiWheelFn fn, void* user, KilnHandle* out) {
     return wheel_open(o, def, fn, user, out);
 }
+bool KILN_CALL t_wheel_rings_shown() { return wheel_rings_shown(); }
+KilnResult KILN_CALL t_wheel_open_tree(KilnOwner o, const KilnUiWheelTree* def, KilnUiWheelFn fn, void* user, KilnHandle* out) {
+    return wheel_open_tree(o, def, fn, user, out);
+}
 KilnResult KILN_CALL t_wheel_close(KilnHandle h) { return wheel_close(h); }
 bool KILN_CALL t_wheel_active() { return wheel_active(); }
 KilnResult KILN_CALL t_subscribe_pre_overlay(KilnOwner o, KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out) {
@@ -779,6 +787,15 @@ KilnResult KILN_CALL tt_unsubscribe(KilnHandle h) { return game_unsubscribe(h) ?
 bool KILN_CALL tt_in_menu() { return game_in_menu(); }
 const KilnUiTickApi kTickTable = {{sizeof(KilnUiTickApi), KILN_UI_TICK_VERSION}, &tt_subscribe, &tt_unsubscribe, &tt_in_menu};
 
+// kiln.internal.ui.overlay v1 (Kiln.Host's): an installed mod uses character overlays, so the game's G-buffer shaders
+// get them (mesh_glow_shader.cpp). It counts before the game's first G-buffer shader; later it takes a restart.
+struct OverlayDemandApi {
+    KilnServiceHeader header;
+    void(KILN_CALL* demand)(void);
+};
+void KILN_CALL overlay_demand() { overlay_shader_demand(); }
+const OverlayDemandApi kOverlayDemand = {{sizeof(OverlayDemandApi), 1}, &overlay_demand};
+
 // Kiln.Ui's managed table mirrors these (UiNative.Table2, WheelDef; managed/tests/Kiln.Ui.Tests/WheelTests.cs checks the same numbers)
 static_assert(offsetof(KilnUiApi, is_item_clicked) == offsetof(KilnUiApi, set_hover_capture) + 4 * sizeof(void*),
               "kiln.ui v2 slots follow add_swapchain_usage");
@@ -854,8 +871,9 @@ static_assert(offsetof(KilnUiApi, draw_scope_begin) == 1112 && offsetof(KilnUiAp
               "kiln.ui appends draw_scope_begin and draw_scope_end after chat_lines (0.2.0-dev.32.17; UiNativeDrawScope.Table)");
 static_assert(offsetof(KilnUiApi, is_window_hovered) == 1128,
               "kiln.ui appends is_window_hovered after draw_scope_end (0.2.0-dev.32.28; UiNative.TableWindowHover)");
-static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && sizeof(KilnUiApi) == 1144,
-              "kiln.ui appends mod_keys_blocked after is_window_hovered");
+static_assert(offsetof(KilnUiApi, mod_keys_blocked) == 1136 && offsetof(KilnUiApi, table_sort_specs) == 1144,
+              "kiln.ui appends mod_keys_blocked after is_window_hovered, then table_sort_specs (sortable tables; "
+              "UiNative.TableSort)");
 static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
@@ -889,6 +907,13 @@ static_assert(sizeof(KilnUiMenuPage) == 104 && offsetof(KilnUiMenuPage, ui_frame
               "KilnUiMenuPage layout (UiNative.MenuPage)");
 static_assert(sizeof(KilnUiCursor) == 60 && sizeof(KilnUiItem) == 28, "KilnUiCursor / KilnUiItem layout (UiNative.Cursor / Item)");
 static_assert(sizeof(KilnUiWheel) == 40 && offsetof(KilnUiWheel, hold_key) == 36, "KilnUiWheel layout");
+static_assert(offsetof(KilnUiApi, wheel_open_tree) == 1152 && offsetof(KilnUiApi, wheel_rings_shown) == 1160 &&
+                  offsetof(KilnUiApi, text_strike) == 1168 && offsetof(KilnUiApi, outer_window_rect) == 1176 && sizeof(KilnUiApi) == 1184,
+              "kiln.ui appends wheel_open_tree, wheel_rings_shown, text_strike and outer_window_rect after table_sort_specs (1.0; UiNative.TableOuterRect)");
+static_assert(sizeof(KilnUiWheelItem) == 24 && offsetof(KilnUiWheelItem, parent) == 16 && sizeof(KilnUiWheelTree) == 48 &&
+                  offsetof(KilnUiWheelTree, items) == 24 && offsetof(KilnUiWheelTree, item_size) == 36 &&
+                  offsetof(KilnUiWheelTree, hold_key) == 40,
+              "KilnUiWheelItem / KilnUiWheelTree layout (UiNative.WheelItem / WheelTreeDef)");
 
 const KilnUiApi kTable = {
     {sizeof(KilnUiApi), KILN_UI_VERSION},
@@ -943,6 +968,11 @@ const KilnUiApi kTable = {
     &t_draw_scope_begin, &t_draw_scope_end,  // Dear ImGui errors name the mod and end what it left open (0.2.0-dev.32.17)
     &t_is_window_hovered,  // the scroll rail's press counts only in the hovered window (0.2.0-dev.32.28)
     &mod_keys_blocked,  // native mod shortcuts during chat, the Kiln menu and the wheel
+    &t_table_sort_specs,  // a sortable table's current sort (ImGui's TableGetSortSpecs)
+    &t_wheel_open_tree,   // a wheel whose entries have entries of their own (1.0)
+    &t_wheel_rings_shown, // the player's switch for a wheel's outer rings (1.0)
+    &t_text_strike,  // struck-through text (1.0)
+    &t_outer_window_rect,  // the window around the region being drawn (1.0)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
@@ -1015,7 +1045,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.memory\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1069,16 +1099,20 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
     const bool game = game_install();
+    overlay_store::ui_frame_linked(game);  // its binds run in that frame
     render_install();  // kiln.render's camera (screen drawing works without it)
     outline_init();    // kiln.render's outlines: what sigdb found; hooks only with the first request
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
+    overlay::init();        // whole-character overlays: lazy hooks on the first layers
     mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
         game_ready();
+        surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
+        overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
         scene::ready(g_api, g_owner);
@@ -1099,6 +1133,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             chat_input_exit();
             chat_rich_exit();
             rumble_exit();  // kiln#251: no controller motor left running
+            native_pass_unload();
         };
     // the cursor import slots are patched once vulkan-1.dll loads (vk_install), long after the exe's own start-up code
     if (!overlay_drawing_on()) {
@@ -1132,6 +1167,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_BLOCKS_SERVICE, sizeof(KILN_UI_BLOCKS_SERVICE) - 1}, &kBlocksTable);
     // input a plugin owns from press to release, and the controllers' view (0.2.0-dev.31.13, input_own.cpp)
     api->register_service(owner, KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, input_table());
+    // what the player is doing, as one answer (kiln_ui_activity.h, activity.cpp): idle until a mod reads it
+    api->register_service(owner, KilnStr{KILN_UI_ACTIVITY_SERVICE, sizeof(KILN_UI_ACTIVITY_SERVICE) - 1}, activity_table());
+    // drawing inside the game's own UI (kiln_ui_native.h, native_pass.cpp): idle until a mod subscribes or records a list
+    api->register_service(owner, KilnStr{KILN_UI_NATIVE_SERVICE, sizeof(KILN_UI_NATIVE_SERVICE) - 1}, native_pass_table());
     // the game-look UI's foundation: tokens, scale, the game's art and sounds (kiln_ui_theme.h, theme.cpp)
     api->register_service(owner, KilnStr{KILN_UI_THEME_SERVICE, sizeof(KILN_UI_THEME_SERVICE) - 1}, theme_table());
     // the game look's window frame, notices and HUD lines (kiln_ui_chrome.h, window_skin.cpp)
@@ -1140,6 +1179,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_WIDGETS_SERVICE, sizeof(KILN_UI_WIDGETS_SERVICE) - 1}, widgets_table());
     // Kiln-owned native game images for kiln.map's layers (kiln#184; Kiln-internal, kiln_native_image.h, native_images.cpp)
     api->register_service(owner, KilnStr{KILN_NATIVE_IMAGE_SERVICE, sizeof(KILN_NATIVE_IMAGE_SERVICE) - 1}, native_images::table());
+    api->register_service(owner, KilnStr{"kiln.internal.ui.overlay", sizeof("kiln.internal.ui.overlay") - 1}, &kOverlayDemand);
     // the card's memory for the host's memory line (Kiln-internal, ui_memory_internal.h)
     api->register_service(owner, KilnStr{"kiln.internal.ui.memory", sizeof("kiln.internal.ui.memory") - 1}, &kMemoryTable);
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);

@@ -230,6 +230,7 @@ fn block_generated_items_match_item_producing_kinds() {
         ("beds", serde_json::json!({"name":"Bed"})),
         ("seats", serde_json::json!({"name":"Seat"})),
         ("blueprints", serde_json::json!({"name":"Blueprint", "cells":[["#"]]})),
+        ("scaledShapes", serde_json::json!({"name":"Scaled shape", "of":"game:blueprint_voxel_block_wall_straight_4m", "scale":2})),
         ("hair", serde_json::json!({"name":"Hair", "look":{"like":"Material_Fixture_Logs"}})),
         ("beards", serde_json::json!({"name":"Beard", "look":{"like":"Material_Fixture_Logs"}})),
         ("bodyParts", serde_json::json!({"name":"Body Part", "part":"chest", "look":{"like":"Material_Fixture_Logs"}})),
@@ -283,6 +284,28 @@ fn block_generated_items_keep_profile_dependency_checks() {
 
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
+/// A decal's "flattenGrass" (1.0) is a number from 0 to 1; anything else is refused at the field.
+#[test]
+fn a_decals_flatten_grass_is_zero_to_one() {
+    let dir = tmp("vfx-decal-grass");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let path = dir.join("blocks/vfx.json");
+    let lint = |value: &str| {
+        let doc = format!(r#"{{ "format": 1, "vfx": {{ "pool": {{ "decals": [ {{ "texture": "p.png", "flattenGrass": {value} }} ] }} }} }}"#);
+        std::fs::write(&path, &doc).unwrap();
+        lint::lint_text(&path, &doc, &opts())
+    };
+    for ok in ["0", "0.5", "1"] {
+        let r = lint(ok);
+        assert!(refuses(&r, &[]).is_empty(), "{ok}: {}", r.to_text());
+    }
+    for bad in ["1.5", "-0.1", "true"] {
+        let r = lint(bad);
+        assert!(!refuses(&r, &[]).is_empty(), "{bad}: {}", r.to_text());
+        assert!(r.diagnostics.iter().any(|d| d.pointer.as_deref() == Some("/vfx/pool/decals/0/flattenGrass")), "{bad}: {}", r.to_text());
+    }
+}
+
 /// A VFX block of the mod takes Kiln's play settings and, since 0.2.0-dev.33.28, `number0` to `number7`; anything else is KL321.
 #[test]
 fn a_vfx_blocks_numbers_are_parameters() {
@@ -300,7 +323,7 @@ fn a_vfx_blocks_numbers_are_parameters() {
     let r = lint(r#"{ "number8": 1 }"#);
     let found = codes_of(&r, "KL321");
     assert_eq!(found.len(), 1, "{}", r.to_text());
-    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);
+    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count, age and number0 to number7"), "{}", found[0].2);
 }
 
 /// KL326: a hook module of ABI 2 (its hook reads what 0.2.0-dev.33.28 added) while the manifest lets an older Kiln load the mod.
@@ -1302,13 +1325,17 @@ fn a_native_with_a_kiln_natives_hash_is_refused() {
         {"name":"spoof.3aGaqE","argc":4},
         {"name":"spoof.iipg4L","argc":5},
         {"name":"spoof.N20BqY","argc":5},
+        {"name":"spoof.kDzLM4","argc":1},
+        {"name":"spoof.JQzON0","argc":5},
+        {"name":"spoof.k9h2L0","argc":8},
         {"name":"spoof.Fine","argc":0}
     ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 4, "{}", report.to_text());
+    assert_eq!(hash.len(), 7, "{}", report.to_text());
     for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround"), ("spoof.iipg4L", "kiln.ZoneLine"),
-                            ("spoof.N20BqY", "kiln.MaxHealthShare")] {
+                            ("spoof.N20BqY", "kiln.MaxHealthShare"), ("spoof.kDzLM4", "kiln.HasMovement"),
+                            ("spoof.JQzON0", "kiln.AreaProps"), ("spoof.k9h2L0", "kiln.AreaPropNext")] {
         assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
     }
 }
@@ -1364,6 +1391,43 @@ fn resource_patch_examples_pass_and_a_patch_needs_a_change() {
         let r = run(&[e], &opts());
         let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
         assert_eq!(errors > 0, *bad, "case {i}: {patch}: {}", r.to_text());
+    }
+}
+
+/// docs/kiln/modding/resource-patches.md: every resourceCopies example passes the schema, a plain copy with no edits
+/// passes, and missing base/type or invalid GUIDs are refused.
+#[test]
+fn resource_copy_examples_pass_and_a_copy_needs_a_base() {
+    let doc = std::fs::read_to_string(repo().join("docs/kiln/modding/resource-patches.md")).unwrap();
+    let examples: Vec<&str> = doc.split("```json").skip(1).filter_map(|b| b.split("```").next()).filter(|b| b.contains("\"resourceCopies\"")).collect();
+    assert!(!examples.is_empty(), "expected at least one resourceCopies example in resource-patches.md");
+    let d = tmp("resource-copy-examples");
+    std::fs::create_dir_all(d.join("blocks")).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), r#"{"id":"copy-docs","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+    for (i, e) in examples.iter().enumerate() {
+        std::fs::write(d.join(format!("blocks/example-{i}.json")), e).unwrap();
+    }
+    let r = run(&[d], &opts());
+    let errors: Vec<String> = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).map(|x| format!("{}:{} {} {}", x.file, x.line, x.code, x.message)).collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let base = "129ddc47-de2b-485d-88fb-79a861718878";
+    let custom = "11111111-2222-3333-4444-555555555555";
+    let cases = [
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource"}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": custom, "set": {"particles[25].maxCount": 64}}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": "not-a-guid"}), true),
+        (serde_json::json!({"resource": "not-a-guid", "type": "keen::VfxResource"}), true),
+        (serde_json::json!({"type": "keen::VfxResource"}), true),
+        (serde_json::json!({"resource": base}), true),
+    ];
+    for (i, (copy, bad)) in cases.iter().enumerate() {
+        let e = tmp(&format!("resource-copy-case-{i}"));
+        std::fs::create_dir_all(e.join("blocks")).unwrap();
+        std::fs::write(e.join("kiln.mod.json"), r#"{"id":"copy-case","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+        std::fs::write(e.join("blocks/c.json"), serde_json::json!({"format": 1, "resourceCopies": {"one": copy}}).to_string()).unwrap();
+        let r = run(&[e], &opts());
+        let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
+        assert_eq!(errors > 0, *bad, "case {i}: {copy}: {}", r.to_text());
     }
 }
 
@@ -1539,6 +1603,34 @@ fn block_shapes_and_relational_bounds_match_compiler_contract() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// schema/fixtures/material-readers.json, which every reader of a mod's materials is held to: kiln lint has an error where the game's start refuses a
+/// definition, and none where it serves them all.
+#[test]
+fn materials_lint_as_the_games_start_reads_them() {
+    let root = repo();
+    let shared: Value = serde_json::from_str(&std::fs::read_to_string(root.join("schema/fixtures/material-readers.json")).unwrap()).unwrap();
+    let dir = tmp("material-readers");
+    let mut bad = Vec::new();
+    for (i, c) in shared["cases"].as_array().unwrap().iter().enumerate() {
+        let m = dir.join(i.to_string());
+        for (file, text) in c["files"].as_object().unwrap() {
+            let path = m.join("blocks").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text.as_str().unwrap()).unwrap();
+        }
+        std::fs::write(m.join("kiln.mod.json"), r#"{"id":"glassworks","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+        std::fs::create_dir_all(m.join("shaders")).unwrap();
+        std::fs::copy(root.join("schema/fixtures/lint/cases/material-ids/shaders/pane.spv"), m.join("shaders/pane.spv")).unwrap();
+        let r = run(&[m], &opts());
+        let got: std::collections::BTreeSet<String> = r.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| d.code.to_string()).collect();
+        let want = c["lint"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+        if got != want {
+            bad.push(format!("{}: want {want:?}, got {:?}", c["say"], r.diagnostics.iter().map(|d| format!("{:?} {} {}:{} {}", d.severity, d.code, d.file, d.line, d.message)).collect::<Vec<_>>()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// Texts per language (0.2.0-dev.33.23): a language's description needs the block's English one (KL109, as Kiln.Blocks' BlockTexts.Check),
 /// on an inline status as on a section's; a status with its English description, and a name alone in a language, pass.
 #[test]
@@ -1557,6 +1649,44 @@ fn texts_description_needs_the_english_one_inline_too() {
     assert!(errors[0].starts_with("KL109 texts.fr.description: give a status a description too"), "{errors:?}");
     assert!(lint(status(Some("Frozen."), serde_json::json!({"fr": {"description": "Gelé."}}))).is_empty());
     assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
+}
+
+/// A sequence clone's addEvents: the keys native/services/content reads are taken with no unknown-key warning, and a
+/// malformed entry is refused.
+#[test]
+fn sequence_clone_add_events_schema() {
+    let dir = tmp("sequence-add-events");
+    let doc = |add: Value| {
+        serde_json::json!({
+            "format": 1,
+            "sequences": { "add": [{ "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Heavy_Plus", "base": "Base_Sequence", "addEvents": add }] }
+        })
+    };
+    let cases = [
+        ("every_key", true, serde_json::json!([
+            { "comment": "a hit", "from": "Donor_Sequence", "event": "SpawnImpact#1", "time": 0.25, "subSequence": 1, "extend": true,
+              "fields": { "impact.radius": 2 } },
+            { "event": "keen::actor::SfxNotifierEvent" }
+        ])),
+        ("no_event", false, serde_json::json!([{ "from": "Donor_Sequence" }])),
+        ("event_selector", false, serde_json::json!([{ "event": "events[SpawnImpact]" }])),
+        ("time_below_zero", false, serde_json::json!([{ "event": "SpawnImpact", "time": -1 }])),
+        ("sub_sequence_text", false, serde_json::json!([{ "event": "SpawnImpact", "subSequence": "1" }])),
+        ("unknown_key", false, serde_json::json!([{ "event": "SpawnImpact", "later": true }])),
+        ("not_a_list", false, serde_json::json!({ "event": "SpawnImpact" })),
+    ];
+    for (name, valid, add) in cases {
+        let text = doc(add).to_string();
+        let path = dir.join(name).join("content/a.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        let r = lint::lint_text(&path, &text, &opts());
+        let errs = refuses(&r, &[]);
+        assert_eq!(errs.is_empty(), valid, "{name}: {}", r.to_text());
+        if valid {
+            assert!(r.diagnostics.iter().all(|d| d.code != "KL103"), "{name}: {}", r.to_text());
+        }
+    }
 }
 
 /// Template clones accept copyComponents (donor by name, GUID, 0x id, or item:<name>) and growArrays (integer 1..64 or
@@ -1957,5 +2087,53 @@ fn settings_for_matches_profile_kinds_and_warns_without_refusing_the_mod() {
         let report = lint_manifest(&format!("settings-{i}"), &text);
         assert!(report.diagnostics.iter().any(|d| d.code == "KL103" && d.message.contains("settingsFor")));
         assert!(report.diagnostics.iter().all(|d| d.severity != Severity::Error), "{:?}", report.diagnostics);
+    }
+}
+
+#[test]
+fn routine_travel_tasks_match_the_authoring_contract() {
+    let dir = tmp("routine-tasks");
+    for (task, expected) in [
+        (r#"{"kind":"goTo","place":"market","radius":3,"height":1.5}"#, true),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":30}"#, true),
+        (r#"{"kind":"job","station":"mill","radius":0.001,"height":0.5,"minutes":0}"#, true),
+        (r#"{"kind":"idle"}"#, true),
+        (r#"{"kind":"inspect"}"#, true),
+        (r#"{"kind":"goTo","place":"market","radius":3,"height":1.5,"minutes":2}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":0,"height":1}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":3}"#, false),
+        (r#"{"kind":"job","station":"other:mill","radius":2,"height":1.5,"minutes":3}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":-1}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5}"#, false),
+        (r#"{"kind":"job","station":"mill","place":"a","radius":2,"height":1.5,"minutes":0}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":0.0005,"height":1}"#, true),
+        (r#"{"kind":"goTo","place":"market","radius":0.00049,"height":1}"#, false),
+        (r#"{"kind":"goTo","place":"market","radius":1,"height":2147483.6475}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":2147483648}"#, false),
+        (r#"{"kind":"idle","height":1}"#, false),
+        (r#"{"kind":"roam","radius":5}"#, false),
+    ] {
+        let text = r#"{"format":1,"routines":{"day":{"windows":[{"allDay":true,"task":TASK}]}}}"#.replace("TASK", task);
+        let errors = refuses(&lint_as(&dir, "blocks/day.json", &text), &[]);
+        assert_eq!(errors.is_empty(), expected, "{task} {errors:?}");
+    }
+}
+
+#[test]
+fn body_hit_shapes_match_the_authoring_contract() {
+    let dir = tmp("body-hit-shapes");
+    for (body, expected) in [
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","center":[0,0.1,0],"halfSize":[0.3,0.2,0.4],"name":"head","damageFactor":2.0},{"joint":"neck","shape":"capsule","radius":0.25,"halfLength":0.4,"orientation":[0,0,0,1]},{"joint":"claw_L","shape":"sphere","radius":0.2,"damageFactor":0,"enabled":false}]}"#, true),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","halfSize":[0.2,0.2,0.2]}]}"#, true),
+        (r#"{"like":"vukah","hitShapes":[{"joint":"head","halfSize":[0.2,0.2,0.2]}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","radius":0.2}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"capsule","radius":0.2,"halfLength":-0.1}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"sphere","radius":0.2,"halfLength":0.1}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","halfSize":[0.2,0.2,0.2],"orientation":[0,0,0,0]}]}"#, false),
+        (r#"{"model":"m.glb","hitShapes":[{"joint":"head","shape":"box","halfSize":[0.2,0.2,0.2],"damageFactor":-0.5}]}"#, false),
+    ] {
+        let text = r#"{"format":1,"bodies":{"b":BODY}}"#.replace("BODY", body);
+        let errors = refuses(&lint_as(&dir, "blocks/body.json", &text), &[]);
+        assert_eq!(errors.is_empty(), expected, "{body} {errors:?}");
     }
 }

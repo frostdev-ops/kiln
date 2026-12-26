@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Game functions other loaders' mods call or hook, for kiln.gate.functions. Found on client 27410447 and server 27410843.",
+  "symbols": {
+    "render/ProjectionMatrix": {
+      "comment": "Turns a projection description into a matrix (f32[16]). Called on the render thread and on others; matrixOut is written with aligned stores (16 bytes).",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 78 10 55 48 8D 68 C8"
+        }
+      ]
+    },
+    "render/TerrainRequest": {
+      "comment": "Asks for the terrain meshes in a box (f32 minimum and maximum) at a level of detail; true when they are there. Called by the voxel world on both exes, and by the renderer on the client.",
+      "find": [
+        {
+          "pattern": "48 8B C4 53 48 81 EC B0 00 00 00 48 89 70 F0 48 8D 99 74 01 00 00"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

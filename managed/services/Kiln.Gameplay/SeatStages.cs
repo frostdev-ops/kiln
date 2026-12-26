@@ -61,10 +61,10 @@ internal sealed class SeatStages(string program, WorldKind world, Func<Action<Pr
         if (!_in && !_off) Try();
     }
 
-    private void Try()
+    private void Try() => RideSeats.AsKiln(PutIn);  // Kiln's own: no mod's unload takes the stage along
+
+    private bool PutIn()
     {
-        var previous = ModContext.CurrentMod;
-        ModContext.CurrentMod = null;  // Kiln's own: no mod's unload takes the stage along
         ProgramWrap? wrap = null;
         try
         {
@@ -83,7 +83,7 @@ internal sealed class SeatStages(string program, WorldKind world, Func<Action<Pr
             wrap?.Dispose();
             _why = e.Message;
         }
-        finally { ModContext.CurrentMod = previous; }
+        return _in;
     }
 
     private void Stop(string why)

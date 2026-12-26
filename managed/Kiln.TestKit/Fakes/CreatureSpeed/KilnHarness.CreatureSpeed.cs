@@ -21,8 +21,9 @@ public sealed partial class KilnHarness
 /// the harness's side. A host has both parts, a dedicated server has authority, and a joined client has neither.
 /// Both capability rows can be switched off.</para>
 /// <para><b>Not modelled.</b> The game's sequence clocks and animation graphs (nothing is timed, so no attack is ever
-/// played at a rate), which of a creature's sequences are attacks (its arsenal), the host's playback and players' action
-/// speed. The kit has no kiln.client service, so joined Set reports an unavailable capability.</para>
+/// played at a rate), which of a creature's sequences are attacks (its arsenal), the host's playback, a joined client's
+/// playback of the rates its server names (there <c>PresentationAvailable</c> is true in the game and false in the kit)
+/// and players' action speed. The kit has no kiln.client service, so joined Set reports an unavailable capability.</para>
 /// </remarks>
 public sealed class HarnessCreatureAttackSpeed(KilnHarness harness)
 {

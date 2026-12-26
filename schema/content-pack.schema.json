@@ -24,7 +24,7 @@
     "gear": { "$ref": "#/$defs/gearSection" },
     "registry": {
       "$ref": "registry-section.schema.json",
-      "description": "Edits of Kiln registries (experimental, KILNX031): every mod's add, then alter, then final, by Kiln ids and Kiln fields (docs/kiln/modding/registries/README.md). Read by the registry stage at start, not applied with the pack's other sections; fields that apply now or at world load follow a pack's hot reload."
+      "description": "Edits of Kiln registries: every mod's add, then alter, then final, by Kiln ids and Kiln fields (docs/kiln/modding/registries/README.md). Read by the registry stage at start, not applied with the pack's other sections; fields that apply now or at world load follow a pack's hot reload."
     },
     "gearRules": { "$ref": "#/$defs/gearRules" },
     "abilities": { "description": "Reserved for Kiln.Abilities (a known section name; no service reads it yet).", "x-kiln-docs": "docs/kiln/services/gamedata.md#pack-sections-of-other-services" },
@@ -341,7 +341,7 @@
         "fields": { "$ref": "#/$defs/fields", "x-kiln-fields": "items" },
         "rolledLoot": { "type": "boolean", "description": "Opt-in for a rolled loot item: keeps the base's generateRarity and level range. Default false: a fixed rarity and one level, as the recipe tooltip shows." },
         "icon": {
-          "description": "item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets; Kiln clients only).",
+          "description": "item:<name> / an item GUID (that item's icon), or a PNG file relative to the mod folder (registered with kiln.assets, on Kiln clients that have the mod; the others see the base's icon: a PNG is never sent, and asks no more than clients \"kiln\"). \"none\" passes this schema, but kiln.content takes neither it nor any other text: it logs a warning, and the item keeps the base's icon, as with no icon.",
           "type": "string",
           "anyOf": [
             { "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod" },
@@ -450,7 +450,8 @@
           "maximum": 1023,
           "description": "Water charges a craft (RecipeInfo.waterCharges; 1 charge = 64 water units), as the recipe screen's Water row shows it. A station with a tank (Seedbed, Oven, Cooking Station, Laboratory, Coffee Brewer, Beehive) takes it from its own tank at the start of each craft; a crafting menu (hand, Workbench, Kitchen, NPCs) from the crafter and the base's wells and barrels. Default: the base recipe's water, none for a recipe with only a station. kiln lint KL408 warns at a station without a tank or above its tank."
         },
-        "unlock": { "enum": ["always", "base"], "x-kiln-caseInsensitive": true, "description": "always (default): no knowledge requirement. The game lists such a recipe in the crafting menu only after the character has picked up one of its ingredients in that world (the game's rule for recipes without a requirement). base: the base recipe's requirement." },
+        "unlock": { "enum": ["always", "base"], "x-kiln-caseInsensitive": true, "description": "always (default): no knowledge requirement. The game lists such a recipe in the crafting menu only once the character knows one of its ingredients (the game's rule for recipes without a requirement): for most raw materials that means having picked one up; other items are known from the start. base: the base recipe's requirement. For \"listed from the start\" use unlockedBy: start." },
+        "unlockedBy": { "type": "string", "pattern": "^(start|knowledge:\\S.*|pickup:\\S.*)$", "x-kiln-message": "\"start\", \"knowledge:<name>\" or \"pickup:<item>[,<item>]\"", "description": "Since 1.0: what unlocks the recipe, in place of unlock (leave that out). \"start\": listed from the start. \"knowledge:<name>\": a player who has that knowledge (your mod's quests/*.json, knowledge:other-mod:name, or knowledge:0x<id>). \"pickup:<item>\" or \"pickup:a,b\": a player who has picked up one of those items. A player whose Kiln is older than 1.0 lists the recipe as unlock: always does." },
         "menu": {
           "$ref": "#/$defs/hexId",
           "x-kiln-ref": "workshops",
@@ -473,7 +474,15 @@
           "minLength": 1,
           "x-kiln-ref": "items",
           "x-kiln-ref-forms": ["name", "id", "guid"],
-          "description": "With a \"workshop:<guid>\" station only: the item that places its station; a player's game names the workshop after it (the title over the station's recipe list)."
+          "description": "With a \"workshop:<guid>\" station only: the item that places its station or summons its villager; a player's game names the workshop after it unless workshopNameTag is set."
+        },
+        "npcWorkshop": {
+          "type": "boolean",
+          "description": "With a \"workshop:<guid>\" station only (since 1.0): marks the client WorkshopResource as an NPC workshop (isNpc = 1), so craftsman-missing text and NPC unlock checks apply."
+        },
+        "workshopNameTag": {
+          "$ref": "#/$defs/hexId",
+          "description": "With a \"workshop:<guid>\" station only (since 1.0): LocaTagId written into WorkshopResource.name, overriding the default title taken from stationItem (used for a villager's profession label)."
         },
         "props": {
           "type": "array",
@@ -506,6 +515,38 @@
           "then": {
             "properties": {
               "stationItem": { "not": {}, "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["npcWorkshop", "station"], "properties": { "npcWorkshop": { "const": true } } },
+          "then": {
+            "properties": {
+              "station": { "pattern": "^workshop:", "x-kiln-message": "\"npcWorkshop\" marks a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["npcWorkshop"], "properties": { "npcWorkshop": { "const": true } }, "not": { "required": ["station"] } },
+          "then": {
+            "properties": {
+              "npcWorkshop": { "not": {}, "x-kiln-message": "\"npcWorkshop\" marks a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["workshopNameTag", "station"] },
+          "then": {
+            "properties": {
+              "station": { "pattern": "^workshop:", "x-kiln-message": "\"workshopNameTag\" names a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["workshopNameTag"], "not": { "required": ["station"] } },
+          "then": {
+            "properties": {
+              "workshopNameTag": { "not": {}, "x-kiln-message": "\"workshopNameTag\" names a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
             }
           }
         }
@@ -653,6 +694,24 @@
         "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the game's types the clone has and its base hasn't, zeroed; its fields fill them in." },
         "removeComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the base the clone does without, such as a creature's gear (SubEntities) on another body. A valid component the base lacks is skipped; unknown names, CurrentTransform, and an actor's own are refused." },
         "startsOnGround": { "type": "boolean", "description": "Experimental (since 0.2.0-dev.33.28). Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it." },
+        "addEvents": {
+          "type": "array",
+          "description": "Sequences (since 1.0.0): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone.",
+          "items": {
+            "type": "object",
+            "required": ["event"],
+            "properties": {
+              "comment": {},
+              "event": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_:]*(#[0-9]+)?$", "description": "The event's type and which of that type, counted from 0: \"SpawnImpact#1\"." },
+              "from": { "type": "string", "minLength": 1, "description": "The sub-sequence to copy it from: a name, a sequence's GUID, \"<guid>#k\" or \"item:<name>\". Left out: the clone's base." },
+              "time": { "type": "number", "minimum": 0, "description": "Seconds from the sub-sequence's start. Left out: when the copied event happens." },
+              "subSequence": { "type": "integer", "minimum": 0, "maximum": 63, "description": "The clone's sub-sequence it goes into, counted from 0." },
+              "extend": { "type": "boolean", "description": "Make the sub-sequence longer when the event would end after it." },
+              "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" }, "description": "Values inside the copied event, by path." }
+            },
+            "additionalProperties": false
+          }
+        },
         "copyComponents": {
           "type": "object",
           "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },

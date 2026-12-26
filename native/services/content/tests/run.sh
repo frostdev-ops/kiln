@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content: resource patches and Kiln's base rules (bootpatch_test.cpp, baserules_test.cpp, host); the game's own texts (text_test.cpp, host: the loca hook, text() and text_info() over a fake lookup); content transactions (txn_test.cpp, host: store.cpp over a made-up memory with failing writes); the hook on the
+# kiln.content: resource patches and Kiln's base rules (bootpatch_test.cpp, baserules_test.cpp, host); the game's own texts (text_test.cpp, host: the loca hook, text() and text_info() over a fake lookup); content transactions (txn_test.cpp, host: store.cpp over a made-up memory with failing writes); field edits composed with the data rules over worlds (resource_rules_test.cpp, host: store.cpp and resource_rules.cpp over an arena, plain and under AddressSanitizer); the hook on the
 # game's item lookup only when it is needed (itemfind_test.cpp, host: newcontent.cpp over a fake kiln.hooks table); a late
 # kitbash reference written only by the world that has the clone, a hosted server world's clone only in server Pre
 # (lateref_test.cpp, host, and under ThreadSanitizer); a copy of a building tool shown as itself where the game names it after its root base (shown_self_test.cpp, host, and under ThreadSanitizer; lateref_test.cpp's last case: the clone's root record and the hooks' handlers); a mod's data packs following its load: a reload re-applies them, a
@@ -27,6 +27,7 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/gamedata_span_arena_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_template_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_sequence_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/template_flags_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   # KILN_LOOT_ALSO_SERVER_EXES / KILN_LOOT_ALSO_CLIENT_EXES (':'-separated static copies): the other recorded builds, which get
   # kiln.loot v2's input checks too (the fill reads min/max/cap/players from the producer's record).
   also=()
@@ -64,11 +65,13 @@ python3 -I "$here/difficulty_ui_steps_sigdb_test.py"
 echo "== fog_live_sigdb_test.py"
 python3 -I "$here/fog_live_sigdb_test.py"
 bash "$here/bootpatch_test.sh"
+bash "$here/resource_copy_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
 bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
 bash "$here/ground_start_test.sh"
+bash "$here/template_flags_test.sh"
 bash "$here/villagercombat_test.sh"
 bash "$here/villagercombat_collector_test.sh"
 bash "$here/bootpatch_equiv_test.sh"
@@ -80,6 +83,7 @@ bash "$here/bootview_eml_test.sh"
 bash "$here/refs_test.sh"
 echo "== txn-test (host)"
 bash "$here/txn_test.sh"
+bash "$here/resource_rules_test.sh"  # field edits of a resource composed with the data rules (resource_rules.cpp), plain and ASan
 bash "$here/guard_code_test.sh"
 echo "== seqnames-test (host)"
 bash "$here/seqnames_test.sh"
@@ -111,6 +115,7 @@ bash "$here/store_layout_test.sh"  # EMBER #3: leaf puts and the layout flag; a 
 # the stamina impact templates' LifeTime (impactlife.h, kiln#116)
 bash "$here/impactlife_test.sh"
 bash "$here/menugroup_test.sh"
+bash "$here/barber_test.sh"  # the barber's lists of mods' styles, the moved list noted for its header
 bash "$here/text_test.sh"
 bash "$here/registry_game_text_test.sh"  # dev.33 F: a game entry's own texts (nc_registry_game_texts, the client world's sync)
 bash "$here/bootpack_test.sh"
@@ -136,10 +141,13 @@ bash "$here/registry_runtime_writes_test.sh"
 bash "$here/registry_model_test.sh"
 bash "$here/registry_base_cache_test.sh"
 bash "$here/registry_base_early_test.sh"
+bash "$here/registry_decode_progress_test.sh"
 bash "$here/registry_stage_test.sh"
 bash "$here/registry_store_test.sh"
 bash "$here/registry_live_test.sh"
 bash "$here/registry_live_transactions_test.sh"
+bash "$here/registry_live_taming_test.sh"
+bash "$here/registry_live_visibility_test.sh"
 bash "$here/registry_live_gamedata_test.sh"  # dev.32: buffs and abilities over kiln.gamedata's entries
 bash "$here/registry_live_reauthor_test.sh"
 bash "$here/registry_live_reauthor_cost_test.sh"
@@ -154,6 +162,7 @@ echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
 echo "== recipe-water-test (host)"
 bash "$here/recipe_water_test.sh"
+bash "$here/recipe_unlock_test.sh"
 bash "$here/recipe_list_test.sh"  # a workshop's recipe list as the running code has it (../../recipe_list.h)
 echo "== near-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/near_test.cpp" "$here/../nearmem.cpp" -o "$out/near-test"

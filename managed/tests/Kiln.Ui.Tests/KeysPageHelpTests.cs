@@ -2,7 +2,8 @@
 // Optional shortcut help in the Keys page's Binding Inspector (kiln#297): KeyBinding.Help (UiText?, any thread),
 // direct and window registrations, live updates and clearing while the page is open, game-language fallback,
 // layout preservation when absent/empty/whitespace, capture precedence, clashes, raw ID, large UI scale wrapping/ellipsizing/omission,
-// and disposal followed by ID reuse without retaining disposed bindings or confusing owners.
+// and disposal followed by ID reuse without retaining disposed bindings or confusing owners. And KeyBinding.ContextLabel
+// (kiln#332): when a shortcut works, beside its description, in the inspector, at a shared key and in the search.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -122,6 +123,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         KilnText.ResetForTests();
         KilnShell.ResetForTests();
         SetScreenLanguage(1); // en-us
+        // a press that ended a Keys page capture in an earlier test (another class, within its 300 ms: UiEngine.CaptureJustEnded)
+        // would keep this one's name clicks from selecting a row
+        UiEngine.ResetCaptureForTests();
 
         Texts.Clear();
         ButtonIds.Clear();
@@ -615,6 +619,50 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void A_description_in_several_languages_follows_the_games_language_on_an_open_page()
+    {
+        var b = Register("desc.lang." + Guid.NewGuid().ToString("N"), "F", "Dive bomb", "Worst Map Mod");
+        b.DescriptionText = UiText.Of(("en", "Dive bomb"), ("de", "Sturzflug"));
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        SetScreenLanguage(1);  // en-us
+        var (list, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Dive bomb", Join(list));
+        Assert.Contains("Dive bomb", Join(info));
+
+        SetScreenLanguage(3);  // de-de, with nothing else changed
+        (list, info, _, _, _) = Draw(page, cell);
+        Assert.Equal("Sturzflug", b.Description);
+        Assert.Contains("Sturzflug", Join(list));
+        Assert.Contains("Sturzflug", Join(info));
+        Assert.DoesNotContain("Dive bomb", Join(list) + Join(info));
+
+        SetScreenLanguage(5);  // fr-fr: not given, so English
+        Draw(page, cell);
+        Assert.Equal("Dive bomb", b.Description);
+
+        b.Description = "Dive";  // a plain text set later is the text for every language
+        SetScreenLanguage(3);
+        (list, _, _, _, _) = Draw(page, cell);
+        Assert.Equal("Dive", b.Description);
+        Assert.DoesNotContain("Sturzflug", Join(list));
+    }
+
+    [Fact]
+    public void Reading_a_description_in_several_languages_again_makes_no_new_text()
+    {
+        var b = Register("desc.same." + Guid.NewGuid().ToString("N"), "F", "Dive bomb", "Worst Map Mod");
+        b.DescriptionText = UiText.Of(("en", "Dive bomb"), ("de", "Sturzflug"));
+        SetScreenLanguage(3);
+        Assert.Equal("Sturzflug", b.Description);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++) _ = b.Description;  // the Keys page reads every binding's each frame
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+    }
+
+    [Fact]
     public void Inspector_follows_game_language_and_UiText_fallbacks_even_when_key_and_label_never_change()
     {
         var b = Register("help.lang." + Guid.NewGuid().ToString("N"), "F", "Highlight nearby", "Worst Map Mod");
@@ -723,23 +771,25 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Draw(page, cell);
         page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
         var listening = Draw(page, cell).Buttons;
-        Assert.Contains("kiln.keys.cancel", listening[0], StringComparison.Ordinal);
+        Assert.Contains("kiln.keys.cancel", listening[1], StringComparison.Ordinal);  // "Add a second key" stands over it
         _clickButtonId = "kiln.keys.cancel";
         Draw(page, cell, mouse: true);
         Assert.Null(_clickButtonId);
         Assert.False(page.Capture.Armed);
         var after = Draw(page, cell, mouse: true).Buttons;
-        Assert.Equal(listening.Count, after.Count);  // the panel's buttons stand on its foot: the first is where Cancel was
-        Assert.Contains("kiln.keys.unbind", after[0], StringComparison.Ordinal);
+        // the panel's buttons stand on its foot: "Add a second key" is where Cancel was (the last but one, counted from there)
+        Assert.Equal(listening.Count, after.Count);
+        Assert.Contains("kiln.keys.addkey", after[^2], StringComparison.Ordinal);
         now += 300;
-        _clickButtonId = "kiln.keys.unbind";  // the second click
+        _clickButtonId = "kiln.keys.addkey";  // the second click
         Draw(page, cell, mouse: true);
         Assert.Null(_clickButtonId);  // it reached the button
+        Assert.False(page.Capture.Armed);
         Assert.Equal("F9", b.KeyboardKey.ToString());
         now += 250;  // a click of its own, later
-        _clickButtonId = "kiln.keys.unbind";
+        _clickButtonId = "kiln.keys.addkey";
         Draw(page, cell, mouse: true);
-        Assert.True(b.KeyboardKey.IsNone);
+        Assert.True(page.Capture.Armed);
     }
 
     // The same for Unbind and Reset to default. A changed key's Unbind leaves Reset to default where Unbind stood (the owner's
@@ -837,10 +887,11 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     // The buttons change size between the two clicks: at 150 % UI scale on a 1080p screen Cancel and Unbind (while the page
-    // listens) are the full buttons and the four after Cancel (Reset to default, Unbind, the owner's Reset, Show raw ID) the
-    // compact ones, so Unbind comes up part of a step higher than Cancel stood (its top more than half a step from Cancel's)
-    // and still reaches into Cancel's place. The second click of a double-click on Cancel's upper edge landed on it and
-    // unbound the key (kiln#378 again). It is held, and a quick click on a button clear of Cancel's place is a press of its own.
+    // listens, the action having its second key already) are the full buttons and the four after Cancel (Reset to default,
+    // Unbind, the owner's Reset, Show raw ID) the compact ones, so Unbind comes up part of a step higher than Cancel stood
+    // (its top more than half a step from Cancel's) and still reaches into Cancel's place: the second click of a double-click
+    // on Cancel's upper edge unbound the key, kiln#378 again. It is held, and a quick click on a button clear of Cancel's
+    // place is a press of its own.
     [Fact]
     public void The_second_click_of_a_double_click_is_held_also_when_the_buttons_change_size()
     {
@@ -848,6 +899,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         var c = Register("resize.c." + Guid.NewGuid().ToString("N"), "F8", "Close the map resized", "Resized");
         Assert.True(KeyBindings.Rebind(b.Id, "F10"));
         Assert.True(KeyBindings.Rebind(c.Id, "F11"));  // the owner keeps a changed key: its Reset stays
+        Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard.extra", "F6"));  // no "Add a second key" in the Keyboard column
         var page = new PageKeys();
         page.SearchForTests("Resized");
         long now = 0;
@@ -885,6 +937,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             _clickButtonId = under.Id;  // the second click
             Draw(page, cell, scale: 1.5f, mouse: true);
             Assert.Null(_clickButtonId);  // it reached the button
+            Assert.False(page.Capture.Armed);
             Assert.Equal("F10", b.KeyboardKey.ToString());
 
             // Reset to default, the top button, stands clear of Cancel's place: a quick click on it is a press of its own
@@ -1077,6 +1130,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         page.StartCapture(row, KeyDevice.Keyboard, 1);
         FakeUiTable.MenuOpen = true;
         UiEngine.Key(new UiNative.Key { Vk = 0x75, Down = 1, Captured = 1 });
+        page.Answer(true);
         Assert.Equal("F6", zoom.Assignments[1].Key.ToString());
         Assert.Equal("RightBracket", zoom.KeyboardKey.ToString());
         (_, info, _, _, _) = Draw(page, cell);
@@ -1228,8 +1282,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             UiNative.DragOverride = drag;
             _pointer = new UiNative.Pointer { Flags = UiNative.PointerValid, X = owner.X + 2, Y = owner.Y + 2 };
             var (book, hovered, _, _, _) = Draw(page, cell);
-            // French puts a space before the colon (fr.json "{owner} : {action}"): the tip is the locale's, not a fixed ": "
-            Assert.Contains(book.Concat(hovered), t => t.Text == name + " : Find item");
+            // French puts a no-break space before the colon (fr.json): the tip is the locale's, not a fixed ": "
+            Assert.Contains(book.Concat(hovered), t => t.Text == name + "\u00a0: Find item");
         }
         finally
         {
@@ -1467,8 +1521,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         }
         finally { HostAccess.Current = _previousHost; }
 
-        // A late key press for owner A's capture must NOT rebind owner B's replacement.
+        // A late key press for owner A's capture must NOT rebind owner B's replacement, even confirmed.
         UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x4B, Down = 1, Captured = 1 }); // K
+        page.Answer(true);
         Assert.Equal("J", second.Key.ToString());
 
         // Drawing the open page must cancel any stale capture, reflect owner B, and omit owner A's help.
@@ -1510,5 +1565,604 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.Contains(alpha.Id, json);
         Assert.DoesNotContain("Alpha explanation", json);
         Assert.DoesNotContain("\"help\"", json);
+    }
+
+    // ---- KeyBinding.ContextLabel (kiln#332): when a shortcut works, beside its description ----
+
+    private static bool IsLabel(DrawnText t, string label) => t.Text == label && t.ColorToken == UiToken.Muted;
+
+    private (KeyBinding Loop, KeyBinding Copy) SharedMiddleMouse(string x)
+    {
+        var loop = Register("ctx.loop." + x, "MouseMiddle", "Loop or corkscrew", "Air Time");
+        var copy = Register("ctx.copy." + x, "MouseMiddle", "Copy coordinates at cursor", "The Worst Map Mod");
+        return (loop, copy);
+    }
+
+    [Fact]
+    public void A_context_label_reads_back_and_is_null_by_default()
+    {
+        var b = Register("ctx.get." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        Assert.Null(b.ContextLabel);
+        var label = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+        b.ContextLabel = label;
+        Assert.Same(label, b.ContextLabel);
+        b.ContextLabel = "World map";
+        Assert.Equal("World map", b.ContextLabel!.For("fr-fr"));
+        b.ContextLabel = null;
+        Assert.Null(b.ContextLabel);
+        Assert.NotNull(typeof(KeyBinding).GetProperty(nameof(KeyBinding.ContextLabel))!.GetCustomAttribute<AnyThreadAttribute>());
+    }
+
+    [Fact]
+    public void The_row_shows_the_context_label_after_the_description_and_the_inspector_shows_it_too()
+    {
+        var b = Register("ctx.row." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        b.ContextLabel = "While gliding";
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k");
+        var name = Assert.Single(book, t => t.Text == "Loop or corkscrew");
+        var label = Assert.Single(book, t => IsLabel(t, "While gliding"));
+        Assert.True(label.X > name.X + name.Text.Length * 23 * 0.45f, "the label starts after the description's end");
+        Assert.InRange(label.Y - name.Y, 0, 23 * 1.2f);
+        Assert.Contains(info, t => t.Text == "Loop or corkscrew" && t.Style == (uint)GameTextStyle.UiWindowTitle);
+        Assert.Contains(info, t => t.Text == "While gliding");
+    }
+
+    [Fact]
+    public void A_context_label_changed_while_the_page_is_open_shows_in_the_next_frame_from_any_thread_and_in_the_games_language()
+    {
+        var b = Register("ctx.live." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Assert.DoesNotContain(Draw(page, cell).Book, t => IsLabel(t, "While gliding"));
+
+        b.ContextLabel = "While gliding";
+        Assert.Contains(Draw(page, cell).Book, t => IsLabel(t, "While gliding"));
+
+        var worker = new Thread(() => b.ContextLabel = UiText.Of(("en", "In the air"), ("de", "In der Luft")));
+        worker.Start();
+        worker.Join();
+        var book = Draw(page, cell).Book;
+        Assert.Contains(book, t => IsLabel(t, "In the air"));
+        Assert.DoesNotContain(book, t => IsLabel(t, "While gliding"));
+
+        SetScreenLanguage(3); // de-de
+        Assert.Contains(Draw(page, cell).Book, t => IsLabel(t, "In der Luft"));
+        SetScreenLanguage(5); // fr-fr -> "en" fallback
+        Assert.Contains(Draw(page, cell).Book, t => IsLabel(t, "In the air"));
+    }
+
+    [Fact]
+    public void Without_a_context_label_or_with_a_blank_one_the_page_is_drawn_as_before()
+    {
+        var x = Guid.NewGuid().ToString("N");
+        var (loop, copy) = SharedMiddleMouse(x);
+        var page = new PageKeys();
+        var cell = "##kiln.keys." + loop.Id + ".k";
+        var (bookNone, infoNone, buttonsNone, _, _) = Draw(page, cell);
+        foreach (var blank in new UiText?[] { "", "  \t\n ", null })
+        {
+            loop.ContextLabel = copy.ContextLabel = blank;
+            var (book, info, buttons, _, _) = Draw(page, cell);
+            Assert.Equal(bookNone, book);
+            Assert.Equal(infoNone, info);
+            Assert.Equal(buttonsNone, buttons);
+        }
+    }
+
+    [Fact]
+    public void In_a_narrow_row_the_description_is_cut_and_the_context_label_stays_whole()
+    {
+        var name = "Copy the exact world coordinates under the mouse cursor to the clipboard as text";
+        var b = Register("ctx.narrow." + Guid.NewGuid().ToString("N"), "F8", name, "The Worst Map Mod");
+        b.ContextLabel = "World map";
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var (book, _, _, _, scale) = Draw(page, mouse: true);
+        Assert.Contains(book, t => IsLabel(t, "World map"));
+        var shown = Assert.Single(book, t => t.Style == (uint)GameTextStyle.UiBody && t.Text.StartsWith("Copy the exact", StringComparison.Ordinal));
+        Assert.NotEqual(name, shown.Text);
+        Assert.EndsWith("…", shown.Text);
+        var label = Assert.Single(book, t => IsLabel(t, "World map"));
+        var key = book.Where(t => t.Text == "F8").Min(t => t.X);
+        Assert.True(label.X + "World map".Length * 17 * 0.45f * scale < key, "the label ends before the key's cell");
+    }
+
+    [Fact]
+    public void A_context_label_as_long_as_the_row_leaves_the_description_room()
+    {
+        var b = Register("ctx.long." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        b.ContextLabel = "Only while gliding " + string.Join(" ", Enumerable.Repeat("over the open sea", 12));
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var (book, _, _, _, _) = Draw(page, mouse: true);
+        Assert.Contains(book, t => t.Text == "Loop or corkscrew");
+        var label = Assert.Single(book, t => t.ColorToken == UiToken.Muted && t.Text.StartsWith("Only while", StringComparison.Ordinal));
+        Assert.EndsWith("…", label.Text);
+        Assert.True(label.X + label.Text.Length * 17 * 0.45f < book.Where(t => t.Text == "F8").Min(t => t.X));
+    }
+
+    [Fact]
+    public void In_a_row_too_narrow_for_a_readable_label_the_description_keeps_its_room_and_the_focus_shows_both()
+    {
+        // Kiln's size at 150 %: the row's name column is so narrow that both would be cut to a few letters
+        var b = Register("ctx.large." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew in the open air", "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var plain = Draw(page, scale: 1.5f, mouse: true).Book;
+        b.ContextLabel = "While gliding over the open sea";
+        Assert.Equal(plain, Draw(page, scale: 1.5f, mouse: true).Book);
+
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k", scale: 1.5f);
+        Assert.Contains(book.Concat(info), t => t.Text == "Loop or corkscrew in the open air (While gliding over the open sea)");
+    }
+
+    [Fact]
+    public void A_row_cut_short_shows_its_description_and_context_label_whole_on_hover()
+    {
+        var drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
+        try
+        {
+            var name = "Copy the exact world coordinates under the mouse cursor to the clipboard as text";
+            var b = Register("ctx.hover." + Guid.NewGuid().ToString("N"), "F8", name, "The Worst Map Mod");
+            b.ContextLabel = "World map";
+            var page = new PageKeys();
+            page.SearchForTests("Worst Map");
+            var row = Assert.Single(Draw(page, mouse: true).Book, t => IsLabel(t, "World map"));
+            drag->PointerFn = &FakePointer;
+            UiNative.DragOverride = drag;
+            _pointer = new UiNative.Pointer { Flags = UiNative.PointerValid, X = row.X + 2, Y = row.Y + 2 };
+            var (book, info, _, _, _) = Draw(page, mouse: true);
+            Assert.Contains(book.Concat(info), t => t.Text == name + " (World map)");
+        }
+        finally
+        {
+            UiNative.DragOverride = null;
+            NativeMemory.Free(drag);
+            _pointer = default;
+        }
+    }
+
+    [Fact]
+    public void A_shared_key_names_the_other_actions_context_in_the_row_and_in_the_inspector()
+    {
+        var (loop, copy) = SharedMiddleMouse(Guid.NewGuid().ToString("N"));
+        loop.ContextLabel = "While gliding";
+        copy.ContextLabel = "World map";
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + loop.Id + ".k");
+        Assert.Contains(book, t => t.Text == "Shared with The Worst Map Mod: Copy coordinates at cursor (World map)");
+        var action = Assert.Single(info, t => t.Text == "Copy coordinates at cursor");
+        var label = Assert.Single(info, t => IsLabel(t, "World map"));
+        Assert.True(label.X > action.X, "beside the action");
+        Assert.InRange(label.Y - action.Y, 0, 22 * 1.2f);
+    }
+
+    [Fact]
+    public void The_search_finds_a_context_label_and_leaves_only_its_rows()
+    {
+        var x = Guid.NewGuid().ToString("N");
+        var (loop, copy) = SharedMiddleMouse(x);
+        var boost = Register("ctx.boost." + x, "F9", "Boost", "Air Time");
+        loop.ContextLabel = "While gliding";
+        copy.ContextLabel = "World map";
+        var page = new PageKeys();
+
+        page.SearchForTests(" while GLIDING ");
+        var group = Assert.Single(page.ShownForTests);
+        Assert.Equal("Air Time", group.Name);
+        Assert.Equal([loop.Id], group.Actions.Select(a => a.Id));
+
+        // the mod's own name leaves all its actions, as before
+        page.SearchForTests("air time");
+        Assert.Equal([loop.Id, boost.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
+
+        // an action's own name finds it, and only it
+        page.SearchForTests("corkscrew");
+        Assert.Equal([loop.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
+    }
+
+    [Fact]
+    public void A_context_label_is_not_stored_in_keybinds_json()
+    {
+        var b = Register("ctx.json." + Guid.NewGuid().ToString("N"), "F7", "Copy coordinates at cursor", "The Worst Map Mod");
+        b.ContextLabel = "World map";
+        Assert.True(KeyBindings.Rebind(b.Id, "F9"));
+        var json = File.ReadAllText(KeyBindings.FilePath!);
+        Assert.Contains(b.Id, json);
+        Assert.DoesNotContain("World map", json);
+        Assert.DoesNotContain("label", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The row's tip by the keyboard's or a controller's focus (no pointer): at 100 % the description is cut beside a whole
+    // label; at 150 % and at 150 % with 140 % text the label would keep only a few letters, so it leaves the row (the row is
+    // drawn as without one) and never shows as a stub. Both show whole in the tip, and only while the row has the focus.
+    [Theory]
+    [InlineData(1f, 1f, "Copy the exact world coordinates under the mouse cursor to the clipboard as text", "World map", false)]
+    [InlineData(1.5f, 1f, "Loop or corkscrew in the open air", "While gliding over the open sea", true)]
+    [InlineData(1.5f, 1.4f, "Loop or corkscrew in the open air", "While gliding over the open sea", true)]
+    public void A_focused_row_cut_short_shows_its_description_and_context_label_whole_in_its_tip(float scale, float textScale,
+        string name, string context, bool labelLeaves)
+    {
+        var b = Register("ctx.tip." + Guid.NewGuid().ToString("N"), "F8", name, "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var plain = Draw(page, scale: scale, textScale: textScale, mouse: true).Book;
+        b.ContextLabel = context;
+        var unfocused = Draw(page, scale: scale, textScale: textScale, mouse: true).Book;
+        if (labelLeaves) Assert.Equal(plain, unfocused);
+        else Assert.Contains(unfocused, t => IsLabel(t, context));
+        Assert.DoesNotContain(unfocused, t => t.ColorToken == UiToken.Muted && t.Text.EndsWith('…') && t.Text.Length <= 6);
+        Assert.DoesNotContain(unfocused, t => t.Text == name + " (" + context + ")");  // no tip without the focus
+
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k", scale: scale, textScale: textScale);
+        Assert.Contains(book.Concat(info), t => t.Text == name + " (" + context + ")");
+    }
+
+    // A mod sets the label on its own thread while the page draws: within each frame the "Shared with" line of the action it
+    // shares its key with, the inspector's conflict line, its own row and the search all use one read of it
+    // (PageKeys.Refresh), never one text here and another there.
+    [Fact]
+    public void A_context_label_set_on_another_thread_is_one_text_in_the_shared_line_the_inspector_the_row_and_the_search()
+    {
+        var (loop, copy) = SharedMiddleMouse(Guid.NewGuid().ToString("N"));
+        UiText gliding = "While gliding", map = "World map";
+        string[] both = ["While gliding", "World map"];
+        copy.ContextLabel = map;
+        var page = new PageKeys();
+        var cell = "##kiln.keys." + loop.Id + ".k";
+        const string Shared = "Shared with The Worst Map Mod: Copy coordinates at cursor";
+        var stop = 0;
+        var writer = new Thread(() =>
+        {
+            for (var flip = false; Volatile.Read(ref stop) == 0; flip = !flip) copy.ContextLabel = flip ? gliding : map;
+        });
+        var seen = new HashSet<string>();
+        writer.Start();
+        try
+        {
+            for (var frame = 0; frame < 3000 && (frame < 200 || seen.Count < 2); frame++)
+            {
+                if (frame % 2 == 1)
+                {
+                    // the term is in one of the two labels only: the other mod's row is there with that label, or not at all
+                    page.SearchForTests("gliding");
+                    var shown = Draw(page, mouse: true).Book;
+                    var labels = shown.Where(t => t.ColorToken == UiToken.Muted && both.Contains(t.Text)).Select(t => t.Text);
+                    if (shown.Any(t => t.Text == "Copy coordinates at cursor")) Assert.Equal(["While gliding"], labels);
+                    else Assert.Empty(labels);
+                    continue;
+                }
+                page.SearchForTests("Air Time");
+                var (book, info, _, _, _) = Draw(page, cell);
+                // the row's line, and when the row cut it, the focused row's tip with it whole: one label in both
+                var lines = book.Where(t => t.Text.StartsWith(Shared, StringComparison.Ordinal)).Select(t => t.Text).ToArray();
+                var whole = Assert.Single(lines.Where(t => !t.EndsWith('…')).Distinct());
+                var label = both.Single(l => whole == Shared + " (" + l + ")");
+                Assert.All(lines.Where(t => t.EndsWith('…')), t => Assert.StartsWith(t[..^1].TrimEnd(), whole, StringComparison.Ordinal));
+                seen.Add(label);
+                Assert.Equal([label], info.Where(t => both.Contains(t.Text)).Select(t => t.Text));
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref stop, 1);
+            writer.Join();
+        }
+        Assert.Equal(2, seen.Count);  // the writer's sets did reach the page between frames
+    }
+
+    // A second key per action (Kiln 1.0). A row with a keyboard key, its cell focused, and the side panel's "Add a second
+    // key" pressed: the capture is on Kiln's extra slot (index 1 of the Keyboard column). Draws without a focused cell
+    // afterwards, as the real focus goes to the new listening cell (the fake's SetKeyboardFocusHere does nothing).
+    private (PageKeys Page, KeyBinding Binding) AddingSecondKey()
+    {
+        var b = Register("second." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Second Key Mod");
+        var page = new PageKeys();
+        page.SearchForTests("Second Key Mod");
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Draw(page, cell);
+        Assert.DoesNotContain("##kiln.keys." + b.Id + ".k.1", SelectableIds);
+        _clickButtonId = "kiln.keys.addkey";
+        Draw(page, cell);
+        Assert.Null(_clickButtonId);  // the button was there to press
+        Assert.True(page.Capture.Armed);
+        Assert.Equal((b.Id, KeyDevice.Keyboard, 1), (page.Capture.Id, page.Capture.Device, page.Capture.Index));
+        return (page, b);
+    }
+
+    [Fact]
+    public void Add_a_second_key_listens_in_a_new_cell_and_Confirm_writes_keyboard_extra()
+    {
+        var (page, b) = AddingSecondKey();
+        var (_, _, buttons, _, _) = Draw(page);
+        Assert.Contains("##kiln.keys." + b.Id + ".k.1", SelectableIds);
+        Assert.Contains("kiln.keys.cancel", Assert.Single(buttons));  // nothing to unbind yet
+        FakeUiTable.MenuOpen = true;
+        UiEngine.Key(new UiNative.Key { Vk = 0x75, Down = 1, Captured = 1 });  // F6
+        Draw(page);
+        page.Answer(true);
+        Assert.Equal(["keyboard", "controller", "keyboard.extra"], b.Assignments.Select(a => a.Id));
+        Assert.Equal("F6", b.Assignments[2].Key.ToString());
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        Draw(page);
+        Assert.Contains("##kiln.keys." + b.Id + ".k.1", SelectableIds);
+        Assert.DoesNotContain("##kiln.keys." + b.Id + ".k.2", SelectableIds);
+    }
+
+    // The new cell holds no key until Confirm: the question says "Bind it to F6?" (never "Change F9"), the panel names no
+    // default for it, and the cell stays while the question is up, also after the page reads its rows again. "Cancel" on the
+    // question writes nothing and takes the cell away.
+    [Fact]
+    public void The_new_second_key_cell_is_empty_while_the_captured_key_is_asked_about()
+    {
+        var (page, b) = AddingSecondKey();
+        var added = "##kiln.keys." + b.Id + ".k.1";
+        FakeUiTable.MenuOpen = true;
+        UiEngine.Key(new UiNative.Key { Vk = 0x75, Down = 1, Captured = 1 });  // F6
+        Draw(page);
+        var (_, info, _, _, _) = Draw(page);
+        Assert.True(page.Action(b.Id)!.On(KeyDevice.Keyboard, 1).IsNone);
+        var said = Join(info);
+        Assert.Contains("Bind it to F6?", said);
+        Assert.DoesNotContain("Change F9", said);
+        Assert.Contains("Default: Unbound", said);
+        Assert.Contains(added, SelectableIds);
+        page.RefreshForTests();
+        (_, info, _, _, _) = Draw(page);
+        Assert.Contains(added, SelectableIds);
+        Assert.Contains("Bind it to F6?", Join(info));
+        page.Answer(false);
+        Draw(page);
+        Assert.DoesNotContain(added, SelectableIds);
+        Assert.Equal(["keyboard", "controller"], b.Assignments.Select(a => a.Id));
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+    }
+
+    // The Controller column's button is "Add a second button": Confirm writes controller.extra. Where an action has no Kiln
+    // extra slot there is no button: a window key has no controller column, a click modifier, the chat log's one key and the
+    // Kiln menu's key have no second key at all.
+    [Fact]
+    public void Add_a_second_button_writes_controller_extra_and_there_is_none_where_there_is_no_extra_slot()
+    {
+        var b = Register("second.pad." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Second Key Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:Y"));
+        var page = new PageKeys();
+        page.SearchForTests("Second Key Mod");
+        var cell = "##kiln.keys." + b.Id + ".c";
+        Draw(page, cell);
+        _clickButtonId = "kiln.keys.addkey";
+        Draw(page, cell);
+        Assert.Null(_clickButtonId);
+        Assert.Equal((b.Id, KeyDevice.Controller, 1), (page.Capture.Id, page.Capture.Device, page.Capture.Index));
+        Draw(page);
+        Assert.Contains("##kiln.keys." + b.Id + ".c.1", SelectableIds);
+        FakeUiTable.MenuOpen = true;
+        UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x20E, Down = 1, Captured = 1 });  // X
+        Draw(page);
+        page.Answer(true);
+        Assert.Equal("Pad:X", b.Assignments.Single(a => a.Id == "controller.extra").Key.ToString());
+        Assert.Equal("Pad:Y", b.PadKey.ToString());
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+
+        // no button where there is no extra slot: each cell is focused and drawn, and the panel shows its other buttons
+        var window = KeyBindings.RegisterWindowKey("second.win." + Guid.NewGuid().ToString("N"), "R", "Refresh pins", "No Second Mod");
+        _bindings.Add(window);
+        var modifier = KeyBindings.RegisterClickModifier("second.mod." + Guid.NewGuid().ToString("N"), "Ctrl", "Place precisely",
+            "No Second Mod");
+        _bindings.Add(modifier);
+        var had = KeyBindings.Find(ChatLogKey.Id);
+        var chat = ChatLogKey.Register();  // Kiln's own
+        if (had is null) _bindings.Add(chat);  // as before the test: other tests register it themselves
+        var kiln = KilnText.T("keyspage.kiln");  // the search matches owners, not action names
+        List<string> ButtonsOn(string search, string focus)
+        {
+            var other = new PageKeys();
+            other.SearchForTests(search);
+            Draw(other, focus);
+            var (_, _, buttons, _, _) = Draw(other, focus);
+            Assert.Contains(focus, SelectableIds);
+            Assert.Contains(buttons, x => x.Contains("kiln.keys.raw", StringComparison.Ordinal));
+            return buttons;
+        }
+        static bool Add(string id) => id.Contains("kiln.keys.addkey", StringComparison.Ordinal);
+        Assert.Contains(ButtonsOn("No Second Mod", "##kiln.keys." + window.Id + ".k"), Add);
+        Assert.DoesNotContain(ButtonsOn("No Second Mod", "##kiln.keys." + modifier.Id + ".k"), Add);
+        Assert.DoesNotContain(ButtonsOn(kiln, "##kiln.keys." + chat.Id + ".k"), Add);
+        Assert.DoesNotContain(ButtonsOn(kiln, "##kiln.keys.kiln.menu.k"), Add);
+    }
+
+    private static void Press(uint vk)
+    {
+        var down = new UiNative.Key { Vk = vk, Down = 1, Captured = 1 };
+        UiEngine.Key(down);
+        UiEngine.Key(down with { Down = 0 });
+    }
+
+    // A press of a key the action already has on the column is refused while listening: the panel says so and the capture
+    // waits on. The first cell refuses the second key's in the same way, and its own key again asks nothing.
+    [Fact]
+    public void The_actions_other_key_is_refused_while_capturing_and_the_panel_says_why()
+    {
+        var (page, b) = AddingSecondKey();  // F9
+        FakeUiTable.MenuOpen = true;
+        Press(0x78);  // F9
+        var (_, info, _, _, _) = Draw(page);
+        Assert.Contains("That key already runs this action. Press another one.", Join(info));
+        Assert.True(page.Capture.Armed);
+        Press(0x75);  // F6
+        Draw(page);
+        page.Answer(true);
+        Assert.Equal("F6", b.Assignments.Single(a => a.Id == "keyboard.extra").Key.ToString());
+
+        Draw(page);
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        Press(0x75);  // F6 is the second key's
+        (_, info, _, _, _) = Draw(page);
+        Assert.Contains("That key already runs this action.", Join(info));
+        Assert.True(page.Capture.Armed);
+        Press(0x78);  // F9, the cell's own key: the capture ends and nothing is asked
+        Draw(page);
+        Assert.False(page.Capture.Armed);
+        Assert.Null(page.AskedForTests);
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+    }
+
+    // A click on the new "Listening…" cell cancels it and takes it away, and the next action's row moves up to where it
+    // stood: the second click of a double-click there started a capture for that other action.
+    [Fact]
+    public void The_second_click_of_a_double_click_on_the_new_second_cell_starts_no_capture_of_the_row_that_moved_up()
+    {
+        var a = Register("second.twice.a." + Guid.NewGuid().ToString("N"), "F9", "Alpha", "Twice Second Mod");
+        var b = Register("second.twice.b." + Guid.NewGuid().ToString("N"), "F8", "Beta", "Twice Second Mod");
+        var page = new PageKeys();
+        page.SearchForTests("Twice Second Mod");
+        long now = 0;
+        page.ClockForTests = () => now;
+        string first = "##kiln.keys." + a.Id + ".k", added = first + ".1", next = "##kiln.keys." + b.Id + ".k";
+        void CancelByClick()
+        {
+            now += 1000;
+            Draw(page, mouse: true);
+            page.StartCapture(page.Action(a.Id)!, KeyDevice.Keyboard, 1);
+            Draw(page, mouse: true);
+            _clickButtonId = added;
+            Draw(page, mouse: true);
+            Assert.Null(_clickButtonId);  // the listening cell was there to click
+            Assert.False(page.Capture.Armed);
+            Draw(page, mouse: true);
+            Assert.DoesNotContain(added, SelectableIds);
+        }
+        CancelByClick();
+        now += 300;
+        _clickButtonId = next;  // the second click
+        Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);  // it reached the cell
+        Assert.False(page.Capture.Armed, $"the second click listens for {page.Capture.Id}");
+        now += 250;  // a click of its own, later
+        _clickButtonId = next;
+        Draw(page, mouse: true);
+        Assert.Equal((true, b.Id), (page.Capture.Armed, page.Capture.Id));
+
+        CancelByClick();
+        now += 300;
+        _clickButtonId = first;  // a quick click on a cell that stood elsewhere is a press of its own
+        Draw(page, mouse: true);
+        Assert.Equal((true, a.Id, 0), (page.Capture.Armed, page.Capture.Id, page.Capture.Index));
+    }
+
+    private static string Named(string button) => button[(button.LastIndexOf("##", StringComparison.Ordinal) + 2)..];
+
+    // matenm, in the game (12-23): a click on a cell listens at once and the panel then offered only "Cancel rebind" and
+    // "Unbind", so with a mouse "Add a second key" needed "Cancel rebind" first. It is there while the cell listens too: the
+    // key in the cell stays, the new cell listens, and the click is not its key.
+    [Theory]
+    [InlineData(false, 0x75u, "keyboard.extra", "F6")]
+    [InlineData(true, 0x20Eu, "controller.extra", "Pad:X")]
+    public void Add_a_second_key_while_a_cell_listens_leaves_its_key_and_listens_in_the_new_cell(bool pad, uint press, string slot,
+        string named)
+    {
+        var b = Register("second.listening." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Second Listening Mod");
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:Y"));
+        var page = new PageKeys();
+        page.SearchForTests("Second Listening Mod");
+        var device = pad ? KeyDevice.Controller : KeyDevice.Keyboard;
+        var cell = "##kiln.keys." + b.Id + (pad ? ".c" : ".k");
+        Draw(page, mouse: true);
+        _clickButtonId = cell;
+        Draw(page, mouse: true);  // the click that starts listening
+        Assert.Null(_clickButtonId);
+        Assert.Equal((b.Id, device, 0), (page.Capture.Id, page.Capture.Device, page.Capture.Index));
+        var buttons = Draw(page, mouse: true).Buttons;
+        Assert.Equal(["kiln.keys.addkey", "kiln.keys.cancel", "kiln.keys.unbind"], buttons.Select(Named));
+
+        _clickButtonId = "kiln.keys.addkey";
+        Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Equal((b.Id, device, 1), (page.Capture.Id, page.Capture.Device, page.Capture.Index));
+        Assert.Null(page.AskedForTests);
+        buttons = Draw(page, mouse: true).Buttons;
+        Assert.Contains(cell + ".1", SelectableIds);
+        Assert.Equal(["kiln.keys.cancel"], buttons.Select(Named));  // the new cell has nothing to unbind
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(["keyboard", "controller"], b.Assignments.Select(x => x.Id));  // nothing written by the click
+
+        FakeUiTable.MenuOpen = true;
+        UiEngine.Key(new UiNative.Key { Size = 24, Vk = press, Down = 1, Captured = 1 });  // the next press is the new cell's
+        Draw(page, mouse: true);
+        page.Answer(true);
+        Assert.Equal(named, b.Assignments.Single(x => x.Id == slot).Key.ToString());
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        Assert.Equal("Pad:Y", b.PadKey.ToString());
+    }
+
+    // "Add a second key" stands over "Cancel rebind" while a cell listens, and the new cell's one button is at the panel's
+    // foot: the second click of a double-click on it lands on no button, at the full size and with the compact ones.
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void The_second_click_of_a_double_click_on_Add_a_second_key_while_listening_lands_on_no_button(float scale)
+    {
+        var b = Register("second.double." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Second Double Mod");
+        var page = new PageKeys();
+        page.SearchForTests("Second Double Mod");
+        var tokens = UiGameLook.Defaults();
+        var full = tokens.Metrics[(int)UiMetric.ButtonHeight];
+        FakeUiTable.OnSetCursorPos = (_, y) => _cursorY = y;
+        try
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            var s = Draw(page, scale: scale, mouse: true).Scale;
+            float Height((string Id, float Y, uint Flags) p) =>
+                s * ((p.Flags & WidgetsNative.FCompact) != 0 ? UiKit.CompactButtonHeightUnits : full);
+            var add = Assert.Single(ButtonPlaces, p => p.Id.EndsWith("##kiln.keys.addkey", StringComparison.Ordinal));
+            var bottom = add.Y + Height(add);
+            _clickButtonId = "kiln.keys.addkey";
+            Draw(page, scale: scale, mouse: true);
+            Assert.Null(_clickButtonId);
+            Draw(page, scale: scale, mouse: true);
+            Assert.Equal(1, page.Capture.Index);
+            var cancel = Assert.Single(ButtonPlaces);
+            Assert.EndsWith("##kiln.keys.cancel", cancel.Id, StringComparison.Ordinal);
+            Assert.True(cancel.Y >= bottom, $"Cancel rebind at {cancel.Y} reaches into the pressed button's place, to {bottom}");
+        }
+        finally
+        {
+            FakeUiTable.OnSetCursorPos = null;
+            _cursorY = 0;
+        }
+    }
+
+    // Where there is no second key to add, a listening cell offers none: a click modifier, the chat log's one key, the Kiln
+    // menu's key, and a column that has its second key already (on either of its cells; the other column still offers it).
+    [Fact]
+    public void A_listening_cell_without_a_free_second_key_offers_none()
+    {
+        var modifier = KeyBindings.RegisterClickModifier("second.none.mod." + Guid.NewGuid().ToString("N"), "Ctrl", "Place precisely",
+            "None Second Mod");
+        _bindings.Add(modifier);
+        var full = Register("second.none.full." + Guid.NewGuid().ToString("N"), "F9", "Dash", "None Second Mod");
+        Assert.True(KeyBindings.RebindSlot(full.Id, "keyboard.extra", "F7"));
+        var had = KeyBindings.Find(ChatLogKey.Id);
+        var chat = ChatLogKey.Register();  // Kiln's own
+        if (had is null) _bindings.Add(chat);
+        IEnumerable<string> Listening(string search, string id, KeyDevice device, int index = 0)
+        {
+            var page = new PageKeys();
+            page.SearchForTests(search);
+            page.StartCapture(page.Action(id)!, device, index);
+            var buttons = Draw(page, mouse: true).Buttons;
+            Assert.True(page.Capture.Armed);
+            return buttons.Select(Named).ToList();
+        }
+        Assert.DoesNotContain("kiln.keys.addkey", Listening("None Second Mod", modifier.Id, KeyDevice.Keyboard));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening("None Second Mod", full.Id, KeyDevice.Keyboard));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening("None Second Mod", full.Id, KeyDevice.Keyboard, 1));
+        Assert.Contains("kiln.keys.addkey", Listening("None Second Mod", full.Id, KeyDevice.Controller));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening(KilnText.T("keyspage.kiln"), chat.Id, KeyDevice.Keyboard));
+        Assert.DoesNotContain("kiln.keys.addkey", Listening(KilnText.T("keyspage.kiln"), KeyBindings.MenuId, KeyDevice.Keyboard));
     }
 }

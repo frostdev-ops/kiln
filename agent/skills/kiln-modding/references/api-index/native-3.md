@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.79): part 3 of 5
+# Native ABI rows (mod API 1.0.0): part 3 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -35,7 +35,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `0.2.40` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
-### KilnItemsStorageApi — 128 bytes
+### KilnItemsStorageApi — 136 bytes
 - kiln_items_storage.h `KilnItemsStorageApi.register_storage` @8 `0.2.16` — Registers one storage for every player.
 - kiln_items_storage.h `KilnItemsStorageApi.holder` @16 `0.2.16` — The player's holder of a registration.
 - kiln_items_storage.h `KilnItemsStorageApi.state` @24 `0.2.16` — The player's state of a registration (any status).
@@ -51,6 +51,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_storage.h `KilnItemsStorageApi.restore` @104 `0.2.16` — Restores the chosen document for join 'join' of slot 'slot' (once per join, at any time after the game...
 - kiln_items_storage.h `KilnItemsStorageApi.park` @112 `0.2.16` — Parks the player's storage 'key' in the next sim step: its holder's contents are frozen into a PARKED...
 - kiln_items_storage.h `KilnItemsStorageApi.unpark` @120 `0.2.16` — Puts the player's parked records of 'key' (any reason) back into its holder in the next sim step: each...
+- kiln_items_storage.h `KilnItemsStorageApi.carried_map` @128 `1.0.0` — Carried pairs (items.storage.carried; the persistence owner only).
 
 ## services/kiln_jump.h — service `kiln.jump`
 ### KilnJumpApi — 32 bytes
@@ -85,7 +86,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 216 bytes
+### KilnMapApi — 224 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
@@ -112,6 +113,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.pan_limit` @192 `0.2.61` — A pan limit owned by 'owner': from the next frame of the world map on, the map keeps what it shows inside...
 - kiln_map.h `KilnMapApi.pan_limit_remove` @200 `0.2.61` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
 - kiln_map.h `KilnMapApi.pan_info` @208 `0.2.61` — The limits in force.
+- kiln_map.h `KilnMapApi.pan_limit_info` @216 `1.0.0` — One pan limit as kiln.map holds it now: its owner, bounds and flags.
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes
@@ -121,7 +123,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `0.2.47` — Trusted host bridge, not a network endpoint.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
-### KilnMarkersApi — 160 bytes
+### KilnMarkersApi — 216 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...
 - kiln_markers.h `KilnMarkersApi.release_owner` @16 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.catalog_count` @24 `0.2.17` — The icon catalog: 0 and 0 while it warms up. catalog_at: KILN_ERR_NOT_FOUND past the end. catalog_resolve...
@@ -141,6 +143,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.unsubscribe` @136 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.set_local_ex` @144 `0.2.47` — Optional tail: atomic appearance-bearing counterparts.
 - kiln_markers.h `KilnMarkersApi.send_ex` @152 `0.2.47`
+- kiln_markers.h `KilnMarkersApi.get_local` @160 `1.0.0` — Any thread: each takes the store's or the link's lock only, never calls a game function or a callback, and...
+- kiln_markers.h `KilnMarkersApi.list_client` @168 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.list_sent` @176 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.set_compass_scale` @184 `1.0.0` — Client only (KILN_ERR_UNAVAILABLE on a dedicated server or while markers.compass is off).
+- kiln_markers.h `KilnMarkersApi.get_compass_scale` @192 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.set_compass_limit` @200 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.get_compass_limit` @208 `1.0.0`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
@@ -155,11 +164,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers_lab.h `KilnMarkersLabApi.create_raw` @24 `0.2.17` — The game's immediate create on the server world with requested_id (0: the engine picks one), the template...
 
 ## services/kiln_markers_map.h — service `kiln.markers.map`
-### KilnMarkersMapApi — 40 bytes
+### KilnMarkersMapApi — 56 bytes
 - kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
 - kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `0.2.41` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
 - kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `0.2.41` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
 - kiln_markers_map.h `KilnMarkersMapApi.game_rows_detail` @32 `0.2.47` — v3 (upcoming mod API): check header.size before calling.
+- kiln_markers_map.h `KilnMarkersMapApi.set_pin_scale` @40 `1.0.0` — 'owner''s size for the player's own map pins (1: the game's size), in place of the one it set before; 0...
+- kiln_markers_map.h `KilnMarkersMapApi.pin_scale` @48 `1.0.0` — The scale in force.
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes
@@ -234,7 +245,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcai.h `KilnNpcAiApi.relation_get` @32 `0.2.0` — The table's relation of a toward b (KILN_REL_GAME when none).
 - kiln_npcai.h `KilnNpcAiApi.entity_row` @40 `0.2.0` — Entity e toward every faction: 256 relations (KILN_REL_*), or NULL to clear.
 - kiln_npcai.h `KilnNpcAiApi.pair_set` @48 `0.2.0` — Entity e toward entity other, for 'seconds' (0..86400, finite; 0: until cleared).
-- kiln_npcai.h `KilnNpcAiApi.pair_clear` @56 `0.2.0` — Clears every pair of e this owner set.
+- kiln_npcai.h `KilnNpcAiApi.pair_clear` @56 `0.2.0` — Clears every pair and mark of e this owner set.
 - kiln_npcai.h `KilnNpcAiApi.query` @64 `0.2.0` — What the game's checks answer for entity a about entity b, as the hooks answer them (Kiln's relation, else...
 - kiln_npcai.h `KilnNpcAiApi.query_factions` @72 `0.2.0` — The same by faction value, the table, else HostileValue(a, b) and FriendValue(a, b).
 - kiln_npcai.h `KilnNpcAiApi.status` @80 `0.2.0` — Thread-safe; entity counts and mapped count describe the last Pre.
@@ -277,7 +288,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_pets.h — service `kiln.pets`
-### KilnPetsApi — 112 bytes
+### KilnPetsApi — 128 bytes
 - kiln_pets.h `KilnPetsApi.bind` @8 `0.2.33` — A guard row for a body the owner bound in kiln.creature_control.
 - kiln_pets.h `KilnPetsApi.activate` @16 `0.2.33` — A staging row becomes a pet's guarded body (its final lease is Active).
 - kiln_pets.h `KilnPetsApi.inspect_body` @24 `0.2.33` — The row now.
@@ -291,25 +302,28 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
+- kiln_pets.h `KilnPetsApi.state_take` @112 `1.0.0` — petState's actions asked through the Gate (summon, dismiss, command, revive, release). kiln.pets checks...
+- kiln_pets.h `KilnPetsApi.state_answer` @120 `1.0.0`
 
 ## services/kiln_pins.h — service `kiln.pins`
 ### KilnPinsApi — 56 bytes
 - kiln_pins.h `KilnPinsApi.status` @8 `0.2.35` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
 - kiln_pins.h `KilnPinsApi.snapshot` @16 `0.2.35` — Copies one consistent published snapshot. *count is the total required, not the number copied.
 - kiln_pins.h `KilnPinsApi.subscribe` @24 `0.2.35` — No initial replay: obtain the initial state from snapshot.
-- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
+- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere, so the callback must return; inside its own callback it removes it...
 - kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
 - kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`
 
 ## services/kiln_player_action_holds.h — service `kiln.player_action_holds`
-### KilnPlayerActionHoldsApi — 40 bytes
+### KilnPlayerActionHoldsApi — 48 bytes
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.status` @8 `0.2.58`
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire` @16 `0.2.58`
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.release` @24 `0.2.58`
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.is_installed` @32 `0.2.58` — True if this live hold is installed locally or confirmed by its current peer.
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire_ex` @40 `1.0.0` — Appended in 1.0 (check header.size >= 48): acquire with KILN_PLAYER_HOLD_FLAG_* (e.g. cut already-running...
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
-### KilnPlayerAnimApi — 208 bytes
+### KilnPlayerAnimApi — 216 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_hash` @16 `0.2.1` — 16 hex digits: the first 8 bytes of SHA-256 over the served graph's bytes.
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state` @24 `0.2.1` — name: "State", "Machine/State", or "0x" plus eight hex digits (entry id).
@@ -335,6 +349,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.clock` @184 `0.2.74` — Server tick outside programs.
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_info` @192 `0.2.78` — any animation graph (appended in 0.2.0-dev.33.33; check header.size before calling) ---- Any thread. guid...
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_enters` @200 `0.2.78` — Any thread. *out = 1 when the served graph enters a state on this state-input id (the FNV-1a-32 of the...
+- kiln_playeranim.h `KilnPlayerAnimApi.villager_legacy_hash` @208 `1.0.0` — Since 1.0.
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
@@ -354,7 +369,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_players.h `KilnPlayersApi.character_name` @112 `0.2.47` — Appended for mod API 0.2.47.
 
 ## services/kiln_playerstate.h — service `kiln.playerstate`
-### KilnPlayerStateApi — 240 bytes
+### KilnPlayerStateApi — 264 bytes
 - kiln_playerstate.h `KilnPlayerStateApi.status` @8 `0.2.9`
 - kiln_playerstate.h `KilnPlayerStateApi.source_info` @16 `0.2.9` — The sources (index 1..KILN_PLAYERSTATE_SOURCES-1) and the names of their values, as this build has them.
 - kiln_playerstate.h `KilnPlayerStateApi.enum_entry` @24 `0.2.9`
@@ -384,6 +399,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.gear_visibility` @216 `0.2.58` — Per-slot gear visibility read and tracked write (PlayerState.playerStateMask Hide* bits). gear_visibility...
 - kiln_playerstate.h `KilnPlayerStateApi.set_gear_visibility` @224 `0.2.58`
 - kiln_playerstate.h `KilnPlayerStateApi.release_gear_visibility` @232 `0.2.62` — since 0.2.0-dev.33.4: check header.size ---- release_gear_visibility: server world thread (Pre/Post) only.
+- kiln_playerstate.h `KilnPlayerStateApi.auto_collect` @240 `1.0.0` — The player's own game option "auto-collect loose loot" (PlayerSettingFlags.AutoCollectLooseLoot), which...
+- kiln_playerstate.h `KilnPlayerStateApi.set_auto_collect` @248 `1.0.0`
+- kiln_playerstate.h `KilnPlayerStateApi.updraft` @256 `1.0.0` — The glider's updraft on a player.
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 72 bytes
@@ -397,7 +415,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_preview.h `KilnPreviewApi.create_entity` @64 `0.2.63` — Optional v2 tail (0.2.0-dev.33.7).
 
 ## services/kiln_profile.h — service `kiln.profile`
-### KilnProfileApi — 88 bytes
+### KilnProfileApi — 96 bytes
 - kiln_profile.h `KilnProfileApi.mode` @8 — KILN_PROFILE_*
 - kiln_profile.h `KilnProfileApi.id` @16 — profile "id" (launcher profile id), empty for LEGACY / NO_MODS / INVALID
 - kiln_profile.h `KilnProfileApi.name` @24 — profile "name" for logs and the launcher, empty when none
@@ -408,6 +426,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_profile.h `KilnProfileApi.config_dir` @64 — mod configs: profile "configDir", else \<game>/kiln/config
 - kiln_profile.h `KilnProfileApi.data_dir` @72 — per-mod data root: profile "dataDir", else \<game>/kiln/data
 - kiln_profile.h `KilnProfileApi.json` @80 — the profile file's text as read (INVALID: the error), empty when none
+- kiln_profile.h `KilnProfileApi.known_mods` @88 `1.0.0` — Appended (1.0, kiln#389): check header.size >= sizeof(KilnProfileApi) before calling.
 
 ## services/kiln_progress.h — service `kiln.progress`
 ### KilnProgressApi — 48 bytes
@@ -418,7 +437,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`, `kiln.queries.cells`
-### KilnQueriesApi — 216 bytes
+### KilnQueriesApi — 240 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -445,12 +464,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
 - kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
-### KilnQueriesCellsApi — 24 bytes
+- kiln_queries.h `KilnQueriesApi.ray_usage` @216 `1.0.0` — ray_usage: tick thread.
+- kiln_queries.h `KilnQueriesApi.colliders_by` @224 `1.0.0` — colliders_by: tick thread.
+- kiln_queries.h `KilnQueriesApi.entities_with_by` @232 `1.0.0` — As entities_by, of the entities that also have the per-entity component 'component', a name as...
+### KilnQueriesCellsApi — 32 bytes
 - kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
 - kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`
+- kiln_queries.h `KilnQueriesCellsApi.box` @24 `1.0.0` — Since 1.0 (check header.size).
 
 ## services/kiln_registry.h — service `kiln.registry`
-### KilnRegistryApi — 104 bytes
+### KilnRegistryApi — 112 bytes
 - kiln_registry.h `KilnRegistryApi.status` @8 `0.2.17` — Where the registry stands, as one snapshot.
 - kiln_registry.h `KilnRegistryApi.schema_json` @16 `0.2.17` — The registry schemas (schema/registry/\<registry>.json: registries, fields with type, range, unit, applies...
 - kiln_registry.h `KilnRegistryApi.field_info` @24 `0.2.17` — One field: "\<registry>.\<field>" ("items.maxStack", "items.damage.fire").
@@ -463,6 +486,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry.h `KilnRegistryApi.unsubscribe` @80 `0.2.17` — Removes a subscription of subscribe_stage or subscribe_ready.
 - kiln_registry.h `KilnRegistryApi.set_names` @88 `0.2.33` — The names state/registry.json gives its rows (fields, conflicts, refused, added, removed: "displayName"...
 - kiln_registry.h `KilnRegistryApi.lore_notes` @96 `0.2.76` — The game's lore notes and what mods show in them, since 0.2.0-dev.33.30 (appended after set_names: check...
+- kiln_registry.h `KilnRegistryApi.decode_progress` @104 `1.0.0` — Wait-free snapshot of the registry stage's base game-data decode progress, since 1.0 (appended after...
 
 ## services/kiln_registry_declared.h — service `kiln.registry.declared`
 ### KilnRegistryDeclaredApi — 80 bytes

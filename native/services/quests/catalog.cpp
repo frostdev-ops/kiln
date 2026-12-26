@@ -161,6 +161,7 @@ void build_npcs(uintptr_t npcreg) {
         c.npc.crafting_assistant = raw[L.npc_assistant];
         c.npc.unlock = game_query(e + L.npc_unlock);
         std::memcpy(&c.npc.workshop, raw.data() + L.npc_workshop, 4);
+        std::memcpy(&c.workshop_label, raw.data() + L.npc_workshop_label, 4);
         std::memcpy(&c.npc.item, raw.data() + L.npc_item, 4);
         c.npc.unlocked = 0xff;
         read_string(e + L.npc_debug_name, &c.name);

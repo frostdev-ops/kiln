@@ -327,14 +327,16 @@ void rules() {
     CHECK(rep(d, "kiln.yy", P, KILN_CAP_REASON_SESSION) == KILN_ERR_INVALID_ARGUMENT &&
               rep(d, "kiln.yy", U, KILN_CAP_REASON_FAULTED) == KILN_OK && get("kiln.yy").flags == 0,
           "core names are static: pending refused (and no session flag), unavailable allowed");
-    caps::op([&](std::vector<caps::Event>& ev) {
-        caps::set_core_locked("events.death", caps::kFeature, A, KILN_CAP_REASON_NONE, "resolved", "sigdb", 0, ev);
-        return KILN_OK;
-    });
-    CHECK(rep(d, "events.death", P, KILN_CAP_REASON_SESSION, "wait for Pre") == KILN_OK &&
-          is("events.death", P, KILN_CAP_REASON_SESSION), "decision hook row can wait for safe installation");
-    CHECK(rep(d, "events.death", A, KILN_CAP_REASON_NONE) == KILN_OK && is("events.death", A, KILN_CAP_REASON_NONE),
-          "decision hook row becomes available after installation");
+    for (const char* row : {"events.death", "events.pickup", "events.build.pieces"}) {
+        caps::op([&](std::vector<caps::Event>& ev) {
+            caps::set_core_locked(row, caps::kFeature, A, KILN_CAP_REASON_NONE, "resolved", "sigdb", 0, ev);
+            return KILN_OK;
+        });
+        CHECK(rep(d, row, P, KILN_CAP_REASON_SESSION, "wait for Pre") == KILN_OK &&
+              is(row, P, KILN_CAP_REASON_SESSION), "decision hook row can wait for safe installation");
+        CHECK(rep(d, row, A, KILN_CAP_REASON_NONE) == KILN_OK && is(row, A, KILN_CAP_REASON_NONE),
+              "decision hook row becomes available after installation");
+    }
     rep(d, "t.pend", P, KILN_CAP_REASON_SESSION);
     rep(e, "t.pend", A, KILN_CAP_REASON_NONE);
     CHECK(is("t.pend", P, KILN_CAP_REASON_SESSION), "worst wins: pending over available");
@@ -896,6 +898,28 @@ void core_rows(const std::filesystem::path& dir) {
         caps::core_rows(true, true, "");
         CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_SERVICE_MISSING), "action bar: kiln.client.game_input missing");
         kiln_service_fakegameinput.available = true;
+        // client.actionbar_page_hold (since 1.0): the hold's page swap, a row of its own; the hold works without it
+        gi::reset_for_tests();
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout* l, const char**) { l->actionbar = 0x5ac; return gi::Install::Bound; });
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_hold", A, 0) && is("client.actionbar_page_hold", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.actionbar_page_hold").text.find("page can still change") != std::string::npos &&
+                  get("client.actionbar_page_hold").text.find("client.actionbar_page") != std::string::npos,
+              "action bar page: no sigdb client.actionbar_page: only the page is not held (%s)",
+              get("client.actionbar_page_hold").text.c_str());
+        gi::swap_unbound(nullptr);
+        caps::core_rows(true, true, "");
+        CHECK(is("client.actionbar_page_hold", A, 0) &&
+                  get("client.actionbar_page_hold").text.find("at the first action-bar hold") != std::string::npos,
+              "action bar page: ready, hooked at the first hold (%s)", get("client.actionbar_page_hold").text.c_str());
+        gi::set_swap_installer(+[](const char**) { return gi::Install::Bound; });
+        KilnGameInputHold bar{sizeof(KilnGameInputHold), KILN_GAME_HOLD_ACTIONBAR, 0, 0};
+        KilnHandle h = 0;
+        CHECK(gi::hold({true, true, 0, nullptr}, 7, &bar, &h) == KILN_OK, "action bar page: the hold");
+        CHECK(is("client.actionbar_page_hold", A, 0) &&
+                  get("client.actionbar_page_hold").text.find("is hooked") != std::string::npos,
+              "action bar page: hooked (%s)", get("client.actionbar_page_hold").text.c_str());
         caps::core_rows(false, false, "test idle");
         CHECK(is("client.actionbar_hold", U, KILN_CAP_REASON_POLICY), "action bar: safe idle says policy");
         kiln::test_image.side = KILN_SIDE_SERVER;

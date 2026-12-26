@@ -26,6 +26,34 @@ dependent mods first and set it to `false`. Keep your other settings intact.
 Kiln 33.7 (API `0.2.63`) requires `"community_libraries": true` under `mods` and supports
 the earlier library contracts only. See [installation and recovery](library-install.md).
 
+### Libraries on Kiln 1.x
+
+Kiln 1.x keeps library binding 1. Keep the package's `apiVersion` at `0.2.63` or `0.2.64` when you
+build with a 1.x SDK. Game functions require `0.2.64`. The runtime API must be a release version
+such as `1.0.0`. An API with a prerelease or build suffix and any 2.x API are ineligible. The exact
+test fixture `=0.2.63-libraries.1` never loads on an installed host.
+
+The launcher checks the setting, installation receipt, runtime bundle and binding marker. For 1.x
+it verifies the installed hashes of the marker, core, host, API, Blocks and Hooks. At startup the
+host checks the running core and its managed components independently. Their product versions
+must agree, even when the mod API has a lower patch version. The host also checks the package's
+dependencies, role and available services. A successful preview cannot guarantee those live checks.
+
+Libraries that use `Kiln.Blocks` product queries or `Kiln.Hooks` game functions refer to those
+assemblies by the Kiln release they were compiled with. A verified 1.x host can use its own service
+for either of these references without repacking the library.
+
+- `0.2.0.0` from an unchanged library compiled with Kiln 0.2.0
+- The host's own release or an earlier 1.x release. For example, a library built against `1.0.0.0`
+  loads unchanged on Kiln 1.0.1 or 1.1.0.
+
+A library that references `1.1.0.0` needs a verified Kiln 1.1.0 or later 1.x host, even when its
+`apiVersion` is still `0.2.63` or `0.2.64`. Kiln 1.0.x and every 0.x host refuse that reference.
+A 1.x host with an older service names the release the library needs. To support older hosts,
+compile with the oldest Kiln release you support. Other 0.x identities, 2.x identities and
+references newer than the host never cross releases. A package cannot supply its own copy of
+either assembly.
+
 Calls stay inside one process and world. An authority member runs on a dedicated server or the hosting
 player's server tick. A client member runs on the local client tick. Installing a library on the server
 doesn't make it callable from a remote client or download it for guests.
@@ -231,6 +259,14 @@ a joined client's local integration. A `side: "client"` mod exports only `Librar
 still succeeds and `Publish` returns `false`. There is no remote call or automatic export of C# members. If the
 handler calls another C# library, declare its import and bind during setup as usual. Kiln attributes
 the library call to the C# adapter. See [Lua limits and failure handling](../emf-lua-api.md#calling-a-c-mod-from-lua).
+
+Read the exports back (API contract, section 5; since 1.0). `Context.EmfLua.Exports` is one mod's, as registered:
+each an `EmfLuaExportInfo` with the full `Name` (`priceboard:api.quote`), the `Member`, `Major`, `Role`, `Hook` (a
+channel from `Hook`, else a function from `Provide`), the `Mod`, `Mine` for the calling mod's and a `DisplayName`.
+`EmfLua.AllExports` is every loaded mod's, by mod id, and `EmfLua.FindExport(name, major, role)` finds one by the
+name a script calls (`priceboard:api.quote`): another mod sees what a script can call before it relies on it. Never the
+handler or the channel. Empty (null) once the mod unloaded and for a late call. An export registered in `OnLoad` reads
+back at once, so a mod that loads before another one does not see that one's exports from its own `OnLoad`. Any thread.
 
 ## Give a package a public name
 

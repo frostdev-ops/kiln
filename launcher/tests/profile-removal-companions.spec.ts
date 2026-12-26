@@ -381,8 +381,10 @@ test.describe("Deck", () => {
     await expect(kilnLegacy).toContainText("Legacy Map (Kiln · legacy-map-ui)");
 
     // Pressing A on paired Map toggles BOTH off together (preserving pinned 1.0.0) and back on together!
-    await expect(geMap).toBeEnabled(); // the profile is read too: a disabled row takes no focus
+    // (its button takes no focus until the profile has loaded, which a fast machine is ahead of)
+    await expect(geMap).toBeEnabled();
     await geMap.focus();
+    await expect(geMap).toBeFocused();
     await pad(page, "a");
     await expect(page.locator('[data-deck-dialog="notice"]')).toHaveCount(0);
     await expect.poll(async () => {

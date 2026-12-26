@@ -9,16 +9,23 @@
 //!   `kiln/data/worlds/...`, `kiln/data/worldtables/worlds/...`, `kiln/data/kiln.build/regions/...`,
 //!   `kiln/data/kiln.terrain/...`), and (in `Full` scope only) validated Enshrouded save files (`saves/<dir>/<file>`).
 //! - Rejects any executable, script, DLL, or unexpected path anywhere in the archive.
+//! - The item values that travel with a character (`kiln/data/characters/items/<character>.json`, since 1.0.0) are in the
+//!   archive as `kiln/data/characters/items-<character>.json`: a Kiln before 1.0.0 refuses a whole archive for a folder it
+//!   doesn't know there, and takes this file, which nothing of it reads.
 //! - Refuses export and import while Enshrouded is running and holds the launcher/core save locks.
 //! - Creates an automatic safety backup via `saves::backup_into` (`BackupReason::Restore`) before overwriting any file,
 //!   stages extraction privately, verifies SHA-256 + byte lengths, and commits atomically via `saves::restore_files`.
 
-use super::archive::{classify_save_file, is_kiln_dir_label};
-use super::{SaveDir, active_profile, restore_path, save_dirs_in};
+use super::archive::{ArchiveKind, SlotFormat, classify_save_file, is_kiln_dir_label};
+use super::{
+    CHARACTER_ITEMS, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile, collect_world_files,
+    normalize_world_id, restore_path, save_dirs_in, world_file_id, world_file_restore_folder,
+};
 #[cfg(feature = "zip")]
 use super::{
-    BackupReason, backup_into, backup_lock, client_store, kiln_restore_folder, local_settings_dirs,
-    new_build_lock, prune_in, restore_files, rfc3339, with_kiln_world_dirs,
+    BackupReason, RestoreInstall, backup_into, backup_lock, client_store, kiln_restore_folder, local_settings_dirs,
+    new_build_lock, path_key, prune_in, restore_files_with_aside, rfc3339, verify_transient_pairs,
+    with_kiln_world_dirs,
 };
 use crate::game::{GameInstall, GameKind, Platform};
 #[cfg(feature = "zip")]
@@ -53,6 +60,86 @@ const KILN_DATA_ROOTS: [(&str, &str, bool); 5] = [
     ("kiln-build-regions", "kiln/data/kiln.build/regions", false),
     ("kiln-terrain", "kiln/data/kiln.terrain", true),
 ];
+
+/// How a file of `kiln/data/characters/items/` is named in an archive, beside the character's own record.
+const ARCHIVED_ITEMS: &str = "items-";
+/// How files of `kiln/data/kiln.build/transient/` and `kiln/data/spawn/` are named in an archive under
+/// `kiln/data/kiln.build/regions/`: an earlier Kiln (33.x) refuses unknown folders, accepts these filenames in
+/// `regions/`, and never reads them there. 1.0.0+ installs them into their own folders.
+const ARCHIVED_TRANSIENT: &str = "transient-";
+const ARCHIVED_SPAWN: &str = "spawn-";
+
+/// A file name Kiln.Saves gives a character's item values: `<32 hex digits>.json` and its `.prev`.
+fn is_character_items(name: &str) -> bool {
+    name.strip_suffix(".prev")
+        .unwrap_or(name)
+        .strip_suffix(".json")
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The name in an archive of a file below `kiln/data/characters`; none: a file in a folder there that Kiln didn't write.
+fn archived_character_rel(rel: &str) -> Option<String> {
+    match rel.strip_prefix(CHARACTER_ITEMS) {
+        Some(name) => is_character_items(name).then(|| format!("{ARCHIVED_ITEMS}{name}")),
+        None => (!rel.contains('/')).then(|| rel.to_string()),
+    }
+}
+
+/// The archive filename inside `kiln/data/kiln.build/regions/` for a world file in `kiln-transient` or `kiln-spawn`.
+fn archived_world_file_rel(label: &str, name: &str) -> Option<String> {
+    world_file_id(label, name)?;
+    match label {
+        WORLD_FILE_TRANSIENT => Some(format!("{ARCHIVED_TRANSIENT}{name}")),
+        WORLD_FILE_SPAWN => Some(format!("{ARCHIVED_SPAWN}{name}")),
+        _ => None,
+    }
+}
+
+/// If a `kiln-build-regions` entry encodes a per-world file (`transient-<world>.bin/.log` or `spawn-<world>.json`),
+/// returns `(world_file_label, live_filename)`.
+fn installed_world_file(category: &str, rel: &str) -> Option<(&'static str, String)> {
+    if category != "kiln-build-regions" {
+        return None;
+    }
+    if let Some(name) = rel.strip_prefix(ARCHIVED_TRANSIENT)
+        && world_file_id(WORLD_FILE_TRANSIENT, name).is_some()
+    {
+        return Some((WORLD_FILE_TRANSIENT, name.to_string()));
+    }
+    if let Some(name) = rel.strip_prefix(ARCHIVED_SPAWN)
+        && world_file_id(WORLD_FILE_SPAWN, name).is_some()
+    {
+        return Some((WORLD_FILE_SPAWN, name.to_string()));
+    }
+    None
+}
+
+/// Parses the Windows-endian SV2C GUID at `+0x0C` from an in-memory header prefix.
+#[cfg(feature = "zip")]
+fn sv2c_guid_from_bytes(header: &[u8]) -> Option<String> {
+    if header.len() < 28 || &header[..4] != b"SV2C" {
+        return None;
+    }
+    let b = &header[12..28];
+    if b.iter().all(|&x| x == 0) {
+        return None;
+    }
+    Some(format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{}-{}",
+        b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6],
+        hash::hex(&b[8..10]),
+        hash::hex(&b[10..16])
+    ))
+}
+
+/// Where a file of an archive goes below its folder in the game (the way back of [`archived_character_rel`]).
+#[cfg(feature = "zip")]
+fn installed_rel(category: &str, rel: &str) -> String {
+    match rel.strip_prefix(ARCHIVED_ITEMS) {
+        Some(name) if category == "kiln-characters" && is_character_items(name) => format!("{CHARACTER_ITEMS}{name}"),
+        _ => rel.to_string(),
+    }
+}
 
 const BLOCKED_EXTENSIONS: &[&str] = &[
     "exe", "dll", "so", "dylib", "asi", "pdb", "sys", "drv", "ocx", "scr", "com", "bat", "cmd", "ps1", "psm1",
@@ -123,6 +210,10 @@ pub struct TransferManifest {
     pub bytes: u64,
     pub manifest_sha256: String,
     pub entries: Vec<TransferEntry>,
+    /// (1.0.0) Archive paths of per-world files (`kiln-transient`, `kiln-spawn`) carried in `entries` (empty `[]` when
+    /// none existed at export). Absent (`None`) in transfers made by an earlier Kiln; import leaves live files as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_files: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +266,13 @@ pub struct TransferImportResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_id: Option<String>,
     pub steam_cloud_warning: bool,
+    /// True when the transfer had no `worldFiles` list (made by an earlier Kiln) and contained a world, so existing
+    /// `kiln.build/transient` and `spawn` files were left as they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world_files_omitted: bool,
+    /// Host paths of live world files moved aside as `<name>.before-restore-<stamp>` during this import.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub world_files_aside: Vec<String>,
 }
 
 #[cfg_attr(not(feature = "zip"), allow(dead_code))]
@@ -440,6 +538,8 @@ fn active_profile_meta(dirs: &DataDirs, install: &GameInstall) -> Option<Transfe
     })
 }
 
+/// Refuses symlinks, junctions, mount points, and non-storage Windows reparse points (WSL symlinks, DFS/NFS
+/// referrals, AppExecLinks, AF_UNIX sockets, etc.) while allowing safe storage/cloud backing tags (OneDrive, dedup, WOF).
 fn is_symlink_or_reparse(path: &Path, md: &std::fs::Metadata) -> bool {
     crate::util::is_link_path(path, md)
 }
@@ -584,6 +684,8 @@ struct ExportCandidate {
     #[cfg_attr(not(feature = "zip"), allow(dead_code))]
     abs_path: PathBuf,
     size: u64,
+    #[cfg_attr(not(feature = "zip"), allow(dead_code))]
+    is_live_world_file: bool,
 }
 
 fn walk_export_dir(
@@ -632,6 +734,22 @@ fn walk_export_dir(
     Ok(())
 }
 
+/// The files of `kiln/data/characters` under their names in an archive. `items-<character>.json` can also be there itself:
+/// a Kiln before 1.0.0 put it there from a transfer. It goes along, unless the character has its values in `items/`.
+fn archived_characters(files: Vec<(String, PathBuf, u64)>) -> Vec<(String, PathBuf, u64)> {
+    let placed: BTreeSet<String> = files
+        .iter()
+        .filter(|(rel, ..)| rel.contains('/'))
+        .filter_map(|(rel, ..)| archived_character_rel(rel))
+        .map(|name| fold_name(&name))
+        .collect();
+    files
+        .into_iter()
+        .filter(|(rel, ..)| rel.contains('/') || !placed.contains(&fold_name(rel)))
+        .filter_map(|(rel, path, size)| Some((archived_character_rel(&rel)?, path, size)))
+        .collect()
+}
+
 fn collect_export_candidates(
     install: &GameInstall,
     saves: &[SaveDir],
@@ -678,6 +796,25 @@ fn collect_export_candidates(
         Ok(())
     };
 
+    // Collect live per-world files (kiln.build/transient and spawn) first so they take precedence over any
+    // `transient-*` / `spawn-*` files an earlier 33.x import may have left inside `kiln/data/kiln.build/regions/`.
+    let mut live_wf_names: BTreeSet<String> = BTreeSet::new();
+    for (wf_label, wf_name, abs_path) in collect_world_files(Some(&install.path), &[], None, true)? {
+        let Some(archived_rel) = archived_world_file_rel(&wf_label, &wf_name) else { continue };
+        let md = std::fs::symlink_metadata(&abs_path)?;
+        live_wf_names.insert(fold_name(&archived_rel));
+        let archive_path = format!("kiln/data/kiln.build/regions/{archived_rel}");
+        push_candidate(ExportCandidate {
+            category: "kiln-build-regions".to_string(),
+            dir: "kiln-build-regions".to_string(),
+            archive_path,
+            rel: archived_rel,
+            abs_path,
+            size: md.len(),
+            is_live_world_file: true,
+        })?;
+    }
+
     for &(category, rel_root, recursive) in &KILN_DATA_ROOTS {
         let root = restore_path(&install.path, rel_root)?;
         crate::engine_mods::refuse_symlink_path(&install.path, &root)?;
@@ -690,7 +827,15 @@ fn collect_export_candidates(
             }
             Ok(md) if md.is_dir() => {
                 let mut files = Vec::new();
-                walk_export_dir(&root, "", recursive, &mut files)?;
+                let characters = category == "kiln-characters";
+                walk_export_dir(&root, "", recursive || characters, &mut files)?;
+                if characters {
+                    files = archived_characters(files);
+                } else if category == "kiln-build-regions" {
+                    files.retain(|(rel, ..)| {
+                        !(installed_world_file(category, rel).is_some() && live_wf_names.contains(&fold_name(rel)))
+                    });
+                }
                 for (rel, abs_path, size) in files {
                     let archive_path = format!("{rel_root}/{rel}");
                     push_candidate(ExportCandidate {
@@ -700,6 +845,7 @@ fn collect_export_candidates(
                         rel,
                         abs_path,
                         size,
+                        is_live_world_file: false,
                     })?;
                 }
             }
@@ -746,6 +892,7 @@ fn collect_export_candidates(
                             rel,
                             abs_path,
                             size,
+                            is_live_world_file: false,
                         })?;
                     }
                 }
@@ -915,10 +1062,14 @@ pub fn export_transfer_in(
 
     let write_res = (|| -> Result<TransferManifest> {
         let mut entries = Vec::with_capacity(candidates.len());
+        let mut copied_wf = Vec::new();
+        let mut world_file_paths = Vec::new();
         let mut total_bytes: u64 = 0;
         let mut buf = vec![0u8; 64 * 1024];
 
-        for c in &candidates {
+        for (_ci, c) in candidates.iter().enumerate() {
+            #[cfg(test)]
+            super::tests::check_fault(super::tests::RestoreStep::BackupWrite(_ci))?;
             let src_md = std::fs::symlink_metadata(&c.abs_path)?;
             if is_symlink_or_reparse(&c.abs_path, &src_md) || !src_md.file_type().is_file() {
                 return Err(Error::new(
@@ -960,6 +1111,12 @@ pub fn export_transfer_in(
                 .filter(|&sum| sum <= limits.max_total_bytes)
                 .ok_or_else(|| Error::new(ErrorCode::Refused, "save transfer exceeds total byte limit"))?;
             let sha256 = hash::hex(hasher.finalize().as_slice());
+            if let Some((wf_label, wf_name)) = installed_world_file(&c.category, &c.rel) {
+                world_file_paths.push(c.archive_path.clone());
+                if c.is_live_world_file && wf_label == WORLD_FILE_TRANSIENT {
+                    copied_wf.push((wf_label.to_string(), wf_name, c.abs_path.clone(), actual_size, sha256.clone()));
+                }
+            }
             entries.push(TransferEntry {
                 category: c.category.clone(),
                 dir: c.dir.clone(),
@@ -969,6 +1126,8 @@ pub fn export_transfer_in(
                 sha256,
             });
         }
+
+        verify_transient_pairs(&copied_wf)?;
 
         let manifest_sha256 = compute_transfer_sha256(&entries);
         let manifest = TransferManifest {
@@ -984,6 +1143,7 @@ pub fn export_transfer_in(
             bytes: total_bytes,
             manifest_sha256,
             entries,
+            world_files: Some(world_file_paths),
         };
         let mut manifest_json = serde_json::to_vec_pretty(&manifest)?;
         manifest_json.push(b'\n');
@@ -1004,6 +1164,10 @@ pub fn export_transfer_in(
     let manifest = match write_res {
         Ok(m) => m,
         Err(e) => {
+            #[cfg(test)]
+            if super::tests::is_power_cut(&e) {
+                return Err(e);
+            }
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
@@ -1017,9 +1181,19 @@ pub fn export_transfer_in(
         ));
     }
 
-    crate::util::rename_replace(&tmp, out_path).inspect_err(|_| {
+    let publish_res = (|| -> Result<()> {
+        #[cfg(test)]
+        super::tests::check_fault(super::tests::RestoreStep::BackupPublish)?;
+        crate::util::rename_replace_new(&tmp, out_path)
+    })();
+    if let Err(e) = publish_res {
+        #[cfg(test)]
+        if super::tests::is_power_cut(&e) {
+            return Err(e);
+        }
         let _ = std::fs::remove_file(&tmp);
-    })?;
+        return Err(e);
+    }
 
     let archive_bytes = std::fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
     let (character_data_files, world_data_files, vanilla_save_files) =
@@ -1188,8 +1362,8 @@ fn discover_target_save_dirs(
 #[cfg(feature = "zip")]
 struct VerifiedArchive {
     manifest: TransferManifest,
-    /// `(entry, zip_index, staged_path)`
-    files: Vec<(TransferEntry, usize, Option<PathBuf>)>,
+    /// `(entry, zip_index, staged_path, sv2c_header_prefix)`
+    files: Vec<(TransferEntry, usize, Option<PathBuf>, Vec<u8>)>,
 }
 
 #[cfg(feature = "zip")]
@@ -1508,6 +1682,43 @@ fn read_and_verify_zip(
         }
     }
 
+    if let Some(wf) = &manifest.world_files {
+        let mut declared_wf = BTreeSet::new();
+        for p in wf {
+            if p.contains('\\') {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("non-portable path separator in {TRANSFER_MANIFEST} worldFiles: {p:?}"),
+                ));
+            }
+            let (norm, is_dir) = normalize_transfer_path(p, false)?;
+            if is_dir || norm != *p {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("unsafe worldFiles entry in {TRANSFER_MANIFEST}: {p:?}"),
+                ));
+            }
+            if !declared_wf.insert(norm) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("duplicate worldFiles entry in {TRANSFER_MANIFEST}: {p:?}"),
+                ));
+            }
+        }
+        let expected_wf: BTreeSet<String> = manifest
+            .entries
+            .iter()
+            .filter(|e| installed_world_file(&e.category, &e.rel).is_some())
+            .map(|e| e.archive_path.clone())
+            .collect();
+        if declared_wf != expected_wf {
+            return Err(Error::new(
+                ErrorCode::Schema,
+                format!("{TRANSFER_MANIFEST} worldFiles does not match the world file entries in the archive"),
+            ));
+        }
+    }
+
     // Stream every file entry (decompressing + verifying CRC32 + SHA256 + strict decompression bomb cap)
     let mut verified_files = Vec::with_capacity(file_entries.len());
     let mut seen_manifest_paths = BTreeSet::new();
@@ -1548,6 +1759,7 @@ fn read_and_verify_zip(
         let mut reader = entry.by_ref().take(cap.saturating_add(1));
         let mut hasher = sha2::Sha256::new();
         let mut actual_size: u64 = 0;
+        let mut header_prefix: Vec<u8> = Vec::new();
 
         loop {
             let n = reader
@@ -1565,6 +1777,10 @@ fn read_and_verify_zip(
                         scanned.norm
                     ),
                 ));
+            }
+            if matches!(scanned.kind, TransferPathKind::Save { .. }) && header_prefix.len() < 48 {
+                let take = (48 - header_prefix.len()).min(n);
+                header_prefix.extend_from_slice(&buf[..take]);
             }
             hasher.update(&buf[..n]);
             if let Some(f) = out_file.as_mut() {
@@ -1590,7 +1806,7 @@ fn read_and_verify_zip(
 
         total_actual = total_actual.saturating_add(actual_size);
         seen_manifest_paths.insert(scanned.norm);
-        verified_files.push((m_entry.clone(), scanned.index, staged_path));
+        verified_files.push((m_entry.clone(), scanned.index, staged_path, header_prefix));
     }
 
     if let Some(missing) = manifest_map.keys().find(|p| !seen_manifest_paths.contains(*p)) {
@@ -1609,16 +1825,12 @@ fn read_and_verify_zip(
 #[cfg(feature = "zip")]
 struct PlannedImport {
     manifest: TransferManifest,
-    /// `(staged_or_dummy_src, target_path, entry)`
-    items: Vec<(Option<PathBuf>, PathBuf, TransferEntry)>,
+    /// `(staged_or_dummy_src, target_path, entry, keep_aside)`
+    items: Vec<(Option<PathBuf>, PathBuf, TransferEntry, bool)>,
+    asides: Vec<PathBuf>,
     overwrite_files: Vec<String>,
     steam_cloud_warning: bool,
-}
-
-/// One key per target file: Windows paths are the same in any case.
-#[cfg(feature = "zip")]
-fn path_key(p: &Path) -> String {
-    if cfg!(windows) { p.to_string_lossy().to_lowercase() } else { p.to_string_lossy().into_owned() }
+    world_files_omitted: bool,
 }
 
 #[cfg(feature = "zip")]
@@ -1630,16 +1842,72 @@ fn build_import_plan(
     ensure_client_install(install)?;
 
     let mut items = Vec::with_capacity(verified.files.len());
+    let mut asides = Vec::new();
     let mut overwrite_files = Vec::new();
     let mut targets = BTreeSet::new();
+    let mut transfer_worlds = BTreeSet::new();
+    let mut transient_worlds = BTreeSet::new();
+    let mut has_world_entry = false;
     let mut steam_cloud_warning = false;
 
-    for (entry, _idx, staged) in verified.files {
-        let target = if let Some(kiln_rel) = kiln_restore_folder(&entry.category) {
-            let target = restore_path(&install.path, &format!("{kiln_rel}/{}", entry.rel))?;
-            crate::engine_mods::refuse_symlink_path(&install.path, &target)?;
+    for (entry, _idx, staged, header_prefix) in verified.files {
+        let mut keep_aside = false;
+        let mut display_overwrite = entry.archive_path.clone();
+        let target = if let Some((wf_label, wf_name)) = installed_world_file(&entry.category, &entry.rel) {
+            has_world_entry = true;
+            if let Some(id) = world_file_id(wf_label, &wf_name) {
+                transfer_worlds.insert(id.clone());
+                if wf_label == WORLD_FILE_TRANSIENT {
+                    transient_worlds.insert(id);
+                }
+            }
+            let kiln_rel = world_file_restore_folder(wf_label)
+                .ok_or_else(|| Error::new(ErrorCode::Schema, format!("unknown world file label {wf_label:?}")))?;
+            display_overwrite = format!("{kiln_rel}/{wf_name}");
+            let target = restore_path(&install.path, &display_overwrite)?;
+            keep_aside = true;
             target
+        } else if let Some(kiln_rel) = kiln_restore_folder(&entry.category) {
+            match entry.category.as_str() {
+                "kiln-worlds" | "kiln-terrain" => {
+                    has_world_entry = true;
+                    if let Some(first) = entry.rel.split('/').next()
+                        && let Some(id) = normalize_world_id(first)
+                    {
+                        transfer_worlds.insert(id);
+                    }
+                }
+                "kiln-worldtables" | "kiln-build-regions" => {
+                    has_world_entry = true;
+                    if let Some(stem) = entry.rel.strip_suffix(".json").or_else(|| entry.rel.strip_suffix(".JSON"))
+                        && let Some(id) = normalize_world_id(stem)
+                    {
+                        transfer_worlds.insert(id);
+                    }
+                }
+                _ => {}
+            }
+            let rel = installed_rel(&entry.category, &entry.rel);
+            restore_path(&install.path, &format!("{kiln_rel}/{rel}"))?
         } else if entry.category == "save" {
+            let basename = entry.rel.rsplit('/').next().unwrap_or(&entry.rel);
+            // an old copy is no world: it claims none of a world's files here
+            if super::old_copy_name(&entry.rel).is_none()
+                && let Some(ident) = classify_save_file(basename)
+                && ident.kind == ArchiveKind::World
+            {
+                has_world_entry = true;
+                if ident.format == SlotFormat::LegacyHex
+                    && let Some(id) = normalize_world_id(&ident.slot_key)
+                {
+                    transfer_worlds.insert(id);
+                }
+                if let Some(guid) = sv2c_guid_from_bytes(&header_prefix)
+                    && let Some(id) = normalize_world_id(&guid)
+                {
+                    transfer_worlds.insert(id);
+                }
+            }
             let target_dir = resolve_transfer_save_dir(saves, &entry.dir)?;
             refuse_save_dir_ancestors(&target_dir.path)?;
             if target_dir.steam_id.is_some() {
@@ -1663,7 +1931,6 @@ fn build_import_plan(
                     n += 1;
                 }
             }
-            crate::engine_mods::refuse_symlink_path(&target_dir.path, &target)?;
             target
         } else {
             return Err(Error::new(
@@ -1672,7 +1939,8 @@ fn build_import_plan(
             ));
         };
 
-        if !targets.insert(path_key(&target)) {
+        let key = path_key(&target);
+        if !targets.insert(key) {
             return Err(Error::new(
                 ErrorCode::Conflict,
                 format!("duplicate target file in save transfer: {}", target.display()),
@@ -1687,7 +1955,7 @@ fn build_import_plan(
                 ));
             }
             Ok(md) if md.file_type().is_file() => {
-                overwrite_files.push(entry.archive_path.clone());
+                overwrite_files.push(display_overwrite);
             }
             Ok(_) => {
                 return Err(Error::new(
@@ -1699,15 +1967,47 @@ fn build_import_plan(
             Err(e) => return Err(e.into()),
         }
 
-        items.push((staged, target, entry));
+        items.push((staged, target, entry, keep_aside));
     }
+
+    let world_files_omitted = if verified.manifest.world_files.is_some() {
+        if !transfer_worlds.is_empty() {
+            for (wf_label, wf_name, live_path) in
+                collect_world_files(Some(&install.path), &[], Some(&transfer_worlds), true)?
+            {
+                if !targets.contains(&path_key(&live_path)) {
+                    let rel_root = world_file_restore_folder(&wf_label).unwrap_or("");
+                    overwrite_files.push(format!("{rel_root}/{wf_name}"));
+                    asides.push(live_path);
+                }
+            }
+        }
+        false
+    } else {
+        // An older 33.x re-export may carry one half of a transient pair without `worldFiles`: set aside any live
+        // companion `.bin`/`.log` for those worlds so a restored snapshot never pairs with a live log of another time.
+        if !transient_worlds.is_empty() {
+            for (wf_label, wf_name, live_path) in
+                collect_world_files(Some(&install.path), &[], Some(&transient_worlds), true)?
+            {
+                if wf_label == WORLD_FILE_TRANSIENT && !targets.contains(&path_key(&live_path)) {
+                    let rel_root = world_file_restore_folder(&wf_label).unwrap_or("");
+                    overwrite_files.push(format!("{rel_root}/{wf_name}"));
+                    asides.push(live_path);
+                }
+            }
+        }
+        has_world_entry
+    };
 
     overwrite_files.sort();
     Ok(PlannedImport {
         manifest: verified.manifest,
         items,
+        asides,
         overwrite_files,
         steam_cloud_warning,
+        world_files_omitted,
     })
 }
 
@@ -1937,14 +2237,20 @@ fn import_transfer_core(
     }
 
     let mut restore_plan = Vec::with_capacity(plan.items.len());
-    for (staged, target, entry) in &plan.items {
+    for (staged, target, entry, keep_aside) in &plan.items {
         let src = staged
             .as_ref()
             .ok_or_else(|| Error::new(ErrorCode::Internal, "missing staged transfer file"))?;
-        restore_plan.push((src.clone(), target.clone(), entry.sha256.clone(), entry.size));
+        restore_plan.push(RestoreInstall {
+            src: src.clone(),
+            target: target.clone(),
+            sha256: entry.sha256.clone(),
+            size: entry.size,
+            keep_aside: *keep_aside,
+        });
     }
 
-    restore_files(&restore_plan).map_err(|e| match &backup_id {
+    let world_files_aside = restore_files_with_aside(&restore_plan, &plan.asides).map_err(|e| match &backup_id {
         Some(bid) => Error::new(e.code, format!("{}; pre-import safety backup: {bid}", e.message)),
         None => e,
     })?;
@@ -1962,6 +2268,8 @@ fn import_transfer_core(
         overwritten_files: plan.overwrite_files.len() as u32,
         backup_id,
         steam_cloud_warning: plan.steam_cloud_warning,
+        world_files_omitted: plan.world_files_omitted,
+        world_files_aside,
     })
 }
 
@@ -2249,6 +2557,7 @@ mod tests {
                 bytes: 10,
                 manifest_sha256: compute_transfer_sha256(std::slice::from_ref(&entry)),
                 entries: vec![entry],
+                world_files: None,
             };
             w.start_file(TRANSFER_MANIFEST, opts).unwrap();
             w.write_all(&serde_json::to_vec(&m).unwrap()).unwrap();

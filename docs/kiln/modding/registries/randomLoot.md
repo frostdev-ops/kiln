@@ -4,7 +4,7 @@
 
 The random loot tables: for each kind of enemy, generic container (barrels, crates, generic chests) and chest placed in the world, the level its random loot rolls at and its own rarity weights. Which items can drop is the loot registry's; the world-wide rarity weights are lootRules'. Where a table is used shows in its id: game:labels_* tables serve enemies and generic containers, game:world_* tables the chests placed in the world.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.RandomLootEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.RandomLootEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 16,384. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The schema declares it (`editsPerCall`) to fit every field of every entry of the current game data.
 
@@ -73,7 +73,7 @@ rarity weights**.
   level, which for a creature's death container is the creature's: set it with `EntityDropsEvent.LootLevel` or
   `CreatureRef.Loot.Level` (since 0.2.0-dev.32.37). A `game:world_*` table's loot tags also pick which tagged groups of a drop
   table drop (an enemy's tier groups); the last 8 hex digits of its id are a loot node to give a container with
-  `EntityDropsEvent.LootNode` or `CreatureRef.Loot.Node`, and `LootTier` / `Loot.Tier` pick such a node by tier number
+  `EntityDropsEvent.LootNode` or `CreatureRef.Loot.Node`, and `LootTier` / `CreatureRef.Loot.Tier` pick such a node by tier number
   ([combat](../../services/combat.md)).
 - Select tables by the id prefixes and their values (`where`), not by a full id from another build: a table's id stays with it
   across game updates, but a table whose first chest changes gets a new id.

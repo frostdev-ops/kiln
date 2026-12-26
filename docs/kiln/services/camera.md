@@ -185,17 +185,71 @@ protection and the entire edit on the server before any write. A visible surface
 
 ## The local visual camera: SetLocal
 
-On a game client, `Camera.SetLocal(request)` (the client world's thread) sets a render-only camera for this client's
+On a game client, `Camera.SetLocal(request)` (the client world's thread) sets a camera for this client's
 own player: a keyed `Path` (`camera.local_pose`) or a follow `Profile` (`camera.local_profile`) or neither, plus a
 `Lens` (`camera.local_fov`) and/or a `Shake` (`camera.local_shake`); a lens alone needs only `camera.local_fov`. Kiln writes it in one place, the renderer's camera selection: the selected pose's position and
-rotation (its scale stays the game's) and/or the field of view the game is about to store. The player's input camera,
-aim, the game's camera object and every component stay as they are, so movement, aim and `Render.Camera` do not
-change. A request is `Ok` (`ClientFrame`) only after a frame showed it; the native completion names that frame,
+rotation (its scale stays the game's) and/or the field of view the game is about to store. With the default
+`InputPolicy.VisualOnly` the player's input camera, aim, the game's camera object and every component stay as they are,
+so movement, aim and `Render.Camera` do not change; `AimToo` (below) also moves the input camera. A request is `Ok`
+(`ClientFrame`) only after a frame showed it; the native completion names that frame,
 and the managed result identifies its lease and confirmed revision. When something
 after Kiln changes the frame (another camera writer), the request ends with `FrameFault` and `MayHaveApplied`; with
 no confirming frame within 1 s it is `NoCameraFrame` (`MayHaveApplied` when one may have been drawn). An
 authored camera can clip terrain and buildings, except a follow profile that asks to
 [come closer](#a-follow-camera-that-stays-out-of-rock-closer) instead.
+
+### AimToo and the player’s input camera
+
+Use `InputPolicy = CameraInputPolicy.AimToo` on a visual request to carry the displayed position and rotation
+into the local player’s input. A path, a follow profile and a shake can all move the pose. A lens alone has no
+pose to copy and completes on frame confirmation alone. Stock mode locks still use `StockMode`.
+
+What only sways the picture stays out of the input: a profile's lean (`Tilt`), its tremble (`TrembleMetres`) and the pushes of
+`Camera.Kick`. The input gets the same view without them, so a bow does not wander while the picture leans. A shake, a camera
+that comes closer and the point ahead of a fast target are part of the view and go along.
+
+`SetLocal` with `AimToo` needs `camera.local_aim`. A server can request the same policy through `Set` if the player’s Kiln
+client offers `LocalAim`. That client handles the request under its usual lease and priority rules. An older
+client that offers only visual parts can still handle `VisualOnly`. The server has no direct write to a player’s
+input. Kiln leaves the input camera’s distance, field of view, aspect and clip planes alone. It changes no
+bindings, movement axes, button presses, tool checks, interaction permissions, physical reach or server validation.
+
+For a pose, an `Ok` apply or update with `CameraCommitScope.ClientFrame` requires all three steps.
+
+1. The client captures a valid frame matching the requested view. At client Pre the newest confirmed pose goes
+   into kiln.client’s mailbox. Accepting it there leaves the request pending.
+2. At a later local input visit, kiln.rules checks the original camera. kiln.client runs the game, skill and
+   building consumers, then rechecks the selected player and session. The writer’s world must also match the
+   current client world before Kiln writes the pose.
+3. At the same step’s input message copy point, Kiln checks the record, player, session and exact pose bytes.
+   The next client Pre can now confirm that revision and identify the frame it used. A foreign replacement,
+   failed copy or missing confirmation cannot produce a successful apply. A frame may already have been visible
+   on a refusal with `MayHaveApplied`. This includes a shown request interrupted by `End`, a world stop or
+   the previous lease expiring while the update still waits for input. The flag also covers a switch
+   out of `AimToo` if the replacement may already have drawn. On the server, cancelling a request
+   into or out of `AimToo` after handing it to the transport sets `MayHaveApplied` while the server
+   still awaits the answer. Cancelling before handoff leaves the flag clear.
+
+The writer normally runs before client Pre, so the input trails the displayed view. There is no fixed frame
+count. A busy mailbox skips a write. Focus loss alone does not tell you whether the game ran its writer. Some
+menus allow input visits, while blocked input can skip the writer and copy an old record. The existing message
+guard restores the original pose before a later step repeats that record, provided the bytes are still Kiln’s.
+Each pose expires after 250 ms or at the lease deadline, whichever comes first. A pending pose also expires at
+the one-second confirmation deadline. Even a `Restart` update needs matching input before the current lease
+expires. Once the update commits, its own timeline applies. A new frame can refresh an active lease.
+
+End (after any blend), expiry, a switch to `VisualOnly`, a superseding lease, a lost capability or a fault
+withdraws the pose. A mount mod can call `End` on dismount. Owner retirement withdraws the local mailbox before
+the next Pre drops the lease. Cleanup runs only on a matching input record, respects other writers and retries
+a failed restore when the game presents that record again. World stop forgets the old record. A new session
+or generation cannot confirm an earlier request.
+
+These checks stop at the client’s message copy point. Screen projection uses the displayed frame. To check
+what reached the simulation, read `Player.Aim` in the appropriate world. It prefers server input and can
+report prediction for the joined client’s own player. An all-zero camera position yields no sample there.
+A successful camera request alone cannot establish that the game sent the message, that prediction or the
+server used it, or that a crosshair, interaction or hit followed the view. Those outcomes and possible camera
+feedback still need a game check.
 
 Times run on the process's monotonic clock (pausing the simulation does not pause them). T0 is the first frame that
 showed the lease; it ends at T0 + `Duration` and the next frame is the game's own. Path keys: positions in straight
@@ -356,12 +410,13 @@ of the local player, and a path, profile or shake needed the player's copy no ol
 
 ### A camera far from the player
 
-Kiln moves the picture only, so a far camera shows the world as the game has it around the player's character:
+With `VisualOnly`, a far camera shows the world as the game has it around the player's character.
+`AimToo` also changes the input pose. Its effect on streaming has not been tested in a game.
 
 - **What the server sends.** The server streams to each player around their focus (`PlayerFocus`): the character's
-  position, or the game's own free camera or build-mode spark while one is used. Kiln never moves it, because the input
-  camera the client reports stays the character's. Things the server sends a client only near its player (creatures,
-  other players, dropped items, other entities) can be missing far from the character.
+  position, or the game's own free camera or build-mode spark while one is used. `VisualOnly` leaves the reported input
+  camera alone. Creatures, other players, dropped items and other entities can be missing far from the character
+  if the server only sends them to nearby players.
 - **What the client draws.** Culling and level of detail follow the drawn camera: things far from it are drawn coarser,
   and detail the game loads as the view moves can come in late. Kiln never changes the near and far planes, so nothing
   past the game's own far plane is drawn, and the Shroud's fog, sound and the HUD stay the player's.
@@ -373,7 +428,7 @@ Not yet seen in a real game: how far from the character the game streams and dra
 
 ## A server's visual for a player's client (`Camera.Set`)
 
-`Camera.Set(player, request)` with visual parts (no `Mode`) asks the render-only camera of one player's client, from the
+`Camera.Set(player, request)` with visual parts (no `Mode`) asks one player's client to set its camera from the
 server world. It needs `camera.remote`: Kiln.Camera binds its transport bridge at Kiln's first service tick (outside any
 mod, so no mod owns or unloads it), opens the channel `kiln.camera` version 1 (not required: vanilla and older clients
 still join; at most 16384 bytes a message) and turns the row on. Per player:
@@ -381,22 +436,38 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
 - **A guest whose client runs Kiln** gets the request over `kiln.camera`: its client says Hello with the local part rows
   it has, the server answers Welcome with a binding token, and each Apply, Update and End carries that binding, the
   lease and its revision. `Ok` comes only when a frame of that client was drawn with it (`CameraCommitScope.ClientFrame`,
-  `Camera.Changed`'s `Frame` is the client's). No answer within 3 s (two resends of the same request) is
+  `Camera.Changed`'s `Frame` is the client's). A pose with `AimToo` also needs that client's matching input at the
+  message copy point. No answer within 3 s (two resends of the same request) is
   `TransportTimeout` with `MayHaveApplied`, and the client is told to let go: a timed-out apply never becomes a lease (end
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
-  player's camera is free again. The client lets go by itself at the lease's duration, when the
-  server's heartbeat is missing for 3 s, and when the connection or a world ends; it reports its own end, which arrives as
-  `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). If the client's reports no
-  longer name the lease and no such report of its end arrives within 3 s, the server ends it as `AuthorityTimeout`. After
-  3 s without any heartbeat the client starts its camera binding over: nothing the server sent before can act any more,
-  the server ends what it still held for that player as `AuthorityTimeout`, and a request that was on its way is refused
+  player's camera is free again. An `End` goes ahead of a request still waiting for its answer. That request is refused
+  `Cancelled`, with `MayHaveApplied` if it was already sent. If it was an apply for another lease, the client is told to
+  let go of that lease too. The client lets go by itself at the lease's duration, when the
+  server's heartbeat is missing for 3 s, and when the connection or a world ends. A repeated copy of the same
+  heartbeat cannot extend that deadline. Nor does a heartbeat that names only a replacement, waiting or refused,
+  extend it for the lease the client still holds. While the server waits for a replacement's reply, heartbeats keep
+  the current lease alive if every copy of the request is lost. Their serial is lower than the replacement's,
+  so a client that already switched keeps its new view. Once a later heartbeat confirms withdrawal, a
+  delayed copy of the withdrawn request cannot start it again. Either the client's end notice or the
+  replacement's successful acknowledgement retires the old route. If a heartbeat still names a
+  recently ended revision, the client repeats its end notice. If that notice arrives before the
+  acknowledgement, the server waits for the matching frame result before reporting the confirmed
+  revision and its end. An end notice alone cannot confirm a frame.
+  The client reports its own end, including `AuthorityTimeout` when heartbeats stop on a live connection.
+  A delivered notice raises `Changed` `Ended` with the client's reason. If the client's reports no longer name the
+  lease and no notice arrives within 3 s, the server ends it as `AuthorityTimeout` too. After 3 s without any
+  heartbeat the client starts its camera binding over: nothing the server sent before can act any more, the server
+  ends what it still held for that player as `AuthorityTimeout`, and a request that was on its way is refused
   `PeerUnavailable` with `MayHaveApplied`, although the player is still connected. The next request works again.
   A player who leaves ends the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it
   `RequiresKilnClient`.
-- **The host's own player** (a client that hosts) goes through a local queue from the server world to the client world:
-  no packet, no handshake; the host's own `camera.local_*` rows decide. It also needs `camera.remote`: the bridge carries
-  this route too and binds only when kiln.net is there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
+- **The host's own player** uses a local queue between the server and client worlds. This needs no packet or
+  handshake. Both queued requests and active leases stay tied to that player and both world sessions. A change
+  to either session starts releasing the old lease on the next client step. An apply or update
+  withdrawn by `End` or a timeout while still queued never starts on the client. The host's own
+  `camera.local_*` rows decide. It also needs `camera.remote` because the bridge carries this route too
+  and binds only when kiln.net is there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
 - **Refusals** (`Ok = false`, never a silent stock fallback): a vanilla client, or a Kiln without `kiln.camera`,
   `RequiresKilnClient`; a client without a part the request needs (its `camera.local_*` row is off there)
   `ClientCapability`; a client that does not finish the camera handshake within 2 s `Negotiation`; no such player
@@ -408,7 +479,13 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
 host's own player: the host's local rows). A mount or cutscene that requires a part checks it there first.
 No arbitrary pose, lens, follow profile, or shake is ever sent to a vanilla peer; a vanilla player only gets stock mode
 locks (`SetMode`).
-The input camera and aim are not a visual-control API. The reserved resource-profile bit is unavailable in v1.
+
+If the native End queue fills, the bridge retries on subsequent client steps with the same local lease and
+owner, even after disconnect. An update into or out of `AimToo` waits for native confirmation or the transport
+deadline. The bridge cannot cancel such an update simply by ignoring its reply.
+
+A server's `AimToo` request also needs the player's client to offer `LocalAim` (its `camera.local_aim` row), else
+`ClientCapability`. The reserved resource-profile bit is unavailable in v1.
 `camera.service` means the table exists; `camera.server` and `camera.local` are managed aggregates, not substitutes
 for checking every requested part. See [capability rows](caps.md).
 
@@ -421,12 +498,13 @@ has both. `Update` and `End` follow the lease's stored world, even if both world
 |---|---|---|
 | `SetMode`, `Set` with Mode | SERVER Pre / tick thread | `camera.server_mode` |
 | `Set` with visuals | SERVER Pre / tick thread | `camera.remote`; the player's client must offer the parts (else `ClientCapability`) |
-| `SetLocal` | CLIENT Pre / client-world thread | Each requested `camera.local_*` part; Mode refuses `WrongEndpoint` |
+| `SetLocal` | CLIENT Pre / client-world thread | Each requested `camera.local_*` part, and `camera.local_aim` for `AimToo`; Mode refuses `WrongEndpoint` |
 | `Update` | Stored owning world / tick thread | `camera.service` and the replacement's part rows |
 | `End` | Stored owning world / tick thread | `camera.service`; cleanup is allowed after a part turns off |
 | `Kick` | Stored owning world / tick thread | `camera.service`; a local lease `camera.local_kick`, a player's client must know it (else `ClientCapability`) |
 | `GetCapabilities` | Any thread | `camera.service`; bits mean feature availability, not a live frame/player |
 | `GetVisual` | Client / any thread, try-lock once | `camera.rendered_snapshot` |
+| `InfoOf`, `LeasesOf`, `CurrentOf` (since 1.0) | Any thread | None; null or empty where kiln.camera is older than 1.0 |
 | `Changed` | Owning Pre; terminal `WorldStopped` may use the destroying thread | Event carries values only; no game access at terminal world stop |
 
 ### Numeric limits and authored data
@@ -451,8 +529,9 @@ milliseconds with In + Out ≤ Duration. A `CameraCloser`'s metres are any finit
 milliseconds of 0 or more; it is refused without `Collision: Closer`. `BySpeed` has at most 16 rows, their speeds 0 or
 more and strictly rising; its other numbers, `Lead.Seconds` and `Tilt.DegreesPerTurnRate` are any finite value;
 `TrembleMetres`, `TrembleHz`, `Lead.MostMetres` and `Tilt.MostDegrees` 0 or more. A push is finite and inside the world bound on
-each axis, its two times whole milliseconds, together 1 ms to 120 s. Rotational shake, splines, looping and
-`AimToo` are not implemented (`AimToo` refuses `InputPolicyUnsupported`).
+each axis, its two times whole milliseconds, together 1 ms to 120 s. Rotational shake, splines and looping are
+not implemented. `AimToo` is for visual parts only: on a mode lock it is refused `InputPolicyUnsupported` (a stock
+mode already moves the game's own camera and aim: use `StockMode`).
 
 `request.ToJson()` / `CameraOverride.FromJson(...)` use camelCase properties, exact enum names, integer milliseconds, `[x,y,z]`
 positions/vectors and `[x,y,z,w]` rotations. The same authored shape is described by
@@ -505,8 +584,10 @@ hands the view back immediately.
 `Expire`, `End`, `StopWorld` and `RefuseNext` script expiry, target/peer/capability losses, world stop and game
 refusals; unloading a mod ends its leases with `OwnerRetired`. `KilnClient(player, parts)` makes a player's client a Kiln
 client offering those local parts: a remote request to any other player is refused `RequiresKilnClient`, a missing part
-`ClientCapability`. It does not draw frames, advance camera clocks, blend, capture a snapshot or model the wire (no ACK,
-timeout or negotiation). The sample tests use its real command for Mode and invoke the
+`ClientCapability`. It answers `Camera.InfoOf`, `LeasesOf` and `CurrentOf` by the service's rules, with `Elapsed` counted
+in steps (`KilnHarnessOptions.WallDeltaMs` each); an `End` removes the lease at once, so it never reads `Ending`. It does
+not draw frames, run a lease out by its clock, blend, capture a snapshot or model the wire (no ACK, timeout or
+negotiation). The sample tests use its real command for Mode and invoke the
 loaded mod's local handlers on the harness world thread (the kit does not model `Client.Post`).
 
 ## Verification
@@ -535,4 +616,37 @@ need 0.2.0-dev.31.12. `Kiln.Camera.Tests` runs the protocol over a padding rig (
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `Camera.Kick` → `CameraVisualSnapshot.KickMetres` on the client that shows it.
-- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode`, `Camera.Update` and `Camera.End` → the `CameraResult` they answer (its `Lease`) and the `Camera.Changed` event (each lease applied, updated or ended). On the client, `Camera.GetVisual()` is the camera's pose now. There is no read of one lease's state by the lease yet; the Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` count the leases in force.
+- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode`, `Camera.Update` and `Camera.End` → the `CameraResult` they answer (its `Lease`) and the `Camera.Changed` event (each lease applied, updated or ended). On the client, `Camera.GetVisual()` is the camera's pose now. The Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` count the leases in force.
+- The lease itself (since 1.0; any thread): `Camera.InfoOf(lease)` is a `CameraLeaseInfo`, or null when the lease is not live. It holds its
+  `State` (`Pending` until the request's task completes, then `Active`, then `Ending` while `Camera.End` blends out),
+  the whole `Request` in force as a `CameraOverride` (the one asked while Pending; an `Update` replaces it when its answer
+  comes, `UpdatePending` until then), its `Revision`, `Elapsed` on its clock (from the apply or the last `Restart`
+  update), and whose it is: `Mod` (the holding mod's id), `Mine` (the reading mod holds it) and `FromServer` (a server's
+  `Camera.Set` shown on this client, no mod here). `Camera.LeasesOf(endpoint, player)` lists one camera's live leases,
+  the one in force first and then the one that waits to replace it; `Camera.CurrentOf(endpoint, player)` is the one in
+  force or null. Any mod's lease reads; a refused request, an ended lease and a lease of a mod that unloaded (at once,
+  before kiln.camera's next step ends it) read null. Where kiln.camera is older than 1.0 every read is null or empty.
+  Native: `lease_info` and `leases_of`, appended to `KilnCameraApi` (at 88 and 96; the version stays 1).
+
+## Clip planes on this client (since 1.0)
+
+Set both distances in metres, with a positive near distance and a larger far
+distance. The local camera lease can change just the planes or include a field
+of view. The usual lease priority, duration and owner cleanup apply. The game
+keeps its own planes outside the frame, and other players keep their own views.
+
+```csharp
+var key = GateKey.World;
+var near = Gate.Read(LocalCamera.Near, key);
+var far = Gate.Read(LocalCamera.Far, key);
+if (near < 2 && far > 2)
+{
+    var result = await Gate.Act(LocalCamera.Clip(key, 2, far, 5000, fov: 55)).ResultWithReceipt();
+    if (!result.Ok) Log.Info($"Could not set clip planes. {result.Reason}");
+}
+```
+
+The reads give the most recent rendered frame. Use the lease number in the
+receipt with `LocalCamera.End` to stop early. `Camera.SetLocal` accepts the
+same pair as `CameraOverride.NearPlane` and `FarPlane`. Remote requests
+cannot change another player's clip planes.

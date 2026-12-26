@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/world-travel.json",
+  "comment": "world.travel_rules on the client: the same two places in its own player system (its prediction), found by the shared patterns."
+}

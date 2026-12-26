@@ -260,7 +260,7 @@ public sealed class RegistryContextTests
             };
             Assert.True(f.Min == lo && f.Max == hi, $"{f.Field}: {f.Min}..{f.Max}, the type holds {lo}..{hi}");
         }
-        Assert.Equal("0.1.1", RegistrySchema.Versions["difficulty"]);
+        Assert.Equal("1.0.0", RegistrySchema.Versions["difficulty"]);
     }
 
     // 0.2.0-dev.32: the singleton loot rules and the keyed random loot tables record edits in Kiln names and shapes
@@ -679,4 +679,114 @@ public sealed class RegistryContextTests
     }
 
     public sealed class Settings { public int Value { get; set; } = 3; }
+
+    // 1.0: a late call with no mod on its thread (code of a mod that already unloaded: its own thread, a timer or an await
+    // that resumed after it; W on a worker, Wt on the tick) queues, reverts, changes, reads and subscribes nothing, reaches no
+    // back-end and throws nothing: Change answers a Refused change ("the mod has unloaded", nothing to revert) and Read does
+    // not run the reader. The retired instance's own call (Kiln running the mod's code as it unloads: T on the tick, Tw on a
+    // worker) keeps its 33.23 answer (DECISIONS 1.0, 12-21 1:53 PM): RegistryContextException, the mod retired; its Ready -=
+    // takes its handler off, as in 33.23.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_queues_reverts_and_subscribes_nothing()
+    {
+        var (reauthor, revert, manual, read) = (RegistryRuntime.Reauthor, RegistryRuntime.Revert, RegistryRuntime.Manual, RegistryRuntime.Read);
+        var calls = 0;
+        RegistryRuntime.Reauthor = (_, _) => { Interlocked.Increment(ref calls); return null; };
+        RegistryRuntime.Revert = (_, _) => { Interlocked.Increment(ref calls); return new(5, 0, 0, 0, 1, 2, 0, ""); };
+        RegistryRuntime.Manual = (_, _) => { Interlocked.Increment(ref calls); return new(0, 1, 0, 0, 1, 1, 9, ""); };
+        RegistryRuntime.Read = (_, _) => Interlocked.Increment(ref calls);
+        var handlers = (System.Collections.ICollection)typeof(DataRegistry)
+            .GetField("Handlers", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var old = Mod();
+        try
+        {
+            var change = new RegistryChange(old, new(0, 1, 0, 0, 1, 1, 9, ""));
+            var state = () => (Volatile.Read(ref calls), handlers.Count);
+            Action<RegistryReady> handler = _ => { };
+            const string Retired = "RegistryContextException: the mod retired";
+            const string Unloaded = "the mod has unloaded";
+            // T, Tw, W, Wt
+            Assert.Equal([Retired, Retired, $"reauthor False {Unloaded}", $"reauthor False {Unloaded}"],
+                LateShapes.Retired(old, () => { var r = DataRegistry.Reauthor(); return $"reauthor {r.Ok} {r.Reason}"; }, state));
+            Assert.Equal(["RegistryContextException: the registry change's mod retired", "RegistryContextException: the registry change's mod retired", "revert True", "revert True"],
+                LateShapes.Retired(old, () => $"revert {ReferenceEquals(change.Revert(), change.Result)}", state));
+            Assert.Equal([Retired, Retired, "added", "added"], LateShapes.Retired(old, () => { DataRegistry.Ready += handler; return "added"; }, state));
+            Assert.Equal(["removed", "removed", "removed", "removed"], LateShapes.Retired(old, () => { DataRegistry.Ready -= handler; return "removed"; }, state));
+            Assert.Equal([Retired, Retired, $"change Refused False {Unloaded} True", $"change Refused False {Unloaded} True"], LateShapes.Retired(old, () =>
+            {
+                var late = DataRegistry.Change(_ => Interlocked.Increment(ref calls));
+                return $"change {late.Result.Outcome} {late.Result.Ok} {late.Result.Reason} {ReferenceEquals(late.Revert(), late.Result)}";
+            }, state));
+            Assert.Equal([Retired, Retired, "read", "read"], LateShapes.Retired(old, () => { DataRegistry.Read(_ => Interlocked.Increment(ref calls)); return "read"; }, state));
+            Assert.Equal(0, calls);
+
+            // the change a late Change answered is inert: its Revert answers its Result for every caller on every thread and
+            // never throws (the retired instance, a live mod, Kiln's own, a worker); R3c threw "the registry change's mod
+            // retired" at a live caller
+            RegistryChange? inert = null;
+            LateShapes.Under(old, null, () => { inert = DataRegistry.Change(_ => Interlocked.Increment(ref calls)); return ""; });
+            var answers = new[]
+            {
+                LateShapes.Under(old, old, () => $"{ReferenceEquals(inert!.Revert(), inert.Result)}"),
+                LateShapes.Under(null, Mod(), () => $"{ReferenceEquals(inert!.Revert(), inert.Result)}"),
+                LateShapes.Under(null, null, () => $"{ReferenceEquals(inert!.Revert(), inert.Result)}"),
+                LateShapes.OnWorker(null, () => $"{ReferenceEquals(inert!.Revert(), inert.Result)}"),
+            };
+            Assert.Equal(["True", "True", "True", "True"], answers);
+            Assert.Equal((RegistryChangeOutcome.Refused, Unloaded), (inert!.Result.Outcome, inert.Result.Reason));
+            Assert.Equal(0, calls);
+            // Kiln's own call (no mod, no gone mod's flow) is refused as before
+            Assert.Equal("InvalidOperationException: registry runtime access belongs inside a loaded mod callback",
+                LateShapes.Under(null, null, () => DataRegistry.Change(_ => { }).ToString()!));
+        }
+        finally
+        {
+            (RegistryRuntime.Reauthor, RegistryRuntime.Revert, RegistryRuntime.Manual, RegistryRuntime.Read) = (reauthor, revert, manual, read);
+        }
+    }
+
+    // A boot-time author's code after its OnBoot returned (an event handler it left, on the tick) is late as well. In 33.23 it
+    // still changed, read and declared; a throw now would be new on a thread (DECISIONS 1.0, "Late calls never get a new
+    // throw on a thread"), so it does nothing and answers the same "nothing" as any late call.
+    [Fact]
+    public void A_boot_authors_call_after_its_OnBoot_does_nothing_and_throws_nothing()
+    {
+        var (reauthor, manual, read) = (RegistryRuntime.Reauthor, RegistryRuntime.Manual, RegistryRuntime.Read);
+        var calls = 0;
+        RegistryRuntime.Reauthor = (_, _) => { calls++; return null; };
+        RegistryRuntime.Manual = (_, _) => { calls++; return new(0, 1, 0, 0, 1, 1, 9, ""); };
+        RegistryRuntime.Read = (_, _) => calls++;
+        var handlers = (System.Collections.ICollection)typeof(DataRegistry)
+            .GetField("Handlers", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var boot = Mod();
+        boot.EndBoot();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            var before = handlers.Count;
+            var change = DataRegistry.Change(_ => calls++);
+            Assert.Equal((RegistryChangeOutcome.Refused, "the mod has unloaded"), (change.Result.Outcome, change.Result.Reason));
+            Assert.Same(change.Result, change.Revert());
+            DataRegistry.Read(_ => calls++);
+            Assert.Equal((false, "the mod has unloaded"), (DataRegistry.Reauthor().Ok, DataRegistry.Reauthor().Reason));
+            Action<RegistryReady> handler = _ => calls++;
+            DataRegistry.Ready += handler;
+            Assert.Equal(before, handlers.Count);
+            DataRegistry.Ready -= handler;
+            Assert.Equal(0, calls);
+            Assert.Equal(0, boot.RetiringHandlers);
+            // the same on a worker (Bw): nothing, no throw
+            Assert.Equal("Refused the mod has unloaded", LateShapes.OnWorker(boot, () => { var c = DataRegistry.Change(_ => calls++); return $"{c.Result.Outcome} {c.Result.Reason}"; }));
+            Assert.Equal("read", LateShapes.OnWorker(boot, () => { DataRegistry.Read(_ => calls++); return "read"; }));
+            Assert.Equal("False the mod has unloaded", LateShapes.OnWorker(boot, () => { var r = DataRegistry.Reauthor(); return $"{r.Ok} {r.Reason}"; }));
+            Assert.Equal(0, calls);
+            Assert.Equal(before, handlers.Count);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            (RegistryRuntime.Reauthor, RegistryRuntime.Manual, RegistryRuntime.Read) = (reauthor, manual, read);
+        }
+    }
 }

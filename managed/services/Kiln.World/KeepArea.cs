@@ -3,6 +3,8 @@
 // player, relevant, for as long as the mod holds a lease. Wrapper for kiln.world.area
 // (native/core/abi/services/kiln_world_area.h; docs/kiln/services/world.md "Keeping a far area"). The sites are Town
 // Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT).
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
@@ -231,9 +233,12 @@ public static unsafe partial class World
     /// <exception cref="KilnUnavailableException"><c>world.keep_area</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("world.keep_area")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // the caller of a mod's await is the calling assembly's (1.0)
     public static KeepAreaResult KeepAreaLoaded(WorldPosition center, double radius, int? playerSlot = null, TimeSpan? duration = null)
     {
         const string api = "World.KeepAreaLoaded";
+        var unloaded = new KeepAreaResult(false, "the calling mod has unloaded", null);
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return unloaded;
         Services.RequireTickThread(api);
         if (!InRange(center.X) || !InRange(center.Y) || !InRange(center.Z))
             throw new ArgumentException($"{api}: centre {center} is not finite or is out of the world's range", nameof(center));
@@ -243,7 +248,9 @@ public static unsafe partial class World
         var seconds = KeepAreaSeconds(duration, api);
         var t = AreaNative.T;
         if (t == null || !KeepAreaAvailable) throw ServiceCaps.Unavailable(KeepAreaCapability);
-        var owner = Services.CallerOwner;
+        if (ModContext.LateCall(api, mod)) return unloaded;
+        // the mod's, so it goes at its unload, also from its own await (1.0)
+        var owner = mod?.Owner is { } o && o != 0 ? o : Services.CallerOwner;
         var request = new AreaNative.Request
         {
             Size = (uint)sizeof(AreaNative.Request), PlayerSlot = playerSlot is { } s ? (uint)s : AreaNative.NoPlayer,
@@ -331,7 +338,23 @@ internal static unsafe class AreaNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> Release;
         public delegate* unmanaged[Cdecl]<ulong, Info*, int> GetInfo;
         public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
+        // since 1.0: check Header.Size (CanSend)
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> Resend;
+        public delegate* unmanaged[Cdecl]<uint, SendRangeRecord*, int> GetSendRange;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SendRangeRecord  // 24 bytes
+    {
+        public uint Size, Flags;
+        public float Factor, NearMetres, FarMetres;
+        public uint Reserved;
+    }
+
+    public const uint SendCut = 1u << 0, SendResending = 1u << 1;
+
+    /// <summary>The table has resend and send_range (a kiln.world of 1.0 or later).</summary>
+    public static bool HasSend(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->Resend != null && t->GetSendRange != null;
 
     private static Table* _table;
 
@@ -342,7 +365,8 @@ internal static unsafe class AreaNative
         {
             if (_table != null) return _table;
             var t = Services.Get<Table>(Service, Version);
-            return t != null && t->Header.Size >= (uint)sizeof(Table) ? _table = t : null;
+            // an older kiln.world's table ends before resend
+            return t != null && t->Header.Size >= (uint)Marshal.OffsetOf<Table>(nameof(Table.Resend)) ? _table = t : null;
         }
     }
 

@@ -158,7 +158,7 @@ public static class CharacterBones
     /// <param name="options">Where to differ from the clip's block.</param>
     /// <returns>False when there is no such character or clip.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A weight or place outside 0 to 1, a fade or speed below 0, or not a number.</exception>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Play(EntityId character, string clip, BonePlayOptions? options = null)
     {
         RequireServer("CharacterBones.Play");
@@ -169,7 +169,9 @@ public static class CharacterBones
             NotNegative(o.Fade, nameof(o.Fade));
             NotNegative(o.Speed, nameof(o.Speed));
         }
-        return FindClip(clip, "CharacterBones.Play", Assembly.GetCallingAssembly()) is { } c && BoneRuntime.StartClip(character, c, options);
+        var assembly = Assembly.GetCallingAssembly();
+        if (!ModContext.TryCaller("CharacterBones.Play", assembly, out _)) return false;  // a mod that unloaded starts nothing
+        return FindClip(clip, "CharacterBones.Play", assembly) is { } c && BoneRuntime.StartClip(character, c, options);
     }
 
     /// <summary>Stops a clip on a character; it fades out. Server, tick thread.</summary>
@@ -177,7 +179,7 @@ public static class CharacterBones
     /// <param name="clip">The clip's full name <c>mod:clip</c>, or its name in the calling mod.</param>
     /// <param name="fade">Seconds to fade out. Null: the clip's.</param>
     /// <returns>False when the character does not play it.</returns>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Stop(EntityId character, string clip, float? fade = null)
     {
         RequireServer("CharacterBones.Stop");
@@ -191,12 +193,14 @@ public static class CharacterBones
     /// <param name="clip">The clip's full name <c>mod:clip</c>, or its name in the calling mod.</param>
     /// <param name="place">The place in the clip, 0 (its first picture) to 1 (its last).</param>
     /// <returns>False when there is no such character or clip.</returns>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool SetPlace(EntityId character, string clip, float place)
     {
         RequireServer("CharacterBones.SetPlace");
         Share(place, nameof(place));
-        return FindClip(clip, "CharacterBones.SetPlace", Assembly.GetCallingAssembly()) is { } c && BoneRuntime.Hold(character, c, place);
+        var assembly = Assembly.GetCallingAssembly();
+        if (!ModContext.TryCaller("CharacterBones.SetPlace", assembly, out _)) return false;
+        return FindClip(clip, "CharacterBones.SetPlace", assembly) is { } c && BoneRuntime.Hold(character, c, place);
     }
 
     /// <summary>The clips a character plays, in the order they apply (by the block's <c>order</c>, then mod and name); clips that
@@ -212,40 +216,41 @@ public static class CharacterBones
     /// <returns>False when there is no such bone here, or the game swings it by itself.</returns>
     /// <exception cref="ArgumentException">The turn names nothing to change, or has a number that is none.</exception>
     /// <exception cref="InvalidOperationException">On a dedicated server, or outside mod code.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Set(EntityId character, string bone, BoneTurn turn)
     {
         ArgumentNullException.ThrowIfNull(turn);
         RequireClient("CharacterBones.Set");
         var checkedTurn = Check(turn);
         var mod = Caller("CharacterBones.Set", Assembly.GetCallingAssembly());
-        if (character.IsNone || !Resolve(bone, mod, refuseSwinging: true, out var joints)) return false;
+        if (mod is null || character.IsNone || !Resolve(bone, mod, refuseSwinging: true, out var joints)) return false;
         BoneRuntime.SetTurn(character.Value, mod, joints, checkedTurn);
         return true;
     }
 
     /// <summary>Takes this mod's turns off a bone or group. Client.</summary>
     /// <returns>False when this mod had none there.</returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Clear(EntityId character, string bone)
     {
         RequireClient("CharacterBones.Clear");
         var mod = Caller("CharacterBones.Clear", Assembly.GetCallingAssembly());
-        return !character.IsNone && Resolve(bone, mod, refuseSwinging: false, out var joints) && BoneRuntime.ClearTurn(character.Value, mod, joints);
+        return mod is not null && !character.IsNone && Resolve(bone, mod, refuseSwinging: false, out var joints) &&
+               BoneRuntime.ClearTurn(character.Value, mod, joints);
     }
 
     /// <summary>Takes all of this mod's turns off a character. Client.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearAll(EntityId character)
     {
         RequireClient("CharacterBones.ClearAll");
         var mod = Caller("CharacterBones.ClearAll", Assembly.GetCallingAssembly());
-        if (!character.IsNone) BoneRuntime.ClearTurns(character.Value, mod);
+        if (mod is not null && !character.IsNone) BoneRuntime.ClearTurns(character.Value, mod);
     }
 
     /// <summary>Every mod's turns on a bone (or on the bones of a group), in the order they apply. Empty without any, and on a
     /// dedicated server.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<(string Mod, BoneTurn Turn)> Of(EntityId character, string bone)
     {
         var caller = CallerOrNull("CharacterBones.Of", Assembly.GetCallingAssembly(), bone);
@@ -254,7 +259,7 @@ public static class CharacterBones
 
     /// <summary>Where one bone of a character was drawn last on this PC. Null while it is not drawn, for a group, and on a
     /// dedicated server. Client.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static DrawnBone? Drawn(EntityId character, string bone)
     {
         var caller = CallerOrNull("CharacterBones.Drawn", Assembly.GetCallingAssembly(), bone);
@@ -307,8 +312,8 @@ public static class CharacterBones
     private static BoneClipEntry? FindClip(string clip, string api, Assembly caller)
     {
         if (string.IsNullOrEmpty(clip)) return null;
-        var full = clip.Contains(':') ? clip : $"{Caller(api, caller)}:{clip}";
-        return BoneCatalog.FindClip(full);
+        var full = clip.Contains(':') ? clip : Caller(api, caller) is { } mod ? $"{mod}:{clip}" : null;
+        return full is null ? null : BoneCatalog.FindClip(full);
     }
 
     /// <summary>The joints a bone's name stands for: one set's bone, or the player's (set 0). <paramref name="refuseSwinging"/>: a bone
@@ -342,17 +347,19 @@ public static class CharacterBones
         return true;
     }
 
-    private static string Caller(string api, Assembly assembly)
+    // The calling mod's id, its turns watched so that they end when it unloads; null when it has unloaded already (the call then
+    // does nothing, said once in the log).
+    private static string? Caller(string api, Assembly assembly)
     {
         if (CallerOverride?.Invoke() is { } forced) return forced;
-        var mod = ModContext.CurrentMod ?? ModAttribution.Calling(api, assembly)
-            ?? throw new InvalidOperationException($"{api}: call it from mod code (a turn and a mod's own names belong to a mod)");
+        if (!ModContext.TryCaller(api, assembly, out var mod)) return null;
+        if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (a turn and a mod's own names belong to a mod)");
         lock (Watched)
             if (!Watched.TryGetValue(mod, out _))
             {
-                Watched.Add(mod, mod);
                 var id = mod.Info.Id;
-                mod.Retiring += () => BoneRuntime.OnModUnloaded(id);
+                if (!mod.TryOnRetiring(() => BoneRuntime.OnModUnloaded(id))) return null;
+                Watched.Add(mod, mod);
             }
         return mod.Info.Id;
     }

@@ -7,12 +7,22 @@ namespace Kiln;
 internal static class RecipeKnowledge
 {
     private const string Prefix = "knowledge:";
+    private const string PickupPrefix = "pickup:";
 
-    public static void Require(BlockContext ctx, Lowered low, string? unlock, string path, Dictionary<string, object> fields)
+    /// <summary>A knowledge's requirement into <paramref name="fields"/>; "start" and "pickup:…" are kiln.content's to build,
+    /// so their words come back (a pickup's items named as the game knows them) for the recipe's "unlockedBy".</summary>
+    public static string? Require(BlockContext ctx, Lowered low, string? unlock, string path, Dictionary<string, object> fields)
     {
-        if (unlock is null or "always") return;
+        if (unlock is null or "always") return null;
+        if (unlock == "start") return unlock;
+        if (unlock.StartsWith(PickupPrefix, StringComparison.Ordinal))
+        {
+            var items = unlock[PickupPrefix.Length..].Split(',', StringSplitOptions.TrimEntries);
+            if (items.Any(x => x.Length == 0)) throw new BlockError(ctx.Block, path, $"\"{unlock}\": name an item after \"pickup:\" (several are separated by commas)");
+            return PickupPrefix + string.Join(",", items.Select(x => ctx.ItemName(x, path)));
+        }
         if (!unlock.StartsWith(Prefix, StringComparison.Ordinal) || unlock.Length == Prefix.Length)
-            throw new BlockError(ctx.Block, path, $"\"{unlock}\": use \"always\" or \"knowledge:<name>\"");
+            throw new BlockError(ctx.Block, path, $"\"{unlock}\": use \"always\", \"start\", \"knowledge:<name>\" or \"pickup:<item>[,<item>]\"");
         var name = unlock[Prefix.Length..];
         var colon = name.IndexOf(':');
         var (owner, local) = colon < 0 ? (ctx.Mod.Id, name) : (name[..colon], name[(colon + 1)..]);
@@ -28,13 +38,14 @@ internal static class RecipeKnowledge
         fields["knowledgeRequirement.type"] = counter ? "SimpleCount" : "SimpleBool";
         // as the quest build asks: the player's own object, except for a knowledge of the world
         fields["knowledgeRequirement.isExplicitPlayerKnowledgeQuery"] = declared?.Scope != "world";
-        if (declared != null) return;
+        if (declared != null) return null;
         var (mod, block) = (ctx.Mod, ctx.Block);
         low.AfterCommit(() => BlockRuntime.AddReady(mod, problem =>
         {
             if (NativeQuests.KnowledgeId(owner, local) == null)
                 problem($"block {block}: {path}: the quests of \"{owner}\" declare no knowledge \"{local}\": no player gets the recipe");
         }));
+        return null;
     }
 
     /// <summary>The knowledge as a mod's quests/*.json declares it under "knowledge"; null when no file there does.</summary>

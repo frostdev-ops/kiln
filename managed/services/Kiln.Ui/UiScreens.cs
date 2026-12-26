@@ -75,8 +75,7 @@ public sealed record UiScreenOptions
     /// ImGui's own title bar, no game-look frame, and <see cref="UiDraw.Look(UiStyle)"/> inside gives the classic look too. Use it
     /// for a screen laid out in fixed pixels times Ui.Scale for that look (see <see cref="UiWindowOptions.ClassicLook"/>).
     /// Default false. Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>.</summary>
-    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.2.</remarks>
     public bool ClassicLook { get; init; }
 
     /// <summary>The picture at the start of the title row when the window wears the game look's frame: <see cref="UiTitleMark.OwnerIcon"/>
@@ -88,8 +87,7 @@ public sealed record UiScreenOptions
     /// shows it from this Kiln on (set <see cref="UiTitleMark.KilnMark"/> to keep Kiln's mark). No effect where the window
     /// has no frame or no title row (<see cref="TitleBar"/> false, a theme of your own,
     /// <see cref="UiStyle.Kiln"/>, <see cref="ClassicLook"/>, <see cref="FullScreen"/>). A null value is Kiln's mark.</summary>
-    /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256).</remarks>
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
 }
 
@@ -106,14 +104,17 @@ public sealed class UiScreen : IDisposable
     private static int _ids;
     private volatile bool _open;
 
-    internal UiScreen(UiText title, Action<UiDraw> draw, UiScreenOptions options, ModContext? owner)
+    /// <param name="filedAsKilns">A live mod made it with no mod on the thread: 33.x remembered it under "kiln"
+    /// (<see cref="ModContext.FiledAsKilns"/>).</param>
+    internal UiScreen(UiText title, Action<UiDraw> draw, UiScreenOptions options, ModContext? owner, bool filedAsKilns = false)
     {
         Title = title;
         Draw = draw;
         Options = options;
         Owner = owner;
         Id = $"###kiln.screen{Interlocked.Increment(ref _ids)}";
-        Placer = UiPlacer.For(owner, options.RememberPlacement && !options.FullScreen, options.PlacementId, () => title.For("en"), window: false);
+        Placer = UiPlacer.For(owner, options.RememberPlacement && !options.FullScreen, options.PlacementId, () => title.For("en"), window: false,
+            filedAsKilns: filedAsKilns);
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
     }
 
@@ -219,13 +220,16 @@ public sealed class UiScreen : IDisposable
 public static partial class Ui
 {
     /// <summary>A full screen drawn by <paramref name="draw"/> every frame while open (closed at first). Owned by the
-    /// calling mod (removed when it unloads).</summary>
+    /// calling mod (removed when it unloads). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets a screen that never opens and that Kiln does not keep (since 1.0).</summary>
     public static UiScreen Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(draw);
+        // a late call: a screen no list holds, disposed from the start (it never opens), not even as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Screen", draw, out var owner)) return new UiScreen(title, draw, options ?? new UiScreenOptions(), null) { Disposed = true };
         UiEngine.EnsureStarted();
-        return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), UiModCalls.Caller));
+        return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), owner, ModContext.FiledAsKilns(owner)));
     }
 
     /// <summary>The screens open now, the top one last.</summary>

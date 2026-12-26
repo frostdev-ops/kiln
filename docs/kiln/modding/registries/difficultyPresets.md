@@ -4,7 +4,7 @@
 
 The four named world-setting presets: Default, Relaxed, Hard and Survival. Each holds the 38 settings used when a dedicated server starts or a hosting client establishes its world session. A change takes effect after a restart, including for an existing world using that named preset, not immediately in a running world. Custom uses its own saved or configured settings and the separate difficulty bounds registry. Only the server or hosting client needs the preset mod: the game sends the chosen settings block to joining players, which do not select their own local preset. The menu has independent preset copies; editing this registry does not change its descriptions or slider choices. Numeric ranges are the storage types' full ranges, not the game's stock difficulty bounds; time values are seconds. Since 0.2.0-dev.32.2.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.DifficultyPresetEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.DifficultyPresetEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -34,7 +34,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `tombstoneMode` | enum (addBackpackMaterials, everything, noTombstone) | restart | set | 0.1.0 | mapped | serverOnly | What a player leaves in a tombstone on death. Since 0.2.0-dev.32.2. |
 | `enableGliderTurbulences` | bool | restart | set | 0.1.0 | mapped | serverOnly | Whether gliders experience turbulence. Since 0.2.0-dev.32.2. |
 | `weatherFrequency` | enum (disabled, rare, normal, often) | restart | set | 0.1.0 | mapped | serverOnly | How frequently weather occurs. Since 0.2.0-dev.32.2. |
-| `fishingDifficulty` | enum (veryEasy, easy, normal, hard, veryHard) | restart | set | 0.1.0 | mapped | serverOnly | The fishing difficulty. Present on game build 1287369; removed from the game's settings block on build 1313305 and later (unmapped on those builds). Since 0.2.0-dev.32.2. |
+| `fishingDifficulty` | enum (veryEasy, easy, normal, hard, veryHard) | restart | set | 0.1.0 | mapped | serverOnly | The fishing difficulty, on game builds before 1313305 only. Since then each player has their own, so an edit is refused; balance.fishing holds the fight of each difficulty. Since 0.2.0-dev.32.2. |
 | `miningDamageFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for mining damage (miningDamageFactor). Since 0.2.0-dev.32.2. |
 | `plantGrowthSpeedFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for how fast plants grow (plantGrowthSpeedFactor). Since 0.2.0-dev.32.2. |
 | `resourceDropStackAmountFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for how much resources drop (resourceDropStackAmountFactor). Since 0.2.0-dev.32.2. |
@@ -64,7 +64,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.
 - Remove: no. The game must be able to find each named preset when a server starts or a world session is established.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 
@@ -157,6 +157,9 @@ joining, non-hosting client cannot change the host's settings.
   the old preset numbers and comparisons even when the host uses the edited settings. Editing this registry does not update
   those menu copies or its slider choices. The sliders' steps are the separate [`difficultyUi`](difficultyUi.md) registry
   (since 0.2.0-dev.32.2, edited on each player's own game); the menu's preset descriptions and comparisons are in neither.
+- `fishingDifficulty` applies only on game builds before 1313305. The game then took it out of the world's settings: it is each
+  player's own setting now, so a preset has no place for it and an edit of it is refused with that reason. To change the
+  fishing fight itself, edit [`balance.fishing`](balance.md), one set per difficulty.
 - All writes need a host restart. Reloading a pack, changing worlds without restarting the process, or rejoining alone is
   not a live update of these definitions.
 - Editing a named preset does not edit Custom settings, the separate difficulty bounds, or an already-running world's

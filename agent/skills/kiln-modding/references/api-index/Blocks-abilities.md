@@ -30,11 +30,13 @@ enum: Circle, Line, Ring
 ## AroundBlock — Everyone around the caster.
 - `Affects { get; init; } -> AreaAffects` — Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one around the caster gets.
+- `HitProps { get; init; } -> PropTargets` `1.0.0` — Whether breakable props in the area also take its damage (default `PropTargets.None`).
 - `Radius { get; init; } -> float` — Metres.
 
 ## BeamBlock — Everyone along a line in front of the caster.
 - `Affects { get; init; } -> AreaAffects` — Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one along the line gets, at every hit.
+- `HitProps { get; init; } -> PropTargets` `1.0.0` — Whether breakable props along the beam also take its damage (default `PropTargets.None`).
 - `Range { get; init; } -> float` — Metres.
 - `Seconds { get; init; } -> double` — How long it keeps hitting, turning with the caster.
 - `TickEvery { get; init; } -> double` — Seconds between hits while it lasts.
@@ -53,6 +55,7 @@ enum: Circle, Line, Ring
 - `Affects { get; init; } -> AreaAffects` — Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.
 - `Angle { get; init; } -> float` — The cone's whole aperture, in degrees: more than 0 and at most 360.
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one in the cone gets.
+- `HitProps { get; init; } -> PropTargets` `1.0.0` — Whether breakable props in the cone also take its damage (default `PropTargets.None`).
 - `Range { get; init; } -> float` — Metres.
 - `VfxAhead { get; init; } -> float?` `0.2.56` — Where its `PlacedDelivery.Vfx` shows, in metres along the aim from the hand (0 to `ConeBlock.Range`), facing the aim.
 
@@ -190,6 +193,7 @@ enum: Enemy, Ally, AllyOrSelf, Self, Any
 - `FollowsCaster { get; init; } -> bool` `0.2.56` — It goes with the caster, at their place and facing theirs (`ZoneBlock.Ahead` in front of them) at each hit: an aura.
 - `FollowsGround { get; init; } -> bool` `0.2.71` — A line puts each stretch (each copy of its `PlacedDelivery.Vfx`, and whom it hits there) on the ground under it...
 - `GroundAim { get; init; } -> bool` `0.2.57` — For a stationary zone at `PlaceAt.Aim`, place its hits and visuals together on the floor below the checked ground...
+- `HitProps { get; init; } -> PropTargets` `1.0.0` — Whether breakable props in the zone also take its damage at each hit (default `PropTargets.None`).
 - `Inner { get; init; } -> float` `0.2.56` — A ring's inside, in metres from its middle: who stands closer than this is not in it.
 - `Length { get; init; } -> float` `0.2.56` — A line's length in metres, from where it is put along where it faces (a wall of fire ahead of the caster), or with...
 - `MaxGroundOffset { get; init; } -> float?` `0.2.71` — With `ZoneBlock.FollowsGround`: how far above or below the line, in metres, the ground under a stretch is looked for...

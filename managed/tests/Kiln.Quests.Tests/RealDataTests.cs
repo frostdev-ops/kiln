@@ -2,10 +2,28 @@
 // Optional: the whole world progress index over real game data. Set KILN_WORLD_RES to a folder of resource dumps laid out
 // <type hash hex>/<guid>.<part>.bin (the knowledge query db, every keen::SceneEntityChunkResource and every
 // keen::ecs::TemplateResource of a game folder, read with tools/kfc); without it the test does nothing. Nothing of the
-// game's data is in the repository.
+// game's data is in the repository. The world finds check also reads the water and voxel world resources, the content blobs
+// it needs as blobs/<hash bytes hex>.bin, and roofs.txt ("x y z inSolid floor roof" lines from tools/kfc's decoder, "-" for
+// none) there.
+using System.Globalization;
 using Xunit;
 
 namespace Kiln.QuestTests;
+
+internal sealed class FolderBlobs(string root) : ShippedWaterRuntime.ISource, ShippedCavesRuntime.ISource
+{
+    private readonly FolderResources _resources = new(root);
+
+    public bool Available => true;
+    public AssetKey[] List(uint type) => _resources.List(type);
+    public byte[]? ReadResource(AssetKey key) => _resources.Read(key);
+
+    public byte[]? ReadBlob(byte[] hash16)
+    {
+        var f = Path.Combine(root, "blobs", Convert.ToHexStringLower(hash16) + ".bin");
+        return File.Exists(f) ? File.ReadAllBytes(f) : null;
+    }
+}
 
 internal sealed class FolderResources(string root) : IGameResources
 {
@@ -82,5 +100,87 @@ public sealed class RealDataTests(ITestOutputHelper output)
         Assert.Contains(bosses, b => b.Tracked);
         Assert.Equal(bosses.Count, bosses.Select(b => b.Id).Distinct().Count());
         Assert.Equal(p.Shrines.Count, p.Shrines.Select(s => s.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void World_finds_over_real_game_data_match_the_counts_the_water_and_the_shipped_terrain()
+    {
+        var dir = Environment.GetEnvironmentVariable("KILN_WORLD_RES");
+        if (string.IsNullOrEmpty(dir) || !File.Exists(Path.Combine(dir, "roofs.txt")))
+        {
+            output.WriteLine("KILN_WORLD_RES not set or without roofs.txt: skipped");
+            return;
+        }
+        try
+        {
+            WorldIndex.Reset();
+            WorldIndex.Source = new FolderResources(dir);
+            WorldIndex.Data = new RawWorldData(WorldIndex.Source);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var before = GC.GetTotalMemory(true);
+            Assert.True(WorldFinds.WhenReady(TimeSpan.FromMinutes(10)).GetAwaiter().GetResult(), string.Join("; ", WorldIndex.Problems));
+            var kept = (GC.GetTotalMemory(true) - before) / 1048576.0;
+            output.WriteLine($"indexed in {clock.Elapsed.TotalSeconds:0.0} s, {kept:0} MB kept (with the progress index), " +
+                             $"{PlacedIndex.Current.Chunks.Values.Sum(c => (long)c.Items.Length):N0} placements; problems: {string.Join("; ", WorldIndex.Problems)}");
+
+            var world = WorldBox.WholeWorld;
+            int Count(WorldFindKind kind)
+            {
+                clock.Restart();
+                var n = WorldFinds.InBox(world, kind).Count;
+                output.WriteLine($"{kind.DisplayName}: {n} in the whole world, {clock.Elapsed.TotalMilliseconds:0.0} ms");
+                return n;
+            }
+            Assert.Equal(3364, Count(WorldFindKind.Chests));
+            Assert.Equal(99, Count(WorldFindKind.PearlClams));
+            Assert.Equal(38, Count(WorldFindKind.FishingSpots));
+            Assert.Equal(589, Count(WorldFindKind.LoreNotes));
+            Assert.Equal(257, Count(WorldFindKind.SecretDoors));
+            Assert.Equal(38, Count(WorldFindKind.ByComponent("fishingSpot")));
+
+            // every placed fishing spot lies at the surface of shipped water
+            ShippedWaterRuntime.Reset();
+            ShippedWaterRuntime.Source = new FolderBlobs(dir);
+            var far = 0.0;
+            foreach (var spot in WorldFinds.InBox(world, WorldFindKind.FishingSpots))
+            {
+                var columns = WorldFinds.WaterColumnsAt(spot.Position.X, spot.Position.Z);
+                Assert.True(columns.Count > 0, $"no water under the fishing spot at {spot.Position}");
+                far = Math.Max(far, columns.Min(c => Math.Abs(c.SurfaceY - spot.Position.Y)));
+            }
+            output.WriteLine($"fishing spots are within {far:0.00} m of a water surface");
+            Assert.True(far <= 1.0);
+
+            // terrain roofs agree with tools/kfc's own reading of the same tiles
+            ShippedCavesRuntime.Reset();
+            ShippedCavesRuntime.Source = new FolderBlobs(dir);
+            int points = 0, roofed = 0, solid = 0;
+            clock.Restart();
+            foreach (var line in File.ReadLines(Path.Combine(dir, "roofs.txt")))
+            {
+                var f = line.Split(' ');
+                double D(int i) => double.Parse(f[i], CultureInfo.InvariantCulture);
+                double? N(int i) => f[i] == "-" ? null : D(i);
+                var at = new WorldPosition(D(0), D(1), D(2));
+                var hit = WorldFinds.RoofAt(at, minHeadroom: 0, maxSearchHeight: 4096);
+                Assert.True(hit is not null, $"no answer at {at}");
+                Assert.True(hit!.Value.InSolid == (f[3] == "1"), $"in solid differs at {at}: {hit}");
+                if (hit.Value.InSolid) solid++;
+                else
+                {
+                    Assert.True(hit.Value.FloorY == N(4) && hit.Value.RoofY == N(5), $"at {at}: floor {hit.Value.FloorY} roof {hit.Value.RoofY}, expected {line}");
+                    if (hit.Value.RoofY is not null) roofed++;
+                }
+                points++;
+            }
+            output.WriteLine($"{points} points agree with tools/kfc ({solid} in solid terrain, {roofed} under a roof), {clock.Elapsed.TotalMilliseconds / Math.Max(1, points):0.00} ms a point");
+            Assert.True(points >= 200 && solid > 0 && roofed > 0 && roofed < points - solid);
+        }
+        finally
+        {
+            WorldIndex.Reset();
+            ShippedWaterRuntime.Reset();
+            ShippedCavesRuntime.Reset();
+        }
     }
 }

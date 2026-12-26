@@ -13,7 +13,8 @@
  * Lease life: acquire_control is admission only (Pending). After the component transition is verified the lease is
  * Active and has a new transition_sequence; can_drive(lease, key, transition_sequence) is the only authority to write,
  * checked right before every write (a cached answer grants nothing). Release revokes at once (can_drive false), then
- * restores, then reports Released. Terminal leases stay queryable for 10 minutes of simulation time.
+ * restores, then reports Released. Terminal leases stay queryable for 10 minutes of simulation time, less when a new
+ * lease needs their place: when the table is full, the oldest terminal one of the owner that has the most goes.
  *
  * Body key: (world_epoch, body_generation, entity). world_epoch is the core's server-world session number
  * (KilnSessionInfo.sessions[KILN_WORLD_SERVER], zero-extended): a hosting client's own worlds never change it.
@@ -244,6 +245,13 @@ typedef struct KilnFlightState {
  * inspect_flight goes on saying KILN_FLIGHT_LOST_AUTHORITY there. */
 enum { KILN_FLIGHT_FALLING = 6 };
 
+/* Only in KilnFlightReading.phase (since 1.0): the server is not moving this body now (for example, no player is near
+ * enough for its world area to be active). The flight stays in force and resumes when the server moves the body again.
+ * ReadFlight reports KILN_FLIGHT_SUSPENDED with KILN_FLIGHT_NOT_READY and zero velocity/commanded velocity;
+ * drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
+ * 0.2.0-dev.33.28-33.31 callers); inspect_flight keeps reporting the underlying phase. */
+enum { KILN_FLIGHT_SUSPENDED = 7 };
+
 enum { KILN_TAKE_OFF_LIFT = 0, KILN_TAKE_OFF_RUNNING = 1 };
 /* DROP: the engine stops flying the body where it is, whatever is below it. */
 enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1, KILN_LAND_DROP = 2 };
@@ -258,6 +266,11 @@ enum {
     KILN_FLIGHT_VELOCITY_ATTITUDE = 1u << 0, /* attitude is set, else the body levels out */
     KILN_FLIGHT_VELOCITY_PIVOT = 1u << 1,    /* only with ATTITUDE: pivot is set, else the body turns about its feet */
     KILN_FLIGHT_VELOCITY_PLACE = 1u << 2,    /* place and max_mps are set and count instead of the velocity */
+    /* Stay on the ground (1.0): the velocity's x and z (with PLACE: the way to it over x and z) as ordered, the height
+     * from the terrain and buildings under and ahead of the body; velocity_y and place.y are ignored. The body stays in
+     * the engine's flying state. It stops at a drop, a wall or a slope too steep for it and deep water, and stands where
+     * the ground can't be read. KilnFlightReading.walk says which. A core before 1.0 answers KILN_ERR_INVALID_ARGUMENT. */
+    KILN_FLIGHT_VELOCITY_ON_GROUND = 1u << 3,
 };
 enum { KILN_LAND_AT_SITE = 1u << 0 };            /* site is set, else right below */
 
@@ -277,6 +290,17 @@ enum {
 /* KilnFlightReading.ground */
 enum { KILN_FLIGHT_GROUND_UNKNOWN = 0, KILN_FLIGHT_GROUND_FOUND = 1, KILN_FLIGHT_GROUND_NONE = 2 };
 
+/* KilnFlightReading.walk: what became of a KILN_FLIGHT_VELOCITY_ON_GROUND order in this step. */
+enum {
+    KILN_FLIGHT_WALK_NONE = 0,        /* no such order was carried out; also a core before 1.0 */
+    KILN_FLIGHT_WALK_ON_GROUND = 1,   /* it follows the ground */
+    KILN_FLIGHT_WALK_COMING_DOWN = 2, /* still above the ground, on its way down to it */
+    KILN_FLIGHT_WALK_LEDGE = 3,       /* stopped: the ground ahead falls away */
+    KILN_FLIGHT_WALK_STEEP = 4,       /* stopped: a wall or a slope too steep ahead */
+    KILN_FLIGHT_WALK_WATER = 5,       /* stopped: the water ahead is too deep */
+    KILN_FLIGHT_WALK_UNKNOWN = 6,     /* stopped: the ground can't be read now */
+};
+
 /* KilnFlightReading.flags */
 enum {
     KILN_FLIGHT_READING_VELOCITY_ORDER = 1u << 0, /* the last order was a velocity */
@@ -286,8 +310,8 @@ enum {
     KILN_FLIGHT_READING_PIVOT = 1u << 4,          /* pivot is set: the last order's attitude turns the body about it */
     KILN_FLIGHT_READING_AHEAD = 1u << 5,          /* ahead, ahead_attitude and ahead_seconds are set */
     KILN_FLIGHT_READING_PLACE = 1u << 6,          /* place and max_mps are set: the last order named a place */
-    /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. The flight
-     * keeps the rules it has, no landing answer is prepared for it, and a body the engine flies isn't watched. */
+    /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. No
+     * landing answer is prepared for it, and a body the engine flies isn't watched. */
     KILN_FLIGHT_READING_LOOK_ONLY = 1u << 31,
 };
 
@@ -429,7 +453,7 @@ typedef struct KilnFlightReading {
     /* With KILN_FLIGHT_READING_PLACE: KilnFlightVelocity.place and max_mps of the last order, as given. */
     KilnVec3 place;
     float max_mps;
-    uint32_t reserved4;
+    uint32_t walk; /* KILN_FLIGHT_WALK_* (1.0); 0 from an older core */
 } KilnFlightReading;
 
 typedef struct KilnCreatureControlApi {
@@ -452,8 +476,9 @@ typedef struct KilnCreatureControlApi {
      * request_id 0, or RequestConflict (out says so). Tick thread. */
     KilnResult(KILN_CALL* acquire_control)(KilnOwner owner, const KilnControlRequest* request, KilnControlState* out);
     /* The complete state of a lease (any owner may read). A retained terminal lease returns its terminal state; an
-     * unknown or expired nonzero handle returns Failed/ExpiredHandle. KILN_ERR_INVALID_ARGUMENT: lease 0, out NULL or
-     * out->size too small. Any thread. */
+     * unknown nonzero handle, or a terminal one no longer retained, returns Failed/ExpiredHandle (a handle is never used
+     * again: it never answers for another lease). KILN_ERR_INVALID_ARGUMENT: lease 0, out NULL or out->size too small.
+     * Any thread. */
     KilnResult(KILN_CALL* query_control)(KilnOwner owner, KilnHandle lease, KilnControlState* out);
     /* *out = 1 only while `lease` is the body's Active winner, belongs to `owner`, and key and transition_sequence
      * match; 0 otherwise (also for an unknown handle). Any thread; check it right before every write. */

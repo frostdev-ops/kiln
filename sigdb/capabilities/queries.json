@@ -208,7 +208,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps.Report",
-        "native/services/queries/queries.cpp#t_entities",
+        "native/services/queries/queries.cpp#entities_listed",
         "native/services/queries/queries.cpp#on_ready"
       ],
       "confidence": "checked",
@@ -694,9 +694,12 @@
       "api": [
         "KilnQueriesCellsApi.ground",
         "KilnQueriesCellsApi.cast",
+        "KilnQueriesCellsApi.box",
         "Queries.GroundHeight",
         "Queries.ShapeCast",
-        "Queries.CellsAvailable"
+        "Queries.CellsAvailable",
+        "Queries.ReadCells",
+        "Queries.IsAreaLoaded"
       ],
       "evidence": [
         "native/services/queries/cells.cpp#GameCells",
@@ -763,7 +766,14 @@
       "inputs": {
         "capabilities": ["kiln.queries"]
       },
-      "api": ["Queries.CheckBodyPlacement", "Queries.RevalidateBodyPlacement"],
+      "api": [
+        "Queries.CheckBodyPlacement",
+        "Queries.RevalidateBodyPlacement",
+        "Queries.CollidersInBox",
+        "Queries.CollidersInSphere",
+        "Queries.PropsInBox",
+        "Queries.PropsInSphere"
+      ],
       "evidence": [
         "sigdb/symbols/server.d/placement-colliders.json#queries.collider_volume",
         "native/services/queries/placement_colliders.cpp#resolve_collider_volume",
@@ -833,7 +843,7 @@
         "Queries.RevalidateBodyPlacement"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp#t_entities_by",
+        "native/services/queries/queries.cpp#kPlacementExclusions",
         "native/services/queries/queries.cpp#t_placement_origins_by",
         "native/services/queries/queries.cpp#t_placement_volume_by",
         "native/services/queries/queries.cpp#read_config",

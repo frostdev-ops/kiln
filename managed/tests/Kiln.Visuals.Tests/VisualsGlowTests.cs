@@ -12,7 +12,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed unsafe class VisualsGlowTests : IDisposable
 {
-    private sealed class MockGlowHost : IGlowHost
+    internal sealed class MockGlowHost : IGlowHost
     {
         private ulong _nextOwner = 7000;
         public bool IsClient { get; set; }
@@ -128,7 +128,8 @@ public sealed unsafe class VisualsGlowTests : IDisposable
 
         Assert.Contains("offsetof(KilnRenderApi, glow_set) == 352", header);
         Assert.Contains("offsetof(KilnRenderApi, glow_status) == 376", header);
-        Assert.Contains("sizeof(KilnRenderApi) == 456", header);  // the model colours tail follows the glow tail
+        Assert.Contains("offsetof(KilnRenderApi, overlay_image_create) == 384", header);  // the glow tail ends there
+        Assert.Contains("offsetof(KilnRenderApi, model_colors_set) == 424", header);  // the model colours follow the overlays
         Assert.Contains("sizeof(KilnRenderGlow) == 32", header);
         Assert.Contains("sizeof(KilnRenderGlowStatus) == 192", header);
 

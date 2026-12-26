@@ -22,7 +22,8 @@
  * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat, then draw_scope_begin
  * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open,
  * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer,
- * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard.
+ * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard, then table_sort_specs (1.0): the sort a
+ * sortable table's headers carry, then wheel_open_tree (1.0): a wheel whose entries have entries of their own.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -446,7 +447,9 @@ typedef struct KilnUiWheel {
                                no mouse buttons, no VK_LSHIFT-style codes: refused) that the player holds while the wheel is
                                open: releasing it picks the highlighted entry (in the centre: cancels). A tap (released within
                                300 ms with nothing highlighted) leaves the wheel open for a click. 0, or a key that is not
-                               held when the wheel opens: no key, a left click picks */
+                               held when the wheel opens: no key, a left click picks. A press that reaches the wheel just
+                               after it opened counts as held: a repeat, or a new press within 300 ms of the opening, as
+                               long as the key was not released in between */
 } KilnUiWheel;
 
 /* Called once when the wheel ends, on the render thread inside the overlay frame (keep it short; when the overlay turns
@@ -454,6 +457,32 @@ typedef struct KilnUiWheel {
  * into `items`, or -1 when the player cancelled (Esc or a right click, or a release in the centre). The wheel is closed
  * before the call, so fn may open another wheel. */
 typedef void(KILN_CALL* KilnUiWheelFn)(int32_t choice, void* user);
+
+/* wheel_open_tree (since 1.0): a wheel whose entries can have entries of their own. Pointing at an entry with sub-entries
+ * opens them as a band outside its ring; an entry of that band can open a third ring. */
+enum {
+    KILN_UI_WHEEL_MAX_RINGS = 3, /* an entry in a fourth ring is refused */
+};
+
+typedef struct KilnUiWheelItem {
+    KilnStr label;     /* copied, cut at 256 bytes. "Name (details)" shows the details on a second line */
+    int32_t parent;    /* the index in `items` of the entry this one belongs to, or -1 for the first ring. A parent comes
+                          before its children; the entries of one parent show in the order they have in the array */
+    uint32_t flags;    /* 0 (reserved; other bits are refused) */
+} KilnUiWheelItem;     /* 24 bytes; later versions may append to it (KilnUiWheelTree.item_size) */
+
+typedef struct KilnUiWheelTree {
+    uint32_t size;                /* sizeof(KilnUiWheelTree) */
+    uint32_t flags;               /* 0 (reserved; other bits are refused) */
+    KilnStr title;                /* shown in the middle of the wheel; empty = none */
+    const KilnUiWheelItem* items; /* `count` entries */
+    uint32_t count;               /* 1..INT32_MAX */
+    uint32_t item_size;           /* sizeof(KilnUiWheelItem): the distance from one entry to the next (a multiple of 8). What a
+                                     newer header appended to the item, an older kiln.ui passes over */
+    uint32_t hold_key;            /* as KilnUiWheel.hold_key. Releasing it on an entry with sub-entries leaves the wheel
+                                     open for a click, as a tap does */
+    uint32_t reserved;            /* 0 (other values are refused) */
+} KilnUiWheelTree;                /* 48 bytes */
 
 /* ---- v3: layout and look ---- */
 
@@ -629,7 +658,7 @@ enum {
     KILN_UI_FONT_DEFAULT = 0,    /* the current look's font */
     KILN_UI_FONT_GAME = 1,       /* the game's UI font, regular */
     KILN_UI_FONT_GAME_BOLD = 2,  /* the game's UI font, bold (its page titles) */
-    KILN_UI_FONT_GAME_ITALIC = 3,       /* the game's UI font, italic (kiln.ui.theme, experimental; older kiln.ui: false) */
+    KILN_UI_FONT_GAME_ITALIC = 3,       /* the game's UI font, italic (kiln.ui.theme; older kiln.ui: false) */
     KILN_UI_FONT_GAME_BOLD_ITALIC = 4,  /* the game's UI font, bold italic (likewise) */
 };
 
@@ -1104,11 +1133,32 @@ typedef struct KilnUiChatLogRecord {
                                                           RichLine body */
 } KilnUiChatLogRecord;          /* 32 bytes, then the bytes; the next record at the next multiple of 8 */
 
+/* table_sort_specs: the sort a sortable table's headers carry now (Dear ImGui's TableGetSortSpecs). A table is
+ * sortable when it was begun with Dear ImGui's ImGuiTableFlags_Sortable (Kiln.Ui: UiTableOptions.Sortable). */
+enum {
+    KILN_UI_SORT_ASCENDING = 1u,  /* 0->9, A->Z (Dear ImGui's ImGuiSortDirection_Ascending) */
+    KILN_UI_SORT_DESCENDING = 2u, /* 9->0, Z->A (Dear ImGui's ImGuiSortDirection_Descending) */
+};
+typedef struct KilnUiTableSort {
+    uint32_t size;      /* set to sizeof(KilnUiTableSort) before calling table_sort_specs() */
+    uint32_t column;    /* the sorted column's index, in the TableSetupColumn order the table was begun with */
+    uint32_t direction; /* KILN_UI_SORT_ASCENDING / KILN_UI_SORT_DESCENDING */
+    uint32_t changed;   /* 1 on every call in the frame the table first answers this sort (its first sort, or the player
+                         * clicked a header), 0 in the next frames until the sort is another one. A call has no side
+                         * effect another call can see. A frame without a call loses nothing (the next call answers 1);
+                         * each instance of a table drawn twice with one id in a frame answers a change once */
+} KilnUiTableSort;      /* 16 bytes */
+
 typedef struct KilnUiApi {
     KilnServiceHeader header; /* { sizeof(KilnUiApi), KILN_UI_VERSION } */
     KilnResult(KILN_CALL* status)(KilnUiStatus* out);
     KilnResult(KILN_CALL* subscribe_frame)(KilnOwner owner, KilnUiFrameFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* subscribe_key)(KilnOwner owner, KilnUiKeyFn fn, void* user, KilnHandle* out);
+    /* Ends a subscription of this table or of kiln.ui.input. For frames, keys, window input and pointer presses KILN_OK
+     * means that no call of it is running (but the one you are inside) and none starts. So the callback must return:
+     * this waits for it. Do not call it while you hold a lock the callback takes. Inside another kiln.ui callback it
+     * does not wait: KILN_ERR_WRONG_THREAD means a call still runs and no new one starts; ask again later. A menu
+     * entry, a screen or a UI tick subscription is removed without waiting. */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
     /* Things to draw (HUD lines, windows, toasts). 0 = the overlay idles: presents pass through untouched. Each calling
      * native plugin (DLL; all managed code counts as one caller) sets its own count; the overlay uses the sum. */
@@ -1275,7 +1325,8 @@ typedef struct KilnUiApi {
      *   swapchain yet; ask wheel_active to tell the first case). INVALID_ARGUMENT for a bad definition or no fn. Any
      *   thread; *out (optional) = the wheel's handle.
      * wheel_close: ends the wheel without calling fn (the caller knows). NOT_FOUND when it already ended, in which case
-     *   fn has run or is running. Waits for a running fn unless called from it. Any thread.
+     *   fn has run or is running. Waits for this wheel's running fn, never another wheel's, unless called from inside
+     *   one. So fn must return; do not call this while you hold a lock fn takes. Any thread.
      * wheel_active: a wheel is open now (any owner). Any thread.
      * Native callers close their wheel before they unload. */
     KilnResult(KILN_CALL* wheel_open)(KilnOwner owner, const KilnUiWheel* wheel, KilnUiWheelFn fn, void* user, KilnHandle* out);
@@ -1630,6 +1681,52 @@ typedef struct KilnUiApi {
      * has typing focus (even an empty field, independent of history and completion). Chat focus follows the last
      * game UI frame where supported. An ordinary mod window alone leaves this false. Reads no keys or text. */
     bool(KILN_CALL* mod_keys_blocked)(void);
+    /* Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and the
+     * pointer): the sort a sortable table's headers carry now, read between its begin_table and end_table while it
+     * draws (Dear ImGui's TableGetSortSpecs). A sortable table has a sort from its first frame: the player's last one from
+     * imgui.ini (a window without ImGuiWindowFlags_NoSavedSettings), else the first column without NoSort, ascending;
+     * never a column with NoSort. column: the sorted column's index in TableSetupColumn order; direction: KILN_UI_SORT_*;
+     * changed: see KilnUiTableSort (any number of calls per frame). False: no current table, a table that is not sortable,
+     * one whose every column has NoSort, out NULL or too small, or outside a frame callback. One column at a time: Kiln's
+     * tables do not sort on several (no ImGuiTableFlags_SortMulti). */
+    bool(KILN_CALL* table_sort_specs)(KilnUiTableSort* out);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*) and
+     * the pointer): wheel_open with entries that can have entries of their own (KilnUiWheelTree). Everything said at
+     * wheel_open holds, and wheel_close and wheel_active serve both. On top of it:
+     *  - an entry with sub-entries cannot be picked: pointing at it opens its sub-entries in the next ring out, which
+     *    stays open while the pointer is outside the parent's ring and changes when the pointer is in that ring again
+     *    and points at another entry. A click on it does nothing; the hold key released on it leaves the wheel open;
+     *  - Esc or a right click closes the outermost open ring, and cancels when only the first ring is open. What the
+     *    pointer is over then opens its own ring only after the pointer was on something else;
+     *  - the hold key released beside the entries of an outer ring cancels, as in the centre;
+     *  - the mouse wheel turns the page of the ring the pointer is in (8 entries per page in every ring);
+     *  - fn's choice is the index into `items` of the picked entry (one without sub-entries), or -1.
+     * INVALID_ARGUMENT also for an item_size below sizeof(KilnUiWheelItem) or not a multiple of 8, flags or a reserved that
+     * is not 0, and (kiln.log names the entry) a parent that is not -1 or an earlier index and an entry in a fourth ring
+     * (KILN_UI_WHEEL_MAX_RINGS). A tree whose parents are all -1 is wheel_open. */
+    KilnResult(KILN_CALL* wheel_open_tree)(KilnOwner owner, const KilnUiWheelTree* wheel, KilnUiWheelFn fn, void* user,
+                                           KilnHandle* out);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*)
+     * and the pointer). Any thread. True while a wheel with sub-entries shows them as outer rings: the player's switch,
+     * kiln.json "ui": {"wheelRings": true} (the default; the launcher's Settings), which works
+     * without a restart. Cheap enough for every frame: the file is looked at at most twice a second and read only when it
+     * changed. False: the player switched them off, and wheel_open_tree shows the same entries to pick as one ring, 8 per
+     * page, each entry without sub-entries after the label of the entry it is under ("Wolf: Dismiss"); the text under the
+     * wheel has all of them ("Beasts: Wolf: Dismiss"). fn's choice is the same index into `items`. A wheel that is open
+     * stays as it is. A mod needs this only to choose its own labels or to build a shorter wheel. */
+    bool(KILN_CALL* wheel_rings_shown)(void);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, text_strike) + sizeof(void*) and the
+     * pointer). Inside a draw callback. true begins struck-through text on this thread, false ends it; calls nest, and a
+     * false with none open does nothing. While one is open, kiln.ui's text calls (text, text_colored, text_wrapped,
+     * text_disabled, draw_text, draw_text_in), kiln.ui.theme's text and kiln.render's text and game_text put a bar through
+     * each line they draw, in the text's colour, wrapped lines too. Labels of widgets (buttons, tabs, titles) are not
+     * struck. Measuring is unchanged. What a drawing left open is ended with it. */
+    void(KILN_CALL* text_strike)(bool on);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, outer_window_rect) + sizeof(void*)
+     * and the pointer). Inside a draw callback: position and size, in overlay pixels, of the window being drawn. Inside a
+     * child region (begin_child, a scrolling table) it is the window that holds it, where window_rect gives the region; a
+     * popup is its own window. Zeros outside a draw callback. */
+    void(KILN_CALL* outer_window_rect)(float* x, float* y, float* width, float* height);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

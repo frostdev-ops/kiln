@@ -127,13 +127,18 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
             // as a timer or a task made in a mod's handler runs: the flow is the mod's, CurrentMod is empty
             Exception? failed = null;
             var before = ModAttribution.Enter(mod);
+            Backend.TickThread = false;  // as a timer's thread in the game (unless told, the fake says every thread ticks)
             try
             {
                 var t = new Thread(() => { try { work(); } catch (Exception e) { failed = e; } });
                 t.Start();
                 t.Join();
             }
-            finally { ModAttribution.Restore(before); }
+            finally
+            {
+                Backend.TickThread = true;
+                ModAttribution.Restore(before);
+            }
             if (failed is not null) throw failed;
         }
 
@@ -196,6 +201,24 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         NightLightRelay.PlayerLeft(guest);
         Assert.Equal(0.8f, NightLight.StateFor(guest).Moon);
         Assert.Null(NightLight.StateFor(guest).OwnHold);
+    }
+
+    [Fact]
+    public void A_mod_that_unloaded_holds_nothing()
+    {
+        _other.Retire();
+        As(_other, () =>
+        {
+            ClientNightLight.Hold(0.1f);
+            NightLight.Hold(0.1f);
+            NightLight.HoldFor(new EntityId(5), NightLightOptions.Of(0.1f));
+            ClientNightLight.Release();
+            Assert.Null(ClientNightLight.State.OwnHold);
+        });
+        Assert.False(NightLight.State.Held);
+        Assert.False(NightLight.StateFor(new EntityId(5)).Held);
+        Assert.False(ClientNightLight.State.Held);
+        Assert.Empty(Set);
     }
 
     [Fact]

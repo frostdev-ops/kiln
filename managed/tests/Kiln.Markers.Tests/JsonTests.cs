@@ -65,6 +65,35 @@ public sealed class JsonTests : MarkersFixture
         Assert.ThrowsAny<ArgumentException>(() => MarkerSpec.FromJson(json));
 
     [Fact]
+    public void Scale_round_trips_in_JSON_and_normalizes_extreme_values()
+    {
+        var spec = new MarkerSpec("big", new WorldPosition(1, 2, 3), "Boss", MarkerIcon.None, MarkerSurface.Compass) { Scale = 1.5f };
+        var json = spec.ToJson();
+        Assert.Contains("\"scale\":1.5", json);
+        Assert.Equal(spec, MarkerSpec.FromJson(json));
+        Assert.Null(MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","scale":null}""").Scale);
+        Assert.Equal(1.0f, MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","scale":0}""").Scale);
+        Assert.Equal(1.0f, MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","scale":-1}""").Scale);
+        Assert.Equal(8.0f, MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","scale":1e40}""").Scale);
+        Assert.Equal(0.1f, MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","scale":1e-20}""").Scale);
+        Assert.ThrowsAny<ArgumentException>(() => MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","scale":"big"}"""));
+    }
+
+    [Fact]
+    public void MapScale_round_trips_in_JSON_and_takes_any_positive_number()
+    {
+        var spec = new MarkerSpec("den", new WorldPosition(1, 2, 3), "Den", MarkerIcon.None, MarkerSurface.Compass) { MapScale = 0.5f };
+        var json = spec.ToJson();
+        Assert.Contains("\"mapScale\":0.5", json);
+        Assert.Equal(spec, MarkerSpec.FromJson(json));
+        Assert.Null(MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":null}""").MapScale);
+        Assert.Equal(20f, MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":20}""").MapScale);
+        foreach (var no in new[] { "0", "-1", "1e40" })  // no size: the game's
+            Assert.Equal(1f, MarkerSpec.FromJson($$"""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":{{no}}}""").MapScale);
+        Assert.ThrowsAny<ArgumentException>(() => MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":"small"}"""));
+    }
+
+    [Fact]
     public void A_follow_lease_in_JSON_needs_the_anchors()
     {
         var e = Assert.Throws<KilnUnavailableException>(() =>

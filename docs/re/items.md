@@ -659,8 +659,9 @@ item's holder, flat slot, item id, the fingerprint of its save record (level, pe
 ratios) and the holder's whole item list, and after a load or a join it gives a record back only to the one item that
 certainly is it. When that is not certain the record is set aside and reported, never attached by itself. `EntityData`
 on an item entity stays session-only. Limits:
-- `Persist.Carried` (data that travels with a character between worlds) is not available: declaring such a key throws
-  `KilnUnavailableException("saves.instance_data.carried")`.
+- Since 1.0.0, mods built for that API can opt into [carried values](../kiln/services/saves.md#carried-values-persistcarried).
+  Check `InstanceData.CarriedStatus(player)` for the visit. A declaration from a 0.x or unknown build still throws
+  `KilnUnavailableException("saves.instance_data.carried")`, so its existing World fallback keeps working.
 - Two identical items (equal item id, level, perks, gem, dye, durability and fuel) whose slots were swapped where Kiln
   did not see (in another world, edited offline) come back by slot on the newest exact load and trade their data;
   nothing reports it.
@@ -1691,3 +1692,28 @@ one of that transaction's pairs per destination slot, where the loop took one pe
   the whole move rolls back, `REFUSED`): out of reach for one InventorySetup, whose 16 pages hold 128 stacks.
 
 **Not shown:** a run in the game (no lab).
+
+## 32. When a looted thing is done, and the Trash of a piece (client 27410447, server 27410843 `8fbc801b…`) **[dis]**
+
+The four programs below have the same code on both sides; addresses are the server's.
+
+- **`immediate_loot_action`** (`0x1a84b0`, `items/LootAction`) has two ways. The request must name the offer and the guest the
+  host let in last, unless it bypasses the check.
+  - The host has an `Inventory`: for each of its 8 stacks with an item id, one transaction moves the stack by its slot
+    (entity and index). It writes nothing that says the host is done. The pointer from `items/LootSourceInventory` is used
+    for the item ids only.
+  - It has none (plants): the stacks of `DefaultInventory` go into the bags in **one** transaction, all or nothing. If
+    `DestroyOnLoot.isActive`, it sets `shouldDestroy` and adds `DestroyOnLootActivated`. It does **not** look whether
+    `shouldDestroy` is set already: two requests for one plant give the yield twice.
+- **`items/InventoryCommit`** (`0x1b2ae0`) sets `InventoryEmptyState.isEmpty` of every inventory the transaction touched
+  from the count of its filled stacks.
+- **`destroy_inventory_on_loot`** (`0x1a7de0`), for hosts with an initialized `InventorySetup` and an active `DestroyOnLoot`:
+  `shouldDestroy = isEmpty`, and if set `DestroyOnLootActivated`.
+- **`destroy_loot_container`** (`0x1a7f50`) gives a host that is done its despawn time. It checks neither flag itself, so its
+  query must ask for `DestroyOnLootActivated` (inferred, the query was not read).
+  **`remove_interaction_on_empty_inventory`** (`0xaa990`) takes the offer away while `isEmpty`.
+
+So a stack that stays in the host's own `Inventory`, whatever a loot action was shown, keeps the host as full bags do.
+
+**Trash** (`inventory_actions` `0x1a8db0`, item action type 2, call at `0x1a95e3` to `0x1a47d0`): one transaction takes the
+piece out, adds what comes out and commits, or rolls back; all before `inventory_actions` returns.

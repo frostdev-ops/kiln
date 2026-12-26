@@ -87,12 +87,24 @@ public sealed record NpcTopic
     /// that set it. A throw is logged; the topic stays.</summary>
     public Action<NpcTopicContext>? OnPick { get; init; }
 
-    /// <summary>Throws when the reply could not be shown or Close has no reply to close after.</summary>
+    /// <summary>Optional game entity screen to open when a player picks this topic (for example
+    /// <see cref="EntityScreenKind.NpcCrafting"/> or <see cref="EntityScreenKind.StationCrafting"/> for a vendor or
+    /// crafting merchant). Picking the topic closes the talk menu and opens the game screen on
+    /// <see cref="OpenScreenTarget"/> (or on the NPC/creature itself when none is set). Since 1.0.</summary>
+    public EntityScreenKind? OpenScreen { get; init; }
+
+    /// <summary>Optional entity whose screen <see cref="OpenScreen"/> opens (<see cref="EntityId.None"/> = the NPC or
+    /// creature this topic belongs to). Useful when a creature merchant delegates to a nearby workshop or station
+    /// entity. Since 1.0.</summary>
+    public EntityId OpenScreenTarget { get; init; }
+
+    /// <summary>Throws when the reply could not be shown, Close has no reply to close after, or OpenScreen is invalid.</summary>
     internal NpcTopic Check()
     {
         if (Reply is not null && SpeechText.Problem(Reply) is { } p) throw new ArgumentException($"topic {Id}'s reply: {p}");
         if (Close && Reply is null) throw new ArgumentException($"topic {Id}: Close ends the dialogue after the Reply, and it has none");
         if (Hint > NpcTopicHint.MainQuest) throw new ArgumentException($"topic {Id}: no hint {(byte)Hint}");
+        if (OpenScreen is { } sc && !Enum.IsDefined(sc)) throw new ArgumentException($"topic {Id}: unknown screen {(int)sc}");
         return this;
     }
 }
@@ -155,11 +167,21 @@ public sealed class NpcTopicContext
 /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/npc-dialogue.md">NPC dialogue: the modder's guide</seealso>
 public sealed class NpcTopics
 {
-    internal NpcTopics(EntityId npc, string owner)
+    internal NpcTopics(EntityId npc, string owner, ModContext? mod = null, bool late = false)
     {
         Npc = npc;
         ModId = owner;
+        _mod = mod;
+        _late = late;
     }
+
+    // As NpcSpeech's: once the mod that made the handle has unloaded, the handle changes nothing.
+    private readonly ModContext? _mod;
+    private readonly bool _late;
+
+    private SpeechResult Change(NpcTopic[] topics) =>
+        NpcSpeechEngine.ForMod("Npcs.Topics", _mod, _late, () => NpcSpeechEngine.SetTopics(Npc, ModId, topics),
+            () => NpcSpeechEngine.SetTopics(Npc, ModId, []));
 
     /// <summary>The most topics a page shows (every mod's together).</summary>
     public const int MaxTopics = 16;
@@ -181,7 +203,7 @@ public sealed class NpcTopics
     public SpeechResult Set(params NpcTopic[] topics)
     {
         ArgumentNullException.ThrowIfNull(topics);
-        return NpcSpeechEngine.SetTopics(Npc, ModId, topics);
+        return Change(topics);
     }
 
     /// <summary>Adds a topic at the end, or replaces this mod's topic with the same id where it is. Any thread.</summary>
@@ -196,16 +218,16 @@ public sealed class NpcTopics
         var i = list.FindIndex(t => t.Id == topic.Id);
         if (i >= 0) list[i] = topic;
         else list.Add(topic);
-        return NpcSpeechEngine.SetTopics(Npc, ModId, list.ToArray());
+        return Change(list.ToArray());
     }
 
     /// <summary>Removes this mod's topic with that id (nothing when there is none). Any thread.</summary>
     /// <param name="id">The topic's id.</param>
     /// <returns>As <see cref="Set"/>.</returns>
-    public SpeechResult Remove(string id) => NpcSpeechEngine.SetTopics(Npc, ModId, List.Where(t => t.Id != id).ToArray());
+    public SpeechResult Remove(string id) => Change(List.Where(t => t.Id != id).ToArray());
 
     /// <summary>Removes all of this mod's topics of the NPC. Any thread.</summary>
-    public void Clear() => NpcSpeechEngine.SetTopics(Npc, ModId, []);
+    public void Clear() => Change([]);
 
     /// <summary>The NPC, the mod and how many topics.</summary>
     public override string ToString() => $"topics of {Npc} by {ModId}: {List.Count}";

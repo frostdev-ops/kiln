@@ -67,6 +67,7 @@ public sealed class LoreNotesTests : IDisposable
         Assert.Equal("New Title", page.DisplayName);
         Assert.Equal(DisplayNameSource.Mod, page.DisplayNameSource);
         Assert.Equal("DE Stories of the Flame", page.Collection);
+        Assert.Equal(1u, page.CategoryId);
         Assert.True(page.InJournal);
     }
 

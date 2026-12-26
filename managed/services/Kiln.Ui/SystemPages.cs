@@ -172,13 +172,13 @@ internal sealed class SystemDraw
         Kit.InspectorTop(new UiRect(info.X, info.Y, info.Width, info.Height), icon, caption, heading);
 
     /// <summary><see cref="InfoTop(PageRect, string, string, string)"/>, or without its motif (<paramref name="motif"/> false:
-    /// the caption where the motif would be) for a foot that needs the room.</summary>
-    public float InfoTop(PageRect info, string icon, string caption, string heading, bool motif) => motif
-        ? InfoTop(info, icon, caption, heading)
+    /// the caption where the motif would be, and no caption either where it is null) for a foot that needs the room.</summary>
+    public float InfoTop(PageRect info, string icon, string? caption, string heading, bool motif) => motif
+        ? InfoTop(info, icon, caption ?? "", heading)
         : Kit.InspectorTopPlain(new UiRect(info.X, info.Y, info.Width, info.Height), caption, heading);
 
     /// <summary>Where <see cref="InfoTop(PageRect, string, string, string, bool)"/> would start the body, drawing nothing.</summary>
-    public float InfoBodyTop(PageRect info, string caption, string heading, bool motif) =>
+    public float InfoBodyTop(PageRect info, string? caption, string heading, bool motif) =>
         Kit.InspectorBodyTop(new UiRect(info.X, info.Y, info.Width, info.Height), caption, heading, motif);
 
     /// <summary>A caption with the diamond-tipped rule across (x0, x1) at y (style.css .divider), and a trailing note; answers
@@ -194,7 +194,7 @@ internal sealed class SystemDraw
 internal static class TextFit
 {
     /// <summary>The lines of <paramref name="text"/> no wider than <paramref name="width"/> (a word wider than that alone on
-    /// its line, cut); new lines in the text are kept.</summary>
+    /// its line, cut; Japanese and Chinese at <see cref="LineBreaks"/>); new lines in the text are kept.</summary>
     public static string[] Wrap(string text, float width, Func<string, float> measure)
     {
         var lines = new List<string>();
@@ -207,17 +207,23 @@ internal static class TextFit
                 continue;
             }
             var line = "";
-            foreach (var word in words)
-            {
-                var next = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && measure(next) > width)
+            foreach (var each in words)
+                for (string? rest = each; rest is not null;)
                 {
+                    var word = rest;
+                    rest = LineBreaks.Flow(lines, ref line, ref word, width, measure);
+                    var next = line.Length == 0 ? word : line + " " + word;
+                    if (line.Length > 0 && measure(next) > width)
+                    {
+                        lines.Add(line);
+                        line = word;
+                    }
+                    else line = next;
+                    if (measure(line) > width) line = Ellipsize(line, width, measure);
+                    if (rest is null) continue;
                     lines.Add(line);
-                    line = word;
+                    line = "";
                 }
-                else line = next;
-                if (measure(line) > width) line = Ellipsize(line, width, measure);
-            }
             lines.Add(line);
         }
         return [.. lines];
@@ -231,6 +237,12 @@ internal static class TextFit
         while (text.Contains("##", StringComparison.Ordinal)) text = text.Replace("##", "# #", StringComparison.Ordinal);
         return text;
     }
+
+    /// <summary>The text size at which words <paramref name="wide"/> pixels wide at <paramref name="full"/> units fit
+    /// <paramref name="room"/> pixels: a whole unit, never under <paramref name="least"/> (the caller cuts what is wider still). A
+    /// translation longer than the English gets a little smaller before it is cut.</summary>
+    public static float SizeFor(float wide, float room, float full, float least) =>
+        !(room > 0) || wide <= room ? full : Math.Clamp(MathF.Floor(full * room / wide), Math.Min(least, full), full);
 
     /// <summary><paramref name="text"/>, or its start and "…" when it is wider than <paramref name="width"/>.</summary>
     public static string Ellipsize(string text, float width, Func<string, float> measure)

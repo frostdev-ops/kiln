@@ -85,6 +85,76 @@ internal static unsafe class SkillsNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Table10
+    {
+        public TableEx Ex;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> BaseTree;
+        public delegate* unmanaged[Cdecl]<ulong, IntPtr, IntPtr, int> SetPrepareCallback;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct UnlockRefusal
+    {
+        public ulong Seq;
+        public uint World, Entity, Node;
+        public fixed byte Reason[192];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table10Guard
+    {
+        public Table10 Base10;
+        public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint, uint, uint, byte, byte, ushort, byte, byte*, nuint, void*, int>, void*, int> SetUnlockGuard;
+        public delegate* unmanaged[Cdecl]<ulong, UnlockRefusal*, uint, uint*, int> UnlockRefusals;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> LastUnlockRefusal;
+        public delegate* unmanaged[Cdecl]<int, int> UnlockForceScope;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PoolPaid
+    {
+        public uint Node;
+        public ushort Discount, PoolPaidPoints;
+        public fixed byte PoolId[64];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ClientPool
+    {
+        public fixed byte PoolId[64];
+        public fixed byte DisplayName[64];
+        public int Total, Spent;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ClientNodePool
+    {
+        public uint Node;
+        public fixed byte PoolId[64];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table10Pools
+    {
+        public Table10Guard Guard;
+        public delegate* unmanaged[Cdecl]<NativeText, NativeText, int> PoolDefine;
+        public delegate* unmanaged[Cdecl]<NativeText, int> PoolRemove;
+        public delegate* unmanaged[Cdecl]<uint, NativeText, int> PoolSetNode;
+        public delegate* unmanaged[Cdecl]<uint, byte*, nuint, nuint*, int> PoolNodeOf;
+        public delegate* unmanaged[Cdecl]<uint, uint, NativeText, int, int> PoolSetTotal;
+        public delegate* unmanaged[Cdecl]<uint, uint, NativeText, int*, int> PoolSpent;
+        public delegate* unmanaged[Cdecl]<uint, uint, PoolPaid*, uint, uint*, int> PoolPaidGet;
+        public delegate* unmanaged[Cdecl]<uint, uint, PoolPaid*, uint, int> PoolPaidSet;
+        public delegate* unmanaged[Cdecl]<int, int> PoolWait;
+        public delegate* unmanaged[Cdecl]<uint, uint, int> PoolForget;
+        public delegate* unmanaged[Cdecl]<ClientPool*, uint, int, int> PoolClientSet;
+        public delegate* unmanaged[Cdecl]<ulong> PoolSeq;
+        public delegate* unmanaged[Cdecl]<uint*, long*, int> HoveredNode;
+        public delegate* unmanaged[Cdecl]<uint, uint, int*, int> PoolDiscount;
+        public delegate* unmanaged[Cdecl]<ClientNodePool*, uint, int> PoolClientNodes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct ShadowEntry
     {
         public uint Node;
@@ -116,7 +186,8 @@ internal static unsafe class SkillsNative
         if (_t == null) _looked = false;
     }
 
-    /// <summary>Tests: a fake kiln.skills table (null: none, as offline). Kiln never calls this.</summary>
+    /// <summary>Tests: a fake kiln.skills table. Null forgets it: none, as offline, until GameTree.Need looks at the
+    /// backend again. Kiln never calls this.</summary>
     internal static void UseForTests(Table* table)
     {
         _t = table;
@@ -333,6 +404,12 @@ public sealed class GameNodeDefinition
     public Guid? Icon { get; init; }
     /// <summary>A PNG for the icon (absolute, or relative to the kiln folder); kiln.assets serves it on clients.</summary>
     public string? IconFile { get; init; }
+    /// <summary>UiTexture GUID before learning this node. Without a separate picture, <see cref="Icon"/> or
+    /// <see cref="IconFile"/> supplies both states. Since 1.0.</summary>
+    public Guid? IconInactive { get; init; }
+    /// <summary>PNG before learning this node, with the same path rules as <see cref="IconFile"/>.
+    /// If the cache cannot serve it, the original unlearned picture is used. Since 1.0.</summary>
+    public string? IconInactiveFile { get; init; }
     /// <summary>language ("en", "de", "*") -> (name, description, perLevel).</summary>
     public IReadOnlyDictionary<string, (string Name, string Description, string? PerLevel)>? Texts { get; init; }
     /// <summary>One entry per <c>%k</c>, in order, in each translated description or per-level line that uses them.
@@ -366,6 +443,10 @@ public sealed class GameNodeDefinition
     /// supplies a default for its section. The page keeps the link state and intensity, and its alpha when
     /// this colour has alpha 255. See <see cref="SkillTreeCanvas.LinkColorsCapability"/>.</summary>
     public Color? LinkColor { get; init; }
+    /// <summary>Named point pool (<see cref="GameTree.DefinePool"/>) that pays for this node instead of vanilla skill
+    /// points, or null for the game's own skill points. When the pool is absent (mod removed), the node stays learned
+    /// and falls back to vanilla points cleanly. Since 1.0 (kiln#393).</summary>
+    public string? Pool { get; init; }
 
     /// <summary>This node's id in the game (FNV-1a of the GUID's bytes).</summary>
     public uint Id => Fnv(Guid.ToByteArray());
@@ -399,8 +480,11 @@ public sealed class GameNodeDefinition
         if (Entry) j["entry"] = true;
         if (Color is { } col) j["color"] = ColorJson(col);
         if (LinkColor is { } link) j["linkColor"] = ColorJson(link);
+        if (!string.IsNullOrWhiteSpace(Pool)) j["pool"] = Pool.Trim();
         if (Icon is { } ic) j["icon"] = ic.ToString();
         if (IconFile is not null) j["iconFile"] = IconFile;
+        if (IconInactive is { } inactive) j["iconInactive"] = inactive.ToString();
+        if (IconInactiveFile is not null) j["iconInactiveFile"] = IconInactiveFile;
         if (Texts is { Count: > 0 }) j["texts"] = TextsJson(Texts);
         if (TooltipValues is { } values)
         {
@@ -530,9 +614,11 @@ public sealed record GameTreeSimResult(GameTreeSimOp Op, uint Node, bool Ok, boo
         (Op is GameTreeSimOp.Strip or GameTreeSimOp.Repair ? $", stripped {Stripped}" : "");
 }
 
-/// <summary>A player joined with game-tree nodes the tree does not know (a mod that added them is gone): kiln.skills
-/// removed them before the game's own check (which would reset the whole tree). Their points are free again; the
-/// rest of the tree stays. Posted on the tick thread (Pre); observe only.</summary>
+/// <summary>A player joined with a skill tree the game would have reset whole, and Kiln took out only what the game's own
+/// check would refuse: nodes the tree does not know (a mod that added them is gone), nodes and levels that no longer fit the
+/// tree and, since 1.0.0, levels that cost more than the player's skill points. Their points are free again; the rest of the
+/// tree stays. One event names up to 16 nodes; a longer list comes as several. Posted on the tick thread (Pre); observe
+/// only.</summary>
 public sealed class GameNodesRefundedEvent : KilnEvent
 {
     internal GameNodesRefundedEvent(EntityId player, IReadOnlyList<(uint Id, int Level)> nodes, ulong step)
@@ -544,12 +630,13 @@ public sealed class GameNodesRefundedEvent : KilnEvent
 
     /// <summary>The player (None when Kiln could not tell which player it was).</summary>
     public EntityId Player { get; }
-    /// <summary>The removed node ids and their levels.</summary>
+    /// <summary>The node ids, each with the levels taken back: all of them when the node left the tree, 1 or more of them when
+    /// it is still learned at a lower level (<c>Progression.UnlockedNodes</c> tells what is left).</summary>
     public IReadOnlyList<(uint Id, int Level)> Nodes { get; }
     /// <summary>The server world's step the removal happened in; 0 when unknown.</summary>
     public ulong Step { get; }
-    /// <summary>How many nodes of which entity were refunded, for logs.</summary>
-    public override string ToString() => $"{Nodes.Count} unknown game-tree node(s) of entity {Player} refunded";
+    /// <summary>How many nodes of which entity gave something back, for logs.</summary>
+    public override string ToString() => $"{Nodes.Count} node(s) or level(s) of the skill tree of entity {Player} given back";
 }
 
 /// <summary>Nodes in the game's own skill tree. Definitions take effect when a world next reads its tree: on a client,
@@ -593,6 +680,8 @@ public static unsafe partial class GameTree
     {
         var t = SkillsNative.T;
         if (t != null) return t;
+        SkillsNative.LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        if ((t = SkillsNative.T) != null) return t;
         Rows.Ensure();
         throw ServiceCaps.Unavailable(Caps.Service, "kiln.skills is unavailable");
     }
@@ -617,11 +706,15 @@ public static unsafe partial class GameTree
     }
 
     /// <summary>Defines (or redefines) nodes as the calling mod's. Returns kiln.skills' report per node (state
-    /// "defined" / "redefined" / "pending" / "error"). Any thread.</summary>
+    /// "defined" / "redefined" / "pending" / "error"). Any thread. A late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it) defines nothing: each node's report is "error", the mod has
+    /// unloaded.</summary>
     [RequiresCapability("kiln.skills")]
     public static IReadOnlyList<GameNodeInfo> Define(params GameNodeDefinition[] nodes)
     {
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("GameTree.Define", out var mod))
+            return [.. (nodes ?? []).OfType<GameNodeDefinition>()
+                .Select(n => new GameNodeInfo(n.Guid, 0, n.Name ?? "", mod?.Info.Id ?? "", "code", "error", -1, -1, Unloaded(mod)))];
         var doc = new JsonObject { ["nodes"] = new JsonArray(nodes.Select(n => (JsonNode)n.ToJson()).ToArray()) };
         if (mod is not null) doc["mod"] = mod.Info.Id;
         return DefineJson(doc.ToJsonString(), mod);
@@ -630,9 +723,16 @@ public static unsafe partial class GameTree
     /// <summary>Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json. Since
     /// 0.2.0-dev.33.4 the object may hold <c>"labels": [...]</c> too (kiln#283): the SKILLS page's labels, as in a file's
     /// <c>gameTree.labels</c>; they replace the calling mod's earlier code labels (<c>[]</c> takes them back) and are never
-    /// baked or cached. The returned list has the nodes only; kiln.log names a refused label.</summary>
+    /// baked or cached. The returned list has the nodes only; kiln.log names a refused label. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) reads nothing, defines nothing and
+    /// returns an empty list.</summary>
     [RequiresCapability("kiln.skills")]
-    public static IReadOnlyList<GameNodeInfo> DefineJson(string json) => DefineJson(json, SkillsInternals.CurrentMod);
+    public static IReadOnlyList<GameNodeInfo> DefineJson(string json) =>
+        SkillsInternals.TryCaller("GameTree.DefineJson", out var mod) ? DefineJson(json, mod) : [];
+
+    // The error of a late call's report (GameTree.Define, Edit).
+    internal static string Unloaded(ModContext? gone) =>
+        gone is null ? "the mod has unloaded" : $"mod '{gone.Info.Id}' has unloaded";
 
     private static IReadOnlyList<GameNodeInfo> DefineJson(string json, ModContext? mod)
     {
@@ -656,7 +756,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out rc);
         }
-        if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => { Watched.Remove(mod); t->UndefineOwner(OwnerOf(mod)); });
+        if (mod is not null && Watched.Add(mod)) Undefine(mod, t);
         var list = new List<GameNodeInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["nodes"] is JsonArray a)
             foreach (var n in a)
@@ -672,6 +772,18 @@ public static unsafe partial class GameTree
     }
 
     private static readonly HashSet<ModContext> Watched = new();
+
+    // Takes the mod's definitions and edits back when it unloads; at once when it went gone after its call's late check
+    // (a cleanup a gone mod's Retiring would store and never run).
+    private static void Undefine(ModContext mod, SkillsNative.Table* t)
+    {
+        void Cleanup()
+        {
+            Watched.Remove(mod);
+            t->UndefineOwner(OwnerOf(mod));
+        }
+        if (!SkillsInternals.TryOnRetiring(mod, Cleanup)) Cleanup();
+    }
 
     private static ulong OwnerOf(ModContext mod) => SkillsInternals.OwnerOf(mod);
 
@@ -766,15 +878,18 @@ public static unsafe partial class GameTree
         if (t == null) return list;
         var buf = new SkillsNative.Strip[32];
         uint n;
-        fixed (SkillsNative.Strip* b = buf) t->Strips(_stripSeq, b, (uint)buf.Length, &n);
-        for (var i = 0; i < Math.Min(n, (uint)buf.Length); ++i)
+        do
         {
-            ref var s = ref buf[i];
-            var nodes = new List<(uint, int)>();
-            for (var k = 0; k < Math.Min(16, (int)s.Count); ++k) nodes.Add((s.Ids[k], s.Levels[k] >> 5));
-            list.Add(new GameNodesRefundedEvent(new EntityId(s.Entity), nodes, s.Step));
-            _stripSeq = Math.Max(_stripSeq, s.Seq);
-        }
+            fixed (SkillsNative.Strip* b = buf) t->Strips(_stripSeq, b, (uint)buf.Length, &n);
+            for (var i = 0; i < Math.Min(n, (uint)buf.Length); ++i)
+            {
+                ref var s = ref buf[i];
+                var nodes = new List<(uint, int)>();
+                for (var k = 0; k < Math.Min(16, (int)s.Count); ++k) nodes.Add((s.Ids[k], s.Levels[k] >> 5));
+                list.Add(new GameNodesRefundedEvent(new EntityId(s.Entity), nodes, s.Step));
+                _stripSeq = Math.Max(_stripSeq, s.Seq);
+            }
+        } while (n > (uint)buf.Length);  // the oldest come first: a whole server that joined at once leaves more
         return list;
     }
 }

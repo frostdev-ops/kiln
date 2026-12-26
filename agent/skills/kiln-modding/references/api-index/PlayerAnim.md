@@ -3,6 +3,7 @@
 ## ActorAnimations `0.2.58` — Animation-only requests on the authoritative server world.
 - `static DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` — Declares a one-shot animation of an actor during the mod's `Mod.OnBoot`.
 - `static DefineTimedSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` `0.2.74` — Declares a one-shot animation as `ActorAnimations.DefineSequence` does, on the server's clock: every screen shows...
+- `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `1.0.0` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`...
 - `static GraphInputId(string name) -> uint` `0.2.74` — The id of a number in an animation graph, for `ActorAnimations.HoldGraphInput` and `ActorAnimations.GraphInputOf`...
 - `static GraphInputOf(EntityId actor, uint input) -> float?` `0.2.74` — What the creature's graph was given as `input` in the last server step, whoever wrote it: the game or a mod's hold.
 - `static GraphStateOf(EntityId actor) -> uint?` `0.2.74` — The id of the state the creature's graph was asked for in the last server step: the game's choice, or what a hold...
@@ -15,12 +16,31 @@
 - `static Release(AnimationLease lease) -> bool` — Releases an owned request.
 - `static Restart(EntityId actor) -> bool` `0.2.74` — Shows a creature's look from its first picture again: the state its animation graph is in now, whoever chose it (the...
 - `static ScreenGraphOf(EntityId actor, uint input = 0) -> ActorScreenGraph?` `0.2.74` — What this screen's copy of a creature's animation graph is doing: the state it is asked for, for how long, and, for...
+- `static ScreenTimeOf(EntityId actor) -> ActorAnimationTime` `1.0.0` — Where in its clip a creature is, from 0 to 1, as this screen's graph played it in the last step of the player's own...
 - `static SetGraphInput(AnimationLease lease, float value) -> bool` `0.2.74` — A new value for a held number, from the next server step on.
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
 - `static SetStart(AnimationLease lease, AnimationStart start) -> bool` `0.2.74` — Moves a requested animation to another start while it plays: on, back, or once more from its first picture...
 - `static ShowGraphInput(EntityId actor, uint input, float value) -> bool` `0.2.74` — Gives a number to a creature's animation graph on this screen only: nothing is sent, and the other players see what...
 - `static StartOf(AnimationLease lease) -> AnimationStart?` `0.2.74` — When a requested animation begins or began.
+- `static TimeOf(EntityId actor) -> ActorAnimationTime` `1.0.0` — Where in its clip a creature is, from 0 to 1, as its graph played it in the last server step: the number the game's...
+
+## ActorAnimationTime `1.0.0` — Where in its clip a creature is (`ActorAnimations.TimeOf`, `ActorAnimations.ScreenTimeOf`).
+- `Equals(ActorAnimationTime other) -> bool`
+- `Fading { get; init; } -> bool` — The creature is on the way from one state to another.
+- `Known { get; } -> bool` — `ActorAnimationTime.Status` is `ActorAnimationTimeStatus.Known`.
+- `Length { get; init; } -> float?` — The seconds it takes from start to end at speed 1; for a blend, the lengths of the two clips it mixes, mixed as the...
+- `Loops { get; init; } -> bool` — At its end it begins again.
+- `Node { get; init; } -> uint` — The graph's own id of the clip or blend the number is about.
+- `static operator !=(ActorAnimationTime left, ActorAnimationTime right) -> bool`
+- `static operator ==(ActorAnimationTime left, ActorAnimationTime right) -> bool`
+- `Seconds { get; } -> float?` — `ActorAnimationTime.Share` of `ActorAnimationTime.Length`: the seconds into the clip at speed 1.
+- `Share { get; init; } -> float` — How far into the clip, from 0 to 1; in a blend by a number, how far into the blend as a whole.
+- `State { get; init; } -> uint` — The id of the state the creature's graph is asked for (`PlayerAnimStates.IdOf` of a state's GUID), as...
+- `Status { get; init; } -> ActorAnimationTimeStatus` — Whether there is a number, and if not why.
+
+## ActorAnimationTimeStatus `1.0.0` — What an `ActorAnimationTime` has to say: a number, or why there is none.
+enum: Unknown, Known, NoCreature, NoGraph, NotRunYet, NoClip, InsideStep, Unreadable, Unavailable
 
 ## ActorScreenGraph `0.2.74` — A creature's animation graph as this screen plays it (`ActorAnimations.ScreenGraphOf`).
 - `Equals(ActorScreenGraph other) -> bool`
@@ -31,6 +51,16 @@
 - `State { get; init; } -> uint` — The id of the state the graph is asked for here: the server's choice, sent to this screen (a state's id...
 - `Value { get; init; } -> float?` — What the graph is given here for the number asked about.
 - `Waiting { get; init; } -> bool` — This screen has the creature, but Kiln has watched its graph only since this call, or the graph has not run since...
+
+## ActorSequenceInfo `1.0.0` — An actor sequence a mod declared with `ActorAnimations.DefineSequence` or `ActorAnimations.DefineTimedSequence`, as `ActorAnimations.FindSequence` reads it back: the...
+- `DisplayName { get; } -> string` — A readable name made from `ActorSequenceInfo.Name` (`DisplayNames.FromDebugName`), or the name as it stands; never...
+- `Duration { get; init; } -> TimeSpan` — How long it plays, as declared.
+- `Mod { get; init; } -> string` — The declaring mod's id (the `BootContext`'s mod).
+- `Name { get; init; } -> string` — The sequence's name, as declared: what `ActorAnimations.Play` takes.
+- `Reason { get; init; } -> string?` — Null when served; otherwise why it is not served, or why Kiln cannot ask here.
+- `Served { get; init; } -> bool?` — True: the game serves the sequence in the running server world, so `ActorAnimations.Play` can request it.
+- `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
+- `Timed { get; init; } -> bool` — Declared with `ActorAnimations.DefineTimedSequence`: it runs on the server's clock and can begin at a moment of it...
 
 ## AnimationGraphInfo `0.2.78` — An animation graph as this side serves it: which one, whose, its hash, and what it can be asked to play.
 - `AnimationGraphInfo(Guid Graph, AnimationGraphSource Source, string Mod, string Hash)`

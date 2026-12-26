@@ -8,7 +8,8 @@ public static partial class Hud
 
     /// <summary>Register a self-drawn HUD panel from live mod code. Any thread. Calling again with the same
     /// case-sensitive id in this load returns the first handle with its original options. An unavailable overlay
-    /// returns an inert handle. Disposal or unloading removes the registration and keeps the player's saved layout.</summary>
+    /// returns an inert handle, and so does a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// (since 1.0; it threw before). Disposal or unloading removes the registration and keeps the player's saved layout.</summary>
     /// <param name="id">A stable local id of up to 256 UTF-16 units, nonblank and without control characters.</param>
     /// <param name="options">The default layout and optional preview. Use the returned handle in
     /// <see cref="RenderFrameEvent"/> or <see cref="Ui.Frame"/> to draw the panel yourself.</param>
@@ -24,7 +25,8 @@ public static partial class Hud
 
     /// <summary>Start an exclusive layout preview as the calling mod. Returns null on an unavailable client or
     /// while another lease is active. Use your own screen for controls. Apply to save, or dispose on close to
-    /// discard changes. Unloading the editor also cancels.</summary>
+    /// discard changes. Unloading the editor also cancels. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) begins
+    /// nothing and returns null (since 1.0; it threw before).</summary>
     [AnyThread]
     public static HudArrangement? BeginArrangement() => HudPanels.Begin();
 }
@@ -48,6 +50,7 @@ public sealed class HudPanel : IDisposable
     internal HudPanelOptions Options;
     internal HudPanelLayout? Saved;
     internal HudPanelGeometry Geometry;
+    internal UiRect? Occupied;
     internal UiViewport Viewport;
     internal ulong Frame;
     internal bool Registered, Showing = true, CanDraw, PreviewDrawn;
@@ -89,6 +92,25 @@ public sealed class HudPanel : IDisposable
     public bool IsArranging => Available && Hud.IsArranging;
     /// <summary>The measured rectangle in display pixels, also available to a preview. Empty before measurement.</summary>
     public UiRect Rect { get { lock (HudPanels.Gate) return Live ? Geometry.Rect : default; } }
+    /// <summary>Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently
+    /// occupies a different region than <see cref="Rect"/> (such as a compact header bar while closed or an expanding
+    /// drawer). Kiln's HUD line boxes and toasts avoid this rectangle in the same frame when set during
+    /// <see cref="RenderFrameEvent"/> or <see cref="Ui.Frame"/>, without changing the player's saved layout or editor
+    /// bounds. Set to <c>null</c> (default) to use <see cref="Rect"/>; set to <c>new UiRect(0, 0, 0, 0)</c> (zero width
+    /// or height, not <c>null</c>) to occupy no space. Since 1.0.</summary>
+    [AnyThread]
+    public UiRect? OccupiedRect
+    {
+        get { lock (HudPanels.Gate) return Live ? Occupied : null; }
+        set
+        {
+            if (value is { } r &&
+                (!float.IsFinite(r.X) || !float.IsFinite(r.Y) || !float.IsFinite(r.Width) || !float.IsFinite(r.Height) ||
+                 r.Width < 0 || r.Height < 0))
+                throw new ArgumentException("OccupiedRect must have finite coordinates and non-negative dimensions.", nameof(value));
+            lock (HudPanels.Gate) if (Live) Occupied = value;
+        }
+    }
     /// <summary>Last measured placement in window units, or null before measurement or after removal.</summary>
     public UiPlacement? Placement { get { lock (HudPanels.Gate) return Live && Geometry.Scale > 0 ? Geometry.Placement : null; } }
     /// <summary>Effective display pixels per authored unit including user scaling and fitting. Zero before measurement.</summary>

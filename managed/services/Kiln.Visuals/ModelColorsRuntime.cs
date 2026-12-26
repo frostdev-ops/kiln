@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Model colours (0.2.0-dev.33.28): the server's layers by entity and mod, which of them shows, its end, a creature that is
 // gone, kiln:visuals_colors v1 to the other players, and kiln.render's model_colors_* on the clients that draw.
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -308,6 +309,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void SetModelColors(EntityId entity, ModelColors colors)
     {
         const string api = "Visuals.SetModelColors";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
         ArgumentNullException.ThrowIfNull(colors);
@@ -316,7 +318,7 @@ internal static unsafe partial class VisualsRuntime
         VisualsCaps.Require(VisualsCaps.ModelColors);
         var owner = RequireOwner(api, null, out var mod);
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
 
         var look = _colorsHost.Look(entity, out var generation);
         List<ModelColorsRecord> send = [];
@@ -352,13 +354,14 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClearModelColors(EntityId entity, float fadeSeconds)
     {
         const string api = "Visuals.ClearModelColors";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireServerTick(api);
         if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
         if (!(fadeSeconds >= 0f && fadeSeconds <= 60f))
             throw new ArgumentOutOfRangeException(nameof(fadeSeconds), fadeSeconds, $"{api}: fadeSeconds must be 0 to 60");
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return;
         lock (StateLock)
         {
             if (!ServerColors.TryGetValue(entity.Value, out var state)) return;
@@ -367,10 +370,10 @@ internal static unsafe partial class VisualsRuntime
         }
     }
 
-    internal static ShownModelColors? ModelColorsOf(EntityId entity)
+    internal static ShownModelColors? ModelColorsOf(EntityId entity, Assembly calling)
     {
-        if (entity.IsNone) return null;
-        var caller = CallerOwnerOverride?.Invoke() ?? ModContext.CurrentMod?.Owner ?? 0;
+        if (!ModContext.TryReader("Visuals.ModelColorsOf", calling, out var reader) || entity.IsNone) return null;
+        var caller = CallerOwnerOverride?.Invoke() ?? reader?.Owner ?? 0;
         lock (StateLock)
         {
             if (_colorsHost.IsClient && !_colorsHost.IsHosting)

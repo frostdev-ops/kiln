@@ -500,7 +500,7 @@
         "native/services/assets/assets.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
-      "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."
+      "note": "Kiln's own state for other Kiln services: the asset registry's generation counter, carried values, a mod sound's state, whether an override came while a world runs, whose block a resource's bytes are (that one also asks the game for its own copy, as assets.resources does)."
     }
   }
 }

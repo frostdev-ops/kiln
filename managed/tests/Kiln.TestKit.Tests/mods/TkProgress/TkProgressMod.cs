@@ -32,6 +32,44 @@ public sealed class TkProgressMod : Mod
                 new TalentNode { Id = "forbidden", Cost = 1, Column = 0, Row = 1 },
             ],
         });
+        // a journal guide of two pages; the second page's name comes from the command, to stand for a renamed page
+        Commands.Register("tkg-define", ctx =>
+        {
+            Guides.Define(new GuideDefinition
+            {
+                Id = "notes",
+                Title = "Notes",
+                Unlock = GuideUnlock.Code,
+                Pages =
+                [
+                    new GuidePageDefinition { Id = "one", Text = "First" },
+                    new GuidePageDefinition { Id = ctx.Args[0], Text = "Second", Unlock = GuidePageUnlock.Code },
+                ],
+            });
+            ctx.Reply("defined");
+        });
+        // a handbook as a mod's tutorial: two pages from the start, one that code unlocks
+        Guides.Define(new GuideDefinition
+        {
+            Id = "handbook",
+            Title = "Handbook",
+            Pages =
+            [
+                new GuidePageDefinition { Id = "welcome", Text = "Welcome" },
+                new GuidePageDefinition { Id = "tips", Text = "Tips" },
+                new GuidePageDefinition { Id = "secret", Text = "A secret", Unlock = GuidePageUnlock.Code },
+            ],
+        });
+        Commands.Register("tkg-secret", ctx => ctx.Reply($"{Guides.Unlock(QuestHolder.Of(ctx.Source.Player), "tk-progress:handbook", "secret")}"));
+        Commands.Register("tkg-pages", ctx =>
+            ctx.Reply(string.Join(", ", Guides.State(QuestHolder.Of(ctx.Source.Player), "tk-progress:handbook")!.Pages.Select(p => $"{p.Id} {p.Unlocked}"))));
+        Commands.Register("tkg-unlock", ctx => ctx.Reply($"unlock: {Guides.Unlock(QuestHolder.Of(ctx.Source.Player), "tk-progress:notes").Ok}"));
+        Commands.Register("tkg-unlock-page", ctx => ctx.Reply($"unlock: {Guides.Unlock(QuestHolder.Of(ctx.Source.Player), "tk-progress:notes", ctx.Args[0]).Ok}"));
+        Commands.Register("tkg-state", ctx =>
+        {
+            var s = Guides.State(QuestHolder.Of(ctx.Source.Player), "tk-progress:notes")!;
+            ctx.Reply($"guide {s.Unlocked}; {string.Join(", ", s.Pages.Select(p => $"{p.Id} {p.Unlocked}"))}");
+        });
         Commands.Register("tkq-start", ctx => ctx.Reply($"start: {Said(Quests.Start("tally", QuestHolder.Of(ctx.Source.Player)))}"));
         Commands.Register("tkq-advance", async ctx => ctx.Reply($"advance: {Said(await Quests.Advance("tally", QuestHolder.Of(ctx.Source.Player)))}"));
         Commands.Register("tkq-complete", ctx => ctx.Reply($"complete: {Said(Quests.Complete("tally", QuestHolder.Of(ctx.Source.Player)))}"));

@@ -84,6 +84,9 @@ internal static class MapRuntime
     private static bool _started, _clientStarted;
     private static KeyListener? _listener;
     private static (Action<MapClick> Fn, ModContext? Owner)[] _clicked = [];
+
+    /// <summary>Tests: the Map.Clicked handlers held now.</summary>
+    internal static int ClickedCount => _clicked.Length;
     private static readonly ConcurrentQueue<MapClick> Queue = new();
     private static int _dispatchPosted;
 
@@ -111,6 +114,7 @@ internal static class MapRuntime
             if (_started) return;
             _started = true;
             using var _ = AsKiln();  // Kiln's own channel, never the mod's whose call got here first
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             try { Transport.Open(MapActionServer.OnRequest, MapActionClient.OnAnswer); }
             catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"kiln:map could not be opened: {e.Message}"); }
             try { NativeMapActionsRuntime.Start(); }
@@ -118,6 +122,7 @@ internal static class MapRuntime
             { MapCalls.Log(LogLevel.Warn, $"native map-action transport could not start: {e.Message}"); }
             MapOfferRuntime.Start();  // kiln:map.offers (0.2.0-dev.32.17): a server's offers, opened before anyone joins
         }
+        if (MapCustomPinStore.HasSavedFilesOnDisk()) EnsureClient();
     }
 
     /// <summary>Runs Kiln.Map's own subscriptions as Kiln's (no mod), whatever mod's call got here: they must outlive it.</summary>
@@ -148,11 +153,16 @@ internal static class MapRuntime
             _clientStarted = true;
         }
         using var kiln = AsKiln();
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
         try
         {
             _ = MapNative.ReadView();  // installs kiln.map's hooks, so the first press already has a view
             Client.Tick += (in TickInfo _) => ClientStep();
-            Events.On<RenderFrameEvent>(MapActionHold.Draw);
+            Events.On<RenderFrameEvent>(frame =>
+            {
+                MapActionHold.Draw(frame);
+                MapCustomPinUi.Draw(frame);
+            });
             if (Ui.Available)
             {
                 var l = KeyInput.Listen(OnKey, KeyListenFlags.Own | KeyListenFlags.Pointer | KeyListenFlags.Mouse);
@@ -208,7 +218,7 @@ internal static class MapRuntime
             var click = new MapClick(button, mods, pixel, world, marker, view) { Height = marker?.Position.Y };
             // while Kiln's menu is open a press is no new click (the menu closes on it), but the game's menu keeps its trigger
             var popup = MapPopup.IsOpen;
-            var (game, kiln) = MapGameMenu.Decide(click, !popup && MapMenuModel.Applies(marker));
+            var (game, kiln) = MapGameMenu.Decide(click, !popup && (MapMenuModel.Applies(marker) || (marker is null && MapCustomPinStore.HasKinds) || MapCustomPinUi.HitTest(view, pixel) is not null));
             if (popup) return !game;
             click = click with { OpenedMenu = kiln, ReachedGame = game };
             if (Queue.Count < 16) Queue.Enqueue(click);
@@ -247,11 +257,16 @@ internal static class MapRuntime
             (Action<MapClick> Fn, ModContext? Owner)[] handlers;
             lock (Lock) handlers = _clicked;
             foreach (var (fn, owner) in handlers) MapCalls.Invoke(owner, () => fn(click), "a Map.Clicked handler");
-            if (!click.OpenedMenu) continue;
-            var items = MapMenuModel.Build(click);
-            if (!items.Any(i => !i.IsHeading)) continue;
-            MapPopup.Open(click, items);
-            MapOfferClient.Opened(click, items);  // a server's offer with a provider: its submenu is asked for now
+            if (click.OpenedMenu)
+            {
+                var items = MapMenuModel.Build(click);
+                if (!items.Any(i => !i.IsHeading)) continue;
+                MapPopup.Open(click, items);
+                MapOfferClient.Opened(click, items);  // a server's offer with a provider: its submenu is asked for now
+                continue;
+            }
+            if (click.Button == MapButton.Left && click.Mods == KeyMods.None && MapCustomPinUi.HitTest(click.View, click.Pixel) is { } pin)
+                MapCustomPinUi.OpenEdit(pin);
         }
     }
 
@@ -261,18 +276,29 @@ internal static class MapRuntime
         MapActionClient.Expire(Transport.NowMs);
         MapOfferClient.Expire(Transport.NowMs);
         MapPopup.Step();
+        MapCustomPinStore.Step();
     }
 
     internal static void AddClicked(Action<MapClick>? fn)
     {
-        if (fn is null) return;
-        var owner = ModContext.CurrentMod;
-        lock (Lock) _clicked = [.. _clicked, (fn, owner)];
-        if (owner is not null) owner.Retiring += () =>
+        // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
+        if (fn is null || !ModContext.TryCaller("Map.Clicked", null, out var owner, fn)) return;
+        lock (Lock)
         {
-            lock (Lock) _clicked = _clicked.Where(h => !ReferenceEquals(h.Owner, owner)).ToArray();
-        };
+            // TryOnRetiring refuses a mod that went since: its cleanup would never run, and the handler would stay
+            if (owner is not null && !owner.TryOnRetiring(() => DropClicked(owner)))
+            {
+                ModContext.LateCall("Map.Clicked", owner);
+                return;
+            }
+            _clicked = [.. _clicked, (fn, owner)];
+        }
         EnsureClient();
+    }
+
+    private static void DropClicked(ModContext owner)
+    {
+        lock (Lock) _clicked = _clicked.Where(h => !ReferenceEquals(h.Owner, owner)).ToArray();
     }
 
     internal static void RemoveClicked(Action<MapClick>? fn)
@@ -296,6 +322,34 @@ internal static class MapRuntime
             (s.Flags & MapNative.StateInGame) != 0)
             return default;
         return (s.Generation, s.Frame);
+    }
+
+    // The opening HUD is not the selected tab. The map key may report
+    // ScreenStandalone even though the tabbed menu is also drawing.
+    internal static EquipmentOverlayHost.Menu OverlayMenu() => OverlayMenuFrom(MapNative.ReadState(out _));
+
+    internal static EquipmentOverlayHost.Menu OverlayMenuFrom(MapStateData? state)
+    {
+        if (state is not { Menu: true, Closing: false, KilnClosing: false,
+                Pending: 0, Frame: > 0, Generation: > 0, Session: > 0 and <= uint.MaxValue } s ||
+            (s.Flags & MapNative.StateInGame) != 0 || !s.Has(MapNative.OpOpenMenu) ||
+            MapControl.Open != 0 || MapPopup.IsOpen || !Queue.IsEmpty)
+            return default;
+        var tab = (MapMenuTab)s.Tab switch
+        {
+            MapMenuTab.Character => HudScreen.Character,
+            MapMenuTab.Inventory => HudScreen.Backpack,
+            MapMenuTab.Map => HudScreen.Map,
+            MapMenuTab.Journal => HudScreen.Journal,
+            MapMenuTab.Crafting => HudScreen.PlayerCrafting,
+            MapMenuTab.Skills => HudScreen.SkillTree,
+            MapMenuTab.Social => HudScreen.Social,
+            _ => HudScreen.Invalid
+        };
+        if (tab == HudScreen.Invalid || (s.Open
+                ? tab != HudScreen.Map || s.Screen is not (MapNative.ScreenStandalone or MapNative.ScreenMenuTab)
+                : s.Screen != MapNative.ScreenNone)) return default;
+        return new(tab, s.Frame, (uint)s.Session, s.Generation);
     }
 
     internal static void ResetForTests()
@@ -322,5 +376,6 @@ internal static class MapStartup
         MapCaps.Rows.Ensure();
         MapRuntime.EnsureStarted();
         EquipmentPanel.CharacterTab = MapRuntime.CharacterMenu;
+        MenuRoutes.Start();
     }
 }

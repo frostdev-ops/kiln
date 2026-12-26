@@ -12,10 +12,9 @@ using System.Diagnostics.CodeAnalysis;
 namespace Kiln;
 
 /// <summary>
-/// One button of a mod's action row in Settings (<see cref="UiSettingsActions"/>). Experimental (KILNX033).
+/// One button of a mod's action row in Settings (<see cref="UiSettingsActions"/>).
 /// </summary>
 /// <example><c>new UiSettingsAction("Apply to lanterns", Relight) { Kind = UiButtonKind.Primary }</c></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiSettingsAction
 {
     /// <summary>A button with <paramref name="label"/> that runs <paramref name="onClick"/>.</summary>
@@ -48,9 +47,7 @@ public sealed class UiSettingsAction
 /// <summary>
 /// A mod's row of action buttons under its settings in the Kiln menu (<see cref="Ui.AddSettingsActions"/>; plate 17 of the
 /// design): <c>new UiSettingsActions { Description = "Relight the nearby lanterns.", Buttons = [apply, restore] }</c>.
-/// Experimental (KILNX033).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiSettingsActions
 {
     /// <summary>The row's caption; null: "&lt;mod name&gt; actions".</summary>
@@ -77,7 +74,8 @@ public static unsafe partial class Ui
     /// The mod is listed in Settings even with no config. Several rows are drawn in the order they were added. Owned by the
     /// calling mod (off the tick thread: the mod whose code the callbacks are): Dispose removes the row, and so does the mod
     /// unloading. Any thread. A callback that throws is logged once to your mod's log and the row shows that something went
-    /// wrong. Experimental (KILNX033).
+    /// wrong. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds no
+    /// row: its handle disposes nothing (since 1.0).
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="modId"/> is blank, or <see cref="UiSettingsActions.Buttons"/> is null
     /// or holds a null button.</exception>
@@ -90,12 +88,17 @@ public static unsafe partial class Ui
     /// });
     /// </code></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static IDisposable AddSettingsActions(string modId, UiSettingsActions actions)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentNullException.ThrowIfNull(actions);
-        return SettingsActions.Add(modId, actions, UiModCalls.Caller ?? SettingsActions.OwnerOf(actions));
+        // a late call (the calling mod, or the mod whose code the callbacks are, has unloaded): no row, not even Kiln's own
+        // no mod on the thread: the callbacks' mod, then the mod whose thread it is
+        if (!UiModCalls.TryThreadsMod("Ui.AddSettingsActions", out var owner)) return UiModCalls.Nothing();
+        owner ??= SettingsActions.OwnerOf(actions);
+        if (owner is null && !UiModCalls.TryCaller("Ui.AddSettingsActions", out owner)) return UiModCalls.Nothing();
+        if (UiModCalls.Late("Ui.AddSettingsActions", owner)) return UiModCalls.Nothing();
+        return SettingsActions.Add(modId, actions, owner);
     }
 }
 
@@ -151,8 +154,7 @@ internal static class SettingsActions
             {
                 lock (Lock) _rows = _rows.Where(r => !ReferenceEquals(r.Owner, owner)).ToArray();
             }
-            owner.Retiring += Retired;
-            if (!owner.Alive) Retired();  // its unload took the Retiring list between RequireAlive and the line above
+            if (!owner.TryOnRetiring(Retired)) Retired();  // its unload ran between RequireAlive and here
         }
         return h;
     }

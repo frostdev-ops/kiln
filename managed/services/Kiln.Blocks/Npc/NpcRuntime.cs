@@ -45,6 +45,13 @@ public sealed class NpcControl
     public NpcPerceptionStats PerceptionStats => Perception.Stats;
 
     internal NpcCreature Block { get; }
+    internal Func<bool>? VillagerCurrent { get; init; }
+    internal Func<bool>? VillagerBody { get; init; }
+    /// <summary>The brain threw and drives him no more: only its mod can mend that, so it is not started again on him.</summary>
+    internal Action? VillagerThrew { get; init; }
+    internal bool Started;
+    private Creatures.OwnerKey _brainOwner;
+    internal bool CanAct => VillagerCurrent == null || NpcRuntime.Drives(this) && VillagerCurrent();
     internal readonly List<EntityId> SeenList = [];
     internal long NextLook;
 
@@ -74,7 +81,7 @@ public sealed class NpcControl
     /// <summary>Walks (or runs) toward a place: the body turns and moves as its walk or run state plays. Each step's input lasts that step: call it every tick.</summary>
     public void MoveTo(WorldPosition to, bool run = false)
     {
-        if (!World.TryGetPosition(Entity, out var at)) return;
+        if (!CanAct || !World.TryGetPosition(Entity, out var at)) return;
         var d = new Vector3((float)(to.X - at.X), 0, (float)(to.Z - at.Z));
         if (d.LengthSquared() < 0.01f)
         {
@@ -86,12 +93,12 @@ public sealed class NpcControl
     }
 
     /// <summary>Stands still.</summary>
-    public void Stop() => NpcInput.Write(Entity, Vector3.Zero, null, NpcInput.Zero);
+    public void Stop() { if (CanAct) NpcInput.Write(Entity, Vector3.Zero, null, NpcInput.Zero); }
 
     /// <summary>Turns toward a place where it stands.</summary>
     public void Face(WorldPosition to)
     {
-        if (!World.TryGetPosition(Entity, out var at)) return;
+        if (!CanAct || !World.TryGetPosition(Entity, out var at)) return;
         var d = new Vector3((float)(to.X - at.X), 0, (float)(to.Z - at.Z));
         if (d.LengthSquared() > 0.0001f) NpcInput.Write(Entity, Vector3.Zero, Vector3.Normalize(d), NpcInput.Zero);
     }
@@ -99,20 +106,79 @@ public sealed class NpcControl
     /// <summary>Starts one of its attacks by name: its sequence plays, and its hit lands where it lands. False: no such attack, or another is playing.</summary>
     public bool Attack(string name)
     {
-        if (!Block.AttackSequences.TryGetValue(name, out var seq)) return false;
+        if (!CanAct || !Block.AttackSequences.TryGetValue(name, out var seq)) return false;
         if (Abilities.SequenceOf(Entity) is { Sequence: not 0 }) return false;
         return Abilities.PlaySequence(Entity, seq, abortCurrent: false);
     }
 
     /// <summary>Holds a state of its animation while no sequence plays (the state input when nothing else sets one): <see cref="AnimState.Idle"/> to let go.</summary>
-    public void Pose(AnimState state) => NpcInput.Pose(Entity, state.Hash(Block.Mod));
+    /// <seealso cref="PoseState"/>
+    public void Pose(AnimState state)
+    {
+        if (!CanAct) return;
+        var id = state.Hash(Block.Mod);
+        if (NpcInput.Pose(Entity, id)) _posed = (state, id);
+    }
+
+    // The last state Pose wrote and its id, kept only when the write happened: PoseState names that id by it.
+    private (AnimState State, uint Id)? _posed;
+
+    /// <summary>
+    /// The state the game holds in this creature's animation state input now (<c>ActorInput.defaultAnimationStateId</c>,
+    /// what <see cref="Pose"/> writes), read from the world at each call: the state this control last posed when the input
+    /// holds its id; else the engine's state of that id (<see cref="AnimState.Idle"/>, <see cref="AnimState.Walk"/>, ...);
+    /// else the game's state by its id (<c>"0x9a3f00c1"</c>, any other id, 0 included). Null when the input can't be read:
+    /// the creature is gone or has no input, this build's field is not known, or kiln.world is missing. Since 1.0.
+    /// </summary>
+    /// <remarks>
+    /// <para>A read needs no control of the body, unlike <see cref="Pose"/>: it answers whenever the input can be read, so
+    /// it shows what the game holds even after a Pose that did nothing (the brain no longer drives the body, its lease does
+    /// not drive it now, or the write did not land), and what another writer (the game, another mod) put there.</para>
+    /// <para><c>Pose(npc.PoseState)</c> writes the same id back, for each of the three kinds. A state of this mod's
+    /// animation reads by its name only while it is the last one this control posed; otherwise by its id.</para>
+    /// <para>One world read per call; nothing is kept but the last state Pose wrote.</para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    public AnimState? PoseState
+    {
+        get
+        {
+            Services.RequireTickThread("NpcControl.PoseState");
+            return NpcInput.ReadPose(Entity) is { } id ? StateOf(id) : null;
+        }
+    }
+
+    // An id of the state input in AnimState terms whose Hash gives the id back: the posed state, the engine's, the game's.
+    private AnimState StateOf(uint id) =>
+        _posed is { } p && p.Id == id ? p.State
+        : AnimState.Engine.FirstOrDefault(e => e.Hash == id).Name is { } engine ? new AnimState(engine)
+        : new AnimState($"0x{id:x8}");
 
     /// <summary>Runs an effect block on what it is after (or on <paramref name="on"/>), with this creature as the one who did it. The effect must be one
     /// the creature's rules or this mod's blocks name, so that its program exists: <see cref="Blocks.Find"/>.</summary>
-    public void Effect(string effect, EntityId? on = null) => NpcRuntime.RunEffect(Block, effect, Entity, on ?? Target);
+    public void Effect(string effect, EntityId? on = null)
+    {
+        if (CanAct) NpcRuntime.RunEffect(Block, effect, Entity, on ?? Target);
+    }
 
     /// <summary>The creature's own changes, as a mod's layers: level, faction, AI values, overrides.</summary>
-    public CreatureRef Creature => Creatures.Of(Entity).As(Block.Owner);
+    public CreatureRef Creature
+    {
+        get
+        {
+            if (VillagerCurrent == null) return Creatures.Of(Entity).As(Block.Owner);
+            if (!CanAct) throw new InvalidOperationException("The brain no longer drives this villager");
+            // A brain's writes end with the lease. Keep the NPC's own AI values under their original owner.
+            if (_brainOwner.IsNone) _brainOwner = Creatures.OwnerKey.Named($"brain:{Block.Owner.Name}");
+            return Creatures.Of(Entity).As(_brainOwner);
+        }
+    }
+
+    internal void DropBrainLayers()
+    {
+        if (!_brainOwner.IsNone && VillagerBody?.Invoke() == true) Creatures.Of(Entity).As(_brainOwner).Reset();
+    }
 
     /// <summary>The pet this creature is, when its body is a pet's of a definition with <see cref="PetMovementMode.Brain"/>
     /// (Kiln.Pets): its owner, its order (Follow, Stay, Attack), the target of an attack and its state; null when it is no
@@ -150,20 +216,103 @@ public static class NpcBlocksApi
 
     extension(Blocks)
     {
-        /// <summary>A brain for blocks in data files to name: <c>"brain": "name"</c>. Call in <c>OnLoad</c>.</summary>
-        public static void Brain(string name, Func<NpcBrain> make) => NpcRuntime.Named(NpcRuntime.Brains, name, make);
+        /// <summary>A brain for blocks in data files to name: <c>"brain": "name"</c>. Call in <c>OnLoad</c>. Names are
+        /// shared by every mod: the last registration of a name is the one kept, until its mod unloads. A late call (code of
+        /// a mod that already unloaded) registers nothing, here and in the pickers below. Read it back with
+        /// <see cref="FindBrain"/>; <c>Blocks.Brains</c> lists them all.</summary>
+        /// <seealso cref="FindBrain"/>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly
+        public static void Brain(string name, Func<NpcBrain> make) =>
+            NpcRuntime.Named(NpcRuntime.Brains, name, make, "Blocks.Brain", System.Reflection.Assembly.GetCallingAssembly());
 
-        /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>.</summary>
-        public static void Target(string name, Func<NpcView, EntityId> pick) => NpcRuntime.Named(NpcRuntime.Targets, name, pick);
+        /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>. Read it back with
+        /// <see cref="FindTarget"/>.</summary>
+        /// <seealso cref="FindTarget"/>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly
+        public static void Target(string name, Func<NpcView, EntityId> pick) =>
+            NpcRuntime.Named(NpcRuntime.Targets, name, pick, "Blocks.Target", System.Reflection.Assembly.GetCallingAssembly());
 
-        /// <summary>An attack picker for data files: <c>"pickAttack": "name"</c>.</summary>
-        public static void AttackPicker(string name, Func<NpcView, string?> pick) => NpcRuntime.Named(NpcRuntime.AttackPicks, name, pick);
+        /// <summary>An attack picker for data files: <c>"pickAttack": "name"</c>. Read it back with
+        /// <see cref="FindAttackPicker"/>.</summary>
+        /// <seealso cref="FindAttackPicker"/>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly
+        public static void AttackPicker(string name, Func<NpcView, string?> pick) =>
+            NpcRuntime.Named(NpcRuntime.AttackPicks, name, pick, "Blocks.AttackPicker", System.Reflection.Assembly.GetCallingAssembly());
 
-        /// <summary>A rule condition for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread, as <see cref="Is.Custom"/>.</summary>
+        /// <summary>A rule condition for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread, as <see cref="Is.Custom"/>.
+        /// The same registry as <see cref="Arsenals.Condition"/>: read it back with <see cref="Arsenals.FindCondition"/>.</summary>
+        /// <seealso cref="Arsenals.FindCondition"/>
         public static void Condition(string name, Func<NpcView, bool> check, double every = 1) => Arsenals.Condition(name, check, every);
 
-        /// <summary>A rule action for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread.</summary>
+        /// <summary>A rule action for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread. The same registry as
+        /// <see cref="Arsenals.Action"/>: read it back with <see cref="Arsenals.FindAction"/>.</summary>
+        /// <seealso cref="Arsenals.FindAction"/>
         public static void Action(string name, Action<NpcView> run) => Arsenals.Action(name, run);
+
+        /// <summary>The brain <see cref="Brain"/> keeps for <paramref name="name"/>, as data files name it: whose it is
+        /// (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never the code. Null when no loaded mod or
+        /// Kiln registered it (also once its mod unloaded: its names go with it), and for a late call (code of a mod that
+        /// already unloaded). A name registered in a mod's OnLoad reads back at once, from every mod. Any thread.
+        /// <c>Blocks.Brains</c> lists them all. Since 1.0.</summary>
+        /// <param name="name">The name as given to <see cref="Brain"/> (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="Brain"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindBrain(string name) =>
+            NpcRuntime.NamedInfo("Blocks.FindBrain", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Brains, name);
+
+        /// <summary>Every brain <see cref="Brain"/> keeps now, by name (ordinal): every mod's and Kiln's,
+        /// <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindBrain"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> Brains
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
+            get => NpcRuntime.NamedInfos("Blocks.Brains", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Brains);
+        }
+
+        /// <summary>The target picker <see cref="Target"/> keeps for <paramref name="name"/>: whose it is, never the code.
+        /// Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread.
+        /// <c>Blocks.Targets</c> lists them all. Since 1.0.</summary>
+        /// <param name="name">The name as given to <see cref="Target"/> (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="Target"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindTarget(string name) =>
+            NpcRuntime.NamedInfo("Blocks.FindTarget", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Targets, name);
+
+        /// <summary>Every target picker <see cref="Target"/> keeps now, by name (ordinal), every mod's and Kiln's. Empty for
+        /// a late call. Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindTarget"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> Targets
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
+            get => NpcRuntime.NamedInfos("Blocks.Targets", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Targets);
+        }
+
+        /// <summary>The attack picker <see cref="AttackPicker"/> keeps for <paramref name="name"/>: whose it is, never the
+        /// code. Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread.
+        /// <c>Blocks.AttackPickers</c> lists them all. Since 1.0.</summary>
+        /// <param name="name">The name as given to <see cref="AttackPicker"/> (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="AttackPicker"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindAttackPicker(string name) =>
+            NpcRuntime.NamedInfo("Blocks.FindAttackPicker", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.AttackPicks, name);
+
+        /// <summary>Every attack picker <see cref="AttackPicker"/> keeps now, by name (ordinal), every mod's and Kiln's.
+        /// Empty for a late call. Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindAttackPicker"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> AttackPickers
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
+            get => NpcRuntime.NamedInfos("Blocks.AttackPickers", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.AttackPicks);
+        }
 
         /// <summary>Spawns a creature block of this mod (or <c>"other-mod:name"</c>) with all its parts. Tick thread.</summary>
         public static Task<EntityId> Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
@@ -263,6 +412,8 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     /// <summary>The body's verified named points. Names are case-sensitive.</summary>
     public IReadOnlyDictionary<string, BodyAttachmentPoint> AttachmentPoints { get; internal init; } =
         System.Collections.Frozen.FrozenDictionary<string, BodyAttachmentPoint>.Empty;
+    /// <summary>The body's verified joint-attached combat hit shapes, in authored order. Empty when none were declared. Since 1.0.</summary>
+    public IReadOnlyList<BodyHitShape> HitShapes { get; internal init; } = [];
     /// <summary>The body's authored visual extents, when supplied.</summary>
     public BodyVisualBounds? VisualBounds { get; internal init; }
 
@@ -373,6 +524,65 @@ public sealed class NpcHandle : BlockHandle<NpcBlock>
 
     /// <summary>The NPC's name as players read it, in English (<see cref="NpcBlock.Name"/>).</summary>
     public string DisplayName => Block.Name;
+
+    /// <summary>True when this villager was defined with a crafting workshop of its own (<see cref="RosterBlock.OwnWorkshop"/>). Since 1.0.</summary>
+    public bool HasOwnWorkshop { get; internal init; }
+
+    /// <summary>The workshop id this villager runs (FNV-1a of <see cref="WorkshopGuid"/> when <see cref="HasOwnWorkshop"/>,
+    /// else its explicit or body workshop id; 0 when none). Matches <see cref="KnowledgeNpc.Workshop"/>. Since 1.0.</summary>
+    public uint WorkshopId { get; internal init; }
+
+    /// <summary>The workshop GUID when <see cref="HasOwnWorkshop"/> is true; null otherwise. Since 1.0.</summary>
+    public Guid? WorkshopGuid { get; internal init; }
+
+    /// <summary>The authored profession / workshop label (<see cref="RosterBlock.Profession"/>), or null when not set. Since 1.0.</summary>
+    public UiText? Profession => Block.Roster?.Profession;
+
+    /// <summary>The profession label players see, never null or empty: <see cref="Profession"/> in the current language when set,
+    /// else this villager's name in that language or <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string ProfessionDisplayName => ProfessionDisplayNameIn(null);
+
+    /// <summary>The profession label in <paramref name="language"/> (<c>"de-de"</c>; null or <c>""</c> for the game's text language),
+    /// never null or empty: <see cref="Profession"/> when set, else this villager's name in that language or <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string ProfessionDisplayNameIn(string? language)
+    {
+        var lang = string.IsNullOrWhiteSpace(language) ? Game.Language : language;
+        if (Profession is { } p && p.For(lang) is { } s && !string.IsNullOrWhiteSpace(s)) return s;
+        if (Block.Names is { Count: > 0 } names)
+        {
+            var key = lang.Trim().Replace('_', '-').ToLowerInvariant();
+            foreach (var (k, v) in names)
+                if (k.Trim().Replace('_', '-').Equals(key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                    return v;
+            var dash = key.IndexOf('-');
+            if (dash > 0)
+            {
+                var primary = key[..dash];
+                foreach (var (k, v) in names)
+                    if (k.Trim().Replace('_', '-').Equals(primary, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                        return v;
+            }
+        }
+        return DisplayName;
+    }
+
+    /// <summary>The <c>LocaTagId</c> written into <c>NpcResource.workshopLabel</c> (and <c>WorkshopResource.name</c> when
+    /// <see cref="HasOwnWorkshop"/>); 0 when the base body's label is kept unchanged. Since 1.0.</summary>
+    public uint WorkshopLabelTag { get; internal init; }
+
+    /// <summary>The placement preview model authored in <see cref="RosterBlock.PreviewModel"/>, or null when not set. Since 1.0.</summary>
+    public string? PreviewModel => Block.Roster?.PreviewModel;
+
+    /// <summary>His fighting mind (<see cref="NpcBlock.AI"/>, <see cref="NpcBlock.Behaviour"/>) as it was compiled; null without one.</summary>
+    internal VillagerMind? Mind { get; init; }
+    /// <summary>The workshop reference recipes targeting this villager use ("workshop:&lt;guid&gt;" or "0x…"); null when none.</summary>
+    internal string? Station { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the game workshop id ("0x…") whose crafting menu tabs are borrowed.</summary>
+    internal string? Menu { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the summon tool's debug name (used as RecipeDefinition.StationItem).</summary>
+    internal string? SummonItemName { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the station-menu origin used by <see cref="StationMenus.DefineForNpc"/> and inline tabs.</summary>
+    internal StationMenuCompiler.Station? MenuStation { get; init; }
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>
@@ -392,8 +602,13 @@ internal sealed class NpcCreature
     public NpcPerceptionPolicy Perception = new();
     /// <summary>The mod instance that defined it: its brain's callbacks and its sight run as that mod.</summary>
     public ModContext? Context;
+    /// <summary>A villager without a combat body: no arsenal, so no rules and no attacks of his.</summary>
+    public bool NoRules;
+    /// <summary>Why a villager's movement lease was refused last; null once one was given.</summary>
+    public string? LeaseWhy;
     public Dictionary<string, uint> States = new(StringComparer.Ordinal);
     public GaitProfile? Gaits;
+    public IReadOnlyList<HitShapeGroup> HitShapeGroups = [];
     public Dictionary<string, Guid> AttackSequences = new(StringComparer.Ordinal);
     public Dictionary<string, (Guid Program, NpcEffectOn On)> Effects = new(StringComparer.Ordinal);
 }
@@ -459,10 +674,21 @@ internal static class NpcInput
         if (_speed >= 0) World.TryWrite(e, "ActorInput", _speed, (byte)speed);
     }
 
-    public static void Pose(EntityId e, uint state)
+    /// <summary>Writes the state input; true when the store happened (NpcControl.Pose keeps the state then).</summary>
+    public static bool Pose(EntityId e, uint state)
     {
-        if (!Authorized(e)) return;
-        if (Resolve() && _state >= 0) World.TryWrite(e, "ActorInput", _state, state);
+        if (!Authorized(e)) return false;
+        return Resolve() && _state >= 0 && World.TryWrite(e, "ActorInput", _state, state);
+    }
+
+    /// <summary>The state input the entity holds now (NpcControl.PoseState), read whoever drives it: no lease is asked.
+    /// Null when it can't be read: no kiln.world, this build's field not known, no such entity or input.</summary>
+    public static uint? ReadPose(EntityId e)
+    {
+        if (!World.Available || !Resolve() || _state < 0) return null;
+        if (_state == 0) return World.TryRead<uint>(e, "ActorInput", out var held) ? held : null;  // the field is first on today's build
+        var bytes = World.ReadBytes(e, "ActorInput");
+        return bytes != null && bytes.Length >= _state + sizeof(uint) ? BitConverter.ToUInt32(bytes, _state) : null;
     }
 }
 
@@ -486,16 +712,101 @@ internal static class NpcRuntime
         get { lock (Gate) return (_brainTicks, Driven.Count); }
     }
 
-    internal static void Named<T>(Dictionary<string, T> table, string name, T value)
+    // Data definitions may compile with no mod on the stack. Keep the registration's exact owner
+    // beside its callback, including registrations made from shared libraries.
+    private static readonly Dictionary<(object Table, string Name), ModContext> NamedOwners = [];
+
+    // Whose name it is: the mod whose callback runs on this thread; with no mod on it (a live mod's own thread, a timer, an
+    // await), the mod whose code the callback is, else the calling code's (1.0, decision 3), so the mod's unload takes it. The
+    // name itself carries no owner: data finds it as before. A late call (code of a mod that already unloaded) names nothing:
+    // it replaced the next load's code with the gone one's, for good. The unloading instance's own call gets 33.23's argument
+    // checks, then names nothing.
+    internal static void Named<T>(Dictionary<string, T> table, string name, T value, string api = "Blocks.Brain",
+        System.Reflection.Assembly? calling = null) where T : Delegate
     {
+        if (!ModContext.TryCallerOrRetired(api, calling, out var caller, value)) return;
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(value);
-        lock (Gate) table[name] = value;
+        if (ModContext.LateCall(api, caller)) return;
+        lock (Gate)
+        {
+            var key = (table, name);
+            if (caller is { } owner)
+            {
+                if (owner.Unloading || !owner.Alive) return;
+                void Remove()
+                {
+                    lock (Gate)
+                        if (NamedOwners.GetValueOrDefault(key) == owner)
+                        {
+                            NamedOwners.Remove(key);
+                            table.Remove(name);
+                        }
+                }
+                if (NamedOwners.GetValueOrDefault(key) != owner) owner.Retiring += Remove;
+                if (!owner.Alive) return;
+                NamedOwners[key] = owner;
+            }
+            else NamedOwners.Remove(key);
+            table[name] = value;
+        }
+    }
+
+    internal static T? Callback<T>(Dictionary<string, T> table, T? direct, string? name, ModContext? source, out ModContext? owner)
+        where T : Delegate
+    {
+        lock (Gate)
+        {
+            if (direct != null)
+            {
+                owner = ModContext.OwnerOf(direct) ?? source;
+                return direct;
+            }
+            owner = null;
+            if (name == null || !table.TryGetValue(name, out var callback)) return null;
+            owner = NamedOwners.GetValueOrDefault((table, name)) ?? ModContext.OwnerOf(callback) ?? source;
+            return callback;
+        }
     }
 
     internal static T? Lookup<T>(Dictionary<string, T> table, string name) where T : class
     {
         lock (Gate) return table.TryGetValue(name, out var v) ? v : null;
+    }
+
+    // ---- the read-back of Named (Blocks.FindBrain, FindTarget, FindAttackPicker and their lists; since 1.0) ----
+
+    /// <summary>The entry <see cref="Named"/> keeps for <paramref name="name"/> in <paramref name="table"/>, for the read
+    /// <paramref name="api"/>: whose it is, never the code. Null for none, for a gone owner's leftover, and for a late
+    /// call. Any thread.</summary>
+    internal static NamedCodeInfo? NamedInfo<T>(string api, System.Reflection.Assembly calling, Dictionary<string, T> table, string name)
+        where T : Delegate
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!ModContext.TryReader(api, calling, out var reader)) return null;
+        lock (Gate) return table.TryGetValue(name, out var code) ? NamedEntry(table, name, code, reader) : null;
+    }
+
+    /// <summary>Every entry of <paramref name="table"/> by name (ordinal), for the read <paramref name="api"/>; empty for a
+    /// late call. Any thread.</summary>
+    internal static IReadOnlyList<NamedCodeInfo> NamedInfos<T>(string api, System.Reflection.Assembly calling, Dictionary<string, T> table)
+        where T : Delegate
+    {
+        if (!ModContext.TryReader(api, calling, out var reader)) return [];
+        var list = new List<NamedCodeInfo>();
+        lock (Gate)
+            foreach (var (name, code) in table.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                if (NamedEntry(table, name, code, reader) is { } info)
+                    list.Add(info);
+        return list;
+    }
+
+    // The owner as Callback finds it when Kiln runs the code (the registration's, else the mod whose code it is); an entry
+    // whose owner is gone is a leftover no read reports (its mod unloaded: Kiln runs none of its code). Under Gate.
+    private static NamedCodeInfo? NamedEntry<T>(Dictionary<string, T> table, string name, T code, ModContext? reader) where T : Delegate
+    {
+        var owner = NamedOwners.GetValueOrDefault((table, name)) ?? ModContext.OwnerOf(code);
+        return owner is { Gone: true } ? null : NamedCodeInfo.Of(name, owner, reader);
     }
 
     // ---- effects from rules ----
@@ -519,7 +830,10 @@ internal static class NpcRuntime
 
     internal static void RunEffect(NpcCreature c, string effect, EntityId by, EntityId on)
     {
-        if (!c.Effects.TryGetValue(effect, out var p)) throw new KeyNotFoundException($"creature {c.Name} has no effect \"{effect}\": name it in one of its rules");
+        if (!c.Effects.TryGetValue(effect, out var p))
+            throw new KeyNotFoundException(c.NoRules
+                ? $"npc {c.Name} has no effect \"{effect}\": a villager without a combat body has no rules to name one in. Run it with Abilities.RunImpact, or add combat and name it in a rule of his behaviour"
+                : $"creature {c.Name} has no effect \"{effect}\": name it in one of its rules");
         RunProgram(c, p.Program, p.On, by, on);
     }
 
@@ -541,9 +855,21 @@ internal static class NpcRuntime
     internal static void Register(NpcCreature c)
     {
         lock (Gate) ByVariant[c.Variant] = c;
-        if (c.Brain == null) return;
+        if (c.HitShapeGroups.Count > 0 || HitShapesRuntime.TryGetProfile(c.Variant, c.TemplateGuid) != null)
+            HitShapesRuntime.Register(c);
+        if (c.Brain == null && c.HitShapeGroups.Count == 0) return;
         EnsureTick();
-        PetsRuntime.Brains ??= PetBrainHost.Instance;   // a creature with a brain may be a brain pet (PetMovementMode.Brain)
+        if (c.Brain != null) PetsRuntime.Brains ??= PetBrainHost.Instance;   // a creature with a brain may be a brain pet (PetMovementMode.Brain)
+    }
+
+    internal static void Forget(string modId)
+    {
+        if (string.IsNullOrEmpty(modId)) return;
+        lock (Gate)
+        {
+            foreach (var key in ByVariant.Where(kv => string.Equals(kv.Value.Mod, modId, StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
+                ByVariant.Remove(key);
+        }
     }
 
     internal static NpcCreature? Of(string variant)
@@ -560,8 +886,9 @@ internal static class NpcRuntime
     }
 
     /// <summary>A creature of a block appeared (spawned by the block, or found by the poll).</summary>
-    internal static void Spawned(NpcCreature c, EntityId e)
+    internal static void Spawned(NpcCreature c, EntityId e, Func<bool>? villagerCurrent = null, Func<bool>? villagerBody = null, Action? villagerThrew = null)
     {
+        if (c.HitShapeGroups.Count > 0) HitShapesRuntime.Attach(c, e);
         if (c.Brain == null) return;
         // a pet's body is Kiln.Pets': its brain runs only as a brain pet's (PetBrainHost.Start, under the pet's lease), never
         // taken over here with a lease of its own (the broker would answer Busy) or the game's AI switched off as the mod's
@@ -576,9 +903,13 @@ internal static class NpcRuntime
         catch (Exception x)
         {
             BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain could not be made: {x.Message}");
+            villagerThrew?.Invoke();
             return;
         }
-        var ctl = new NpcControl(e, c);
+        if (villagerCurrent != null && !villagerCurrent()) return; // the factory can change the order
+        lock (Gate)
+            if (Driven.ContainsKey(e.Value)) return; // the factory may have installed another controller
+        var ctl = new NpcControl(e, c) { VillagerCurrent = villagerCurrent, VillagerBody = villagerBody, VillagerThrew = villagerThrew };
         // The body's movement belongs to kiln.creature_control: a base lease (PetFollow) under Kiln.Blocks' own owner, for the mod
         // that defined the creature. The broker holds the game's AI off (perception included: the target pass checks the same
         // switch) and removes the SteeringAgent that overwrote every input write, so MoveTo walks; it gives both back when the
@@ -594,7 +925,15 @@ internal static class NpcRuntime
             CreatureControl.LeaseEnded += ended =>
             {
                 var id = ended.Body.Entity.Value;
-                if (ended.State != ControlLeaseState.Failed || !NpcInput.Leases.TryGetValue(id, out var mine) || mine != ended.Lease) return;
+                if (!NpcInput.Leases.TryGetValue(id, out var mine) || mine != ended.Lease) return;
+                (NpcControl Control, NpcBrain Brain) driver;
+                lock (Gate) Driven.TryGetValue(id, out driver);
+                if (driver.Control?.VillagerCurrent != null)
+                {
+                    Release(driver.Control, driver.Brain);
+                    return; // a villager never falls through to unleased input
+                }
+                if (ended.State != ControlLeaseState.Failed) return;
                 NpcInput.Leases.TryRemove(id, out _);
                 if (ended.Result is ControlResultCode.BodyGone or ControlResultCode.WorldEnded or ControlResultCode.Retired
                     or ControlResultCode.ExpiredHandle or ControlResultCode.OwnerUnloaded)
@@ -633,6 +972,14 @@ internal static class NpcRuntime
             catch (Exception x) when (x is ArgumentException or KilnUnavailableException or InvalidOperationException) { why = x.Message; }
         }
         else why = Capabilities.Is("creature_control") ? "kiln.creature_control is not loaded" : Capabilities.Why("creature_control");
+        if (villagerCurrent != null && !NpcInput.Leases.ContainsKey(e.Value))
+        {
+            // once for each reason: a civilian's brain is tried again every few seconds
+            if (c.LeaseWhy != why) BlocksBridge.Log(LogLevel.Warn, $"blocks: npc {c.Name}: movement lease refused for {e} ({why}), keeping the game in control");
+            c.LeaseWhy = why;
+            return;
+        }
+        c.LeaseWhy = null;
         if (why != null)
             try
             {
@@ -648,6 +995,7 @@ internal static class NpcRuntime
             }
         lock (Gate) Driven[e.Value] = (ctl, brain);
         EnsureTick();
+        if (villagerCurrent != null) return; // wait for the lease to become active before calling Start
         var previous = ModAttribution.Capture();
         previous.SwitchTo(c.Context);
         try { brain.Start(ctl); }
@@ -679,6 +1027,7 @@ internal static class NpcRuntime
         var now = Clock.ElapsedMilliseconds;
         foreach (var (ctl, brain) in list)
         {
+            if (ctl.VillagerCurrent != null && !ctl.CanAct) continue;
             if (!World.Exists(ctl.Entity))
             {
                 Release(ctl, brain);
@@ -691,11 +1040,18 @@ internal static class NpcRuntime
             previous.SwitchTo(ctl.Block.Context);
             try
             {
+                if (ctl.VillagerCurrent != null && !ctl.Started)
+                {
+                    ctl.Started = true;
+                    brain.Start(ctl);
+                    if (!ctl.CanAct) continue;
+                }
                 if (now >= ctl.NextLook)
                 {
                     ctl.NextLook = now + 250;
                     Look(ctl);
                 }
+                if (ctl.VillagerCurrent != null && !ctl.CanAct) continue;
                 ctl.Time += 1.0 / 24.0;
                 brain.Tick(ctl);
                 lock (Gate) _brainTicks++;
@@ -704,6 +1060,7 @@ internal static class NpcRuntime
             {
                 BlocksBridge.Log(LogLevel.Error, $"blocks: creature {ctl.Name}: its brain threw, and is stopped for {ctl.Entity}: {x}");
                 Release(ctl, brain);
+                ctl.VillagerThrew?.Invoke();
             }
             finally { previous.Restore(); }
         }
@@ -712,11 +1069,18 @@ internal static class NpcRuntime
     /// <summary>The hosted world stopped, its creatures with it: their brains are let go without a Stop (nothing of that world is left to touch).</summary>
     private static void Drop()
     {
+        HitShapesRuntime.ClearWorld();
         int n;
         lock (Gate)
         {
             n = Driven.Count;
             if (n == 0) return;
+            foreach (var (ctl, _) in Driven.Values)
+                if (ctl.VillagerCurrent != null)
+                {
+                    NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
+                    NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+                }
             Driven.Clear();
         }
         BlocksBridge.Log(LogLevel.Info, $"blocks: the server world stopped: {n} creature brain(s) let go");
@@ -724,21 +1088,62 @@ internal static class NpcRuntime
 
     private static void Release(NpcControl ctl, NpcBrain brain)
     {
-        lock (Gate) Driven.Remove(ctl.Entity.Value);
+        lock (Gate)
+        {
+            if (!Driven.TryGetValue(ctl.Entity.Value, out var current) || !ReferenceEquals(current.Control, ctl)) return;
+            Driven.Remove(ctl.Entity.Value);
+        }
         // the body's lease ends: the broker restores its SteeringAgent and the game's AI (a body that is gone: its lease failed already).
         // A brain pet's lease is the pet's (Kiln.Pets ends it), never released here
         NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
         if (!ctl.AsPet && NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease)) CreatureControl.ReleaseNow(lease);
         var previous = ModAttribution.Capture();
         previous.SwitchTo(ctl.Block.Context);
-        try { brain.Stop(ctl); } catch (Exception) { }
+        try
+        {
+            if (ctl.VillagerCurrent == null) brain.Stop(ctl);
+            else if (ctl.Started && ctl.VillagerBody?.Invoke() == true)
+            {
+                ctl.DropBrainLayers();
+                using var admission = ModAttribution.Admit(ctl.Block.Context);
+                if (!admission.Refused && ctl.Block.Context is not ({ Alive: false } or { Unloading: true })) brain.Stop(ctl);
+            }
+        }
+        catch (Exception) { }
         finally
         {
             // Stop runs after revocation too: retain the gate until it returns so a Stop/Pose cannot write through
             // the legacy unleased path while a rider or the broker is restoring this body.
-            NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
+            lock (Gate)
+                if (!Driven.ContainsKey(ctl.Entity.Value)) NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
             previous.Restore();
         }
+    }
+
+    internal static bool Drives(NpcControl ctl)
+    {
+        lock (Gate)
+            if (!Driven.TryGetValue(ctl.Entity.Value, out var current) || !ReferenceEquals(current.Control, ctl)) return false;
+        return NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease) && CreatureControl.CanDriveNow(lease);
+    }
+
+    /// <summary>Stops the brain that drives <paramref name="e"/>, if one does: its lease ends (the broker gives the body back its
+    /// SteeringAgent and the game's AI) and its <see cref="NpcBrain.Stop"/> runs. A villager's fighting mind (VillagerMinds) drives him only
+    /// while he fights. False: no brain drove it.</summary>
+    internal static bool Stop(NpcCreature owner, EntityId e)
+    {
+        (NpcControl Control, NpcBrain Brain) d;
+        lock (Gate)
+            if (!Driven.TryGetValue(e.Value, out d) || !ReferenceEquals(d.Control.Block, owner))
+                return false;
+        Release(d.Control, d.Brain);
+        return true;
+    }
+
+    /// <summary>A brain of <paramref name="owner"/> drives <paramref name="e"/>, or waits for its lease.</summary>
+    internal static bool Driving(NpcCreature owner, EntityId e)
+    {
+        lock (Gate) return Driven.TryGetValue(e.Value, out var d) && ReferenceEquals(d.Control.Block, owner);
     }
 
     // ---- brain pets (PetMovementMode.Brain) ----
@@ -784,21 +1189,39 @@ internal static class NpcRuntime
         }
     }
 
-    /// <summary>Creatures of a block with a brain that the game spawned, which no block call saw: by their variant, or a template of the block's own.</summary>
+    /// <summary>Creatures of a block with a brain or custom hit shapes that the game spawned, which no block call saw: by their variant, or a template of the block's own.</summary>
     private static void Poll()
     {
-        List<NpcCreature> brainy;
-        lock (Gate) brainy = ByVariant.Values.Where(c => c.Brain != null).ToList();
-        if (brainy.Count == 0) return;
+        HitShapesRuntime.Prune();
+        List<NpcCreature> tracked;
+        lock (Gate) tracked = ByVariant.Values.Where(c => c.Brain != null || c.HitShapeGroups.Count > 0).ToList();
+        var anyBrain = tracked.Any(c => c.Brain != null);
+        var anyHitShapes = tracked.Any(c => c.HitShapeGroups.Count > 0) || HitShapesRuntime.HasProfiles;
+        if (!anyBrain && !anyHitShapes) return;
         foreach (var e in World.Find("Enemy01BehaviorState"))
         {
-            lock (Gate)
-                if (Driven.ContainsKey(e.Value))
-                    continue;
+            bool driven;
+            lock (Gate) driven = !anyBrain || Driven.ContainsKey(e.Value);
+            var attached = !anyHitShapes || HitShapesRuntime.IsAttached(e);
+            if (driven && attached) continue;
             var v = CreatureVariants.Of(e);
-            var c = v != null ? brainy.FirstOrDefault(x => x.Variant == v.Id) : null;
-            if (c == null && Spawn.Inspect(e)?.Template is { } g) c = brainy.FirstOrDefault(x => x.TemplateGuid == g && x.TemplateGuid != Guid.Empty);
-            if (c != null) Spawned(c, e);
+            var tpl = Spawn.Inspect(e)?.Template ?? Guid.Empty;
+            var c = v != null ? tracked.FirstOrDefault(x => x.Variant == v.Id) : null;
+            if (c == null && tpl != Guid.Empty) c = tracked.FirstOrDefault(x => x.TemplateGuid == tpl && x.TemplateGuid != Guid.Empty);
+            if (c != null)
+            {
+                if (!attached)
+                {
+                    if (c.HitShapeGroups.Count > 0) HitShapesRuntime.Attach(c, e);
+                    else if (HitShapesRuntime.TryGetProfile(v?.Id, tpl) is { } bootProfile) HitShapesRuntime.AttachProfile(bootProfile, e);
+                }
+                if (c.Brain != null && !driven) Spawned(c, e);
+            }
+            else if (!attached && HitShapesRuntime.TryGetProfile(v?.Id, tpl) is { } persistentProfile)
+            {
+                // Persistent stripped template whose defining mod unloaded: keep newly spawned instances hittable.
+                HitShapesRuntime.AttachProfile(persistentProfile, e);
+            }
         }
     }
 

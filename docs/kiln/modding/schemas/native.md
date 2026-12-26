@@ -24,6 +24,7 @@ One per native mod folder (library/native/<id>/<version>+<hash8>/, kiln/native/<
 | `enabled` | boolean |  | Default state; <configDir>/native.json and the profile entry override it. Default `true`. |
 | `format` | `1` |  | Default `1`. |
 | `gate` | `0` \| `1` |  | The Gate's generation of the native mod (0.2.0-dev.32 round 3; DESIGN 3.3): 1: built for the Gate (its kiln.hooks write_owned is the Gate's queued raw write, refused for memory that is not game data; its relative Gate writes stack on the value beneath), 0 or absent: built before it (write_owned lands at once as before, never refused for the memory's class). Kiln declares it for the mod's owner (kiln.gate declare_generation). Another value is ignored with a warning in kiln.log. |
+| `hosts` | array of string |  | Other mod engines whose mods this native mod hosts when it runs on this side. Only "greeneye" takes effect in 1.0 (kiln-greeneye steps aside and takes no loader claim; the launcher does not copy Greeneye mods into greeneye/<id>/). Any other engine name is kept with a plain note, without refusal. When two qualifying mods declare the same engine, the first in load order hosts it. |
 | `id` | `common.schema.json modId` | yes |  |
 | `incompatible` | `common.schema.json incompatible` |  |  |
 | `init` | string or null |  | Export of dlls[0] called as int init(const KilnNativeContext*) right after it loads. null: only loaded. Not allowed with phase dllmain. Default `null`. |
@@ -33,7 +34,7 @@ One per native mod folder (library/native/<id>/<version>+<hash8>/, kiln/native/<
 | `phase` | `"early"` \| `"boot"` \| `"world"` \| `"dllmain"` |  | kiln_native.h: early (after the build decision, only when the build policy allows mods), boot (after Kiln plugins; may run without resolved hook definitions), world (first world step, needs hooks), dllmain (loaded by the proxy at its entry gate after the build decision; chain.ini [profile]). Default `"early"`. |
 | `requires` | `common.schema.json ids` |  | Native mods that must be present and load first; else this one fails. |
 | `side` | `common.schema.json side` |  | Where it loads. Default client (most DLL mods are client mods; a hosting client runs the world). Default `"client"`. |
-| `updates` | object \| null |  | Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update notice (a notice and a link: Kiln never downloads or installs a version by itself). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means "update checks unsupported". Docs: docs/kiln/modding/manifest.md, "updates". Kiln warns (not refused). |
+| `updates` | object \| null |  | Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update check (a check only reads; a launcher that updates itself can then install what it found). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means "update checks unsupported". Docs: docs/kiln/modding/manifest.md, "updates". Kiln warns (not refused). |
 | `url` | string |  |  |
 | `version` | `common.schema.json semver` | yes |  |
 

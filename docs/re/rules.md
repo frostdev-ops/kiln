@@ -492,11 +492,11 @@ researcher's sweep; the hook site's reads were rechecked).
 **Kiln's change** (`native/services/rules/steer.cpp`; the math `glide_steer_math.h`): a mid hook on `0x818f1` / client
 `0x26f7f1`, the roll-rate load `movss xmm2, [rdi+0x4d8]` (8 bytes; the only branch to it is the step's `jbe` at
 `0x818ca`, none lands inside it). For an entity whose rules have `GLIDE_STEER` (keyed as the glide step's: the
-per-entity rules, else the local player's for the local player) it replaces xmm6 with `steer_step(xmm6, xmm14, xmm2, z,
-mode, limit)`: S `-min(xmm2 x |z|, pitch + limit)`, centred (`|z| <= 0.1`) drops a positive step while the pitch is
-below 5 degrees, W keeps the game's step (with the pitch below 5 degrees at most `xmm2 x min(z, 1)`), a nose above the
-limit comes back at xmm2; mode != 0, a non-finite value or `xmm2 <= 0` keeps the game's step. Only xmm6 changes, only to
-a finite value; the ItemInfo is never written. The
+per-entity rules, else the local player's for the local player) it replaces xmm6 with `steer_step(xmm6, xmm14, xmm2,
+z, mode, limit, factor)`: S `-min(xmm2 x factor x |z|, pitch + limit)` (a factor below 0: down, to 80 degrees),
+centred (`|z| <= 0.1`) drops a positive step while the pitch is below 5 degrees, W keeps the game's step (with the
+pitch below 5 degrees at most `xmm2 x min(z, 1)`), a nose above the limit comes back at xmm2; mode != 0, a non-finite
+value or `xmm2 <= 0` keeps the game's step. Only xmm6 changes, only to a finite value; the ItemInfo is never written. The
 ProgramContext is its home slot `[rbp+0x1670]` (the prologue's `mov [rsp+8], rcx`, two pushes, `lea rbp, [rsp-0x1658]`),
 which the function passes to `CurrentEntityId` itself (`0x82001`); the install checks that call's target is
 `rules/CurrentEntityId`. **[cap]** for the layout, **[dis]** for the roles. Not seen at runtime: the prediction world
@@ -538,6 +538,107 @@ the second, for an actor that is not HangGliding. Sites: client 26430625 `0x2a37
 server 26430253 `0xa0ff4`, 27054986 `0xa2384`. Embervale (MIT) patches this function's iterator calls at +0x31 and
 +0x25e; Kiln's sites are elsewhere. **[dis]** The rising threshold (xmm8) was not read: Kiln treats "not above 0" as
 falling. Not seen at runtime: a client prediction falling slowly.
+
+### 7.4 Jumps in the air: `players/JumpStep` **[dis] [cap]**
+Since 1.0 (`rules/AirJump*`, sigdb/symbols/server.d/rules-air.json). The game's one jump in the air is `players/JumpStep`
+(rcx = its answer, byte 0 = 0 for a jump and 0x1e for none; rdx = the character's `DynamicLocomotion`): it wants
+`jumpCount` (+0x155) at most 1, the skill, and 0.2 to 0.85 s since `airJumpFrom` (+0xb0, `takeOffTime`). It only reads the
+component. The bookkeeping writes `lastJumpTime` (+0xb8) for every jump and `takeOffTime` only for jump types 10 to 13
+(not the double jumps, 2 to 4), so the time Kiln offers is the later of the two, and at most 0.5 s ago.
+Two callers: the jump-type chooser, and `player_can_trigger_glider`, which keeps the glider shut while it answers a jump.
+The bookkeeping after a jump adds one to `jumpCount` (+0x155) and the jump's impulse to the velocity.
+
+The glider's answer is kept apart from its press. Every step `player_can_trigger_glider` (client `0x427c60`) writes
+whether it may open into bit 0x40 of the byte at +0x34 of the player's action state. The action step
+(`world/PlayerSystem`) then takes a press of the glider button (37): ability test 10, that bit, the action's cost; an
+opened glider uses up the press of the glider and of the jump button (32). So with one key for both, the bit alone decides
+between a jump and the glider. Kiln's five mid hooks:
+
+| Site | Where | What | client 27410447 | server 27410843 |
+|---|---|---|---|---|
+| `rules/AirJumpOffer` | the chooser's call to `players/JumpStep` | rdx swapped for a copy that says what the rule allows | `0x42abcf` | `0x1c81ef` |
+| `rules/AirJumpGlideOffer` | the glider check's test of `jumpCount` | rdi swapped for a copy with no jump left, so the glider may open; after it rdi is only passed to `players/JumpStep`, then restored from the stack | `0x427dad` | `0x1c53cd` |
+| `rules/AirJumpGlidePress` | the action step, after the glider press's ability test | al = 0 when the jump button went down in the same step and the rule has a jump to take: the press stays the jump's. r13 = the input, `[rbp + rules/action.motion]` = the motion | `0x2e32df` | `0xcdc7f` |
+| `rules/AirJumpSkill` | after the skill test inside `players/JumpStep` | al = 1 when rsi is the copy | `0x42959a` | `0x1c6bba` |
+| `rules/AirJumpCommit` | the bookkeeping, before it counts | `jumpCount` made 1 for a jump out of a fall with none before it; velocity y held to `AirJumpSpeed` | `0x428349` | `0x1c5969` |
+
+The method is Air Time's (Greeneye0, MIT), which leaves the glider's check to the game and tells a short press from a long
+one itself; Air Time changes the code at its places, Kiln only swaps registers there and writes the two values. Not seen
+at runtime.
+
+### 7.5 The updraft: `rules/UpdraftSpent` and `rules/UpdraftStart` **[refl] [dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-updraft.json). The player's action step starts an updraft when jump is pressed
+while hang gliding, the ability allows it and `DynamicLocomotion.flags` bit 0x40 (`IsUpdraftDepleted`, +0xf8) is clear.
+It calls `abilities/StartSequence` with sequence 0 (the game's selector picks by trigger 10 and input 32) and, on the
+same path, sets the bit (`or word [rax+0xf8], 0x40`). The bit is state, not recomputed each step: the only clear found on
+the server is one system's `and word [rax+0xf8], 0xffbf` next to its write of the character's position. Kiln's two mid
+hooks:
+
+| Site | Where | What | client 27410447 | server 27410843 |
+|---|---|---|---|---|
+| `rules/UpdraftSpent` | the test of the bit | rax swapped for a byte of this thread's own that says what the rule allows | `0x2e2c20` | `0xcd5c0` |
+| `rules/UpdraftStart` | the start call's last instructions | for a further updraft: r9d = the updraft's sequence, the trigger 24 (ExternalAbortAndOverride) | `0x2e2f06` | `0xcd8a6` |
+
+A further updraft has to be named: after the first, the selector picks no sequence for the jump press. The number comes
+from kiln.gamedata (`Movement_Tool_HangGlider_Updraft_Skill`). Ending one (`KilnPlayerStateApi.updraft`) resets the
+actor's action and empties the pushes of `keen::ecs::Impulse.impulses` whose `keepAliveMask` is exactly HangGliding
+(1<<37) and which go straight up, the ones Air Time drops to cut an updraft short. The method is Air Time's (Greeneye0,
+MIT). Not seen at runtime.
+
+### 7.6 The landing roll: `rules/LandingRoll` and `rules/LandingRollOther` **[dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-roll.json). The player's action step has two branches that start the same
+sequence, `0xd977c78b`, with trigger 24 (ExternalAbortAndOverride) when a glide ends on the ground. Each is
+`mov r9d, 0xd977c78b` / `mov word [rsp+0x20], 0x18` / `call abilities/TriggerSequence`, the answer 24 bytes at rcx.
+Kiln's mid hook is on the 7-byte store: for a player with `NoLandingRoll` it zeroes the answer, sets rax = rcx and
+continues 12 bytes on, past the call. ProgramContext is in r13.
+
+| Site | client 27410447 | server 27410843 |
+|---|---|---|
+| `rules/LandingRoll` | `0x2e4da6` | `0xcf746` |
+| `rules/LandingRollOther` | `0x2e5b09` | `0xd04a9` |
+
+The two calls are Air Time's (Greeneye0, MIT), which replaces them; Kiln steps over them so that other chains on the
+same call keep their place. Not seen at runtime.
+
+### 7.7 The glider's turn and the held dive: `rules/GlideTurnStep` and `rules/GlideDiveArm` **[dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-glide-input.json; `native/services/rules/glide_input.cpp`). Both work with or
+without `GlideSteer`.
+
+**Turn.** `actor_rotation`'s glider branch builds the yaw target from the stick (`glider.yaw_speed` x deg2rad x x x dt),
+and holds the step toward it to `yaw_speed` x deg2rad x dt. At `rules/GlideTurnStep`, the instruction after that clamp,
+xmm7 is the step in radians and xmm15 the old yaw. Kiln's mid hook multiplies xmm7 for a player with `GlideTurn.Factor`
+or `GlideTurn.FactorWhileBack`. It is the same frame as `rules/GlideSteer` (context at `rbp + rot.ctx`, PlayerInput at
+`rbp + (int8)rot.player_input`). For `FactorWhileBack`, it reads the same replicated `PlayerInput`'s movement stick
+forward axis (`PlayerInput + rules/input.stick + 4`, W = +1, S = -1) and stick input mode (`PlayerInput +
+rules/input.stick_mode`, `0` = `YawSpeedPitchSpeed`, `1` = `YawSpeedPitchTargetAngle`). Both the server and client
+prediction use Air Time's Back range `-1.01 <= stick.y < -0.24` in mode 0 (`glide_steer_math.h` `glide_back_held`).
+Mode 1 carries a target pitch angle. Kiln skips both input reads when Back cannot change this player's rate.
+The game reads yaw speed twice, for the target and for the clamp. Scaling the final step covers both.
+
+**Dive.** `player_control_locomotion` asks `combat.actorStateTest` whether the actor is gliding
+(`players.controlLocomotion#glidingCheck`). While it is, and until `DynamicLocomotion`'s byte at
+`motion.glide_dive_ready` is 1, it caps the stick's forward axis at 0; the byte turns 1 once the axis is at most 0.5
+(or in stick input mode 1), and 0 when not gliding. `rules/GlideDiveArm` is the instruction after the call (al = the
+answer, r13 = the ProgramContext, DynamicLocomotion at `rbp + (int8)glide_dive.motion`): Kiln's mid hook writes the 1
+for a gliding player with `GlideTurn.DiveOnHeldForward`.
+
+A wrapper of that named call gets only the callee's two arguments (the actor and the state), so it has neither the
+context nor the motion component: hence a hook of Kiln's own behind the call. The two work together, the hook seeing
+what the wrappers answered. The turn needs no call at all, and so does not change the item lookup
+(`world.actorRotation#gliderItem`).
+
+| Site | client 27410447 | server 27410843 |
+|---|---|---|
+| `rules/GlideTurnStep` | `0x271c6e` | `0x827de` |
+| `rules/GlideDiveArm` | `0x2e493d` | `0xcf2dd` |
+
+**The same byte tells a Movement hold from the cap.** The hold (`playerHolds/Movement`) clears the move the program makes
+of the stick (`ActorInput.desiredLocalMoveInput`), and so does the cap for a forward from before the glide. The program
+takes a cleared move for a stick let go and writes the 1 in the same step; under the cap the byte is still 0. The plane
+path of a boosted glider (`glide_math.h` `plane_stick`) reads the raw stick and centres it only for a move of 0 with the
+byte at 1. The glide step has the component in its iterator (`glide.dynloco`, +0xf8).
+
+Read in the disassembly, not seen at runtime.
 
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 

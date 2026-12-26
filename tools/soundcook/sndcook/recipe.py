@@ -175,9 +175,15 @@ def needs_cook(path):
         return True
     if not isinstance(r, dict) or r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
         return True
-    for s in r.get("sources", []):
-        f = p.parent / s["file"]
-        if not f.exists() or sha256(f.read_bytes()) != s["sha256"]:
+    recorded = r.get("sources", [])
+    if not isinstance(recorded, list):
+        return True
+    had = {s["file"].replace("\\", "/"): s["sha256"] for s in recorded if isinstance(s, dict) and isinstance(s.get("file"), str) and isinstance(s.get("sha256"), str)}
+    if any(src.replace("\\", "/") not in had for src in sources_of(doc, p.parent)):
+        return True
+    for src, h in had.items():
+        f = p.parent / src
+        if not f.exists() or sha256(f.read_bytes()) != h:
             return True
     return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -787,7 +793,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         index["cues"][name] = {"guid": cu["guid"], "mode": cu["mode"], "scene": d["scene"], "playScene": cu["playScene"],
                                "loop": d["loop"],
                                "positional": {"min": d["minDistance"], "max": d["maxDistance"]} if d["hasPosition"] else None,
-                               "volume": round(d["volume"], 6), "durationMs": cu["durationMs"],
+                               "volume": round(d["volume"], 6), "pitch": round(d["pitch"], 6),
+                               "pitchRandomness": round(d["pitchRandomness"], 6), "durationMs": cu["durationMs"],
                                "takes": [e["value"]["sound"] for e in d["entries"]]}
     for name, vo in vos.items():
         langs = {}
@@ -830,8 +837,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     missing = [e for e in entries if (e["kind"], e["file"]) not in have]
     mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
     if update_manifest and (missing or mismatched or stale):
-        drop = mine | {(e.get("kind"), e.get("file")) for e in stale}
-        man["entries"] = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop] + entries
+        drop = {(e.get("kind"), e.get("file")) for e in stale}
+        man["entries"] = CP.placed([x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop], entries)
         man.setdefault("format", 1)
         CP.write(manifest_file, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched, stale = [], [], []
@@ -858,6 +865,10 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         "manifest": {"file": c.rel_recipe(c.manifest), "missing": missing, "mismatched": mismatched, "stale": stale},
         "steps": step_reports,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, game.dir if game else None)  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

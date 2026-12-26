@@ -486,7 +486,7 @@ IsActive clears at the stop is **[hyp]**, as the upload was not traced.
 
 ### 3.6 Kiln's starter modules and their data
 `native/services/vfx/shaders`: `kiln_emitter`, `kiln_sprite`, `kiln_light`, ABI header `kiln_vfx.hlsl`, compiled with `glslc` to
-`build/*.spv` (11.5, 25.6, 12.6 KB; `Shader` capability only). **The parameter layout is `kiln_vfx_params.h`**, plain `#define`s for both HLSL
+`build/*.spv` (12.9, 33.2, 14.2 KB; `Shader` capability only). **The parameter layout is `kiln_vfx_params.h`**, plain `#define`s for both HLSL
 and C++.
 
 Every buffer is declared as raw words with explicit offsets, so struct packing can't differ between compilers. Conservative limits, because
@@ -565,6 +565,52 @@ doesn't report it, and a missing layer stops the run with a message. Findings go
 With layer 1.4.363, both modes, on both GPUs, with and without the game's files: no errors in any stage (the cooked stage ran only with them). The only warnings are GPU-assisted
 mode's own notes on its settings and speed. This covers the harness's Vulkan calls and the shader paths its scenes run. It says nothing about the game's own calls, and the
 game's modules in the compile stage are built, not run.
+
+### 3.9 Ground decals **[refl] [data] [dis] [spv]**
+Client 27410447 unless said. The path is: a VFX compute module appends to an unsorted list and its sort data, the game's radix sort orders it,
+`VfxDecalsInstanceWriteback` copies the records in that order, `ClusterCullingCullDecals` marks the view clusters each can touch, and
+`DeferredLighting` blends them into the surface before lighting it. Water and transparent surfaces never take one.
+
+- **Record** `keen::ForwardDecalData`, 112 B, binding 35 of set 1, with `{u32 key, u32 index}` on binding 36 (bindings 12 and 11 are a second pair for
+  decals that shrink scattered grass, below). +0x00: three rows of `decalTransform` (world position relative to the camera to box coordinates, each -1 to 1);
+  +0x30: world bounding sphere (what the cull reads); +0x40: colour, premultiplied; +0x50: emissive tint; +0x60: material index; +0x64: `normalFade`;
+  +0x68, +0x6c: `layerMask` and `enableTransparencyCompositionMask`, read by no shader and written 0 by the game.
+- **Projection [spv].** `u = x*0.5+0.5`, `v = 0.5-y*0.5`, the weight falls off as `1-|z|^8`, the painted side is the box's `-row2`. Blend:
+  `out = before*(1 - colour.a*fade) + decal*fade`, so albedo is premultiplied. A material without a normal map is read as a tilted normal that is always
+  blended in, so a flat one has to be given.
+- **Surfaces [spv] [dis].** The material's `decalLayerMask` is tested against the pixel's layer: terrain 1, building 2, roof 4, static model 8, skinned
+  model 0x10, building decoration 0x20, scatter decoration 0x40, VFX model 0x80. A model with a skeleton gets 0x10, any other 8.
+- **Order [spv].** The radix sort is ascending and the later record paints over the earlier. The game's own decal modules key on the decal's age, so
+  its older decals cover its newer ones.
+- **Material** `keen::RenderDecal` (a render data block with its textures), named by the `VfxResource` through a `VfxDecalPatchPoint` list at +0x44:
+  the loader writes the material index into the block, and 0 means not loaded. 2,048 decal materials can be loaded at once.
+- **Limit [dis].** 1,024 visible records a frame, counted after frustum culling; an append past it is taken back.
+- **Headless proof.** The game's `DeferredLighting` on a real GPU over a made-up G-buffer (`tools/vfxcook/tests/decal_gpu.py`; a surface flagged unlit
+  leaves right after the decal loop, showing the blended emissive), and the game's writeback and cluster culling over Kiln's records on the CPU
+  (`native/services/vfx/shaders/test/test_decal.py`, with `KILN_GAME`). A Windows
+  client draws them; tall grass covers them, which is what the second list is for.
+
+#### The second list: decals that shrink grass **[data] [spv] [dis]**
+- **Record** the same `ForwardDecalData`, binding 12 of set 1, with `{u32 key, u32 index}` on binding 11. The game's modules key it on the distance to the
+  camera (float bits); order does not matter, the factors multiply.
+- **Who appends [spv] [data].** The game's decal modules of 55,668 and 223,076 B, 1,612 of its 1,778 decal entries, the four boss zone decals among them,
+  on the same conditions as the first list, with a counter and capacity of its own. The sphere's radius is twice the box's half diagonal plus
+  `VfxUpdateBuffer.detailScatteringSizeOffset` (+0x28c); grass planted outside the view looks up the nearest cell at the view's edge, so the sphere has to
+  reach further than the box. The module does not look at the scatter map.
+- **Capacity [dis]** 4,096 (+0x26c, counter +0x270); past it the append is taken back. `ClusterCullingCullDetailScatterDecals` culls them into clusters.
+- **Effect [spv].** Read by `ScatterObjectVoxelWorld_X/Y/Z` and `ScatterObjectVoxelBuilding_PX..NZ` only. For each grass instance, where it is planted and
+  inside the box: `scale *= mix(1, texel * scatterScaleFactor, colour.a * (1-|z|^8))`. `scale` multiplies the instance's size; 0 removes it, a value between
+  shrinks it. `normalFade` and `decalLayerMask` are not read. Instances are made from the voxels anew each frame, so grass returns when the decal is gone.
+- **Shape [spv] [data]** `DecalMaterialData.scatterScaleMap` (+0x18), mip 0, lying as the image does; without one nothing changes. The game's are BC4,
+  mostly 64 px. With factor 1, black removes and white leaves; a few use 2 (127 leaves, white doubles). The boss decals' maps are 0 over the painted shape,
+  hard-edged, and fuller than the albedo's alpha: close to `1 - min(1, 2 * alpha)`.
+- **Which grass [data] [spv]** all of the two `DetailScatterResource`s (world 1,387 models, building 319), the 1.3 to 1.4 m grassland high grass and the
+  wetland grass up to 2.4 m included. `BrickCulling_LateDetailScattering` and `BrickDetailScatterCullVoxels` read no decals. **[hyp]** plants and bushes
+  that are placed objects are not reached.
+- **Kiln** writes it for a decal with `flattenGrass` above 0 (`kiln_decal_grass.spv`). `test_decal.py` runs that module on the CPU, and
+  with `KILN_GAME` the game's own `ClusterCullingCullDetailScatterDecals` over its records: it marks the right cells. The shrinking itself is read from
+  the SPIR-V, and a Windows client has shown it (2026-12-23, build 27410447): grass gone under the painted part within a second, back with the fade-out, no trail
+  behind a decal that follows a character. Tufts planted beside the cleared part still lean in over it, by up to about 0.5 m in tall meadow grass.
 
 ## 4. How VFX start and stop
 ### 4.1 The layers **[dis]**

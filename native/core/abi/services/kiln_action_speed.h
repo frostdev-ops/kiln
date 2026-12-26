@@ -92,6 +92,7 @@ enum {
     KILN_SPEED_CLASSES = 1u << 8,      /* the game's weapon classes were read (or the server's arrived; since 0.2.0-dev.32.9) */
     KILN_SPEED_CAST = 1u << 9,         /* staffs and wands: the bow parameter site resolved (combat.bow_timing) and the build's
                                           reflection names WeaponType Staff and Wand (since 0.2.0-dev.32.37) */
+    KILN_SPEED_COMBO_HANDOVER = 1u << 10, /* combo hand-over timing site resolved (sigdb combat.combo_handover; since Kiln 1.0) */
 };
 
 /* Weapon class ids: 1 + the game's keen::WeaponCategoryType value, 1..KILN_ACTION_CLASSES; 0 = no class. */
@@ -191,8 +192,10 @@ typedef struct KilnActionSpeedStatus {
  * Other sequences retain the game's timing. During a matched attack the delta affects the whole actor graph,
  * including blended motion. Classification is cached with the instance (sequence id, trigger time) and renewed on any
  * transition or table change.
- * A host can play a matching live instance from its own authority record once. A joined client
- * keeps game timing. Players never read this table and their rates never reach creatures.
+ * A host can play a matching live instance from its own authority record once. A joined client (since 1.0) plays one
+ * only when the server named exactly that start of the attack (set_remote_creature_instances: entity, sequence id and
+ * trigger time, the server's simulation time at the start, replicated with the sequence), so a body that takes the id
+ * later never matches. Players never read these tables and their rates never reach creatures.
  * Prediction (a guest's own player) never scales a creature.
  */
 #define KILN_CREATURE_SPEED_ROWS_MAX 1024u      /* set_creature_rates' row limit */
@@ -206,8 +209,9 @@ enum {
                                                    sequence and graph sites (combat.action_speed), kiln.world's wraps, the
                                                    ActionSequence fields, kiln.creatures' arsenals and kiln.world's
                                                    lifetime ledger are there */
-    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* local presentation sites (combat.action_speed.client). Playback also
-                                                   requires hosted authority and a live server ledger. */
+    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* local presentation sites (combat.action_speed.client). A host also
+                                                   needs its authority part and a live server ledger; a joined client the
+                                                   server's named starts. */
     KILN_CREATURE_SPEED_LEDGER = 1u << 2,       /* the lifetime ledger covers the server world now (a running world) */
 };
 
@@ -246,6 +250,53 @@ typedef struct KilnCreatureSpeedStatus {
     uint64_t unmarked;            /* creature steps outside any wrapped run (left alone) */
     char detail[256];             /* why a part is off, in words, NUL-terminated; "" when everything works */
 } KilnCreatureSpeedStatus;
+
+/* ---- combo hand-over timing per player (since Kiln 1.0; members appended to KilnActionSpeedApi, version stays 1) ----
+ * Scales the followUpTime stored into FollowUp.localExecutionTime (+0x188) by keen::actor::SetActionOportunity inside
+ * actor_basics (server and prediction worlds), without scaling the running action sequence clock or animation graph.
+ * Managed face: Kiln.ComboHandover (Kiln.Combat); docs/kiln/services/combat.md, "Combo hand-over".
+ * Factors multiply across layers (player-or-default x weapon-class-or-default x item) with no balance floor or cap:
+ * any finite factor >= 0.0 is accepted (0.0 hands over immediately once SetActionOportunity executes; 1.0 = game timing).
+ */
+enum {
+    KILN_COMBO_TRIGGER_PRIMARY = 1u << 0, /* Primary, Primary_Tap, Primary_Hold */
+    KILN_COMBO_TRIGGER_HEAVY   = 1u << 1, /* Heavy */
+    KILN_COMBO_TRIGGER_SPECIAL = 1u << 2, /* SpecialAbility */
+    KILN_COMBO_TRIGGER_OTHER   = 1u << 3, /* any other ActionSequenceTrigger */
+    KILN_COMBO_TRIGGER_ALL     = 0x0Fu,
+};
+
+enum {
+    KILN_COMBO_RULE_PLAYER = 0, /* entity 0 = default for all players, else 1..1023; weapon_class = 0, item = 0 */
+    KILN_COMBO_RULE_CLASS  = 1, /* entity 0 = class default, else 1..1023; weapon_class = 1..KILN_ACTION_CLASSES, item = 0 */
+    KILN_COMBO_RULE_ITEM   = 2, /* entity = 0, weapon_class = 0, item != 0 */
+};
+
+#define KILN_COMBO_HANDOVER_RULES_MAX 8192u
+
+typedef struct KilnComboHandoverRule {
+    KilnEntity entity;    /* 0 (default / item rule) or player 1..1023 */
+    uint32_t item;        /* ItemId for KILN_COMBO_RULE_ITEM, else 0 */
+    uint8_t rule_kind;    /* KILN_COMBO_RULE_* */
+    uint8_t weapon_class; /* 1..KILN_ACTION_CLASSES for KILN_COMBO_RULE_CLASS, else 0 */
+    uint8_t trigger_mask; /* non-empty subset of KILN_COMBO_TRIGGER_ALL */
+    uint8_t reserved;     /* 0 */
+    float factor;         /* finite and >= 0.0; 1.0 = game timing; 0.0 = immediate on opportunity */
+} KilnComboHandoverRule;
+
+typedef struct KilnComboHandoverStatus {
+    uint32_t size;     /* set by the caller: sizeof(KilnComboHandoverStatus) */
+    uint32_t parts;    /* KILN_SPEED_COMBO_HANDOVER | KILN_SPEED_WRAPS | KILN_SPEED_PREDICTION | KILN_SPEED_ITEMS | KILN_SPEED_CLASSES */
+    uint8_t active;    /* 1: follow-up hook and actor_basics wraps were installed */
+    uint8_t scaling;   /* 1: at least one rule with factor != 1 is active */
+    uint8_t reserved[2];
+    uint32_t wraps;    /* bit k: actor_basics wrap of world kind k (KILN_WORLD_SERVER / _PREDICTION) is active */
+    uint32_t rules;    /* expanded active rules in the table */
+    uint32_t reserved2;
+    uint64_t scaled;   /* SetActionOportunity stores multiplied (authority + prediction) */
+    uint64_t unmarked; /* hook hits outside an actor_basics wrap (left alone) */
+    char detail[256];  /* why a part is off, in words, NUL-terminated; "" when everything works */
+} KilnComboHandoverStatus;
 
 typedef struct KilnActionSpeedApi {
     KilnServiceHeader header; /* { sizeof(KilnActionSpeedApi), KILN_ACTION_SPEED_VERSION } */
@@ -322,13 +373,26 @@ typedef struct KilnActionSpeedApi {
      * entity, or born before the ledger covered it); KILN_ECS_ERR_BUSY (no answer now, ask again); KILN_ERR_UNAVAILABLE (no
      * ledger, or it does not cover a server world here); KILN_ERR_INVALID_ARGUMENT for 0 and players. Any thread. */
     KilnResult(KILN_CALL* creature_incarnation)(KilnEntity entity, uint32_t* incarnation);
-    /* The attack instances the authority plays at a rate now: *count = how many; up to `capacity` copied, in entity
-     * order. Any thread. */
+    /* The attack instances the authority played at a rate at each creature's last clock, its row still there for the
+     * same body and attack: *count = how many; up to `capacity` copied, in entity order. Any thread. */
     KilnResult(KILN_CALL* creature_instances)(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count);
-    /* Reserved v1 slot. An empty teardown succeeds outside programs. A nonempty list returns
-     * KILN_ERR_UNAVAILABLE because delayed instances cannot prove a matching live attack. */
+    /* Since 1.0 (33.x returned KILN_ERR_UNAVAILABLE for any row): a joined client's list of the attack starts the server
+     * named. Replaces the whole list (count <= KILN_CREATURE_SPEED_INSTANCES_MAX; a row with entity or sequence 0, or a
+     * rate of 1, not finite or <= 0 is dropped; local_incarnation is not read). A nonempty list only from the client
+     * world's thread or the tick thread, outside programs (KILN_ERR_WRONG_THREAD), and only with the presentation part
+     * (KILN_ERR_UNAVAILABLE). An empty list from any thread. The client world's end forgets the list. */
     KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
     KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
+
+    /* ---- combo hand-over timing: appended since Kiln 1.0 (version stays 1). Check header.size ---- */
+
+    /* Replaces the combo hand-over table: `count` rules (count <= KILN_COMBO_HANDOVER_RULES_MAX). Finite factors >= 0.0
+     * with no balance floor or cap; NaN, infinity, negative factor, bad kind/entity/class/item/trigger or duplicate
+     * (kind, entity, class, item, trigger bit) returns KILN_ERR_INVALID_ARGUMENT without changing the table.
+     * The first table with any factor != 1 installs the speed/FollowUpTime link and actor_basics wraps lazily.
+     * Same threads as set_rates. */
+    KilnResult(KILN_CALL* set_combo_handover)(const KilnComboHandoverRule* rules, uint32_t count);
+    KilnResult(KILN_CALL* combo_handover_status)(KilnComboHandoverStatus* out);
 } KilnActionSpeedApi;
 
 /* set_class_rates' row limit: a default and 64 players for each of the 32 classes. */
@@ -344,6 +408,13 @@ static_assert(sizeof(KilnCreatureSpeedStatus) == 344 && offsetof(KilnCreatureSpe
               "KilnCreatureSpeedStatus layout (managed mirror: Kiln.Combat/CreatureAttackSpeedNative.cs)");
 static_assert(offsetof(KilnActionSpeedApi, set_creature_rates) == sizeof(KilnServiceHeader) + 11 * sizeof(void*),
               "kiln.combat.speed members are appended (managed mirror: Kiln.Combat/CreatureAttackSpeedNative.cs)");
+static_assert(sizeof(KilnComboHandoverRule) == 16 && offsetof(KilnComboHandoverRule, factor) == 12,
+              "KilnComboHandoverRule layout (managed mirror: Kiln.Combat/ComboHandoverNative.cs)");
+static_assert(sizeof(KilnComboHandoverStatus) == 296 && offsetof(KilnComboHandoverStatus, scaled) == 24 &&
+                  offsetof(KilnComboHandoverStatus, detail) == 40,
+              "KilnComboHandoverStatus layout (managed mirror: Kiln.Combat/ComboHandoverNative.cs)");
+static_assert(offsetof(KilnActionSpeedApi, set_combo_handover) == sizeof(KilnServiceHeader) + 16 * sizeof(void*),
+              "combo hand-over members are appended (managed mirror: Kiln.Combat/ComboHandoverNative.cs)");
 #endif
 
 #ifdef __cplusplus

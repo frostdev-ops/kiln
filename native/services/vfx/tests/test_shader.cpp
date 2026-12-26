@@ -121,5 +121,96 @@ int main(int argc, char** argv) {
         CookResult r = cook_mods({mod}, opt);
         require(r.mod_modules == 0 && r.warnings.size() == 1, "a truncated module falls back");
     }
+
+    // A transparent material under the same switches, and with a hook its checks refuse (here a particle hook): no refusal. The owner's choice
+    // (2026-12-20, "use the tinted grid and warn"): the material is served as the game's Grid in its tint, nothing is linked, and the one
+    // warning says why.
+    spit(out / "shaders/hooks.spv", swirl);
+    ModInput glass;
+    glass.id = "glass-safety";
+    glass.dir = out.string();
+    glass.documents.emplace_back("test", R"({"format":1,"materials":{"pane":{"kind":"transparent","tint":"#336699","shader":"shaders/hooks.spv"}}})");
+    auto tinted = [&](const char* warning) {
+        const CookResult r = cook_mods({glass}, opt);
+        require(r.errors.empty() && r.materials.size() == 1, "the transparent material is served");
+        const BuiltMaterialBlock& m = r.materials[0];
+        require(m.effect == kEffectGrid && m.tag != 0 && !m.hook && r.surface_module.empty(), "it draws the game's grid in its tint, nothing linked");
+        require(r.warnings.size() == 1 && r.warnings[0].find(warning) != std::string::npos &&
+                    r.warnings[0].find("the material draws the game's grid in its tint instead") != std::string::npos,
+                warning);
+    };
+    opt.skip_shaders = true;
+    tinted("\"shaders\": false");
+    // cook_code and a boot without material serving both look up the particle's
+    // material in data files. A rejected definition cannot hide a later Grid.
+    {
+        const std::string mist = R"({"vfx":{"mist":{"particles":[{"burst":1,"material":"pane"}]}}})";
+        const std::string grid = glass.documents.front().second;
+        const std::string metal = R"({"materials":{"pane":{"kind":"metal"}}})";
+        for (bool skip : {false, true}) {
+            auto particle = [&](const std::string& rejected, const std::string& valid) {
+                ModInput m = glass;
+                m.documents = {{"mist", mist}};
+                if (skip) {
+                    m.documents.emplace_back("a", rejected);
+                    m.documents.emplace_back("z", valid);
+                } else {
+                    m.lookup_documents = {rejected, valid};
+                }
+                CookOptions lookup = opt;
+                lookup.skip_materials = skip;
+                lookup.game_has_material = [](const Guid&) { return false; };
+                return cook_mods({m}, lookup);
+            };
+            for (const auto& first : {
+                    R"({"format":2,"materials":{"pane":{}}})",
+                    R"({"materials":{"pane":{"replaces":"00000000-0000-0000-0000-000000000001"}}})",
+                    R"({"materials":{"steel":{},"pane":{"was":"steel"}}})"}) {
+                const auto refused = particle(first, grid);
+                require(refused.blocks.empty() && refused.errors.size() == 1 && refused.errors[0].find("transparent surface") != std::string::npos,
+                        "particle lookup skips a rejected ordinary definition before Grid");
+            }
+            const auto accepted = particle(R"({"format":2,"materials":{"pane":{"kind":"transparent","shader":"a.spv"}}})", metal);
+            require(accepted.errors.empty() && accepted.blocks.size() == 1, "particle lookup skips a rejected Grid before Metal");
+        }
+    }
+    // A code definition can have different JSON spelling from the boot file. Only a material change needs another tag.
+    {
+        CookOptions replay = opt;
+        replay.first_surface_tag = 12;
+        ModInput pane = glass;
+        pane.documents.front().second = R"({"materials":{"pane":{"kind":"transparent","tint":"#369","shader":"shaders/hooks.spv","shaderConstants":[1.0],"comment":"boot"}}})";
+        const auto boot = cook_mods({pane}, replay);
+        require(boot.errors.empty() && boot.materials.size() == 1 && boot.materials[0].tag == 12, "boot Grid tag");
+        replay.first_surface_tag = 13;
+        replay.known_surface_tag = [&](const std::string& mod, const std::string& name, uint64_t definition) {
+            const auto& m = boot.materials[0];
+            return m.mod == mod && m.name == name && m.definition == definition ? m.tag : 0u;
+        };
+        auto tag = [&](const std::string& block) {
+            pane.documents.front().second = R"({"materials":{"pane":)" + block + "}}";
+            const auto r = cook_mods({pane}, replay);
+            require(r.errors.empty() && r.materials.size() == 1, "replayed Grid definition");
+            return r.materials[0].tag;
+        };
+        require(tag(R"({"shader":"shaders/hooks.spv","shaderConstants":[1],"tint":"#336699","kind":"transparent"})") == 12, "same surface keeps its boot tag");
+        require(tag(R"({"shader":"shaders/hooks.spv","shaderConstants":[2],"tint":"#336699","kind":"transparent"})") == 13, "changed constants need a new tag");
+        require(tag(R"({"shader":"shaders/other.spv","shaderConstants":[1],"tint":"#336699","kind":"transparent"})") == 13, "changed shader needs a new tag");
+        require(tag(R"({"shader":"shaders/hooks.spv","shaderConstants":[1],"tint":"#336698","kind":"transparent"})") == 13, "changed tint needs a new tag");
+    }
+    opt.skip_shaders = false;
+    opt.skip_shader_mods.insert(glass.id);
+    tinted("skipShaderMods");
+    opt.skip_shader_mods.clear();
+    tinted("materials.pane.shader: shaders/hooks.spv: ");  // switches on: the particle hook fails the surface hook's checks
+    // Both shader kinds must go through the bounded module reader before allocating the file.
+    std::filesystem::resize_file(out / "shaders/hooks.spv", kMaxModModuleBytes + 1);
+    bool read_as_texture = false;
+    opt.read_file = [&](const std::string&, Bytes*, std::string*) {
+        read_as_texture = true;
+        return false;
+    };
+    tinted("module exceeds the size limit");
+    require(!read_as_texture, "a surface hook never uses the unbounded texture reader");
     std::puts("shader safety: link, determinism, stamps, no manifest opt-in, kill switches and fallback passed");
 }

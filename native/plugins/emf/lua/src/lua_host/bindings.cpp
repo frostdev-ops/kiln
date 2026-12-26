@@ -11,6 +11,8 @@
 #include "emf/emf.hpp"
 #include "emf/keys.hpp"
 #include "fields.h"
+#include "wheel_api.h"
+#include "window_api.h"
 
 namespace emf::lua {
 
@@ -1977,11 +1979,103 @@ void program_cb(void* ctx, void* user) {
 }
 
 // ---- the wheel ----
+// Entries as a script writes them (lua 1.44, kiln#407): a text is an entry; a table with a named `label` is an entry
+// whose list part is its sub-entries: { "Tame", { label = "Pets", "Wolf", "Bear" } }. Flat, parents before children.
+struct WheelEntries {
+    std::vector<std::string> labels;
+    std::vector<int32_t> parents;  // the parent's index, -1 in the first ring
+    std::vector<int> pos;          // 1-based place among its siblings
+    bool nested = false;           // some entry has sub-entries
+
+    // The places from the first ring down to entry `node`: {2, 1} is the first sub-entry of the second entry.
+    std::vector<int> path(int node) const {
+        std::vector<int> out;
+        for (int n = node; n >= 0; n = parents[static_cast<size_t>(n)]) out.insert(out.begin(), pos[static_cast<size_t>(n)]);
+        return out;
+    }
+};
+
+// "2.1": the place of a new entry `i` under `parent`, as a script counts it.
+std::string wheel_place(const WheelEntries& e, int32_t parent, lua_Integer i) {
+    std::string out;
+    for (const int p : e.path(parent)) out += std::to_string(p) + ".";
+    return out + std::to_string(i);
+}
+
+// Reads the list at `index` into `out` under `parent`, at most `max_rings` deep. A Lua error names what is wrong with
+// nested entries. A list without any reads as before 1.44, whatever is in it: every value is its text (nil is "nil", an
+// object with __tostring what that says), and the core refuses a list that is too long.
+void read_wheel_entries(lua_State* L, int index, int32_t parent, int ring, int max_rings, const char* fn, WheelEntries& out) {
+    index = lua_absindex(L, index);
+    const lua_Integer n = luaL_len(L, index);
+    const auto check_count = [&] {
+        if (out.nested && out.labels.size() > kWheelTreeMaxItems)
+            luaL_error(L, "%s: more than %d entries", fn, static_cast<int>(kWheelTreeMaxItems));
+    };
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, index, i);
+        std::string label;
+        bool named = false;  // a table with a `label`: its list part is its sub-entries
+        if (lua_istable(L, -1)) {
+            const int type = lua_getfield(L, -1, "label");
+            named = type == LUA_TSTRING || type == LUA_TNUMBER;
+            if (named) label = to_text(L, -1);
+            lua_pop(L, 1);
+            if (!named) {
+                if (luaL_getmetafield(L, -1, "__tostring") == LUA_TNIL)
+                    luaL_error(L, "%s: entry %s is a table without a label: write { label = \"Pets\", \"Wolf\", \"Bear\" }", fn,
+                               wheel_place(out, parent, i).c_str());
+                lua_pop(L, 1);
+            }
+        } else if (ring > 1 && lua_isnil(L, -1)) {
+            luaL_error(L, "%s: entry %s is nil", fn, wheel_place(out, parent, i).c_str());
+        }
+        if (!named) label = to_text(L, -1);
+        const int32_t self = static_cast<int32_t>(out.labels.size());
+        out.labels.push_back(label);
+        out.parents.push_back(parent);
+        out.pos.push_back(static_cast<int>(i));
+        if (named && luaL_len(L, -1) > 0) {
+            if (ring + 1 > max_rings)
+                luaL_error(L, "%s: \"%s\" has sub-entries in ring %d: here a wheel has at most %d", fn, label.c_str(), ring + 1, max_rings);
+            out.nested = true;
+            read_wheel_entries(L, -1, self, ring + 1, max_rings, fn, out);
+        }
+        lua_pop(L, 1);
+        check_count();
+    }
+}
+
+// Sub-entries need the core's wheel with rings (Kiln 1.0; emf.wheel_rings() says how many it shows).
+void need_wheel_rings(lua_State* L, const char* fn) {
+    const WheelTreeApi* t = wheel_tree();
+    if (!t || t->rings() < 2) luaL_error(L, "%s: entries with sub-entries need Kiln 1.0 or newer (emf.wheel_rings() is 1 here)", fn);
+}
+
+void push_path(lua_State* L, const std::vector<int>& path) {
+    lua_createtable(L, static_cast<int>(path.size()), 0);
+    for (size_t i = 0; i < path.size(); ++i) {
+        lua_pushinteger(L, path[i]);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i) + 1);
+    }
+}
+
+// emf.wheel_rings(): how many rings a wheel can have on this core (lua 1.44): 3 with Kiln's wheel, 1 where entries
+// cannot have sub-entries. Its second result: whether the outer rings are drawn now (false with one ring, and with the
+// player's "Wheel rings" switch off, where the same entries are in one ring).
+int l_wheel_rings(lua_State* L) {
+    const WheelTreeApi* t = wheel_tree();
+    lua_pushinteger(L, t ? static_cast<lua_Integer>(std::max<uint32_t>(t->rings(), 1)) : 1);
+    lua_pushboolean(L, wheel_rings_shown(t));
+    return 2;
+}
+
 struct WheelSlot {
     Host::Impl* host;
     std::string id;
     int ref;
     uint64_t load;
+    WheelEntries entries;
 };
 
 void wheel_cb_body(EmfWorld* w, int choice, void* user) {
@@ -1992,9 +2086,16 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
         if (s->L && !s->paused && slot->load == s->loads) {
             lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
             push_world(s->L, *s, w);
-            if (choice >= 0) lua_pushinteger(s->L, choice + 1);
-            else lua_pushnil(s->L);
-            call_lua(*s, 2);
+            if (choice >= 0 && choice < static_cast<int>(slot->entries.labels.size())) {
+                // the place in the first ring (as before 1.44, when that was the only ring), then the whole path
+                const std::vector<int> path = slot->entries.path(choice);
+                lua_pushinteger(s->L, path.front());
+                push_path(s->L, path);
+            } else {
+                lua_pushnil(s->L);
+                lua_pushnil(s->L);
+            }
+            call_lua(*s, 3);
             ++s->generation;
             luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
         }
@@ -2010,29 +2111,10 @@ void wheel_cb(EmfWorld* w, int choice, void* user) {
     }
 }
 
-int l_wheel(lua_State* L) {
-    Script* s = script_of(L);
-    const char* title = luaL_optstring(L, 1, "");
-    luaL_checktype(L, 2, LUA_TTABLE);
-    const char* key = luaL_optstring(L, 3, "");
-    luaL_checktype(L, 4, LUA_TFUNCTION);
-    std::vector<std::string> labels;
-    const lua_Integer n = luaL_len(L, 2);
-    for (lua_Integer i = 1; i <= n; ++i) {
-        lua_rawgeti(L, 2, i);
-        labels.push_back(to_text(L, -1));
-        lua_pop(L, 1);
-    }
+// Opens `e` as a wheel: with sub-entries through the core's wheel with rings, else EmfApi::wheel_open.
+bool open_wheel_entries(const EmfApi* api, const WheelEntries& e, const char* title, uint32_t vk, EmfWheelCallback cb, void* user) {
     std::vector<const char*> items;
-    for (const auto& x : labels) items.push_back(x.c_str());
-    uint32_t vk = 0;
-    if (key[0]) {
-        const std::string k = key;
-        vk = emf::keys::parse_key(std::wstring(k.begin(), k.end()));
-        if (!vk) return luaL_error(L, "%s is not a key", key);
-    }
-    lua_pushvalue(L, 4);
-    auto* slot = new WheelSlot{s->host, s->id, luaL_ref(L, LUA_REGISTRYINDEX), s->loads};
+    for (const auto& x : e.labels) items.push_back(x.c_str());
     EmfWheel wh{};
     wh.size = sizeof wh;
     wh.title = title;
@@ -2040,9 +2122,33 @@ int l_wheel(lua_State* L) {
     wh.count = static_cast<uint32_t>(items.size());
     wh.hold_key = vk;
     wh.world_kind = EMF_WORLD_CLIENT;
-    wh.cb = wheel_cb;
-    wh.user = slot;
-    const bool ok = s->host->api->wheel_open && s->host->api->wheel_open(&wh);
+    wh.cb = cb;
+    wh.user = user;
+    if (e.nested) {
+        const WheelTreeApi* t = wheel_tree();
+        return t && t->open(&wh, e.parents.data());
+    }
+    return api->wheel_open && api->wheel_open(&wh);
+}
+
+int l_wheel(lua_State* L) {
+    Script* s = script_of(L);
+    const char* title = luaL_optstring(L, 1, "");
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const char* key = luaL_optstring(L, 3, "");
+    luaL_checktype(L, 4, LUA_TFUNCTION);
+    WheelEntries entries;
+    read_wheel_entries(L, 2, -1, 1, 3, "emf.wheel", entries);
+    if (entries.nested) need_wheel_rings(L, "emf.wheel");
+    uint32_t vk = 0;
+    if (key[0]) {
+        const std::string k = key;
+        vk = emf::keys::parse_key(std::wstring(k.begin(), k.end()));
+        if (!vk) return luaL_error(L, "%s is not a key", key);
+    }
+    lua_pushvalue(L, 4);
+    auto* slot = new WheelSlot{s->host, s->id, luaL_ref(L, LUA_REGISTRYINDEX), s->loads, std::move(entries)};
+    const bool ok = open_wheel_entries(s->host->api, slot->entries, title, vk, wheel_cb, slot);
     if (!ok) {
         luaL_unref(L, LUA_REGISTRYINDEX, slot->ref);
         delete slot;
@@ -2111,12 +2217,42 @@ void window_cb(EmfWorld* w, const EmfUiEvent* e, void* user) {
     }
 }
 
+// A text box's confirmed text (kiln.emf.window): fn(world, {kind = "input", key, text}).
+void window_input_cb(EmfWorld* w, const char* window, const char* key, const char* text, void* user) {
+    (void)window;
+    try {
+        auto* slot = static_cast<WindowSlot*>(user);
+        Script* s = slot->host->find(slot->id);
+        if (!s) return;
+        std::lock_guard<std::recursive_mutex> l(s->m);
+        if (!s->L || slot->load != s->loads || s->paused || !w) return;
+        lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
+        push_world(s->L, *s, w);
+        lua_createtable(s->L, 0, 3);
+        lua_pushstring(s->L, "input");
+        lua_setfield(s->L, -2, "kind");
+        lua_pushstring(s->L, key ? key : "");
+        lua_setfield(s->L, -2, "key");
+        lua_pushstring(s->L, text ? text : "");
+        lua_setfield(s->L, -2, "text");
+        call_lua(*s, 2);
+        ++s->generation;
+    } catch (...) {
+    }
+}
+
 // A window description built from a Lua table; the strings live as long as it does.
 struct LuaWindow {
-    std::string id, title;
+    std::string id, title, counter;
     std::deque<std::string> strings;
     std::vector<EmfUiWidget> widgets;
     EmfWindowDef def{};
+    // lua 1.45 (kiln.emf.window): the game look, the detail pane and what its rows say beyond an EmfUiWidget
+    std::vector<EmfUiWidget> detail, actions;
+    std::vector<emf::lua::WindowLookRow> looks, detail_looks, action_looks;
+    emf::lua::WindowLookDef more{};
+    bool extra = false;  // it uses any of them: it goes through the private table, or is flattened (plain_window)
+    std::vector<EmfUiWidget> flat;
     const char* keep(const std::string& s) {
         strings.push_back(s);
         return strings.back().c_str();
@@ -2139,12 +2275,165 @@ uint32_t parse_colour(lua_State* L, const char* text) {
     return n == 7 ? static_cast<uint32_t>((v << 8) | 0xFFu) : static_cast<uint32_t>(v);
 }
 
-// The window `id` from the table at `t` (title, width, place, close_key, world, rows). A bad row is an error.
-void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) {
+// The rows of the table on top of the stack into `widgets` and `looks` (`what`: "row", "detail row", or "action").
+// A bad row is an error.
+void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, bool allow_input, std::vector<EmfUiWidget>* widgets,
+                     std::vector<emf::lua::WindowLookRow>* looks) {
     static const char* const kRowFields[] = {"heading", "text",  "button",  "row",      "slot",  "bar",
                                              "separator", "value", "count", "tooltip",  "color", "same_line",
                                              "selected", "disabled", "dim", "empty", "locked",
-                                             "image", "icon", "fps", "height", "key"};  // lua 1.15 pictures
+                                             "image", "icon", "fps", "height", "key",  // lua 1.15 pictures
+                                             "subtitle", "trailing", "badge", "input", "hint", "max"};  // lua 1.45
+    const bool is_action = std::strcmp(what, "action") == 0;
+    luaL_checktype(L, -1, LUA_TTABLE);
+    const int rows = lua_gettop(L);
+    const lua_Integer n = luaL_len(L, rows);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, rows, i);
+        if (!lua_istable(L, -1)) luaL_error(L, "%s %d is not a table", what, static_cast<int>(i));
+        const int row = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, row)) {  // every field is one EMF knows
+            const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
+            bool known = false;
+            for (const char* f : kRowFields) known |= k && std::strcmp(k, f) == 0;
+            if (!known) luaL_error(L, "%s %d: unknown field %s", what, static_cast<int>(i), k ? k : "(not a name)");
+            lua_pop(L, 1);
+        }
+        EmfUiWidget w{};
+        emf::lua::WindowLookRow more{};
+        const auto field = [&](const char* name) {
+            lua_getfield(L, row, name);
+            return !lua_isnil(L, -1);
+        };
+        const auto flag = [&](const char* name, uint32_t bit) {
+            lua_getfield(L, row, name);
+            if (lua_toboolean(L, -1)) w.flags |= bit;
+            lua_pop(L, 1);
+        };
+        const auto text = [&](const char* name, const char** to) {
+            lua_getfield(L, row, name);
+            if (!lua_isnil(L, -1)) {
+                *to = out->keep(luaL_checkstring(L, -1));
+                out->extra = true;
+            }
+            lua_pop(L, 1);
+        };
+        const char* text_field = "text";
+        if (field("heading")) {
+            w.type = EMF_UI_HEADING;
+            text_field = "heading";
+        } else if (lua_pop(L, 1), field("button")) {
+            w.type = EMF_UI_BUTTON;
+            w.key = out->keep(luaL_checkstring(L, -1));
+        } else if (lua_pop(L, 1), field("row")) {
+            w.type = EMF_UI_ROW;
+            w.key = out->keep(luaL_checkstring(L, -1));
+        } else if (lua_pop(L, 1), field("slot")) {
+            w.type = EMF_UI_SLOT;
+            w.key = out->keep(luaL_checkstring(L, -1));
+        } else if (lua_pop(L, 1), field("input")) {  // lua 1.45: {input = key, text, hint, max}, a text box
+            if (is_action) luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i));
+            if (!allow_input) luaL_error(L, "%s %d: input belongs in detail", what, static_cast<int>(i));
+            w.type = EMF_UI_TEXT;
+            w.key = out->keep(luaL_checkstring(L, -1));
+            if (!*w.key) luaL_error(L, "%s %d: input is the text box's key, not an empty text", what, static_cast<int>(i));
+            more.input = 1;
+            out->extra = true;
+        } else if (lua_pop(L, 1), field("bar")) {
+            w.type = EMF_UI_BAR;
+            text_field = "bar";
+        } else if (lua_pop(L, 1), field("separator")) {
+            w.type = EMF_UI_SEPARATOR;
+        } else if (lua_pop(L, 1), field("image")) {  // lua 1.15: {image = emf.image(...), height, fps, key}
+            w.type = EMF_UI_IMAGE;
+            w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+            lua_getfield(L, row, "key");  // a picture's key is its own field (image holds the picture)
+            if (!lua_isnil(L, -1)) w.key = out->keep(luaL_checkstring(L, -1));
+            lua_pop(L, 1);
+        } else if (lua_pop(L, 1), field("text")) {
+            w.type = EMF_UI_TEXT;
+        } else if (allow_input) {
+            luaL_error(L, "%s %d has no kind (text, heading, button, row, slot, bar, separator, image or input)", what,
+                       static_cast<int>(i));
+        } else {
+            luaL_error(L, "%s %d has no kind (text, heading, button, row, slot, bar, separator or image)", what,
+                       static_cast<int>(i));
+        }
+        lua_pop(L, 1);
+        if (!more.input) {
+            lua_getfield(L, row, "input");
+            const bool has_input = !lua_isnil(L, -1);
+            lua_pop(L, 1);
+            if (has_input) {
+                if (is_action) luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i));
+                luaL_error(L, "%s %d: input cannot be combined with another row kind", what, static_cast<int>(i));
+            }
+        }
+        lua_getfield(L, row, "icon");  // a slot's or a row's picture (lua 1.15)
+        if (!lua_isnil(L, -1)) w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "fps");
+        if (!lua_isnil(L, -1)) w.fps = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "height");
+        if (!lua_isnil(L, -1)) w.height = static_cast<float>(luaL_checknumber(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, text_field);
+        if (!lua_isnil(L, -1)) w.text = out->keep(luaL_checkstring(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "tooltip");
+        if (!lua_isnil(L, -1)) w.tooltip = out->keep(luaL_checkstring(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "count");
+        if (!lua_isnil(L, -1)) w.count = static_cast<uint32_t>(luaL_checkinteger(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, row, "value");  // a bar's fill, 0..1
+        if (!lua_isnil(L, -1)) {
+            const double v = luaL_checknumber(L, -1);
+            w.value = static_cast<uint32_t>((v < 0 ? 0 : v > 1 ? 1 : v) * 1000.0 + 0.5);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, row, "color");
+        if (!lua_isnil(L, -1)) w.rgba = parse_colour(L, luaL_checkstring(L, -1));
+        lua_pop(L, 1);
+        flag("same_line", EMF_UI_SAME_LINE);
+        flag("selected", EMF_UI_SELECTED);
+        flag("disabled", EMF_UI_DISABLED);
+        flag("dim", EMF_UI_DIM);
+        flag("empty", EMF_UI_EMPTY);
+        flag("locked", EMF_UI_LOCKED);
+        text("subtitle", &more.subtitle);
+        text("trailing", &more.trailing);
+        text("badge", &more.badge);
+        text("hint", &more.hint);
+        lua_getfield(L, row, "max");
+        if (!lua_isnil(L, -1)) {
+            if (!more.input) luaL_error(L, "%s %d: max is a text box's (input)", what, static_cast<int>(i));
+            const lua_Integer m = luaL_checkinteger(L, -1);
+            if (m < 1 || m > 256) luaL_error(L, "%s %d: max must be 1 to 256 characters", what, static_cast<int>(i));
+            more.max = static_cast<uint32_t>(m);
+        }
+        lua_pop(L, 1);
+        if (more.hint && !more.input) luaL_error(L, "%s %d: hint is a text box's (input)", what, static_cast<int>(i));
+        if (!is_action) {
+            const bool list_like = !more.input && (w.type == EMF_UI_ROW || w.type == EMF_UI_SLOT || w.type == EMF_UI_TEXT);
+            if (more.subtitle && !list_like && w.type != EMF_UI_HEADING)
+                luaL_error(L, "%s %d: subtitle does not belong on this row kind", what, static_cast<int>(i));
+            if (more.trailing && !list_like && w.type != EMF_UI_SEPARATOR)
+                luaL_error(L, "%s %d: trailing does not belong on this row kind", what, static_cast<int>(i));
+            if (more.badge && !list_like)
+                luaL_error(L, "%s %d: badge does not belong on this row kind", what, static_cast<int>(i));
+        }
+        widgets->push_back(w);
+        looks->push_back(more);
+        lua_pop(L, 1);
+    }
+}
+
+// The window `id` from the table at `t` (title, width, place, close_key, world, rows; lua 1.45: look,
+// counter, detail). A bad row is an error.
+void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) {
     out->id = window_full_id(s, id);
     lua_getfield(L, t, "title");
     if (!lua_isnil(L, -1)) out->title = luaL_checkstring(L, -1);
@@ -2181,99 +2470,36 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
     }
     lua_pop(L, 1);
     lua_getfield(L, t, "rows");
+    if (!lua_isnil(L, -1)) lua_window_rows(L, out, "row", false, &out->widgets, &out->looks);
+    lua_pop(L, 1);
+    lua_getfield(L, t, "look");  // lua 1.45; a host before it ignores the field, so an unknown look is the plain one too
     if (!lua_isnil(L, -1)) {
-        luaL_checktype(L, -1, LUA_TTABLE);
-        const int rows = lua_gettop(L);
-        const lua_Integer n = luaL_len(L, rows);
-        for (lua_Integer i = 1; i <= n; ++i) {
-            lua_rawgeti(L, rows, i);
-            if (!lua_istable(L, -1)) luaL_error(L, "row %d is not a table", static_cast<int>(i));
-            const int row = lua_gettop(L);
-            lua_pushnil(L);
-            while (lua_next(L, row)) {  // every field is one EMF knows
-                const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
-                bool known = false;
-                for (const char* f : kRowFields) known |= k && std::strcmp(k, f) == 0;
-                if (!known) luaL_error(L, "row %d: unknown field %s", static_cast<int>(i), k ? k : "(not a name)");
-                lua_pop(L, 1);
-            }
-            EmfUiWidget w{};
-            const auto field = [&](const char* name) {
-                lua_getfield(L, row, name);
-                return !lua_isnil(L, -1);
-            };
-            const auto flag = [&](const char* name, uint32_t bit) {
-                lua_getfield(L, row, name);
-                if (lua_toboolean(L, -1)) w.flags |= bit;
-                lua_pop(L, 1);
-            };
-            const char* text_field = "text";
-            if (field("heading")) {
-                w.type = EMF_UI_HEADING;
-                text_field = "heading";
-            } else if (lua_pop(L, 1), field("button")) {
-                w.type = EMF_UI_BUTTON;
-                w.key = out->keep(luaL_checkstring(L, -1));
-            } else if (lua_pop(L, 1), field("row")) {
-                w.type = EMF_UI_ROW;
-                w.key = out->keep(luaL_checkstring(L, -1));
-            } else if (lua_pop(L, 1), field("slot")) {
-                w.type = EMF_UI_SLOT;
-                w.key = out->keep(luaL_checkstring(L, -1));
-            } else if (lua_pop(L, 1), field("bar")) {
-                w.type = EMF_UI_BAR;
-                text_field = "bar";
-            } else if (lua_pop(L, 1), field("separator")) {
-                w.type = EMF_UI_SEPARATOR;
-            } else if (lua_pop(L, 1), field("image")) {  // lua 1.15: {image = emf.image(...), height, fps, key}
-                w.type = EMF_UI_IMAGE;
-                w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-                lua_getfield(L, row, "key");  // a picture's key is its own field (image holds the picture)
-                if (!lua_isnil(L, -1)) w.key = out->keep(luaL_checkstring(L, -1));
-                lua_pop(L, 1);
-            } else if (lua_pop(L, 1), field("text")) {
-                w.type = EMF_UI_TEXT;
-            } else {
-                luaL_error(L, "row %d has no kind (text, heading, button, row, slot, bar, separator or image)",
-                           static_cast<int>(i));
-            }
-            lua_pop(L, 1);
-            lua_getfield(L, row, "icon");  // a slot's or a row's picture (lua 1.15)
-            if (!lua_isnil(L, -1)) w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "fps");
-            if (!lua_isnil(L, -1)) w.fps = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "height");
-            if (!lua_isnil(L, -1)) w.height = static_cast<float>(luaL_checknumber(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, text_field);
-            if (!lua_isnil(L, -1)) w.text = out->keep(luaL_checkstring(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "tooltip");
-            if (!lua_isnil(L, -1)) w.tooltip = out->keep(luaL_checkstring(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "count");
-            if (!lua_isnil(L, -1)) w.count = static_cast<uint32_t>(luaL_checkinteger(L, -1));
-            lua_pop(L, 1);
-            lua_getfield(L, row, "value");  // a bar's fill, 0..1
-            if (!lua_isnil(L, -1)) {
-                const double v = luaL_checknumber(L, -1);
-                w.value = static_cast<uint32_t>((v < 0 ? 0 : v > 1 ? 1 : v) * 1000.0 + 0.5);
-            }
-            lua_pop(L, 1);
-            lua_getfield(L, row, "color");
-            if (!lua_isnil(L, -1)) w.rgba = parse_colour(L, luaL_checkstring(L, -1));
-            lua_pop(L, 1);
-            flag("same_line", EMF_UI_SAME_LINE);
-            flag("selected", EMF_UI_SELECTED);
-            flag("disabled", EMF_UI_DISABLED);
-            flag("dim", EMF_UI_DIM);
-            flag("empty", EMF_UI_EMPTY);
-            flag("locked", EMF_UI_LOCKED);
-            out->widgets.push_back(w);
-            lua_pop(L, 1);
+        if (std::string(luaL_checkstring(L, -1)) == "game") out->more.look = emf::lua::kWindowLookGame;
+        out->extra = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "counter");
+    if (!lua_isnil(L, -1)) {
+        out->counter = luaL_checkstring(L, -1);
+        out->extra = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "detail");
+    if (!lua_isnil(L, -1)) {
+        lua_window_rows(L, out, "detail row", true, &out->detail, &out->detail_looks);
+        out->extra = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "actions");
+    if (!lua_isnil(L, -1)) {
+        lua_window_rows(L, out, "action", false, &out->actions, &out->action_looks);
+        if (out->actions.size() > 16) luaL_error(L, "at most 16 actions");
+        for (size_t i = 0; i < out->actions.size(); ++i) {
+            const emf::lua::WindowLookRow& m = out->action_looks[i];
+            if (out->actions[i].type != EMF_UI_BUTTON || !out->actions[i].key || !*out->actions[i].key || m.subtitle || m.trailing || m.badge)
+                luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i + 1));
         }
+        out->extra = true;
     }
     lua_pop(L, 1);
     d.id = out->id.c_str();
@@ -2281,6 +2507,87 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
     d.widgets = out->widgets.data();
     d.count = static_cast<uint32_t>(out->widgets.size());
     d.widget_size = sizeof(EmfUiWidget);
+    emf::lua::WindowLookDef& m = out->more;
+    m.size = sizeof m;
+    m.counter = out->counter.empty() ? nullptr : out->counter.c_str();
+    m.rows = out->looks.empty() ? nullptr : out->looks.data();
+    m.detail = out->detail.empty() ? nullptr : out->detail.data();
+    m.detail_rows = out->detail_looks.empty() ? nullptr : out->detail_looks.data();
+    m.detail_count = static_cast<uint32_t>(out->detail.size());
+    m.actions = out->actions.empty() ? nullptr : out->actions.data();
+    m.actions_count = static_cast<uint32_t>(out->actions.size());
+    m.input = window_input_cb;
+}
+
+// The same window for a core that has only window_open (EMF's own, a Kiln before kiln.emf.window): the rows, then the
+// detail rows and then the actions, each under a separator; a row's subtitle, trailing text and badge after its text. A text box is left out:
+// *boxes counts them (the caller says so in the log).
+void plain_window(LuaWindow* w, int* boxes) {
+    w->flat.clear();
+    for (int pane = 0; pane < 3; ++pane) {
+        const auto& from = pane == 2 ? w->actions : pane ? w->detail : w->widgets;
+        const auto& looks = pane == 2 ? w->action_looks : pane ? w->detail_looks : w->looks;
+        bool divided = !pane;  // the separator between the panes comes with the detail's first row that is shown
+        bool first = true;  // of its line: nothing to stand beside (the pane's first row, the row after a left-out box)
+        for (size_t i = 0; i < from.size(); ++i) {
+            EmfUiWidget x = from[i];
+            const emf::lua::WindowLookRow& m = looks[i];
+            if (m.input) {
+                ++*boxes;
+                first = !(x.flags & EMF_UI_SAME_LINE) || first;
+                continue;
+            }
+            if (!divided) {
+                divided = true;
+                EmfUiWidget sep{};
+                sep.type = EMF_UI_SEPARATOR;
+                w->flat.push_back(sep);
+            }
+            if (first) x.flags &= ~uint32_t{EMF_UI_SAME_LINE};
+            first = false;
+            const auto cut256 = [](std::string s) {
+                if (s.size() <= 256) return s;  // EMF's limit for a widget's text
+                size_t n = 253;
+                while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+                return s.substr(0, n) + "...";
+            };
+            std::string text = x.text ? x.text : "";
+            const bool has_sub = m.subtitle && *m.subtitle;
+            const bool has_trail = m.trailing && *m.trailing;
+            const bool has_badge = m.badge && *m.badge;
+            if (has_sub && x.type != EMF_UI_HEADING) text += text.empty() ? std::string(m.subtitle) : " (" + std::string(m.subtitle) + ")";
+            if (has_trail) text += (text.empty() ? "" : ", ") + std::string(m.trailing);
+            if (has_badge) text += (text.empty() ? "[" : " [") + std::string(m.badge) + "]";
+            if (x.type == EMF_UI_SEPARATOR && !text.empty()) x.type = EMF_UI_HEADING;  // a captioned divider
+            text = cut256(std::move(text));
+            if (!text.empty()) x.text = w->keep(text);
+            w->flat.push_back(x);
+            if (x.type == EMF_UI_HEADING && has_sub) {
+                EmfUiWidget sub{};
+                sub.type = EMF_UI_TEXT;
+                sub.flags = EMF_UI_DIM;
+                sub.text = w->keep(cut256(m.subtitle));
+                w->flat.push_back(sub);
+            }
+        }
+    }
+    w->def.widgets = w->flat.data();
+    w->def.count = static_cast<uint32_t>(w->flat.size());
+}
+
+// emf.window_looks() (lua 1.45), as emf.wheel_rings(): the looks this core knows besides the plain one, {game = true}
+// on Kiln (also on a dedicated server, where no window opens) and {} elsewhere (EMF's own core); then whether a
+// window opened now is drawn in the game look (false with Kiln's drawing off: it is the plain window then).
+int l_window_looks(lua_State* L) {
+    lua_createtable(L, 0, 1);
+    const emf::lua::WindowLookApi* t = emf::lua::window_look();
+    const uint32_t looks = t ? t->looks() : 0u;
+    if (looks & emf::lua::kWindowLooksGame) {
+        lua_pushboolean(L, true);
+        lua_setfield(L, -2, "game");
+    }
+    lua_pushboolean(L, (looks & emf::lua::kWindowLooksGameShown) != 0);
+    return 2;
 }
 
 bool has_v26(const EmfApi* a) {
@@ -2338,7 +2645,11 @@ int l_window(lua_State* L) {
     auto* slot = new WindowSlot{s->host, s->id, w.id, luaL_ref(L, LUA_REGISTRYINDEX), s->loads};
     w.def.cb = window_cb;
     w.def.user = slot;
-    const bool ok = a->window_open(&w.def);
+    const emf::lua::WindowLookApi* look = w.extra ? emf::lua::window_look() : nullptr;
+    int boxes = 0;
+    if (w.extra && !look) plain_window(&w, &boxes);
+    const bool ok = look ? look->open(&w.def, &w.more) : a->window_open(&w.def);
+    if (ok && boxes && a->log) a->log(s->id.c_str(), "window %s: its text box is not shown (this core's windows have none)", w.id.c_str());
     if (ok) {
         s->windows.insert(w.id);
     } else {  // refused at once: no event comes
@@ -2357,7 +2668,10 @@ int l_window_update(lua_State* L) {
     LuaWindow w;
     lua_window(L, *s, id, 2, &w);
     const EmfApi* a = s->host->api;
-    lua_pushboolean(L, has_v24(a) && a->window_update && a->window_update(&w.def));
+    const emf::lua::WindowLookApi* look = w.extra ? emf::lua::window_look() : nullptr;
+    int boxes = 0;
+    if (w.extra && !look) plain_window(&w, &boxes);
+    lua_pushboolean(L, has_v24(a) && a->window_update && (look ? look->update(&w.def, &w.more) : a->window_update(&w.def)));
     return 1;
 }
 
@@ -2550,24 +2864,23 @@ int l_on_world_setting_changed(lua_State* L) {
 // emf.wheel_section(group, title, labels, pick): the calling mod's section of `group` (replaced; an empty list or nil
 // removes it). emf.wheel_group(group, title, key): one wheel with every section; a pick runs the owner's `pick` with
 // the index into its own labels. The labels are kept as text here, so opening never calls into another mod's state.
+// Lua 1.44 (kiln#407): a section's entry may have sub-entries (one level: the group may add a ring of its own), and
+// where the core's wheel has rings, two or more sections open as a first ring of their titles.
 int l_wheel_section(lua_State* L) {
     Script* s = script_of(L);
     const std::string group = luaL_checkstring(L, 1);
     const std::string title = luaL_optstring(L, 2, "");
-    std::vector<std::string> labels;
+    WheelEntries entries;
     if (lua_istable(L, 3)) {
-        const lua_Integer n = luaL_len(L, 3);
-        for (lua_Integer i = 1; i <= n; ++i) {
-            lua_rawgeti(L, 3, i);
-            labels.push_back(to_text(L, -1));
-            lua_pop(L, 1);
-        }
+        read_wheel_entries(L, 3, -1, 1, 2, "emf.wheel_section", entries);
+        if (entries.nested) need_wheel_rings(L, "emf.wheel_section");
     } else if (!lua_isnoneornil(L, 3)) {
         return luaL_error(L, "wheel_section: the labels must be a list of texts (or nil to remove the section)");
     }
-    if (!labels.empty()) luaL_checktype(L, 4, LUA_TFUNCTION);
+    const bool empty = entries.labels.empty();
+    if (!empty) luaL_checktype(L, 4, LUA_TFUNCTION);
     int fresh = LUA_NOREF;
-    if (!labels.empty()) {
+    if (!empty) {
         lua_pushvalue(L, 4);
         fresh = luaL_ref(L, LUA_REGISTRYINDEX);
     }
@@ -2579,10 +2892,10 @@ int l_wheel_section(lua_State* L) {
         auto it = std::find_if(sections.begin(), sections.end(), [&](const WheelSection& x) { return x.script == s->id; });
         if (it != sections.end()) {
             if (it->load == s->loads) old = it->pick;  // a ref of an older load died with its state
-            if (labels.empty()) sections.erase(it);
-            else *it = WheelSection{s->id, s->loads, title, labels, fresh};
-        } else if (!labels.empty()) {
-            sections.push_back(WheelSection{s->id, s->loads, title, labels, fresh});
+            if (empty) sections.erase(it);
+            else *it = WheelSection{s->id, s->loads, title, entries.labels, fresh, entries.parents, entries.pos};
+        } else if (!empty) {
+            sections.push_back(WheelSection{s->id, s->loads, title, entries.labels, fresh, entries.parents, entries.pos});
         }
     }
     if (old != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, old);
@@ -2591,10 +2904,11 @@ int l_wheel_section(lua_State* L) {
 }
 
 struct GroupPick {
-    std::string script;  // the owning mod
-    uint64_t load;       // its load when the wheel opened: a pick after a reload is dropped
-    int index;           // 1-based index into the labels it had published then
-    std::string label;   // the label shown (without the section's title)
+    std::string script;     // the owning mod; empty: a section's title in the first ring (never picked)
+    uint64_t load = 0;      // its load when the wheel opened: a pick after a reload is dropped
+    int index = 0;          // 1-based index into the first level of the entries it had published then
+    std::string label;      // the label shown (without the section's title)
+    std::vector<int> path;  // the places within its own entries, from its first level down (1.44)
 };
 
 struct GroupSlot {
@@ -2607,6 +2921,7 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
     std::unique_ptr<GroupSlot> slot(static_cast<GroupSlot*>(user));
     if (choice < 0 || choice >= static_cast<int>(slot->picks.size())) return;  // cancelled
     const GroupPick& p = slot->picks[static_cast<size_t>(choice)];
+    if (p.script.empty()) return;  // a title: the wheel never picks it
     Script* s = slot->host->find(p.script);
     if (!s) return;
     std::lock_guard<std::recursive_mutex> l(s->m);
@@ -2624,7 +2939,8 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
     push_world(s->L, *s, w);
     lua_pushinteger(s->L, p.index);
     lua_pushlstring(s->L, p.label.data(), p.label.size());  // the mod can tell what was shown if its list moved
-    call_lua(*s, 3);
+    push_path(s->L, p.path);
+    call_lua(*s, 4);
     ++s->generation;
 }
 
@@ -2664,28 +2980,40 @@ int l_wheel_group(lua_State* L) {
     auto slot = std::make_unique<GroupSlot>();
     slot->host = s->host;
     slot->group = group;
-    std::vector<std::string> labels;
-    for (const auto& x : sections)
-        for (size_t i = 0; i < x.labels.size(); ++i) {
-            labels.push_back(sections.size() > 1 ? x.title + ": " + x.labels[i] : x.labels[i]);
-            slot->picks.push_back(GroupPick{x.script, x.load, static_cast<int>(i) + 1, x.labels[i]});
+    const WheelTreeApi* tree = wheel_tree();
+    const bool rings = tree && tree->rings() >= 2;  // the core's wheel has rings
+    const bool titles = rings && sections.size() > 1;  // then the first ring is the sections' titles
+    WheelEntries all;
+    for (const auto& x : sections) {
+        const int32_t base = static_cast<int32_t>(all.labels.size()) + (titles ? 1 : 0);
+        if (titles) {
+            all.labels.push_back(x.title.empty() ? x.script : x.title);
+            all.parents.push_back(-1);
+            all.nested = true;
+            slot->picks.push_back(GroupPick{});
         }
-    if (labels.empty() || labels.size() > 64) {  // the wheel takes 1-64 entries
+        WheelEntries own;  // the section as it was published, for the paths
+        own.labels = x.labels;
+        own.parents = x.parents;
+        own.pos = x.pos;
+        for (size_t i = 0; i < x.labels.size(); ++i) {
+            const int32_t parent = i < x.parents.size() ? x.parents[i] : -1;
+            const std::vector<int> path = i < x.pos.size() ? own.path(static_cast<int>(i)) : std::vector<int>{static_cast<int>(i) + 1};
+            if (parent >= 0) all.nested = true;
+            // without rings (a section published its sub-entries while the core had them) the list is flat, as before 1.44
+            std::string label = x.labels[i];
+            if (!rings && sections.size() > 1) label = x.title + ": " + label;
+            all.labels.push_back(std::move(label));
+            all.parents.push_back(!rings ? -1 : parent >= 0 ? base + parent : titles ? base - 1 : -1);
+            slot->picks.push_back(GroupPick{x.script, x.load, path.front(), x.labels[i], path});
+        }
+    }
+    if (!rings) all.nested = false;
+    if (all.labels.empty() || all.labels.size() > (all.nested ? kWheelTreeMaxItems : 64u)) {  // what a wheel takes
         lua_pushboolean(L, 0);
         return 1;
     }
-    std::vector<const char*> items;
-    for (const auto& x : labels) items.push_back(x.c_str());
-    EmfWheel wh{};
-    wh.size = sizeof wh;
-    wh.title = title;
-    wh.items = items.data();
-    wh.count = static_cast<uint32_t>(items.size());
-    wh.hold_key = vk;
-    wh.world_kind = EMF_WORLD_CLIENT;
-    wh.cb = group_cb;
-    wh.user = slot.get();
-    const bool ok = s->host->api->wheel_open && s->host->api->wheel_open(&wh);
+    const bool ok = open_wheel_entries(s->host->api, all, title, vk, group_cb, slot.get());
     if (ok) slot.release();  // the callback owns it now
     lua_pushboolean(L, ok);
     return 1;
@@ -3209,7 +3537,7 @@ void open_bindings(lua_State* L, Script&) {
                                    {"damage", l_damage},
                                    {"xp_required", l_xp_required}, {"level_cap", l_level_cap}, {"set_level", l_set_level},
                                    {"add_component", l_add_component}, {"remove_component", l_remove_component},
-                                   {"window", l_window}, {"window_update", l_window_update}, {"window_close", l_window_close},
+                                   {"window", l_window}, {"window_update", l_window_update}, {"window_close", l_window_close}, {"window_looks", l_window_looks},
                                    {"image", l_image}, {"offered", l_offered},
                                    {"offer", l_offer}, {"spawn_offer", l_spawn_offer}, {"offer_remove", l_offer_remove},
                                    {"tell", l_tell},       {"broadcast", l_broadcast}, {"on_chat", l_on_chat},
@@ -3231,7 +3559,7 @@ void open_bindings(lua_State* L, Script&) {
                                    {"request_save", l_request_save}, {"teleport", l_teleport},
                                    {"on_world_setting_changed", l_on_world_setting_changed},
                                    {"on_event", l_on_event}, {"emits", l_emits},       {"emit", l_emit},
-                                   {"wheel", l_wheel},     {"wheel_section", l_wheel_section},
+                                   {"wheel", l_wheel},     {"wheel_section", l_wheel_section}, {"wheel_rings", l_wheel_rings},
                                    {"wheel_group", l_wheel_group}, {nullptr, nullptr}};
     luaL_setfuncs(L, fns, 0);  // into the emf table on top of the stack
     static const luaL_Reg ws_fns[] = {{"get", l_ws_get},     {"set", l_ws_set}, {"reset", l_ws_reset},

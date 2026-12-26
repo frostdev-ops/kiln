@@ -118,7 +118,7 @@ Npcs.Topics(npc).Clear();
 | `NpcLines Npcs.MenuLine(EntityId npc)` | any | this mod's override of the NPC's own line in its menu: `Replace`, `Clear`, `Pick`, `Priority` |
 | `SpeechResult Npcs.MenuSay(EntityId npc, EntityId player, string\|UiText text)` | any | one line in that player's menu with the NPC: now if it is open, else when it opens within 5 s; once |
 | `NpcTopics Npcs.Topics(EntityId npc)` | any | this mod's topics on the NPC's talk page: `Set(params NpcTopic[])`, `Add`, `Remove(id)`, `Clear()`, `List` |
-| `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the player's talk ends at the pick, the Reply shows as the NPC's speech bubble; with npcspeech.close active, OnPick waits for that client's observed close, not a server farewell acknowledgement; since 0.2.0-dev.32.3), `OnPick` (`Action<NpcTopicContext>`) |
+| `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the player's talk ends at the pick, the Reply shows as the NPC's speech bubble; with npcspeech.close active, OnPick waits for that client's observed close, not a server farewell acknowledgement; since 0.2.0-dev.32.3), `OnPick` (`Action<NpcTopicContext>`), `OpenScreen` (`EntityScreenKind?`: opens a vendor/crafting screen via `Ui.OpenEntityScreen`, since 1.0), `OpenScreenTarget` (`EntityId`: optional workshop/station entity for `OpenScreen`, since 1.0) |
 | `NpcTopicContext` | tick | `Npc`, `Player`, `Topic`, `ModId`, `Reply(text)` |
 | `NpcLineContext` | tick | what a `By` callback is asked: `Npc`, `Player`, `Kind`, `Opens` (this player's opens of it so far), `Last` (-1: none), `Lines` |
 
@@ -133,7 +133,8 @@ Npcs.Topics(npc).Clear();
 | `void NpcSpeech.Clear()` | any | the next mod's override, else the game's own lines |
 | `SpeechMode NpcSpeech.Mode`, `int NpcSpeech.Priority`, `EntityId Npc`, `string ModId` | any | this override |
 | `SpeechMode Npcs.SpeechOf(EntityId npc)`, `bool Npcs.IsSaying(EntityId npc)` | any | what the NPC does now, from every mod |
-| `bool Npcs.CanSpeak(EntityId npc)` | tick | a friendly NPC with dialogue lines (`DynamicNpcState` on a server, `DynamicNpcDialog` on a client) |
+| `bool Npcs.CanSpeak(EntityId npc)` | tick | a friendly NPC with dialogue lines (`DynamicNpcState` on a server, `DynamicNpcDialog` on a client); unchanged in 1.0 |
+| `EntitySpeechCapabilities Npcs.SpeechCapabilitiesOf(EntityId entity)` | tick | reports whether `entity` supports native NPC bubbles/menus (`NativeNpcBubble \| NativeNpcMenu`), Kiln creature bubbles/talk menus (`CreatureBubble \| CreatureTalkMenu`), or `None` (since 1.0) |
 | `bool Npcs.Available` | any | this game shows Kiln speech itself (a client with `npcspeech.bubble`); false on a dedicated server, which still sends to its clients |
 
 `SpeechResult(Ok, Reason)`: `Ok` false with a reason when the call was refused (another mod's Say with
@@ -184,6 +185,68 @@ out of range, an empty or too long text, no line or more than 32) throw `Argumen
 - **Sizes**: up to 200 characters per language, and all languages of one line (or one Say) together up to 2048 bytes
   of UTF-8, the size a Kiln client accepts (about three languages of 200 characters). Bigger throws
   `ArgumentException` at the call, not later on the clients.
+
+### Since 1.0: speech bubbles and talk menus on creatures (kiln#426)
+The game's own `NpcBubble` and HUD 26 (`NpcDialog`) require an `NpcDialogRecord` in `G38UiPlayData`, which only exists
+for friendly NPCs (`DynamicNpcDialog`). Since 1.0, the same `Npcs` calls also work on non-NPC creatures (hostile
+creatures calling out in combat, or calm creatures acting as talkable merchants):
+
+- **Check capabilities:** `Npcs.CanSpeak(entity)` keeps its exact friendly-NPC meaning. Use
+  `Npcs.SpeechCapabilitiesOf(entity)` on the tick thread to distinguish `NativeNpcBubble | NativeNpcMenu` from
+  `CreatureBubble` (any living non-player creature) and `CreatureTalkMenu` (calm, living creatures that are not farm
+  animals, tameable wild animals, Kiln pets, ridden mounts, dead corpses/loot bags, or carrying another game or mod
+  offer).
+- **Creature speech bubbles:** call `Npcs.Say(creature, text, duration)` and `Npcs.StopSaying(creature)` exactly as
+  for friendly NPCs. On 1.0 clients (hosted or joined), `kiln.npcspeech` tracks the creature's client-world
+  `RenderTransform` (and `UiOffsets` / mounted rider `EntityAttachment` when present, all reflected by name from
+  `kiln.types`) and draws a game-styled speech bubble over its head (or above a rider) using `kiln.render`. Bubbles
+  follow the game's UI scale and Kiln's text scale (`kiln.ui.theme`), wrap Latin, Cyrillic, Polish, and CJK text, show
+  at most 16 nearest speakers within 10 m (fading 8–10 m) with vertical overlap separation, hide while game menus are
+  open, and cost zero overlay frames when idle. Like the game's own NPC bubbles, overlay bubbles project in screen
+  space without client voxel wall occlusion.
+- **Creature talk menus:** call `Npcs.Topics(creature)`, `Npcs.MenuLine(creature)`, `Npcs.Farewells(creature)`, and
+  `Npcs.MenuSay(creature, player, text)` as for friendly NPCs. On the host, Kiln automatically adds a yielding `Talk`
+  interaction offer (`OfferVerbs.Talk`, 5 m range) on calm eligible creatures while at least one 1.0 player can use it.
+  The offer never touches friendly NPCs, never overwrites a game or mod offer, yields immediately if another mod adds
+  an offer on the creature, is removed when the creature turns hostile, dies, despawns, clears topics, or the mod
+  unloads, and returns automatically after a chunk reload, when a conflicting offer leaves, or when a 1.0 player joins
+  later. Accepting the offer opens Kiln's game-look (`UiStyle.Player`) talk window with the same `MenuLine`, `MenuSay`,
+  `Topics`, `Reply`, `Close` (closes and shows reply as a 5 s bubble), `OnPick` (runs on the host tick thread), and
+  `Farewells` (shown as a 4 s bubble on leave). On the host, creature topic picks are validated against an open talk
+  session for that player and creature, 1.0 client capability, calm/alive state, 7.5 m range, and per-player rate
+  limits (real NPCs keep their existing behavior unchanged).
+- **Vendor / crafting topics:** set `OpenScreen = EntityScreenKind.NpcCrafting` (or `EntityScreenKind.StationCrafting`,
+  with optional `OpenScreenTarget` pointing at a workshop/station entity) on an `NpcTopic`. Picking that topic closes
+  the talk window, runs `OnPick`, and opens the game's crafting/vendor screen via `Ui.OpenEntityScreen`.
+- **Live-game status:** creature speech bubbles and creature talk menus have been verified in host and managed unit
+  tests; they have not yet been tried in a live game client or live multiplayer session.
+
+```csharp
+// Hostile creature combat callout:
+_ = Npcs.Say(wolf, UiText.Of(("en", "Intruders!"), ("de", "Eindringlinge!")), TimeSpan.FromSeconds(4));
+
+// Calm creature merchant with a talk menu and crafting/vendor topic:
+_ = Npcs.MenuLine(merchant).Replace("Looking to trade?");
+_ = Npcs.Farewells(merchant).Replace("Safe travels!");
+_ = Npcs.Topics(merchant).Set(
+    new NpcTopic("wares", "Browse wares")
+    {
+        OpenScreen = EntityScreenKind.NpcCrafting,
+        OpenScreenTarget = workshopEntity, // omit if the creature itself carries Crafting
+    },
+    new NpcTopic("rumor", "Any news?")
+    {
+        Reply = new UiText("The Shroud grows thicker to the east."),
+        OnPick = ctx => Log.Info($"{ctx.Player} spoke with merchant {ctx.Npc}"),
+    });
+```
+
+| Peer (for creature speech & talk) | What it sees |
+|---|---|
+| Host's own screen (1.0) | Creature speech bubbles and Kiln's game-look creature talk window |
+| Joined Kiln 1.0 client (`kiln.npc.creature_talk = 1`) | Creature speech bubbles (`SayMsg`) and Kiln's creature talk window (`kiln:npcdialog` messages 10–11; picks return via message 7 `PickedMsg`) |
+| Older Kiln 33.x client (no `kiln.npc.creature_talk`) | Shows nothing and stays quiet (host omits creature `SayMsg`, `LinesMsg`, `TopicsMsg`, `MenuSayMsg`, and never sends messages 10–11; on a dedicated server with only older/vanilla clients no Talk offer is placed; in a mixed session Kiln cancels its interactions cleanly) |
+| Vanilla client | Shows nothing and stays quiet (nothing sent; on a dedicated server with only vanilla/older clients no Talk offer is placed; in a mixed session Kiln cancels its interactions cleanly) |
 
 ## Where it shows
 

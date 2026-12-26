@@ -45,8 +45,9 @@ internal static unsafe class UiHudLook
         return all.Count > 32 ? all.GetRange(0, 32) : all;
     }
 
-    /// <summary>One anchor's box with its lines (render thread).</summary>
-    internal static HudBox? Draw(HudAnchor anchor, IReadOnlyList<HudRow> given, HudPanelLayout? layout = null)
+    /// <summary>One anchor's box with its lines (render thread), stepping aside from <paramref name="panels"/> when supplied.</summary>
+    internal static HudBox? Draw(HudAnchor anchor, IReadOnlyList<HudRow> given, HudPanelLayout? layout = null,
+        IReadOnlyList<UiRect>? panels = null)
     {
         var t = ChromeNative.T;
         if (t == null || given.Count == 0) return null;
@@ -76,7 +77,9 @@ internal static unsafe class UiHudLook
                 native[i] = new ChromeNative.Line { Text = text, Color = ColorOf(l.Color), Icon = l.Icon?.Handle ?? 0, Value = value };
             }
             var ext = (ChromeNative.Extended*)t;
-            if (t->Header.Size < sizeof(ChromeNative.Extended) || ext->HudLayout == null)
+            var hasAvoid = panels is { Count: > 0 } && t->Header.Size >= ChromeNative.HudLayoutAvoidingMinSize && ext->HudLayoutAvoiding != null;
+            var hasLayout = t->Header.Size >= ChromeNative.HudLayoutMinSize && ext->HudLayout != null;
+            if (!hasAvoid && !hasLayout)
             {
                 if (layout is not { Hidden: true }) t->Hud((uint)anchor, native, (uint)n);
                 return null;  // legacy host, no measurements
@@ -90,15 +93,86 @@ internal static unsafe class UiHudLook
                 box.OffsetY = placed.OffsetY;
                 box.Scale = placed.Scale;
             }
-            ext->HudLayout((uint)anchor, native, (uint)n, &box);
+            if (hasAvoid)
+            {
+                if (panels is List<UiRect> list)
+                {
+                    var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+                    fixed (UiRect* p = span) ext->HudLayoutAvoiding((uint)anchor, native, (uint)n, &box, p, (uint)span.Length);
+                }
+                else if (panels is UiRect[] arr)
+                {
+                    fixed (UiRect* p = arr) ext->HudLayoutAvoiding((uint)anchor, native, (uint)n, &box, p, (uint)arr.Length);
+                }
+                else
+                {
+                    var rects = panels!.ToArray();
+                    fixed (UiRect* p = rects) ext->HudLayoutAvoiding((uint)anchor, native, (uint)n, &box, p, (uint)rects.Length);
+                }
+            }
+            else ext->HudLayout((uint)anchor, native, (uint)n, &box);
             return box.AppliedScale > 0 && box.BaseScale > 0 ? new HudBox(box.Rect, box.Original, box.AppliedScale, box.BaseScale) : null;
         }
+    }
+
+    /// <summary>Moves a HUD line box clear of visible registered panels and earlier line boxes. Nothing moves when no
+    /// obstacle overlaps <paramref name="home"/>. Mirrors <c>kui::skin::avoid_hud_box</c> in <c>window_skin.h</c>.</summary>
+    internal static UiRect AvoidPanels(UiRect home, IReadOnlyList<UiRect> panels, float viewWidth, float viewHeight,
+        float gap, bool preferUp)
+    {
+        if (panels.Count == 0 || !(home.Width > 0 && home.Height > 0 && float.IsFinite(home.X + home.Y + home.Width + home.Height)))
+            return home;
+        if (!(gap >= 0 && float.IsFinite(gap))) gap = 0;
+        static bool Overlaps(float ax, float ay, float aw, float ah, UiRect b)
+        {
+            var bx1 = b.X + b.Width;
+            var by1 = b.Y + b.Height;
+            return b.Width > 0 && b.Height > 0 && float.IsFinite(bx1) && float.IsFinite(by1) &&
+                   bx1 > ax && b.X < ax + aw && by1 > ay && b.Y < ay + ah;
+        }
+        var hit = false;
+        for (var i = 0; i < panels.Count; i++)
+            if (Overlaps(home.X, home.Y, home.Width, home.Height, panels[i])) { hit = true; break; }
+        if (!hit) return home;
+        var cx = Math.Clamp(home.X, 0, Math.Max(0, viewWidth - home.Width));
+        var cy = Math.Clamp(home.Y, 0, Math.Max(0, viewHeight - home.Height));
+        float Find(bool vertical, bool positive)
+        {
+            var at = vertical ? cy : cx;
+            var end = vertical ? viewHeight - home.Height : viewWidth - home.Width;
+            for (var pass = 0; pass <= panels.Count && at >= 0 && at <= end; pass++)
+            {
+                var next = at;
+                var left = vertical ? cx : at;
+                var top = vertical ? at : cy;
+                for (var i = 0; i < panels.Count; i++)
+                {
+                    var b = panels[i];
+                    if (!Overlaps(left, top, home.Width, home.Height, b)) continue;
+                    next = positive ? Math.Max(next, (vertical ? b.Y + b.Height : b.X + b.Width) + gap)
+                        : Math.Min(next, (vertical ? b.Y - home.Height : b.X - home.Width) - gap);
+                }
+                if (next == at) return at;
+                at = next;
+            }
+            return float.NaN;
+        }
+        var y1 = Find(true, !preferUp);
+        if (float.IsFinite(y1)) return new UiRect(cx, y1, home.Width, home.Height);
+        var y2 = Find(true, preferUp);
+        if (float.IsFinite(y2)) return new UiRect(cx, y2, home.Width, home.Height);
+        var right = Find(false, true);
+        var leftEdge = Find(false, false);
+        if (float.IsFinite(leftEdge) && (!float.IsFinite(right) || cx - leftEdge < right - cx))
+            return new UiRect(leftEdge, cy, home.Width, home.Height);
+        return float.IsFinite(right) ? new UiRect(right, cy, home.Width, home.Height) : new UiRect(cx, cy, home.Width, home.Height);
     }
 
     // Other looks use the active font and the original text-only foreground drawing. Apply a group override once to
     // the measured box, including the line gaps and padding. The offsets use the look's original pixels per UI unit.
     internal static HudBox DrawFallback(UiDraw ui, HudAnchor anchor,
-        IReadOnlyList<(string Text, Color Color, float W, float H)> lines, HudPanelLayout? layout)
+        IReadOnlyList<(string Text, Color Color, float W, float H)> lines, HudPanelLayout? layout,
+        IReadOnlyList<UiRect>? panels = null)
     {
         var viewport = UiViewport.Of(ui);
         if (!viewport.Valid) return default;
@@ -112,13 +186,20 @@ internal static unsafe class UiHudLook
         var y0 = ay switch { 0 => pad * 4, 1 => (ui.Height - boxH) / 2, _ => ui.Height - boxH - pad * 4 };
         var original = new UiRect(x0, y0, boxW, boxH);
         var box = new HudBox(original, original, scale, scale);
+        var effectiveAnchor = anchor;
         if (layout is { } placed)
         {
             var options = new HudPanelOptions { Width = boxW / scale, Height = boxH / scale, Anchor = anchor };
             var plan = HudLayout.Plan(options, placed, viewport);
             box = new HudBox(plan.Rect, original, plan.Scale, scale);
             if (placed.Hidden) return box;
+            effectiveAnchor = placed.Anchor;
             (ax, _) = Anchor(placed.Anchor);
+        }
+        if (panels is { Count: > 0 })
+        {
+            var preferUp = effectiveAnchor >= HudAnchor.MiddleLeft;
+            box = box with { Rect = AvoidPanels(box.Rect, panels, ui.Width, ui.Height, 8 * scale, preferUp) };
         }
         var rect = box.Rect;
         var ratio = box.Scale / scale;

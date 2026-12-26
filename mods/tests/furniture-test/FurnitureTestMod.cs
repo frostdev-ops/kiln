@@ -458,15 +458,33 @@ public sealed class FurnitureTestMod : Mod
 
     private async Task HairAndBeards(WorldPosition at)
     {
-        var guest = await Guest(Near(at, 5));
-        var was = Barber.Of(guest);
-        Info($"the spawned character's hair and beard: {was}");
         var hair = Blocks.Find("short-crop", Sample)!;
         var beard = Blocks.Find("trim", Sample)!;
-        Check(Barber.Wear(guest, hair) && Barber.Wear(guest, beard), "Barber.Wear writes the character's setup");
-        await Steps(4);
-        Check(Barber.Of(guest) == (hair.Id, beard.Id), $"and the character wears them: {Barber.Of(guest)}");
+        // On a headless server with no client upload, a spawned 1_Player has an all-zero CharacterSetup and Barber.Wear refuses it.
+        var guest = await Guest(Near(at, 5));
+        var empty = Barber.Of(guest);
+        Info($"the spawned 1_Player's hair and beard: {empty}");
+        Check(empty is null && !Barber.Wear(guest, hair), "a headless 1_Player with an empty CharacterSetup is refused by Barber.Wear");
         Spawn.Destroy(guest);
+
+        // Use a non-roster villager template whose CharacterSetup is populated on a dedicated server.
+        EntityId character = default;
+        (uint Hair, uint Beard)? was = null;
+        foreach (var template in new[] { "test_Townsfolk_Male_01", "Base_NPC_Townfolk" })
+        {
+            var e = await Spawn.Entity(template, Near(at, 5), 0, new SpawnOptions { Tag = Me, Flags = SpawnFlags.Transient });
+            _spawned.Add(e);
+            await Steps(20);
+            was = Barber.Of(e);
+            Info($"the spawned character ({template}) hair and beard: {was}");
+            if (was is not null) { character = e; break; }
+            Spawn.Destroy(e);
+        }
+        Check(!character.IsNone && was is not null, $"a villager template with a populated CharacterSetup is available ({character})");
+        Check(Barber.Wear(character, hair) && Barber.Wear(character, beard), "Barber.Wear writes the character's setup");
+        await Steps(4);
+        Check(Barber.Of(character) == (hair.Id, beard.Id), $"and the character wears them: {Barber.Of(character)}");
+        if (!character.IsNone) Spawn.Destroy(character);
     }
 
     private async Task Beds(WorldPosition at)
@@ -520,7 +538,7 @@ public sealed class FurnitureTestMod : Mod
         var cache = G("supply-cache") + ".prop";
         var before = ContainerRuntime.Filled;
         var a = await PlaceKept(cache, Near(at, 5));
-        Check(await Until(() => Count(a, Scraps) > 0), $"a placed container is given what its default loot rolls: scraps {Count(a, Scraps)}, twigs {Count(a, Twigs)}");
+        Check(await Until(() => ContainerRuntime.Filled > before), $"a placed container is given what its default loot rolls: scraps {Count(a, Scraps)}, twigs {Count(a, Twigs)}");
         Check(Count(a, Scraps) == 3 && Count(a, Twigs) == 2, $"the table's fixed counts: 3 scraps and 2 twigs: {Count(a, Scraps)}, {Count(a, Twigs)}");
         Check(ContainerRuntime.Filled == before + 1, $"and it is counted once: {ContainerRuntime.Filled - before}");
         Check(Count(a, Scraps) > 0 && Items.Read(a)?.AvailableSlots == 24, $"the container is the game's small chest still: {Items.Read(a)?.AvailableSlots} slots");
@@ -530,8 +548,9 @@ public sealed class FurnitureTestMod : Mod
         Check(Count(a, Scraps) == 2 && Count(a, Twigs) == 2 && ContainerRuntime.Filled == before + 1, $"it is not filled again: scraps {Count(a, Scraps)}, twigs {Count(a, Twigs)}, filled {ContainerRuntime.Filled - before}");
 
         // the same spot again: the container was taken away and placed once more
+        var beforeB = ContainerRuntime.Filled;
         var b = await Place(cache, Near(at, 2));
-        await Until(() => Count(b, Scraps) > 0);
+        await Until(() => ContainerRuntime.Filled > beforeB);
         Check(Count(b, Scraps) == 3, $"a second container on another spot is its own fill: {Count(b, Scraps)}");
         Drop(b);
         await Steps(10);
@@ -541,13 +560,15 @@ public sealed class FurnitureTestMod : Mod
         Drop(again);
 
         // a new spot is a new fill; the data file's twin and a table written in place fill alike; a container with no default loot is left alone
+        var beforeC = ContainerRuntime.Filled;
         var c = await PlaceKept(cache, Near(at, 7));
-        await Until(() => Count(c, Scraps) > 0);
+        await Until(() => ContainerRuntime.Filled > beforeC);
         Check(Count(c, Scraps) == 3 && Count(c, Twigs) == 2, $"another spot, another fill: {Count(c, Scraps)}, {Count(c, Twigs)}");
+        var beforePair = ContainerRuntime.Filled;
         var json = await Place(G("supply-cache-json") + ".prop", Near(at, 2));
         var inline = await Place($"{Me}.inline-cache.prop", Near(at, 3));
         var lockbox = await Place(G("lockbox") + ".prop", Near(at, 4));
-        await Until(() => Count(json, Scraps) > 0 && Count(inline, Twigs) > 0);
+        await Until(() => ContainerRuntime.Filled >= beforePair + 2);
         await Steps(60);
         Check(Count(json, Scraps) == 3 && Count(json, Twigs) == 2, $"the data file's twin: {Count(json, Scraps)}, {Count(json, Twigs)}");
         Check(Count(inline, Twigs) == 5, $"a table written in the block: {Count(inline, Twigs)}");
@@ -604,6 +625,7 @@ public sealed class FurnitureTestMod : Mod
         var blob = File.ReadAllText(Path.Combine(root, "blobs", sha[..2], sha + ".json"));
         Check(JsonNode.Parse(blob)!["keys"]!["next-sim-fill"]!["Filled"]?[spot] != null && Count(_nextSimCache, Twigs) == 5,
             "the committed manifest's journal and inventory agree on exactly one next-simulation grant");
+        Directory.CreateDirectory(Context.DataDirectory);
         File.WriteAllText(Path.Combine(Context.DataDirectory, "next-sim-journal.json"), blob);
     }
 
@@ -618,6 +640,7 @@ public sealed class FurnitureTestMod : Mod
         _boundaryCaches.AddRange([a, b]);
         Exception? failure = null;
         var captured = false;
+        ulong stagedRevision = 0;
         using var given = Events.On<ItemsGivenEvent>(e =>
         {
             if (captured || (e.Target != a && e.Target != b)) return;
@@ -644,26 +667,37 @@ public sealed class FurnitureTestMod : Mod
                 var store = (runtime.GetField("Store", BindingFlags.Static | BindingFlags.NonPublic)
                     ?? throw new MissingFieldException(runtime.FullName, "Store")).GetValue(null)!;
                 var revision = Saves.Status!.Revision + 1;
-                (store.GetType().GetMethod("Stage") ?? throw new MissingMethodException(store.GetType().FullName, "Stage"))
-                    .Invoke(store, [revision, SaveReason.Request, false]);
-                var root = Saves.DataDirectory!;
-                var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "manifests", $"{revision:D10}.pending.json")))!;
-                var sha = manifest["bundles"]!["world/kiln.blocks"]!["sha256"]!.GetValue<string>();
-                var blob = File.ReadAllText(Path.Combine(root, "blobs", sha[..2], sha + ".json"));
-                var journal = JsonNode.Parse(blob)!["keys"]!["containers-filled"]!;
-                foreach (var cache in new[] { a, b })
-                {
-                    var spot = ContainerRuntime.Spot(template, World.Position(cache)!.Value);
-                    Check(journal["Filled"]?[spot] != null && journal["Pending"]?[spot] == null,
-                        $"production WorldData staging inside the first item callback records committed cache {cache} once");
-                }
-                Directory.CreateDirectory(Context.DataDirectory);
-                File.WriteAllText(Path.Combine(Context.DataDirectory, "callback-boundary-journal.json"), blob);
+                var stage = store.GetType().GetMethod("Stage") ?? throw new MissingMethodException(store.GetType().FullName, "Stage");
+                var stageParams = stage.GetParameters();
+                var stageArgs = new object?[stageParams.Length];
+                stageArgs[0] = revision;
+                stageArgs[1] = SaveReason.Request;
+                stageArgs[2] = false;
+                for (var i = 3; i < stageParams.Length; i++) stageArgs[i] = stageParams[i].DefaultValue;
+                stage.Invoke(store, stageArgs);
+                stagedRevision = revision;
             }
             catch (Exception ex) { failure = ex; }
         });
         Check(await Until(() => captured), "the save-boundary cache callback ran");
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+        var root = Saves.DataDirectory!;
+        var pendingPath = Path.Combine(root, "manifests", $"{stagedRevision:D10}.pending.json");
+        Check(await Until(() => File.Exists(pendingPath)), $"staged pending manifest appeared: {pendingPath}");
+        var manifest = JsonNode.Parse(File.ReadAllText(pendingPath))!;
+        var sha = manifest["bundles"]!["world/kiln.blocks"]!["sha256"]!.GetValue<string>();
+        var blobPath = Path.Combine(root, "blobs", sha[..2], sha + ".json");
+        Check(await Until(() => File.Exists(blobPath)), $"staged blob appeared: {blobPath}");
+        var blob = File.ReadAllText(blobPath);
+        var journal = JsonNode.Parse(blob)!["keys"]!["containers-filled"]!;
+        foreach (var cache in new[] { a, b })
+        {
+            var spot = ContainerRuntime.Spot(template, World.Position(cache)!.Value);
+            Check(journal["Filled"]?[spot] != null && journal["Pending"]?[spot] == null,
+                $"production WorldData staging inside the first item callback records committed cache {cache} once");
+        }
+        Directory.CreateDirectory(Context.DataDirectory);
+        File.WriteAllText(Path.Combine(Context.DataDirectory, "callback-boundary-journal.json"), blob);
         var saved = await Saves.Request();
         Check(saved.Success, $"the game saved both boundary caches with the journal: {saved}");
         await Steps(45);

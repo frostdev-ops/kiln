@@ -1,14 +1,8 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/services/chat.md": {"cover": "listed", "fences": {"3": {"wrap": "method"}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
-    "docs/kiln/services/queries.md": {
-      "cover": "listed",
-      "fences": {
-        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
-        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
-      }
-    },
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method" }
@@ -23,7 +17,12 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
-    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" } } },
+    "docs/kiln/services/fishing.md": { "cover": "all", "fences": { "1": { "wrap": "file" }, "2": { "wrap": "file" } } },
+    "docs/kiln/services/world-finds.md": { "cover": "all", "fences": {
+        "1": { "wrap": "method", "stubs": ["WorldPosition playerPos"] },
+        "2": { "wrap": "method", "stubs": ["WorldPosition pos", "int col", "int row"] },
+        "3": { "wrap": "method", "stubs": ["WorldPosition pos", "int col", "int row"] } } },
+    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" }, "6": { "wrap": "members" } } },
     "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["AttachmentEntity horse", "AttachmentOffset saddle"] },
       "2": { "wrap": "members" },
@@ -36,39 +35,99 @@
       "9": { "wrap": "members" }
     } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
+    "docs/kiln/services/gameplay.md": {
+      "cover": "listed",
+      "fences": {
+        "3": {
+          "wrap": "method",
+          "stubs": [
+            "void Recount(CellBox box) { }",
+            "void RecountAround(WorldPosition at) { }"
+          ]
+        }
+      }
+    },
+    "docs/kiln/services/build.md": {
+      "cover": "listed",
+      "fences": {
+        "5": {
+          "wrap": "method",
+          "stubs": [
+            "bool freshLoot",
+            "WorldPosition at",
+            "void Warn(string why) { }"
+          ]
+        },
+        "6": {
+          "wrap": "method",
+          "stubs": [
+            "CellBox walls",
+            "Voxel[] wallCells",
+            "CellBox roof",
+            "Voxel[] roofCells",
+            "void Warn(string? why) { }"
+          ]
+        },
+        "11": {
+          "wrap": "method",
+          "stubs": [
+            "WorldPosition at"
+          ]
+        }
+      }
+    },
+    "docs/kiln/services/prop-geometry-and-attachments.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["WorldPosition eye", "System.Numerics.Vector3 aim"] }
+    } },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
       "2": { "wrap": "members" },
       "3": { "wrap": "method", "stubs": ["WorldPosition at", "EntityId player"] }
     } },
+    "docs/kiln/modding/blocks.md": { "cover": "listed", "fences": { "5": { "wrap": "method" } } },
     "docs/kiln/services/combat.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId creature", "WorldPosition tailPosition"] },
       "10": { "wrap": "members", "stubs": ["HashSet<EntityId> barded"] },
-      "12": { "wrap": "method", "stubs": ["EntityId rider"] }
+      "12": { "wrap": "method", "stubs": ["EntityId rider"] },
+      "21": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/services/vfx.md": { "cover": "listed", "fences": {
-      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
+      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] },
+      "5": { "wrap": "method" }
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "members" }, "7": { "wrap": "file" } } },
+    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "members" }, "8": { "wrap": "file" } } },
+    "docs/kiln/modding/client-reads.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["void ShowMyHud() { }", "void HideMyHud() { }"] },
+      "2": { "wrap": "method", "stubs": ["void Show(EntityId chest, InventoryContents? items, string? name) { }", "void HideStorage() { }"] },
+      "3": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"] },
+      "4": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"], "before": ["EntityId chest = default;", "WorldPosition at = default;"] },
+      "5": { "wrap": "method", "stubs": ["void ShowHint(string text) { }", "void SetMyVolume(float volume) { }", "void RedrawHints() { }"] },
+      "6": { "wrap": "method", "stubs": ["void PickLines(string voice) { }"] },
+      "7": { "wrap": "method", "stubs": ["void ShowShroud(System.TimeSpan left, int? fullSeconds) { }", "void ShowGlider(string name) { }"] }
+    } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "method", "types": ["public sealed class GameInputSettings { public bool HoldToAttack { get; set; } }"],
              "before": ["IDisposable? _repeat, _watch;", "var _heldMelee = false;", "var intervalMs = 100;", "var config = new GameInputSettings();"] },
-      "3": { "wrap": "method", "before": ["IDisposable? _bow;"] },
-      "4": { "wrap": "method", "stubs": ["ItemId? myWand"] },
-      "5": { "wrap": "file" },
-      "6": { "wrap": "members" },
+      "3": { "wrap": "method", "stubs": ["bool InTheAir() => false"] },
+      "4": { "wrap": "method", "before": ["IDisposable? _bow;"] },
+      "5": { "wrap": "method", "stubs": ["ItemId? myWand"] },
+      "6": { "wrap": "file" },
       "7": { "wrap": "members" },
       "8": { "wrap": "members" },
-      "9": { "wrap": "method", "stubs": ["ItemId fireArrow", "ItemId cursedArrow"] }
+      "9": { "wrap": "members" },
+      "10": { "wrap": "method", "stubs": ["ItemId fireArrow", "ItemId cursedArrow"] }
     } },
     "docs/kiln/services/client-game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
-      "2": { "wrap": "method" }
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method" },
+      "4": { "wrap": "method", "stubs": ["bool InTheAir() => false"] }
     } },
     "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
+    "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
       "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }
@@ -105,9 +164,14 @@
       "5": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/config.md": { "cover": "listed", "fences": {
-      "2": { "wrap": "file", "nowarn": ["KILNX033: the display tags are the in-game UI rebuild's experimental surface, as the page says"] },
+      "2": { "wrap": "file" },
       "3": { "wrap": "file" },
-      "4": { "wrap": "file" }
+      "4": { "wrap": "file" },
+      "5": { "wrap": "file" }
+    } },
+    "docs/kiln/modding/quests.md": { "cover": "listed", "fences": {
+      "4": { "wrap": "method" },
+      "5": { "wrap": "method", "stubs": ["Player player"] }
     } },
     "docs/kiln/modding/pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
@@ -143,26 +207,33 @@
       "1": { "wrap": "file" }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
+      "36": { "wrap": "method", "stubs": ["System.Numerics.Vector2 Heading() => default"] },
+      "37": { "wrap": "method", "stubs": ["void DrawSearch(UiDraw ui) { }"] },
+      "38": { "wrap": "method" },
       "5": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void DrawPalette(UiDraw ui) { } }"] },
       "6": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }"] },
       "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
-      "8": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
-      "19": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "32": { "wrap": "method" },
-      "33": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "37": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "38": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "39": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "40": { "wrap": "file" },
-      "41": { "wrap": "file" },
-      "42": { "wrap": "members" },
-      "43": { "wrap": "members" }
+      "8": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; private Cat[]? _sorted; }"] },
+      "9": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
+      "18": { "wrap": "method", "stubs": ["UiDraw ui"] },
+      "21": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
+      "28": { "wrap": "method" },
+      "35": { "wrap": "method" },
+      "39": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "43": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "44": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "45": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
+      "46": { "wrap": "file" },
+      "47": { "wrap": "file" },
+      "48": { "wrap": "members" },
+      "49": { "wrap": "members" }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
-      "3": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
-      "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
-      "11": { "wrap": "members" }
+      "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId freshMeat", "ItemId spoiledMeat"] },
+      "4": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
+      "5": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
+      "12": { "wrap": "members" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -194,10 +265,11 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" },
       "3": { "wrap": "file" },
-      "9": { "wrap": "method", "stubs": ["Guid nameGuid"] },
-      "12": { "wrap": "method" },
-      "13": { "wrap": "method", "stubs": ["IReadOnlyList<(ItemId Item, int Count)> stacks", "ItemInfo hammer"] },
-      "14": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]", "method": "public override void OnRegistry(RegistryContext context)", "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"], "stubs": ["Dictionary<RegistryId, RegistryId> spells"] }
+      "7": { "wrap": "method", "nowarn": ["KILN121: the page's head names the capability (content.new); the example is the call itself"] },
+      "10": { "wrap": "method", "stubs": ["Guid nameGuid"] },
+      "13": { "wrap": "method" },
+      "14": { "wrap": "method", "stubs": ["IReadOnlyList<(ItemId Item, int Count)> stacks", "ItemInfo hammer"] },
+      "15": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]", "method": "public override void OnRegistry(RegistryContext context)", "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"], "stubs": ["Dictionary<RegistryId, RegistryId> spells"] }
     } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
@@ -207,6 +279,25 @@
       "5": { "wrap": "method" },
       "6": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "7": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
+    } },
+    "docs/kiln/services/routines.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Villager villager"], "nowarn": ["KILN121: the page's Capabilities table says when Assign is off"] },
+      "2": { "wrap": "method", "stubs": ["Villager miller", "WorldPosition market", "WorldPosition millstone", "EntityId chest", "EntityId shelf", "ItemId grain", "Task<RoutineJobOutcome> Grind(RoutineJob job) => Task.FromResult(RoutineJobOutcome.Done)"] }
+    } },
+    "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
+      "10": { "wrap": "method", "stubs": ["WorldPosition center"] },
+      "3": { "wrap": "method" },
+      "5": { "wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"] },
+      "6": { "wrap": "method", "stubs": ["WorldPosition goal", "void Mark(WorldPosition at) { }"] },
+      "7": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
+    } },
+    "docs/kiln/services/gamedata.md": {"cover": "listed", "fences": {"1": {"wrap": "method"}}},
+    "docs/kiln/services/camera.md": { "cover": "listed", "fences": { "6": { "wrap": "method" } } },
+    "docs/kiln/services/gate.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId wolf"] },
+      "2": { "wrap": "method", "stubs": ["PlayerRef player"] },
+      "3": { "wrap": "method", "stubs": ["PlayerRef player", "System.Numerics.Vector3 forward"] },
+      "4": { "wrap": "method" }
     } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },
@@ -225,12 +316,15 @@
       "8": { "wrap": "method", "stubs": ["ModAttribute echo", "Kiln.Registry.RegistryStage registry"] }
     } },
     "docs/kiln/services/time.md": { "cover": "listed", "fences": {
-      "4": { "wrap": "method", "stubs": ["WorldPosition place"] },
-      "5": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition flame", "void PutOut() { }"] }
+      "5": { "wrap": "method", "stubs": ["WorldPosition place"] },
+      "6": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition flame", "void PutOut() { }"] },
+      "8": { "wrap": "members" },
+      "9": { "wrap": "method" }
     } },
     "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
-      "4": { "wrap": "file" }
+      "4": { "wrap": "file" },
+      "6": { "wrap": "method", "stubs": ["Player player"] }
     } },
     "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
@@ -245,8 +339,10 @@
       "9": { "wrap": "method", "stubs": ["WorldPosition here", "WorldPosition fragmentCenter"] },
       "10": { "wrap": "method" },
       "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
-      "12": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
-      "13": { "wrap": "method" }
+      "12": { "wrap": "members" },
+      "13": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
+      "14": { "wrap": "method" },
+      "15": { "wrap": "method" }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
@@ -254,8 +350,9 @@
     "docs/kiln/services/npc-speech.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId npc"] },
       "2": { "wrap": "method", "stubs": ["EntityId npc", "HashSet<EntityId> fed", "void Feed(EntityId npc, EntityId player) { }"] },
-      "3": { "wrap": "test", "stubs": ["EntityId npc"] },
-      "4": { "wrap": "test", "stubs": ["EntityId npc", "EntityId player"], "before": ["using var h = new KilnHarness();"] }
+      "3": { "wrap": "method", "stubs": ["EntityId wolf", "EntityId merchant", "EntityId workshopEntity"] },
+      "4": { "wrap": "test", "stubs": ["EntityId npc"] },
+      "5": { "wrap": "test", "stubs": ["EntityId npc", "EntityId player"], "before": ["using var h = new KilnHarness();"] }
     } },
     "docs/kiln/modding/registries/README.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
@@ -289,6 +386,7 @@
     "docs/kiln/modding/registries/difficulty.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/difficultyPresets.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/difficultyUi.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/registries/fishing.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/fog.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/intro.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/mapMarkerLooks.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
@@ -396,7 +494,7 @@
     } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/services/creatures.md": { "cover": "listed", "fences": { "2": { "wrap": "members" } } },
+    "docs/kiln/services/creatures.md": { "cover": "listed", "fences": { "2": { "wrap": "members" }, "3": { "wrap": "members" }, "5": { "wrap": "members", "nowarn": ["KILN121: a mod that orders circles asks for kiln.creatures once, where it starts"] } } },
     "docs/kiln/services/visuals.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player", "ItemId helmItem", "ItemId dyeItem", "ItemId swordItem", "ItemId gliderItem"] },
       "2": { "wrap": "method", "stubs": ["Villager villager", "ItemId dragonSword", "ItemId buckler"] },
@@ -407,6 +505,11 @@
       "7": { "wrap": "members" },
       "8": { "wrap": "members" }
     } },
+    "docs/kiln/modding/character-overlay.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player"] },
+      "2": { "wrap": "method", "stubs": ["EntityId player", "int stage"] }
+    } },
+    "docs/kiln/modding/held-weapon-glow.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method", "stubs": ["Player player"] },
@@ -427,10 +530,34 @@
     } },
     "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
-      "1": { "wrap": "file" }
+      "1": { "wrap": "file" },
+      "2": { "wrap": "file" }
+    } },
+    "docs/kiln/services/render-textures.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "members" },
+      "3": { "wrap": "members" }
+    } },
+    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" }, "3": { "wrap": "file" } } },
+    "docs/kiln/services/map-views-and-pan.md": { "cover": "listed", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/services/markers.md": { "cover": "listed", "fences": { "8": { "wrap": "method" } } },
+    "docs/kiln/services/players.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "method", "stubs": ["EntityId player"] },
+      "3": { "wrap": "method", "stubs": ["EntityId player"] },
+      "11": { "wrap": "method", "types": ["public sealed partial class Snippet { private string _file = \"\"; }"] },
+      "12": { "wrap": "method" }
     } },
     "docs/kiln/services/nightlight.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player"] }
+    } },
+    "docs/kiln/services/rules.md": { "cover": "listed", "fences": { "4": { "wrap": "method", "stubs": ["EntityId player"] }, "5": { "wrap": "method", "stubs": ["EntityId player"] }, "6": { "wrap": "method", "stubs": ["PlayerRef player"] }, "7": { "wrap": "method", "stubs": ["PlayerRef player"] },
+      "8": { "wrap": "method", "stubs": ["PlayerRef player"] }, "9": { "wrap": "method", "stubs": ["PlayerRef player"] }, "10": { "wrap": "method", "stubs": ["PlayerRef player"] } } },
+    "docs/kiln/services/world.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition far"] },
+      "3": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition home", "bool Forbidden(WorldPosition to) => false"] }
+    } },
+    "docs/kiln/services/ui-native.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" },
+      "2": { "wrap": "file" }
     } }
   }
 }

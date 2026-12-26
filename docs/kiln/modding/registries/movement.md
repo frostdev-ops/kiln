@@ -4,7 +4,7 @@
 
 How player characters move: the steps they climb, the falls that hurt them, the slopes they slide down, and how much of the map their game reveals around them. One entry per player template; game:1_player is the one the game makes every player's character from. Gameplay values: a player's game predicts its own character's movement from its own copy, so the server and its players need the same values. Since 0.2.0-dev.32.1.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.MovementEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.MovementEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -50,7 +50,9 @@ Each entry is a template, so a selector's `has` / `hasNot` also name the compone
 
 - Add (stage add, id `<your mod id>:<name>`): no. A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.
 - Remove: no. A player template is never removed: every player's character is made from it.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
+
+A start-time raw edit written in this registry that no mapped Kiln field covers is allowed; Kiln records a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) and writes one startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed, so back up saves first.
 
 ## Edit it from a data pack
 

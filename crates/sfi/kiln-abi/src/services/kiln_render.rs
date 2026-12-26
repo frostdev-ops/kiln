@@ -54,6 +54,7 @@ pub const KILN_RENDER_OUTLINE_SWITCHED_OFF: i32 = 4;
 pub const KILN_RENDER_OUTLINE_THROUGH_WALLS: i32 = 2;
 pub const KILN_RENDER_OUTLINE_WAITING: i32 = 0;
 pub const KILN_RENDER_OUTLINE_WORLD: i32 = 18;
+pub const KILN_RENDER_OVERLAY_FADE: i32 = 1;
 pub const KILN_RENDER_SERVICE: &[u8] = b"kiln.render\0";
 pub const KILN_RENDER_SHAPE_NONE: i32 = 1;
 pub const KILN_RENDER_SHAPE_OFF: i32 = 2;
@@ -79,6 +80,10 @@ pub const KILN_RENDER_SURFACE_SHOWN_OUT_OF_VIEW: i32 = 4;
 pub const KILN_RENDER_SURFACE_SHOWN_WAITING: i32 = 1;
 pub const KILN_RENDER_SURFACE_UNAVAILABLE: i32 = 3;
 pub const KILN_RENDER_SURFACE_WORLD: i32 = 5;
+pub const KILN_RENDER_TEXTURE_CONTENT_EMPTY: i32 = 0;
+pub const KILN_RENDER_TEXTURE_CONTENT_PICTURE: i32 = 1;
+pub const KILN_RENDER_TEXTURE_CONTENT_PIXELS: i32 = 3;
+pub const KILN_RENDER_TEXTURE_CONTENT_WORLD: i32 = 2;
 pub const KILN_RENDER_TEXTURE_COVERED: i32 = 4;
 pub const KILN_RENDER_TEXTURE_DEVICE: i32 = 8;
 pub const KILN_RENDER_TEXTURE_ENDED: i32 = 2;
@@ -99,6 +104,8 @@ pub const KILN_RENDER_TEXTURE_PIXELS: i32 = 8;
 pub const KILN_RENDER_TEXTURE_READY: i32 = 1;
 pub const KILN_RENDER_TEXTURE_RELEASED: i32 = 5;
 pub const KILN_RENDER_TEXTURE_REPEATING: i32 = 2;
+pub const KILN_RENDER_TEXTURE_SET_MIPMAPS: i32 = 1;
+pub const KILN_RENDER_TEXTURE_SET_READBACK: i32 = 2;
 pub const KILN_RENDER_TEXTURE_TOTAL_LIMIT: i32 = 11;
 pub const KILN_RENDER_TEXTURE_UNAVAILABLE: i32 = 4;
 pub const KILN_RENDER_TEXTURE_UNREADABLE: i32 = 3;
@@ -281,6 +288,16 @@ pub struct KilnRenderTextureStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderTextureReads {
+    pub size: u32,
+    pub content: u32,
+    pub mip_levels: u32,
+    pub reserved: u32,
+    pub memory_bytes: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderFace {
     pub corner: [f32; 3],
     pub edge_u: [f32; 3],
@@ -440,6 +457,42 @@ pub struct KilnRenderGlowStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderOverlayLayer {
+    pub size: u32,
+    pub flags: u32,
+    pub image: u64,
+    pub rgb: u32,
+    pub opacity: f32,
+    pub cover: f32,
+    pub roughness: f32,
+    pub tile: f32,
+    pub softness: f32,
+    pub from: f32,
+    pub to: f32,
+    pub start_ms: u64,
+    pub fade_ms: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderOverlayStatus {
+    pub size: u32,
+    pub available: u8,
+    pub shader_on: u8,
+    pub tap_installed: u8,
+    pub staged: u8,
+    pub characters: u32,
+    pub applied: u32,
+    pub images: u32,
+    pub pages: u32,
+    pub uploads: u64,
+    pub reason: u32,
+    pub detail: [core::ffi::c_char; 156],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderModelColors {
     pub size: u32,
     pub entity: KilnEntity,
@@ -519,9 +572,16 @@ pub struct KilnRenderApi {
     pub glow_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub glow_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub glow_status: Option<unsafe extern "C" fn(*mut KilnRenderGlowStatus) -> KilnResult>,
-    pub reserved_384: [*mut core::ffi::c_void; 5],
+    pub overlay_image_create: Option<unsafe extern "C" fn(KilnOwner, *const core::ffi::c_void, usize, *mut u64) -> KilnResult>,
+    pub overlay_image_destroy: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub overlay_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnRenderOverlayLayer, u32) -> KilnResult>,
+    pub overlay_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub overlay_status: Option<unsafe extern "C" fn(*mut KilnRenderOverlayStatus) -> KilnResult>,
     pub model_colors_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnRenderModelColors) -> KilnResult>,
     pub model_colors_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
     pub model_colors_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub model_colors_status: Option<unsafe extern "C" fn(*mut KilnRenderModelColorsStatus) -> KilnResult>,
+    pub texture_set_pixels: Option<unsafe extern "C" fn(KilnHandle, *const core::ffi::c_void, usize, u32) -> KilnResult>,
+    pub texture_set_png: Option<unsafe extern "C" fn(KilnHandle, *const core::ffi::c_void, usize, u32) -> KilnResult>,
+    pub texture_reads: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderTextureReads) -> KilnResult>,
 }

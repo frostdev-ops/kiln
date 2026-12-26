@@ -17,14 +17,8 @@ docs; [ui.md](../ui.md) has the rest of Kiln.Ui (windows, screens, HUD lines, ke
 
 ## Opting in
 
-The new API is experimental while the rebuild settles: `[Experimental("KILNX033")]`, so the compiler stops at its first
-use until you opt in ([analyzers.md](analyzers.md#kilnx033)). Names and token sets can still change.
-
-```xml
-<PropertyGroup>
-  <NoWarn>$(NoWarn);KILNX033</NoWarn>
-</PropertyGroup>
-```
+The API is normal API since 1.0.0: nothing to opt into. An SDK before 1.0.0 stops at its first use until the project adds
+`KILNX033` to `NoWarn` ([analyzers.md](analyzers.md#kilnx033)).
 
 A mod built with the 0.2.0-dev.32.2 dev kit asks for mod API 0.2.35 (the 0.2.0-dev.32.9 kit asks for 0.2.37), so older
 Kilns refuse it. Nothing you already call changed its name or its arguments.
@@ -76,7 +70,7 @@ not suit your window.
 
 ### The title row's mark (since 0.2.0-dev.32.37)
 
-The picture at the start of the title row is `UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark` (KILNX033, a
+The picture at the start of the title row is `UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark` (a
 `UiTitleMark`; GitHub issue 256):
 
 **The default changed in 0.2.0-dev.32.37:** a mod whose windows wear the frame and that ships an icon now shows its icon
@@ -167,7 +161,12 @@ your `TokenOverride`. It is cheap to ask every frame.
 - **The player's settings**: `TextScale` (0.8, 1, 1.2 or 1.4), `ReducedMotion`, `SoundsOff`.
 
 **Changing tokens for your drawing.** `ui.TokenOverride` replaces some tokens for what your callback draws until the
-scope ends (Kiln's widgets, `TokenLook`, `StyledText`); nothing else changes. Dispose the scope (`using`).
+scope ends (Kiln's widgets, `TokenLook`, `StyledText`); nothing else changes. Dispose the scope (`using`). Since 1.0 the
+override reads back what each `Set` gave it: `TryGetColor`, `TryGetType`, `TryGetMetric` and `TryGetMotion` answer the last
+value set for that token, and false for one the override leaves alone (it keeps Kiln's design) or one outside Kiln's list
+(`SetType` takes only Kiln's own `GameTextStyle` values, the ones named `Ui…` such as `GameTextStyle.UiScreenTitle`).
+They read the builder, not the tokens in effect: `UiGameLook.Tokens` reads those. Like the setters they work on any thread,
+one at a time, and a late call reads the builder as well.
 
 **Plain ImGui in the game look.** `ui.TokenLook()` styles the plain ImGui widgets drawn inside from the tokens (opaque
 surfaces, square corners, the design's paddings at the UI scale, the game's font at the body size), for a child region
@@ -852,10 +851,14 @@ caption only shows while a mod has a section; without one the rail is the six se
 - **Opening it.** `Ui.OpenMenuSection(modId)` opens the menu on your first section, `Ui.OpenMenuSection(modId, "map",
   "place:12")` on the section `"map"` with a target its `Open` callback handles (push a route, select a row). False when
   the mod has no such section.
-- **Opening the Settings section.** `Ui.OpenSettings(modId)` (experimental `KILNX033`) opens the menu on **Settings** — on your mod's settings form
+- **Opening the Settings section.** `Ui.OpenSettings(modId)` opens the menu on **Settings** — on your mod's settings form
   when it has something there (a typed config, a page of its own, an action row, or EMF settings; false and nothing opens
   when it has none or Kiln's overlay is unavailable), on the directory with no mod named (`Ui.OpenSettings()`). Your own rail
   sections open with `Ui.OpenMenuSection`.
+- **Opening the Server section on an offered window (since 1.0).** `Ui.OpenServerWindow(modId, windowId)` opens the menu
+  on **Server** with that offered server window chosen (the player still presses Open; permissions and server-window
+  switches are unchanged; false and nothing opens when the window is not currently offered, blocked or unavailable).
+  `Ui.SelectedServerWindow` reads the `(ModId, WindowId)` currently chosen there, or null.
 - **Threads and faults.** The callbacks run on the render thread as your mod's code: keep them cheap (a `Draw` over 8 ms
   or another callback over 4 ms is logged once) and post world changes to the tick. What `page` asks of the menu (`Push`,
   `Focused`, `Close` ...) acts only on the render thread while your section shows: after an `await` (which continues on

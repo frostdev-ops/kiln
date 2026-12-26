@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
-// The budget: what the game's VFX system can still take. Fatal pools refuse on overflow (docs/re/vfx.md 4.3);
-// materials (4,096 Pbr materials alive at once) is non-fatal (extra models silently don't draw), so overflow warns and proceeds.
+// The budget: what the game's VFX and material tables can still take.
+// Fatal pools (VFX, meshes, mesh memory, sounds, curves, decals, streamed textures) abort the game when exceeded (docs/re/vfx.md 4.3, 5.2),
+// so a mod that does not fit those is refused. Pbr materials (4,096) and Grid transparent materials (128) come from a free list whose
+// exhaustion only puts overflowed materials into state 4 so their models do not draw — nothing aborts (docs/re/vfx.md 5.1, MaterialAcquire
+// 0xcf540 / MaterialUpdate 0xd1490) — so those warn and admit the mod.
 #include "vfxcook.h"
 
 namespace kvb {
@@ -10,7 +13,7 @@ uint64_t Budget::room_mesh_bytes() const {
     return cap_.mesh_bytes > used ? cap_.mesh_bytes - used : 0;
 }
 
-bool Budget::try_add(const BudgetNeed& need, std::string* why, std::string* warn) {
+bool Budget::try_add(const BudgetNeed& need, std::string* why, std::vector<std::string>* warnings) {
     uint32_t new_meshes = 0, new_sounds = 0, new_curves = 0, new_streamed = 0;
     for (const Guid& g : need.meshes) new_meshes += meshes_.count(g) ? 0 : 1;
     for (const std::string& s : need.sounds) new_sounds += sounds_.count(s) ? 0 : 1;
@@ -26,17 +29,31 @@ bool Budget::try_add(const BudgetNeed& need, std::string* why, std::string* warn
     line("mesh memory (bytes)", need.mesh_bytes, room_mesh_bytes());
     line("sounds in VFX", new_sounds, room_sounds());
     line("curves", new_curves, room_curves());
+    line("decals (the game's decal material table)", need.decals, room_decals());
     line("streamed textures", new_streamed, room_streamed_textures());
     if (!over.empty()) {
         if (why) *why = over;
         return false;
     }
-    if (warn && need.materials > room_materials()) {
-        *warn = "materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) + " left (above " +
-                std::to_string(cap_.materials) + " Pbr materials alive at once, extra models may not draw; registering anyway)";
+    if (warnings) {
+        if (need.materials > room_materials()) {
+            const uint32_t total = game_.materials + materials_ + need.materials;
+            warnings->push_back("materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) +
+                                " left of the game's " + std::to_string(cap_.materials) + " Pbr material slots (" + std::to_string(total) +
+                                " total); once they are taken, models that need another one do not draw, the game's own included");
+        }
+        if (need.grid_materials > room_grid_materials()) {
+            const uint32_t total = game_.grid_materials + grid_materials_ + need.grid_materials;
+            warnings->push_back("transparent materials (the game's Grid pool, which its building grid shares): needs " +
+                                std::to_string(need.grid_materials) + ", " + std::to_string(room_grid_materials()) + " left of " +
+                                std::to_string(cap_.grid_materials) + " (" + std::to_string(total) +
+                                " total); once they are taken, what needs another one does not draw, the game's own included");
+        }
     }
     vfx_ += need.vfx;
     materials_ += need.materials;
+    grid_materials_ += need.grid_materials;
+    decals_ += need.decals;
     streamed_.insert(need.streamed_textures.begin(), need.streamed_textures.end());
     mesh_bytes_ += need.mesh_bytes;
     meshes_.insert(need.meshes.begin(), need.meshes.end());

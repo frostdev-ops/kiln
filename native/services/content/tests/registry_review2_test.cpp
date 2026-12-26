@@ -3,11 +3,12 @@
 // removes a game entry and completes in any order with bounded cause chains; per-field ops and fixed-length lists; a cap on
 // every list; raw paths against Kiln fields (normalised cover keys, elements of a covered list, old writes on a covered
 // member); stage callbacks read the previous stage's resolved view; registry.json refusals name registry, entry and field,
-// writers per row are capped; the plan's load composes in its budget at -O2 (KILN_BUDGET builds assert it, as multiples
-// of a reference loop timed in the same run).
+// writers per row are capped; the plan's load composes clearly under 100 ms at -O2 on an unloaded machine (KILN_BUDGET builds assert it).
+// No check reads the wall clock: a busy or slower machine failed two of them with nothing wrong. Times are this thread's CPU time,
+// and a budget in milliseconds is one of an unloaded machine: it is held against a fixed piece of work timed here, beside it.
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <map>
 #include <string>
 #include <vector>
@@ -169,19 +170,30 @@ static Value result(const Result& r, const std::string& reg, const std::string& 
     const auto it = r.fields.find({reg, id, field});
     return it == r.fields.end() ? Value{} : it->second.result;
 }
-static double ms_since(std::chrono::steady_clock::time_point t0) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
-// The load and the globs may take at most this many reference loops.
-[[maybe_unused]] constexpr double kLoadLoops = 40, kGlobLoops = 4;
-// A fixed amount of the composer's own kind of work: 54,096 names built, looked up in a tree of 4,000, a small value
-// appended to each. The time bounds below are multiples of it, so a slow or busy machine moves both alike.
-static double reference_ms() {
-    const auto t0 = std::chrono::steady_clock::now();
-    std::map<std::string, std::vector<std::string>> rows;
-    for (int i = 0; i < 54096; ++i)
-        rows["game:material_t1_something_" + std::to_string(100000 + i % 4000)].push_back("writer " + std::to_string(i % 25));
-    const double ms = ms_since(t0);
-    CHECK(rows.size() == 4000, "the reference loop did its work");
-    return ms;
+static double cpu_ms() {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+}
+static double ms_since(double t0) { return cpu_ms() - t0; }
+// The yardstick of the budgets: what compose does with the plan's load in small (50,000 edits copied, then grouped by entry and field),
+// so a slower or shared processor slows both alike.
+static double yardstick_ms() {
+    struct E {
+        std::string mod, registry, id, field;
+        Value v;
+    };
+    const double t0 = cpu_ms();
+    std::vector<E> edits;
+    for (int i = 0; i < 50000; ++i)
+        edits.push_back({"mod" + std::to_string(i % 25), "items", "game:material_t1_something_" + std::to_string(100000 + i % 4000), "maxStack", Value::integer(i)});
+    std::map<std::string, std::map<std::string, std::vector<E>>> by;
+    for (const E& e : edits) by[e.id][e.field].push_back(e);
+    size_t n = 0;
+    for (const auto& [id, fields] : by)
+        for (const auto& [field, writers] : fields) n += writers.size();
+    if (n != edits.size()) std::printf("yardstick: %zu\n", n);
+    return ms_since(t0);
 }
 
 int main() {
@@ -237,7 +249,7 @@ int main() {
             add2 += std::string(i ? "," : "") + R"({"registry": "items", "entry": "add", "id": "a:f)" + std::to_string(i) + R"(", "fields": {"upgrade": ")" +
                     (i == 0 ? std::string("a:nothere") : "a:f" + std::to_string(i - 1)) + R"("}})";
         add2 += "]";
-        const auto t0 = std::chrono::steady_clock::now();
+        const double t0 = cpu_ms();
         const Result long_chain = compose(s, b, {}, {mod("a", {batch(s, "a", "add", add2)})});
         const double chain_ms = ms_since(t0);
         size_t longest = 0, total = 0;
@@ -332,11 +344,19 @@ int main() {
             for (int i = 0; i < 1024; ++i) e.list_values.push_back(Value::integer(i % 10));
             out->edits.push_back(e);
         };
-        const auto t0 = std::chrono::steady_clock::now();
+        const double t0 = cpu_ms();
         const Result r4 = compose(s, b, {}, {code});
         const double over_ms = ms_since(t0);
-        std::printf("registry-review2-test: one 1,024-value append over 4,268 entries (maxItems 32) refused in %.1f ms\n", over_ms);
-        CHECK(r4.refused.size() == 1 && r4.fields.empty() && over_ms < 200, "a too-long append over a glob is refused at its first entry without copying it per entry");
+        // what copying it per entry would cost here, on this machine with these flags
+        std::vector<Value> values;
+        for (int i = 0; i < 1024; ++i) values.push_back(Value::integer(i % 10));
+        const double t2 = cpu_ms();
+        size_t copied = 0;
+        for (int i = 0; i < 4268; ++i) copied += std::vector<Value>(values).size();
+        const double copies_ms = ms_since(t2);
+        std::printf("registry-review2-test: one 1,024-value append over 4,268 entries (maxItems 32) refused in %.1f ms; %zu values copied in %.1f ms\n",
+                    over_ms, copied, copies_ms);
+        CHECK(r4.refused.size() == 1 && r4.fields.empty() && over_ms < copies_ms / 2, "a too-long append over a glob is refused at its first entry without copying it per entry");
     }
 
     // ---- 4: raw paths against Kiln fields ----
@@ -424,33 +444,36 @@ int main() {
             edits += "]";
             mods.push_back(mod("r" + std::to_string(m), {batch(s, "r" + std::to_string(m), "alter", edits)}));
         }
-        double best = 1e9, ref = 1e9;
+        double best = 1e9, unit = 1e9, load = 1e9;
         size_t refused = 1;
-        for (int run = 0; run < 3; ++run) {
-            ref = std::min(ref, reference_ms());
-            const auto t0 = std::chrono::steady_clock::now();
+        for (int run = 0; run < 5; ++run) {
+            const double before = yardstick_ms();
+            const double t0 = cpu_ms();
             const Result r = compose(s, b, old, mods);
-            best = std::min(best, ms_since(t0));
+            const double ms = ms_since(t0), beside = (before + yardstick_ms()) / 2;
+            best = std::min(best, ms), unit = std::min(unit, beside);
+            load = std::min(load, ms / beside);  // against the yardsticks right before and after it: other work comes and goes
             refused = r.refused.size();
         }
-        std::printf("registry-review2-test: 4,096 old changes + 50,000 registry edits composed in %.1f ms (best of 3, this build's flags)\n", best);
+        std::printf("registry-review2-test: 4,096 old changes + 50,000 registry edits composed in %.1f ms (CPU time, best of 5, this build's flags)\n", best);
         std::string globs = "[";
         for (int i = 0; i < 1000; ++i) globs += std::string(i ? "," : "") + R"({"registry": "items", "select": {"id": "game:weapon_*"}, "field": "maxStack", "op": {"add": 1}})";
         globs += "]";
         const Batch g = batch(s, "a", "alter", globs);
         double glob_ms = 1e9;
         for (int run = 0; run < 3; ++run) {
-            const auto t1 = std::chrono::steady_clock::now();
+            const double t1 = cpu_ms();
             compose(s, b, {}, {mod("a", {g})});
             glob_ms = std::min(glob_ms, ms_since(t1));
         }
-        std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms (best of 3)\n", glob_ms);
+        std::printf("registry-review2-test: yardstick %.1f ms; the load takes %.2f of it, the globs %.3f\n", unit, load, glob_ms / unit);
+        std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms\n", glob_ms);
         CHECK(refused == 0, "the plan's load composes without refusals");
-        std::printf("registry-review2-test: reference loop %.1f ms; the load is %.2f of it, the globs %.3f\n", ref, best / ref, glob_ms / ref);
 #ifdef KILN_BUDGET
-        // the plan's budget (P1-PLAN.md 5.3: under 100 ms on a desktop), in reference loops
-        CHECK(best < kLoadLoops * ref, "the plan's load: at most 40 reference loops at -O2");
-        CHECK(glob_ms < kGlobLoops * ref, "a glob with a literal prefix looks at the entries with that prefix only");
+        // The yardstick takes about 10 ms on a quiet machine, so 10 of it stand for the plan's 100 ms and 2 for 20 ms. The load takes
+        // 4 to 7 of it, quiet (59 ms) or with every core busy.
+        CHECK(load < 10, "the plan's load: under 100 ms at -O2 on an unloaded machine (P1-PLAN.md 5.3)");
+        CHECK(glob_ms < 2 * unit, "a glob with a literal prefix looks at the entries with that prefix only");
 #endif
     }
 

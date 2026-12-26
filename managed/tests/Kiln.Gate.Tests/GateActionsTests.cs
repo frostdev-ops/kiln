@@ -154,7 +154,7 @@ public sealed class GateActionsTests : IDisposable
         Assert.Null(r.Reason);
         Assert.Equal("e:9120.1", r.Get("entity"));
         Assert.Null(r.Get("missing"));
-        // a refused call has no receipt, and says why
+        // a range refusal has no receipt, and says why
         var bad = GateActions.Act("creatureState", GateKey.Of(new EntityId(1)), "damage", new GateArgs().Set("amount", -1));
         _gate.Results[bad.Ticket] = new GateResult(GateOutcome.Refused, bad.Ticket, 9, default, default, "gate:range: damage: \"amount\" is number in [0, 1000000]");
         var rb = await bad.ResultWithReceipt();
@@ -163,6 +163,46 @@ public sealed class GateActionsTests : IDisposable
         Assert.Null(rb.Receipt);
         _actions.Records = "{\"actions\":[{\"action\":\"worldState.spawn\",\"who\":\"m\",\"calls\":1}],\"recent\":[]}";
         Assert.Contains("\"worldState.spawn\"", GateActions.Records());
+    }
+
+    [Fact]
+    public async Task RefusedMarkerDeliveryKeepsTheStoredReceiptForItsTicket()
+    {
+        var player = GateKey.Of(new EntityRef(new EntityId(100), 1729382274090139675));
+        var send = PlayerMarkers.SendMarker(player, "camp", System.Numerics.Vector3.Zero, "Camp", surfaces: 2);
+        var t = Gate.Act(send);
+        Assert.True(t.Ok);
+        Assert.Equal(0x777ul, _gate.LastOwner);
+        Assert.Equal("playerMarkers[e:100.1729382274090139675].send", Assert.Single(_gate.Writes).Ref);
+        var waiting = t.ResultWithReceipt();
+        GateNotices.Deliver(new GateResult(GateOutcome.Pending, t.Ticket, 7, default, default, ""));
+        Assert.False(waiting.IsCompleted);
+        Assert.Null(GateActions.Receipt(t));
+        var other = Gate.Act(send);
+        _actions.Receipts[other.Ticket] = """{"delivery":"accepted"}""";
+        GateNotices.Deliver(new GateResult(GateOutcome.Applied, other.Ticket, 8, default, default, ""));
+        Assert.False(waiting.IsCompleted);
+
+        const string receipt = """{"committed":true,"affected":1,"queued":0,"refused":1,"delivery":"notReady"}""";
+        const string reason = "gate:refused: stored, not delivered (unsend or clear removes it)";
+        _actions.Receipts[t.Ticket] = receipt;
+        GateNotices.Deliver(new GateResult(GateOutcome.Refused, t.Ticket, 9, default, default, reason));
+        var r = await waiting;
+        Assert.False(r.Ok);
+        Assert.Equal(GateOutcome.Refused, r.Result.Outcome);
+        Assert.Equal(t.Ticket, r.Result.Ticket);
+        Assert.Equal(reason, r.Reason);
+        Assert.Equal(receipt, r.Receipt);
+        Assert.Equal("true", r.Get("committed"));
+        Assert.Equal("notReady", r.Get("delivery"));
+        Assert.Equal(receipt, GateActions.Receipt(t));
+
+        Gate.TestOwner = 0;
+        _actions.Receipts[0] = receipt;  // no ticket must never look up a receipt
+        var immediate = await Gate.Act(send).ResultWithReceipt();
+        Assert.False(immediate.Ok);
+        Assert.StartsWith("gate:revoked:", immediate.Reason);
+        Assert.Null(immediate.Receipt);
     }
 
     [Fact]
@@ -209,6 +249,43 @@ public sealed class GateActionsTests : IDisposable
             Assert.Equal(direct, inferred(key));
             Assert.Equal(direct, typed(key));
         }
+    }
+
+    [Fact]
+    public void TypedMediaBuildersCarryTheArgumentsBesideTheKeyOnlyOnes()
+    {
+        // v1-gate-media: the arguments go through builders of other names (csBuilder), so the key-only builders above keep
+        // their one signature and their {}. Required parameters first, then the optional ones in the schema's order; an
+        // optional one left null is left out of the request, while zero, false and "" are values.
+        var world = GateKey.World;
+        var player = GateKey.Of(new EntityId(7));
+        const string line = "00112233-4455-6677-8899-aabbccddeeff";
+        Assert.Equal(new GateAction("localAudio[world].voiceover", $$"""{"line":"{{line}}"}"""), LocalAudio.PlayVoiceover(world, line));
+        Assert.Equal(new GateAction("localAudio[world].voiceover", $$"""{"line":"{{line}}","speaker":77,"at":[1,2.5,3]}"""),
+            LocalAudio.PlayVoiceover(world, line, speaker: 77, at: new System.Numerics.Vector3(1, 2.5f, 3)));
+        Assert.Equal(new GateAction("localAudio[world].voiceover", $$"""{"line":"{{line}}","speaker":0,"at":[0,0,0]}"""),
+            LocalAudio.PlayVoiceover(world, line, speaker: 0, at: System.Numerics.Vector3.Zero));
+        Assert.Equal(new GateAction("localAudio[world].narrate", $$"""{"line":"{{line}}","descriptionLoca":9}"""),
+            LocalAudio.NarrateVoiceover(world, line, descriptionLoca: 9));
+        Assert.Equal(new GateAction("localMarkers[world].set", """{"key":"camp","position":[1,2,3],"text":"Camp"}"""),
+            LocalMarkers.SetMarker(world, "camp", new System.Numerics.Vector3(1, 2, 3), "Camp"));
+        Assert.Equal(new GateAction("localMarkers[world].set",
+                """{"key":"boss","position":[1,2,3],"text":"Boss","icon":"type:0000002a","surfaces":6,"priority":-7,"textStyle":"bossName","bar":0.25}"""),
+            LocalMarkers.SetMarker(world, "boss", new System.Numerics.Vector3(1, 2, 3), "Boss", icon: "type:0000002a", surfaces: 6, priority: -7,
+                textStyle: "bossName", bar: 0.25));
+        Assert.Equal(new GateAction("playerMarkers[e:7].send",
+                """{"key":"camp","position":[1,2,3],"text":"","surfaces":2,"showIcon":false,"showDistance":true,"bar":0,"shape":"none"}"""),
+            PlayerMarkers.SendMarker(player, "camp", new System.Numerics.Vector3(1, 2, 3), "", surfaces: 2, showIcon: false, showDistance: true, bar: 0,
+                shape: "none"));
+
+        // each is a method group of its own: the key-only one still infers, the typed one binds to its own delegate
+        var voiceover = LocalAudio.Voiceover;
+        Func<GateKey, string, long?, System.Numerics.Vector3?, GateAction> play = LocalAudio.PlayVoiceover;
+        Func<GateKey, string, long?, long?, GateAction> narrate = LocalAudio.NarrateVoiceover;
+        Assert.Equal(new GateAction("localAudio[world].voiceover", "{}"), voiceover(world));
+        Assert.Equal(LocalAudio.PlayVoiceover(world, line), play(world, line, null, null));
+        Assert.Equal(LocalAudio.NarrateVoiceover(world, line), narrate(world, line, null, null));
+        Assert.Throws<ArgumentException>(() => LocalMarkers.SetMarker(world, "k", new System.Numerics.Vector3(float.NaN, 0, 0), "x"));
     }
 
     [Fact]

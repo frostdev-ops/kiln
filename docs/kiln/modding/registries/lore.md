@@ -4,7 +4,7 @@
 
 The game's lore notes: every page of its journal, and the note of every readable object in the world that the journal holds no page for. A mod replaces a note's title and text (SetTexts, or a data pack's gameTexts edit), per language, at the start or while the game runs.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.LoreEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.LoreEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -81,7 +81,8 @@ earlier mod gave in any language.
 ## Views
 
 `LoreNotes` lists every note with its id, its title, the collection it is in and its text, and says what mods changed. This is
-where a note's id comes from:
+where a note's id comes from, and (`CategoryId`, since 1.0) the journal category of a page, which a mod's own
+[journal guide](../quests.md#journal-guides-since-10) can join:
 
 ```csharp
 await LoreNotes.LoadAsync();                          // the game's texts, in the player's language
@@ -105,7 +106,6 @@ project with `dotnet new kiln-mod -n MyLore` ([mdk](../mdk.md)) and add this to 
 <PropertyGroup>
   <KilnSide>both</KilnSide>  <!-- also in the player's own game (see In multiplayer) -->
   <KilnServices>Registry;Chat</KilnServices>
-  <NoWarn>$(NoWarn);KILNX031</NoWarn>  <!-- the registries are experimental: names can still change -->
 </PropertyGroup>
 ```
 

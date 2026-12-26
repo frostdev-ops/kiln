@@ -405,7 +405,11 @@ typedef struct KilnMapLayerInfo {
  * cursor, CENTER. Along an axis where the view is wider than the bounds, the bounds show centred. Zoom is not limited.
  * A limit lasts for the client world it was set in (one set with no world loaded: the next world entered); in another
  * world it is gone. Feature map.pan_bounds. */
-#define KILN_MAP_V5_SIZE 216u            /* sizeof(KilnMapApi) with the canvas and pan slots */
+#define KILN_MAP_V5_SIZE 216u            /* the table with the canvas and pan slots */
+
+/* ---- since 1.0: a pan limit read back (pan_limit_info); check header.size >= KILN_MAP_V6_SIZE (the version stays 4) ----
+ * What pan_limit set, by the same handle: its owner and bounds while it lasts. */
+#define KILN_MAP_V6_SIZE 224u            /* sizeof(KilnMapApi) with pan_limit_info */
 
 /* KilnMapCanvasDesc.flags */
 enum {
@@ -421,12 +425,17 @@ enum {
                                           diameter on a larger one (within half a step); a frame ring over the edge
                                           hides them. An older core refuses the flag (INVALID_ARGUMENT). */
 };
+/* KilnMapCanvasInfo.flags of canvas 0 (the service), since 1.0 */
+enum {
+    KILN_MAP_CANVAS_CAN_ROTATE = 0x100u /* this game build can turn a canvas (KilnMapCanvasDesc.rotation) */
+};
 #define KILN_MAP_CANVAS_ROUND_PIECES 25u /* 1 inscribed rectangle + 4 caps of up to 6 strips */
 #define KILN_MAP_CANVAS_ROUND_EDGE 4.0f  /* UI units: no strip of a cap is deeper than this, unless 6 strips do not cover it */
 /* KilnMapCanvasInfo.state (canvas_info) */
 enum {
     KILN_MAP_CANVAS_OFF = 0u,      /* not drawn and will not be: reason says why (feature off, faulted, a server) */
-    KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready) */
+    KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready),
+                                    * or once the frame's draw limit has room for it (why says which) */
     KILN_MAP_CANVAS_DRAWN = 2u,    /* terrain submitted in the last UI frame (frame, visible, units_per_metre set) */
     KILN_MAP_CANVAS_SKIPPED = 3u,  /* hidden by its flags, or its rectangle is outside the UI canvas */
 };
@@ -435,7 +444,16 @@ enum {
     KILN_MAP_CANVAS_WHY_NONE = 0u, KILN_MAP_CANVAS_WHY_UNAVAILABLE = 1u, KILN_MAP_CANVAS_WHY_NO_FRAME = 2u,
     KILN_MAP_CANVAS_WHY_NOT_PLAYING = 3u, KILN_MAP_CANVAS_WHY_SCREEN = 4u, KILN_MAP_CANVAS_WHY_HIDDEN = 5u,
     KILN_MAP_CANVAS_WHY_MAP_NOT_READY = 6u, KILN_MAP_CANVAS_WHY_FAULTED = 7u, KILN_MAP_CANVAS_WHY_OFF_SCREEN = 8u,
-    KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS = 9u
+    KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS = 9u,
+    /* since 1.0: the game can clip only so much in one frame, so all canvases share one limit, and this one did not fit
+     * whole (or ran out part way). Every owner's first canvas is asked before any owner's second. Before 1.0 the answer
+     * was MAP_NOT_READY with the limit in the reason text. */
+    KILN_MAP_CANVAS_WHY_DRAW_LIMIT = 10u,
+    /* since 1.0: the canvas asks to be turned (rotation not 0) and this game build cannot turn one; it is not drawn
+     * (state SKIPPED). canvas_info(0).flags says so before (KILN_MAP_CANVAS_CAN_ROTATE). */
+    KILN_MAP_CANVAS_WHY_NO_ROTATION = 11u
+    /* 64 and up are left free (Kiln.Map's managed MapCanvasStatus has its own values there, since 1.0); native reasons
+     * stay below */
 };
 
 typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with canvas_update */
@@ -445,7 +463,12 @@ typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with c
     KilnMapWorldBounds world;           /* 24  the world to show, metres (x east, z north; finite, max > min) */
     float clip_x, clip_y;               /* 56  where on the HUD: the game's UI units (KilnMapView's clip_* units), */
     float clip_width, clip_height;      /* 64  top-left corner and size (finite, > 0) */
-    uint32_t reserved[2];               /* 72  0 */
+    float rotation;                     /* 72  since 1.0: the compass bearing at the top, degrees clockwise from north
+                                               (0: north up; any finite value). The picture turns about the rectangle's
+                                               centre; the rectangle, the scale and the world's centre stay. Not finite is
+                                               INVALID_ARGUMENT. The frame art past the map's edges is not drawn on a turned
+                                               canvas. 0.x cores refuse a nonzero value */
+    uint32_t reserved;                  /* 76  0 */
 } KilnMapCanvasDesc;                    /* 80 bytes */
 
 typedef struct KilnMapCanvasInfo {
@@ -483,6 +506,20 @@ typedef struct KilnMapPanInfo {
     uint64_t moves;                     /*  56  of them, frames it moved the map */
     char reason[KILN_MAP_REASON];       /*  64  why state is OFF ("" otherwise); UTF-8, NUL-terminated */
 } KilnMapPanInfo;                       /* 224 bytes */
+
+/* KilnMapPanLimitInfo.flags (since 1.0) */
+enum {
+    KILN_MAP_PAN_LIMIT_NEXT_WORLD = 1u, /* set with no client world loaded: it acts from the next world entered */
+};
+
+/* One pan limit read back (since 1.0; pan_limit_info). */
+typedef struct KilnMapPanLimitInfo {
+    uint32_t size;                      /*   0  set by the caller: sizeof(KilnMapPanLimitInfo) */
+    uint32_t flags;                     /*   4  KILN_MAP_PAN_LIMIT_* */
+    KilnOwner owner;                    /*   8  the owner that set it */
+    KilnMapWorldBounds bounds;          /*  16  its bounds, as pan_limit took them (the map keeps to the intersection of
+                                         *      every live limit: pan_info) */
+} KilnMapPanLimitInfo;                  /*  48 bytes */
 
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
@@ -638,6 +675,13 @@ typedef struct KilnMapApi {
     KilnResult(KILN_CALL* pan_limit_remove)(KilnHandle limit);
     /* The limits in force. INVALID_ARGUMENT: out NULL or out->size below 224. Any thread. */
     KilnResult(KILN_CALL* pan_info)(KilnMapPanInfo* out);
+
+    /* ---- since 1.0 (check header.size >= KILN_MAP_V6_SIZE) ---- */
+    /* One pan limit as kiln.map holds it now: its owner, bounds and flags. Any thread: it takes the pan limits' lock only
+     * and copies. OK: *out filled (out->size kept). NOT_FOUND: no such limit now: unknown, ended with pan_limit_remove,
+     * its owner retired or is retiring, or it belonged to a world the player has left for another (the read drops a past
+     * world's limits first, as pan_limit_remove does). INVALID_ARGUMENT: limit 0, out NULL or out->size below 48. */
+    KilnResult(KILN_CALL* pan_limit_info)(KilnHandle limit, KilnMapPanLimitInfo* out);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -666,11 +710,16 @@ static_assert(sizeof(KilnMapLayerInfo) == 344 && offsetof(KilnMapLayerInfo, gpu_
 static_assert(offsetof(KilnMapApi, fog_extent) == 88 && offsetof(KilnMapApi, layer_create) == 96 &&
               offsetof(KilnMapApi, layer_info) == 152 && offsetof(KilnMapApi, canvas_create) == KILN_MAP_V4_SIZE,
               "KilnMapApi v4 (160 bytes), then the v5 tail");
-static_assert(sizeof(KilnMapApi) == KILN_MAP_V5_SIZE && offsetof(KilnMapApi, canvas_info) == 184 &&
-              offsetof(KilnMapApi, pan_limit) == 192 && offsetof(KilnMapApi, pan_info) == 208, "KilnMapApi v5");
+static_assert(offsetof(KilnMapApi, canvas_info) == 184 && offsetof(KilnMapApi, pan_limit) == 192 &&
+              offsetof(KilnMapApi, pan_info) == 208 && offsetof(KilnMapApi, pan_limit_info) == KILN_MAP_V5_SIZE,
+              "KilnMapApi v5 (216 bytes), then 1.0's pan_limit_info");
+static_assert(sizeof(KilnMapApi) == KILN_MAP_V6_SIZE, "KilnMapApi ends after pan_limit_info (managed mirror: Kiln.Map/MapPanRead.cs)");
+static_assert(sizeof(KilnMapPanLimitInfo) == 48 && offsetof(KilnMapPanLimitInfo, owner) == 8 &&
+              offsetof(KilnMapPanLimitInfo, bounds) == 16, "pan limit info");
 static_assert(sizeof(KilnMapCanvasDesc) == 80 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
               offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
-              offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72, "canvas desc");
+              offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, rotation) == 72 &&
+              offsetof(KilnMapCanvasDesc, reserved) == 76, "canvas desc");
 static_assert(sizeof(KilnMapCanvasInfo) == 400 && offsetof(KilnMapCanvasInfo, frame) == 16 &&
               offsetof(KilnMapCanvasInfo, visible) == 40 && offsetof(KilnMapCanvasInfo, clip_x) == 72 &&
               offsetof(KilnMapCanvasInfo, units_per_metre) == 88 && offsetof(KilnMapCanvasInfo, canvases) == 108 &&

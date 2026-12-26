@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // What keeps a character's saved look (Kiln's look layer in the character's carried data, "kiln-looks" key "look") from being
 // lost. It may only be replaced or emptied by a change made after it was read:
-// - One that can't be read (another Kiln's format, an edited file) is never written over: it stays saved, and when another
-//   look has to be saved it is kept beside it first, under KeptName. It travels with the character like the look itself.
+// - One that is read and holds no look (another Kiln's format, an edited file) is never written over: it stays saved, and
+//   when another look has to be saved it is kept beside it first, under KeptName. It travels with the character like the
+//   look itself.
 // - What a mod set before the character was known is joined with the saved look (InitialLayer): the saved look wins.
 // - While another look is saved than the one that shows (a handler canceled its arrival), only what a change changes goes
 //   into the saved one (WithEdits).
@@ -15,10 +16,11 @@ internal static class SavedLooks
 {
     private const string Owner = LiveAppearanceHost.Owner, KeyName = LiveAppearanceHost.KeyName;
 
-    /// <summary>The name an unreadable look is kept under when another one is saved; the next ones get "-2" and so on.</summary>
+    /// <summary>The name a look that can't be read is kept under when another one is saved; the next ones get "-2" and so
+    /// on. Kiln 33.x uses the same names.</summary>
     internal const string KeptName = "look-unreadable";
 
-    /// <summary>Unreadable looks kept beside the saved one at most: they count for the limits of an import.</summary>
+    /// <summary>Looks that can't be read kept beside the saved one at most: they count for the limits of an import.</summary>
     internal const int MaxKept = 4;
 
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true };   // as the store's
@@ -32,7 +34,7 @@ internal static class SavedLooks
     internal static bool TryRead(CharacterKey character, out LookOverlayValue? look)
     {
         look = null;
-        CharacterSync.EnsureStarted();   // as CharacterData.Carried: looks travel, whichever service started first
+        CharacterData.EnsureStarted();   // as CharacterData.Carried: looks travel, whichever service started first
         if (Stored(character, KeyName) is not { } json) return true;
         string why;
         try

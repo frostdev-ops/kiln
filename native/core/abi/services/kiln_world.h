@@ -60,7 +60,8 @@ typedef struct KilnNames {
     uint32_t reserved;
 } KilnNames;
 
-/* KilnProgramDesc.flags (the engine's own program flag bits; others are refused). */
+/* KilnProgramDesc.flags: the engine's own program flag bits, and KILN_PROGRAM_WORLD_SLOTS, which is kiln.world's (the
+ * engine never sees it). Others are refused. */
 enum {
     KILN_PROGRAM_SYSTEM = 0x0004u,    /* no entity query: one update per step with no entities (singletons, other-
                                          entity access and the command buffer still work) */
@@ -71,6 +72,10 @@ enum {
     KILN_PROGRAM_CHUNKED = 0x0200u,   /* one task per archetype chunk (more parallel) instead of one task for all */
     KILN_PROGRAM_PINNED = 0x0400u,    /* task affinity 1 (the engine's main worker); does not stop other programs */
     KILN_PROGRAM_BARRIER = 0x0800u,   /* conflicts with every program: runs after all earlier programs, alone */
+    KILN_PROGRAM_WORLD_SLOTS = 0x10000u, /* since 1.0: laid out by the type order of each world that registers it, so the
+                                         order never refuses the program. Without it the layout is in name order and a world
+                                         whose types are in another order refuses the program. Its slots belong to one world:
+                                         ask program_slot again in every world (see there). Check KILN_WORLD_CAP_WORLD_SLOTS */
 };
 
 /* Per-entity update (KilnProgramDesc.each): kiln.world runs the iteration and calls you once per entity of the slice
@@ -113,9 +118,13 @@ typedef struct KilnProgramDesc {
 /* program_slot kinds. The iterator is an array of qwords:
  *   [0] ctx | TPL | READ | WRITE (6 qwords each) | SINGLETON | OTHER_TPL | OTHER_READ, OTHER_WRITE | EVENT_IN |
  *   EVENT_OUT
- * Inside TPL, READ and WRITE the engine orders components by type index (ascending "keen::ecs::<name>", byte
- * compare), required and optional mixed; OTHER_TPL, OTHER_READ and OTHER_WRITE likewise each; singletons are in
- * descriptor order (read list, then write list). program_slot does this arithmetic for you. */
+ * Inside TPL, READ and WRITE the engine orders components by type index, required and optional mixed; OTHER_TPL,
+ * OTHER_READ and OTHER_WRITE likewise each; singletons are in descriptor order (read list, then write list). A type
+ * index is the world's order of its component types, which is not name order in general: kiln.world lays a program
+ * out in name order (ascending "keen::ecs::<name>", byte compare) and a world whose order differs refuses it, unless
+ * it is laid out per world (KILN_PROGRAM_WORLD_SLOTS, or since 1.0 a C# mod's declaration that runs in one world: see
+ * bind_program). program_slot does this arithmetic for you; for a program laid out per world its answer is one
+ * world's. */
 enum {
     KILN_SLOT_TPL = 0,         /* iter[slot] = template data of the current entity's archetype (NULL if optional+absent) */
     KILN_SLOT_READ = 1,        /* iter[slot] = the current entity's component (NULL if optional+absent) */
@@ -174,6 +183,10 @@ enum {
                                           (KILN_TELEPORT_RAW_TARGET). Waits for the destination to stream in */
     KILN_TELEPORT_FACE_YAW = 0x02u,    /* turn to yaw_deg about +Y; otherwise keep the current orientation */
     KILN_TELEPORT_CHECKPOINT = 0x04u,  /* players: also a replication checkpoint, as fast travel sets one */
+    KILN_TELEPORT_WAIT_FOR_GROUND = 0x08u, /* (since 1.0) the move waits until the destination is loaded on the server,
+                                              at most wait_ms; KILN_ERR_UNAVAILABLE without kiln.world.travel's WAIT
+                                              part. Then the entity stays (FAILED, KILN_TELEPORT_NOT_LOADED) */
+    KILN_TELEPORT_LAND_ANYWAY = 0x10u,     /* (since 1.0) with WAIT_FOR_GROUND: when the time runs out, move anyway */
 };
 
 /* KilnTeleportResult.status */
@@ -187,6 +200,7 @@ enum {
     KILN_TELEPORT_OFF_TARGET = 0x01u, /* ended more than 1 m from the target (25 m with spawn_point) */
     KILN_TELEPORT_RAW_TARGET = 0x02u, /* FIND_GROUND found nothing: the entity stands exactly at the target */
     KILN_TELEPORT_TIMED_OUT = 0x04u,  /* FAILED after 10 s without a move; the stuck Teleport component was removed */
+    KILN_TELEPORT_NOT_LOADED = 0x08u, /* (since 1.0) FAILED: the destination did not load in wait_ms; nothing moved */
 };
 
 typedef struct KilnTeleportResult {
@@ -216,7 +230,8 @@ typedef struct KilnTeleportRequest {
     KilnEntity spawn_point; /* optional: an entity with PlayerSpawnPoint (flame altar, spire): the game lands the entity
                                on one of its landing pads, as when respawning there */
     uint32_t flags;         /* KILN_TELEPORT_* */
-    uint32_t reserved;      /* 0 */
+    uint32_t wait_ms;       /* (since 1.0) with KILN_TELEPORT_WAIT_FOR_GROUND: the longest wait (0: 10000); otherwise
+                               0 */
     KilnTeleportFn callback; /* may be NULL */
     void* user;
 } KilnTeleportRequest;
@@ -897,7 +912,13 @@ typedef struct KilnWorldApi {
      * accepted here and still end up KILN_PROGRAM_REFUSED: check program_info after the first step if you care. */
     KilnResult(KILN_CALL* register_program)(KilnOwner owner, const KilnProgramDesc* desc, KilnHandle* out);
     /* Qword index into the iterator of `name` in list `kind` (KILN_SLOT_*), or -1 when it is not declared there. The
-     * layout is computed from the descriptor at registration and is the same for every update. Any thread. */
+     * layout is computed from the descriptor at registration and is the same for every update. Any thread.
+     * With KILN_PROGRAM_WORLD_SLOTS (since 1.0) it is the layout of the world the program is registered in now: a server
+     * world, or a client world for a client or prediction program (register_program_world). It holds from that world's
+     * registration until its KILN_WORLD_STOPPING; before, after and in a world that refused the program every name
+     * answers -1. So ask in your update (once per world is enough: forget the slots at KILN_WORLD_STOPPING), never at
+     * registration. A kiln.programs.json declaration a native plugin binds (bind_program) answers its name-order slots
+     * at any time, as before 1.0: see there. */
     int32_t(KILN_CALL* program_slot)(KilnHandle program, int32_t kind, KilnStr name);
     KilnResult(KILN_CALL* program_info)(KilnHandle program, KilnWorldProgramInfo* out);
 
@@ -965,10 +986,19 @@ typedef struct KilnWorldApi {
      * members below). */
     void*(KILN_CALL* write_other)(KilnProgramCtx* ctx, uint64_t accessor, KilnEntity entity, uint32_t* out_size);
     /* Disable the callback permanently; engine descriptors remain allocated. Tick thread (or before world setup).
-     * After success no callback is in flight. Required before freeing callback/user memory or unloading code. */
+     * After success no callback is in flight. Required before freeing callback/user memory or unloading code.
+     * So the callback must return: this waits for it. Do not call it while you hold a lock the callback takes. */
     KilnResult(KILN_CALL* unregister_program)(KilnHandle program);
     /* v2: bind the inert descriptor reserved from <mod>/kiln.programs.json at boot. Same lists survive callback
-     * unload/reload; edited/new declarations need a restart. Mod identity and key are copied. Tick thread only. */
+     * unload/reload; edited/new declarations need a restart. Mod identity and key are copied. Tick thread only.
+     * A native plugin's binding gets the declaration's name-order layout and the raw-layout guard, as before 1.0,
+     * whether it asks program_slot or not: program_slot answers the name-order slots at any time, a world whose type
+     * order differs refuses the declaration, and a bind after such a world refused it is KILN_ERR_UNAVAILABLE. A native
+     * program that should follow each world's type order registers itself with KILN_PROGRAM_WORLD_SLOTS
+     * (register_program). Since 1.0 (KILN_WORLD_CAP_WORLD_SLOTS) a C# mod's declarations, which Kiln.Api binds with the
+     * mod's own owner, follow each world: one that runs in one world of this process is laid out by the type order of
+     * each world that runs it. A "both" declaration on a game client is one program for two worlds and keeps name
+     * order. */
     KilnResult(KILN_CALL* bind_program)(KilnOwner owner, KilnStr mod_id, KilnStr key, KilnProgramEachFn each,
                                        void* user, KilnHandle* out);
     /* KILN_WORLD_CAP_*; any thread. Check this as well as the table extent. */
@@ -1247,7 +1277,11 @@ typedef struct KilnWorldApi {
      * from <mod>/kiln.programs.json at boot with "world": "client", "both" (client side) or "prediction". Exactly one of
      * each / update (KILN_WORLD_SERVER: each only, and it is bind_program). The callback runs on the client world's
      * workers or the main thread (prediction: the main thread), from the client world that runs now (when it
-     * registered the program) and in every later one, until unbind_program_world or the owner's revocation.
+     * registered the program) and in every later one, until unbind_program_world or the owner's revocation. Its slots
+     * are as bind_program's: a native plugin's binding gets name order and the raw-layout guard, as before 1.0 (a client
+     * world whose type order differs refuses the program for that world, also the one that runs when the bind comes;
+     * the binding stays for later client worlds), and a C# mod's follows each world's type order (since 1.0; "both":
+     * name order).
      * Thread: the world's own thread outside its step (the client and prediction kinds: the game's main thread, also
      * in the main menu and in kiln_plugin_main / on_ready; KILN_WORLD_SERVER: the tick thread).
      * KILN_ERR_NOT_FOUND: no such reservation for that world; KILN_ERR_INVALID_ARGUMENT: another binding holds it, or
@@ -1331,8 +1365,8 @@ typedef struct KilnWorldApi {
     KilnResult(KILN_CALL* ecs_write_subscribe)(KilnOwner owner, KilnEcsWriteEventFn fn, void* user, KilnHandle* out);
     /* No later event reaches the subscription once this returns. Safe during a drain.
      *   - From another thread it WAITS for a callback of this subscription that is running on the draining thread to
-     *     return. So a callback must never wait on a thread that may unsubscribe it (a lock that thread holds, a task
-     *     it joins): that is a deadlock.
+     *     return. So a callback must return, and must never wait on a thread that may unsubscribe it (a lock that thread
+     *     holds, a task it joins): that is a deadlock.
      *   - From inside a callback (its own or another subscription's, on the draining thread) it returns at once.
      *   - On the server tick outside a drain it never waits: the drains run only on the server world's thread (its Pre
      *     and its STOPPING), so no callback can be running then.
@@ -1442,6 +1476,7 @@ enum {
     KILN_WORLD_CAP_ECS_WRITE = 1u << 5,       /* appended in v4: ecs_compare_exchange can write on this build */
     KILN_WORLD_CAP_NAMED_READ = 1u << 6,      /* since 0.2.0-dev.30.3: named services open and snapshot on this build */
     KILN_WORLD_CAP_NAMED_WRITE = 1u << 7,     /* since 0.2.0-dev.30.3: named_service_compare_exchange can write here */
+    KILN_WORLD_CAP_WORLD_SLOTS = 1u << 8,     /* since 1.0: KILN_PROGRAM_WORLD_SLOTS is known (an older kiln.world refuses it) */
 };
 
 #ifdef __cplusplus

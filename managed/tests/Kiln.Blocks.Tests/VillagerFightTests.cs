@@ -7,7 +7,7 @@ namespace Kiln.Blocks.Tests;
 /// time, orders, refusals, Watch's alarm and calm, the downing's outcomes, a mod's unload, a new world; and the fight's hold
 /// in VillagerHolds (kiln.routines' worker skip). What the brains do natively is kiln.routines' and kiln.creatures' host
 /// tests (native/services/routines/tests, native/services/creatures/tests/brains_test.cpp).</summary>
-public sealed class VillagerFightTests
+public sealed partial class VillagerFightTests
 {
     private sealed class Game : IVillagerCombatGame
     {
@@ -35,7 +35,18 @@ public sealed class VillagerFightTests
         public string? Unavailable() => Off;
         public bool HasBody(EntityId v) => Bodies.Contains(v);
         public VillagerState StateOf(EntityId v) => States.TryGetValue(v, out var s) ? s : VillagerState.Idle;
-        public bool TryGetPosition(EntityId e, out WorldPosition p) => Positions.TryGetValue(e, out p);
+        public int PositionReads;
+        public readonly HashSet<EntityId> Unplaced = [];  // there and alive, but its place cannot be read
+        public bool TryGetPosition(EntityId e, out WorldPosition p)
+        {
+            PositionReads++;
+            if (Unplaced.Contains(e))
+            {
+                p = default;
+                return false;
+            }
+            return Positions.TryGetValue(e, out p);
+        }
         public bool IsPlayerHere(EntityId p) => Players.Contains(p);
         public int? PlayerLevel(EntityId p) => PlayerLevels.TryGetValue(p, out var l) ? l : null;
         public bool Alive(EntityId e) => Positions.ContainsKey(e) && !Dead.Contains(e);
@@ -77,7 +88,20 @@ public sealed class VillagerFightTests
         public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
             Calls.Add($"values level {level} health x{health} damage x{damage} {style}{(arsenal == ArsenalOf(style) ? "" : " arsenal " + arsenal)}");
         public readonly List<(EntityId V, VillagerFightStyle Style, Guid Arsenal, VillagerFightRange? Range)> Ranges = [];  // ask S
-        public void Range(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range) => Ranges.Add((v, style, arsenal, range));
+        public void Range(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range)
+        {
+            Ranges.Add((v, style, arsenal, range));
+            Sets.Add("range");
+        }
+        public readonly List<(EntityId V, VillagerFightStyle Style, Guid Arsenal, VillagerFightRange? Range)> Arsenals = [];  // VillagerArsenals
+        public readonly List<string> Sets = [];
+        public Exception? ArsenalRefuses;
+        public void Arsenal(EntityId v, VillagerFightStyle style, Guid arsenal, VillagerFightRange? range)
+        {
+            Arsenals.Add((v, style, arsenal, range));
+            Sets.Add("arsenal");
+            if (ArsenalRefuses != null) throw ArsenalRefuses;
+        }
         public void Combat(EntityId v, bool on)
         {
             Calls.Add(on ? "combat on" : "combat off");
@@ -86,6 +110,28 @@ public sealed class VillagerFightTests
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"escort {player} {distance} {catchUp}");
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"post {post} {radius} {leash}");
         public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"return to post {post}");
+        // a Hold's leash (VillagerFightTests.Leash.cs): the marks as kiln.npcai has them, one guard's answer about one enemy
+        public readonly HashSet<(EntityId Guard, EntityId Enemy)> Marks = [];
+        public bool MarksHere = true;
+        public void Leash(EntityId v, double leash) => Calls.Add($"leash {v} {leash}");
+        public bool Ignore(EntityId v, EntityId enemy, bool on)
+        {
+            if (!MarksHere) return false;
+            Calls.Add($"{(on ? "ignore" : "see")} {v} {enemy}");
+            if (on) Marks.Add((v, enemy));
+            else Marks.Remove((v, enemy));
+            return true;
+        }
+        public void IgnoreNone(EntityId v)
+        {
+            Calls.Add($"ignore none {v}");
+            Marks.RemoveWhere(m => m.Guard == v);
+        }
+        public void Leave(EntityId v, EntityId target)
+        {
+            Calls.Add($"leave {v} {target}");
+            if (Targets.GetValueOrDefault(v) == target) Targets.Remove(v);
+        }
         public string? WalkerWord = "path walker TargetNotReachable, last path result NoPathFound";
         public string? Walker(EntityId v) => WalkerWord;
         public readonly HashSet<EntityId> InvestigatingSet = [];
@@ -218,10 +264,10 @@ public sealed class VillagerFightTests
     [Fact]
     public void BadOrdersAndOptionsThrow()
     {
-        var (_, f, mod) = Setup();
+        var (g, f, mod) = Setup();
         var v = V(Gunther);
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, Distance: 0), new VillagerFightOptions(), mod));
-        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, CatchUp: 5), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, CatchUp: -1), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home, 20, 10), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(double.NaN, 0, 0)), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(0, -1e100, 0)), new VillagerFightOptions(), mod));
@@ -230,10 +276,24 @@ public sealed class VillagerFightTests
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Attack(Gunther), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Level = 0 }, mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { HealthFactor = 0 }, mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { DamageFactor = -0.1 }, mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = (VillagerFightStyle)99 }, mod));
         Assert.Throws<ArgumentException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home),
             new VillagerFightOptions { Downed = VillagerDownedPolicy.Default with { RecoverHealth = 0 } }, mod));
+        Assert.Throws<ArgumentException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home),
+            new VillagerFightOptions { Downed = VillagerDownedPolicy.Default with { Duration = TimeSpan.Zero } }, mod));
         Assert.Null(f.Get(Gunther));  // nothing of a refused order stays
+
+        // Values beyond the tested ranges succeed and warn once per mod and check (W25, W26, W27).
+        Assert.True(f.Fight(v, new VillagerFightOrder.Escort(Player, Distance: 0.5, CatchUp: 5),
+            new VillagerFightOptions
+            {
+                Level = 80, HealthFactor = 20, DamageFactor = 20,
+                Downed = new VillagerDownedPolicy { Duration = TimeSpan.FromMilliseconds(500), RecoverHealth = 1.5 },
+            }, mod).Ok);
+        Assert.True(f.Order(v, new VillagerFightOrder.Hold(Home, Radius: 1, Leash: 1), mod).Ok);
+        Assert.True(f.Order(v, new VillagerFightOrder.Watch(Home, AlertRadius: 200, CalmAfter: TimeSpan.FromHours(2)), mod).Ok);
+        Assert.Contains(g.Calls, c => c.StartsWith("warn ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -386,7 +446,7 @@ public sealed class VillagerFightTests
         f.Pump();
         Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
         Assert.Equal(VillagerCombatChange.Alarm, g.Last<VillagerCombatChangedEvent>().Reason);
-        Assert.Contains($"post {Home} 25 40", g.Calls);
+        Assert.Contains($"post {Home} 25 {double.PositiveInfinity}", g.Calls);  // a Watch has no leash
         // the Vukah is gone: calm after 5 s without a hostile near
         g.Foes.Clear();
         for (var i = 0; i < 5; i++)
@@ -1474,7 +1534,8 @@ public sealed class VillagerFightTests
     public void TheTargetIsReadOnlyWhileAHandlerListensAndTheFirstLookOnlyTakesIt()
     {
         var (g, f, mod) = Setup();
-        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        // without a leash: a Hold with one reads his target for that (VillagerFightTests.Leash.cs)
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home, Leash: double.PositiveInfinity), new VillagerFightOptions(), mod).Ok);
         void Look() { g.Now += VillagerFights.PumpMs; f.Pump(); }
         g.Targets[Gunther] = Deer;
         Look();
@@ -1639,6 +1700,42 @@ public sealed class VillagerFightTests
         Assert.Empty(g.Calls);
         Assert.Empty(g.Ranges);
         Assert.Null(f.Get(Gunther));
+    }
+
+    // his order's arsenal (his style's, its reach variant, his NPC block's own on it: VillagerArsenals) goes to the game after his
+    // range, and again alone when his own attacks are bound or unbound (Rearm)
+    [Fact]
+    public void HisOrdersArsenalIsSetAfterHisRangeAndAgainWhenHisOwnAttacksComeOrGo()
+    {
+        var (g, f, mod) = Setup();
+        Assert.False(f.Rearm(Gunther));   // no fight order: nothing to set
+        Assert.Empty(g.Arsenals);
+        var archer = VillagerFightRange.Ranger(10, 2) with { AttackFrom = 6, AttackTo = 14 };
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Range = archer }, mod).Ok);
+        Assert.Equal(["range", "arsenal"], g.Sets);
+        Assert.Equal((Gunther, VillagerFightStyle.SwordAndShield, Game.ArsenalOf(VillagerFightStyle.SwordAndShield), archer), g.Arsenals[^1]);
+        g.Sets.Clear();
+        g.Calls.Clear();
+        Assert.True(f.Rearm(Gunther));
+        Assert.Equal(["arsenal"], g.Sets);   // his values, range and order stand
+        Assert.Same(archer, g.Arsenals[^1].Range);
+        Assert.Equal(["moves SwordAndShield"], g.Calls);
+        // the writer refuses: said once per try, and his order stands
+        g.ArsenalRefuses = new ArgumentException("arsenal x: more than 32 attacks");
+        Assert.False(f.Rearm(Gunther));
+        Assert.Contains(g.Calls, c => c.StartsWith("warn villager", StringComparison.Ordinal) && c.Contains("more than 32 attacks", StringComparison.Ordinal));
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        // a refusal while the order is given refuses the order, as the reach variant's always did
+        var r = f.Fight(V(Hannah), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        Assert.False(r.Ok);
+        Assert.Contains("more than 32 attacks", r.Reason);
+        Assert.Null(f.Get(Hannah));
+        g.ArsenalRefuses = null;
+        // stood down: no order, nothing to set
+        Assert.True(f.Stand(Gunther, mod).Ok);
+        g.Sets.Clear();
+        Assert.False(f.Rearm(Gunther));
+        Assert.Empty(g.Sets);
     }
 }
 

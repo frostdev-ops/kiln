@@ -1,6 +1,6 @@
 # Registry views: one typed view over every registry and resource type
 
-Since 0.2.0-dev.32 (experimental, `KILNX031`). One read-only view over everything Kiln can name in the game's data:
+Since 0.2.0-dev.32. One read-only view over everything Kiln can name in the game's data:
 
 - **stable views** are the registries (`items`, `recipes`, `loot`, `drops`, `balance` and every registry a later schema
   adds): their fields read what the registry resolved, mapped and proven per game build as the registry is. They are written
@@ -48,6 +48,11 @@ var maxStack = RegistryViews.Find("items")!["game:material_t1_wood_logs"].Get<in
 reason instead. An id that names no entry reads as `null`: `null` into `RegistryId?`, `string` or `JsonNode`, and
 `InvalidCastException` (`TryGet`: false) into `RegistryId` or another value type. Any thread. Nothing is cached in the C# objects: each read asks Kiln, so it follows the game's data (a
 data pack's or a registry's change shows in the next read).
+
+**What a read costs.** About 10 to 15 microseconds a field (measured on a lab server, since 1.0, where a view reads the running
+world): one field of all 4,386 items takes about 50 ms, all 88 fields of all of them about 6 s. So don't read a whole registry in
+a tick: read it once in `Task.Run` and keep what you need, or spread it over ticks. A list read whole (a drop table's `entries`,
+28 microseconds) costs less than one element of it (`entries[0].item`, 40).
 
 **Some first calls are slow; make them off the game's thread** (`Task.Run`, a load screen), never in a tick. Measured on the
 lab's server build:

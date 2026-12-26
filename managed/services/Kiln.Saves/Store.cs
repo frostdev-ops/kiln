@@ -125,6 +125,9 @@ internal sealed unsafe partial class WorldStore
     /// "character-instances/&lt;character&gt;/&lt;mod&gt;" of the same generation.</summary>
     internal readonly InstanceStore Instances;
     internal readonly PlayerStorageStore Storage;
+
+    /// <summary>Each character's carried values (Persist.Carried): bundles "carried-items/&lt;character&gt;" (CarriedStore.cs).</summary>
+    internal readonly CarriedStore Carried;
     internal readonly OwnedRecordStore OwnedRecords;
     internal int Session => _epoch;
 
@@ -133,6 +136,7 @@ internal sealed unsafe partial class WorldStore
         Entities = new EntityTable();
         Instances = new InstanceStore(this);
         Storage = new PlayerStorageStore(this);
+        Carried = new CarriedStore(this);
         OwnedRecords = new OwnedRecordStore(this);
     }
 
@@ -250,7 +254,7 @@ internal sealed unsafe partial class WorldStore
     {
         // The closed world's last files (its shutdown save's confirmation) are written before anything else can open a
         // world, the same one included, and before a process that quits after the close ends (bounded, logged).
-        Writer.Drain("closing the world");
+        DrainFinalWrites("closing the world");
         // Closing events may publish a final carried update AFTER CharacterSync.OnWorldClosing. Invalidate only now;
         // a write still pending after a timed-out drain stays until written, then evicts its closed-world cache entry.
         CharacterSidecar.Forget();
@@ -270,12 +274,24 @@ internal sealed unsafe partial class WorldStore
         WorldConfigs.Announce(null);
     }
 
+    // The world may finish before its staging. Publishing that staging can itself enqueue the host's companion.
+    // Both drains share the existing close deadline.
+    internal void DrainFinalWrites(string why)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!Writer.Drain(why)) return;
+        Carried.PollWrites();
+        Writer.Drain(why, SaveWriter.DrainLimit - System.Diagnostics.Stopwatch.GetElapsedTime(started));
+    }
+
     private void DetachAll()
     {
+        if (ReferenceEquals(this, SavesRuntime.Store)) CarriedSync.Detached();
         _bundles.Clear();
         Entities.Clear();
         Instances.Clear();
         Storage.Clear();
+        Carried.Clear();
         OwnedRecords.Clear();
         GateRecords.Clear();
         ServiceEntityData.RaiseWorldChanged();  // services drop what they keep per entity id (Kiln.World's waiting scales)
@@ -606,10 +622,24 @@ internal sealed unsafe partial class WorldStore
 
     // ---- access (tick thread, mod code) ----
 
-    internal static ModContext CallerMod(string api)
+    /// <summary>The first check of a member that reads or writes the calling mod's saved data: true for a late call (the
+    /// calling mod has unloaded, or its OnBoot returned, and its thread, timer or an await that resumed after that calls;
+    /// <see cref="ModContext.TryCaller"/> logs it once per mod and member). The member then answers its "nothing" value
+    /// (false, empty, a value that is not stored) before any other check: a late call never resolves to another mod or to
+    /// Kiln, writes nothing and deletes nothing, since its mod id's data belongs to the next load of that mod. Else
+    /// <paramref name="caller"/> is the mod on the thread (null outside mod code), for <see cref="CallerMod"/>.
+    /// The retired instance's own call is not late here (1.0, DECISIONS "Late calls R6: the retired instance's saved-data writes
+    /// act again"): Kiln running the mod's code as it unloads can still save a player's data, as in 33.23. Every data member then
+    /// goes on with 33.23's checks, and what it does is stored as JSON at once, with nothing of the mod's types kept
+    /// (<see cref="Put"/>, <see cref="GetValue{T}"/>). A member that does not act for that instance says so itself, after its
+    /// checks.</summary>
+    internal static bool IsLate(string api, out ModContext? caller) => !ModContext.TryCallerOrRetired(api, out caller);
+
+    /// <summary>The calling mod <see cref="IsLate"/> read, on the tick thread: throws off it, and outside mod code.</summary>
+    internal static ModContext CallerMod(string api, ModContext? caller)
     {
         Services.RequireTickThread(api);
-        return ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (its handlers, OnLoad or tasks)");
+        return caller ?? throw new InvalidOperationException($"{api} must be called from a mod's code (its handlers, OnLoad or tasks)");
     }
 
     internal static string CheckKey(string key)
@@ -621,12 +651,105 @@ internal sealed unsafe partial class WorldStore
 
     internal Bundle? FindBundle(string scope) => _bundles.GetValueOrDefault(scope);
 
-    internal Bundle GetBundle(string scope, ModContext mod)
+    /// <summary>The mod's bundle at <paramref name="scope"/>, made when there is none. Null when the mod is gone (it unloaded
+    /// while its call ran): nothing is made or watched, and the member answers its "nothing" value.</summary>
+    internal Bundle? GetBundle(string scope, ModContext mod)
     {
         EnsureOpen();
-        Watch(mod);
+        if (!Watch(mod)) return null;
         if (!_bundles.TryGetValue(scope, out var b)) _bundles[scope] = b = new Bundle(scope, mod.Info.Id);
         return b;
+    }
+
+    /// <summary>The bundle a data member of <paramref name="mod"/> works on. A live mod's: <see cref="GetBundle"/>. The retired
+    /// instance's own: nothing is watched or cached; a write makes the stored bundle, and a read or a remove of one that does
+    /// not exist gets an empty bundle that is not stored.</summary>
+    internal Bundle? DataBundle(string scope, ModContext mod, bool writes)
+    {
+        if (mod.Alive) return GetBundle(scope, mod);
+        EnsureOpen();
+        return writes ? GetBundleRaw(scope, mod.Info.Id) : FindBundle(scope) ?? new Bundle(scope, mod.Info.Id);
+    }
+
+    // ---- the retired instance's saved data (DECISIONS "Late calls R6: the retired instance's saved-data writes act again") ----
+
+    /// <summary>False, logged once, when a reload of the retired <paramref name="mod"/> already runs: what that instance saves
+    /// wins, so the old one's write does nothing.</summary>
+    internal static bool RetiredMayWrite(string api, ModContext mod) => !ModContext.Replaced(mod) || !ModContext.LateCall(api, mod);
+
+    /// <summary>Stores <paramref name="value"/> under a checked <paramref name="key"/>. A live mod's: the object itself, serialized
+    /// at every save. The retired instance's own: its JSON, at once, through options nothing keeps (its unload has frozen what it
+    /// stored before, and no later one will); a value that does not serialize leaves the stored one, logged, as the freeze at an
+    /// unload does.</summary>
+    internal void Put(SortedDictionary<string, Slot> keys, ModContext mod, string scope, string key, object value, Type type, string api)
+    {
+        if (mod.Alive)
+        {
+            keys[key] = new Slot { Value = value, Type = type };
+            return;
+        }
+        if (!RetiredMayWrite(api, mod)) return;
+        try
+        {
+            keys[key] = new Slot { Json = JsonSerializer.Serialize(value, type, Uncached()) };
+        }
+        catch (Exception e)
+        {
+            Report(mod, $"Kiln.Saves: {scope} key '{key}' could not be serialized ({e.Message}); its last saved form is kept");
+        }
+        finally
+        {
+            JsonCaches.Clear();  // the serializer's process-wide caches would keep the mod's types
+        }
+    }
+
+    /// <summary>Removes a checked <paramref name="key"/>; false when there was none, or for the retired instance's own call
+    /// while a reload of the mod runs.</summary>
+    internal bool Drop(SortedDictionary<string, Slot> keys, ModContext mod, string key, string api) =>
+        (mod.Alive || RetiredMayWrite(api, mod)) && keys.Remove(key);
+
+    /// <summary>The value under <paramref name="key"/>, made with <c>new T()</c> when there is none. A live mod's is the stored
+    /// live object; the retired instance gets a copy, and nothing is stored.</summary>
+    internal T GetValue<T>(SortedDictionary<string, Slot> keys, ModContext mod, string scope, string key) where T : class, new()
+    {
+        if (!keys.TryGetValue(key, out var s))
+        {
+            if (!mod.Alive) return new T();
+            keys[key] = s = new Slot();
+        }
+        return GetOrCreate<T>(s, mod, scope, key, create: true);
+    }
+
+    private static JsonSerializerOptions Uncached() => new() { IncludeFields = true, WriteIndented = false };
+
+    // The retired instance's read of a stored value: a copy, so changing it saves nothing (33.23 kept it live)
+    private T Detached<T>(Slot s, ModContext mod, string scope, string key, bool create) where T : class
+    {
+        try
+        {
+            var json = s.Json;
+            if (s.Value != null)
+                try
+                {
+                    json = JsonSerializer.Serialize(s.Value, s.Type ?? s.Value.GetType(), _json.GetValueOrDefault(mod.Info.Id));
+                }
+                catch (Exception e)
+                {
+                    Report(mod, $"Kiln.Saves: {scope} key '{key}' could not be serialized ({e.Message}); its last saved form is used");
+                }
+            var v = json == null ? null : JsonSerializer.Deserialize<T>(json, Uncached());
+            if (v != null) return v;
+            if (!create) throw new InvalidDataException($"{scope} key '{key}' is null");
+            return Activator.CreateInstance<T>();
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"{scope} key '{key}' does not read as {typeof(T).Name}: {e.Message} (the stored data is kept)", e);
+        }
+        finally
+        {
+            JsonCaches.Clear();
+        }
     }
 
     internal IEnumerable<Bundle> BundlesWithPrefix(string prefix) =>
@@ -656,18 +779,24 @@ internal sealed unsafe partial class WorldStore
         return s.Json;
     }
 
+    /// <summary>The mod's serializer options, cached under its id until it unloads. A gone mod gets new options that are not
+    /// cached: its id's cache belongs to the next load, and options that saw its types would keep its assembly alive.</summary>
     internal JsonSerializerOptions JsonFor(ModContext mod)
     {
-        Watch(mod);
+        if (!Watch(mod)) return Uncached();
         if (!_json.TryGetValue(mod.Info.Id, out var o))
-            _json[mod.Info.Id] = o = new JsonSerializerOptions { IncludeFields = true, WriteIndented = false };
+            _json[mod.Info.Id] = o = Uncached();
         return o;
     }
 
-    internal void Watch(ModContext mod)
+    /// <summary>Freezes the mod's live objects when it unloads (<see cref="Retire"/>). False for a gone mod: its cleanup
+    /// has run (or never will), so nothing of it may be kept.</summary>
+    internal bool Watch(ModContext mod)
     {
-        if (!_watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        if (_watched.Contains(mod)) return true;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        _watched.Add(mod);
+        return true;
     }
 
     /// <summary>A mod unloads: its live objects are serialized and dropped (they belong to its load context), and its
@@ -710,6 +839,7 @@ internal sealed unsafe partial class WorldStore
 
     internal T GetOrCreate<T>(Slot s, ModContext mod, string scope, string key, bool create) where T : class
     {
+        if (!mod.Alive) return Detached<T>(s, mod, scope, key, create);
         if (s.Value is T t) return t;
         var opts = JsonFor(mod);
         if (s.Value != null) Freeze(s, opts, mod, scope, key);
@@ -741,7 +871,8 @@ internal sealed unsafe partial class WorldStore
     /// the writer has it on disk (kiln.saves' stage barrier); without the barrier this thread writes it, as before.</summary>
     /// <param name="queued">The game accepted the save off the tick thread, so this staging runs before the next step's
     /// simulation, not between two steps.</param>
-    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false, bool queued = false)
+    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false, bool queued = false,
+        ulong captureSequence = 0)
     {
         var kind = late ? Staging.None : capturesDone ? Staging.CapturesDone : snapshot ? Staging.Snapshot : Staging.Request;
         if (capturesDone && reason == SaveReason.Unknown && gen == _seenGen) reason = _seenReason;  // the save's own reason
@@ -775,7 +906,7 @@ internal sealed unsafe partial class WorldStore
         var bundles = new List<(string Scope, byte[] Data)>();
         foreach (var b in _bundles.Values)
         {
-            if (b.Keys.Count == 0) continue;
+            if (b.Keys.Count == 0 || b.Scope.StartsWith(CarriedStore.Prefix, StringComparison.Ordinal)) continue;
             var data = Serialize(b, _json.GetValueOrDefault(b.Mod));
             bundles.Add((b.Scope, data));
             // the exact bytes this staging serialized: what a service acknowledges once the generation is committed
@@ -792,8 +923,9 @@ internal sealed unsafe partial class WorldStore
         // Between steps: the game asks for these saves itself after a step is over. A mod's save (Saves.Request,
         // Saves.Backup) and a queued one are read before the step's simulation.
         var betweenSteps = !late && !queued && reason is SaveReason.Autosave or SaveReason.PlayerLeft or SaveReason.Shutdown;
+        Carried.BeginStage(gen);
         var instances = Instances.CaptureStage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown),
-            shutdown: betweenSteps && reason == SaveReason.Shutdown, betweenSteps: betweenSteps);
+            shutdown: betweenSteps && reason == SaveReason.Shutdown, betweenSteps: betweenSteps, capturesDone: capturesDone && !late);
         var job = new SaveWriter.StageJob
         {
             Epoch = _epoch, Root = Root, WorldId = WorldId, Gen = gen, Reason = reason, Late = late, Snapshot = snapshot,
@@ -804,6 +936,7 @@ internal sealed unsafe partial class WorldStore
         _stagedGens.Add(gen);
         Generation = gen;
         Storage.Track(job);
+        Carried.Track(job, captureSequence);
         if (!late && WorldId is { } worldId) job.OwnedRecords = OwnedRecords.Stage(gen, worldId, bundles);
         Writer.Stage(job);
     }
@@ -881,6 +1014,22 @@ internal sealed unsafe partial class WorldStore
         return copy.ToJsonString();
     }
 
+    // Called inside the instance pass, before a parked handler can resolve a record. Freeze each index with
+    // its records. Only immutable JSON crosses to the writer, including unknown keys from a later version.
+    internal Func<IEnumerable<(string Scope, byte[] Data)>> CaptureCarriedBundles()
+    {
+        var frozen = new List<Bundle>();
+        foreach (var b in BundlesWithPrefix(CarriedStore.Prefix))
+        {
+            // An empty carried bundle marks a missing record. Dropping it makes a
+            // damaged ledger look like a first visit on the next load.
+            var copy = new Bundle(b.Scope, b.Mod);
+            foreach (var (key, slot) in b.Keys) copy.Keys[key] = new Slot { Json = slot.Json };
+            frozen.Add(copy);
+        }
+        return () => frozen.Select(b => (b.Scope, Serialize(b, null)));
+    }
+
     private static byte[] Serialize(Bundle b, JsonSerializerOptions? opts)
     {
         var ms = new MemoryStream();
@@ -917,7 +1066,7 @@ internal sealed unsafe partial class WorldStore
     /// <summary>The world file of generation <paramref name="rev"/> is complete: the <see cref="Writer"/> confirms the
     /// staged manifest (and prunes, at the 3rd, 13th, 23rd... confirmation of the process: <see cref="PruneFirst"/>) off this thread. Tick thread.
     /// The shutdown event drains the writer after it also queues the final character sidecars (SavesRuntime.Dispatch).</summary>
-    public void Commit(uint rev, uint unix, SaveReason reason, bool confirmOwnedRecords = true)
+    public void Commit(uint rev, uint unix, SaveReason reason, bool confirmOwnedRecords = true, ulong? carriedSequence = null)
     {
         EnsureOpen();
         if (Root == null || rev == 0 || _deferred != null) return;
@@ -951,6 +1100,7 @@ internal sealed unsafe partial class WorldStore
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
+        Carried.Committed(rev, carriedSequence);
     }
 
     // ---- files ----
@@ -1029,7 +1179,7 @@ internal sealed unsafe partial class WorldStore
     {
         var force = how == Durability.Forced;
         var tmp = $"{path}.tmp-{Environment.ProcessId}-{Interlocked.Increment(ref _tmpCounter)}";
-        var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var t = DiskTime.Clock();
         Io("create");
         // The complete temp file is renamed with this handle still open. A forced manifest's ONE flush must cover its
         // installed name too, not only the temp file's data. Readers only see the complete bytes after the rename.
@@ -1040,14 +1190,14 @@ internal sealed unsafe partial class WorldStore
         disk.Note("creating", path, ms);
         try
         {
-            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            t = DiskTime.Clock();
             fs.Write(data);
             fs.Flush(flushToDisk: false);  // drain FileStream's buffer; non-lazy writes use FILE_FLAG_WRITE_THROUGH
             ms = Since(t);
             disk.WriteMs += ms;
             disk.Note("writing", path, ms);
 
-            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            t = DiskTime.Clock();
             Io("rename");
             if (how == Durability.Through && OperatingSystem.IsWindows())
                 MoveThrough(tmp, path);
@@ -1059,7 +1209,7 @@ internal sealed unsafe partial class WorldStore
 
             if (force)
             {
-                t = System.Diagnostics.Stopwatch.GetTimestamp();
+                t = DiskTime.Clock();
                 Io("flush");
                 fs.Flush(flushToDisk: true);  // NTFS file data AND metadata, after installing the manifest's final name
                 ms = Since(t);
@@ -1079,7 +1229,7 @@ internal sealed unsafe partial class WorldStore
         }
         finally
         {
-            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            t = DiskTime.Clock();
             fs.Dispose();
             ms = Since(t);
             disk.CloseMs += ms;
@@ -1114,7 +1264,7 @@ internal sealed unsafe partial class WorldStore
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool MoveFileExW(string existing, string replacement, uint flags);
 
-    private static double Since(long t) => System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    private static double Since(long t) => System.Diagnostics.Stopwatch.GetElapsedTime(t, DiskTime.Clock()).TotalMilliseconds;
 
     internal readonly record struct Header(Guid Guid, uint Revision, uint Unix);
 

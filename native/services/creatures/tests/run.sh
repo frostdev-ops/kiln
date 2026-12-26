@@ -11,6 +11,21 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     "$here/rules_queue_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
     -o "$KILN_OUT/creatures-tests/rules-queue-test"
 "$KILN_OUT/creatures-tests/rules-queue-test"
+# the same under ThreadSanitizer: job threads read the attack picks and the rule table while the tick publishes them, and the
+# tables of conditions and handlers while they grow
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=thread -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
+    -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
+    "$here/rules_queue_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
+    -o "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
+TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
+# Kiln's rule entries from a mod's JSON (arsenal.cpp) to the job threads: any condition slot, any handler id, the whole argument
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
+    -I"$here/../../../core/src" -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
+    "$here/rule_kinds_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
+    -o "$KILN_OUT/creatures-tests/rule-kinds-test"
+"$KILN_OUT/creatures-tests/rule-kinds-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/copy_relative_test.cpp" -o "$KILN_OUT/creatures-tests/copy-relative-test"
 "$KILN_OUT/creatures-tests/copy-relative-test"
@@ -25,6 +40,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/brains_test.cpp" -o "$KILN_OUT/creatures-tests/brains-test"
 "$KILN_OUT/creatures-tests/brains-test"
+# circle orders (since 1.0): the game's own circling values written and put back, over a fake world
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/circling_test.cpp" -o "$KILN_OUT/creatures-tests/circling-test"
+"$KILN_OUT/creatures-tests/circling-test"
 # PreferTarget (since 0.2.0-dev.32.2): the API, timer and expiry here, every byte through kiln.world's ai.target binder (a fake)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
@@ -67,6 +86,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
     -o "$KILN_OUT/creatures-tests/scaling-test"
 "$KILN_OUT/creatures-tests/scaling-test"
 
+# A top speed kept in a jump (since 1.0): the tick's look at each body and the stage after the game's mover
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/top_speed_test.cpp" "$here/../top_speed.cpp" -o "$KILN_OUT/creatures-tests/top-speed-test"
+"$KILN_OUT/creatures-tests/top-speed-test"
+
 # Animation state holds (After stage on locomotion_animation for downed villager poses)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_state_test.cpp" -o "$KILN_OUT/creatures-tests/anim-state-test"
@@ -76,6 +100,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/../../../core/abi" "$here/anim_screen_test.cpp" -o "$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-state-test"
+
+# Where in its clip a creature is (since 1.0): the walk and both calls over made-up graphs, instances and worlds
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/anim_time_test.cpp" -o "$KILN_OUT/creatures-tests/anim-time-test"
+"$KILN_OUT/creatures-tests/anim-time-test"
 
 # The same stage beside kiln.playeranim's on one player's numbers. GC drops what the pose's stages need of their own service.
 g++ -std=c++20 -O1 -Wall -Wextra -ffunction-sections -fdata-sections -I"$here/../../playeranim" -I"$here/../../../third_party" \
@@ -94,6 +123,20 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -o "$KILN_OUT/creatures-tests/guard-stop-test"
 "$KILN_OUT/creatures-tests/guard-stop-test"
 
+# control_target (since 1.0; CreatureRef.ControlledTarget): a ControlTarget command reads back pending at once and as the
+# game's ControlCombatTarget.targetId after it, through the real queue and command run; failed sends, a release, a despawned
+# target, a creature without the component, a world change and the answers without a value.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/control_target_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/control-target-test"
+"$KILN_OUT/creatures-tests/control-target-test"
+# make_noise & last_noise (since 1.0, kiln#425): reflected NoiseEvent emission, EntityTagContainer copy, and last heard noise readback
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/noise_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/noise-test"
+"$KILN_OUT/creatures-tests/noise-test"
 # The commands' queues across server worlds (since 0.2.0-dev.33.24): a command queued as a world stops is not sent in the next.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
@@ -101,7 +144,17 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -o "$KILN_OUT/creatures-tests/program-queue-test"
 "$KILN_OUT/creatures-tests/program-queue-test"
 
-# 1.0's three table rows held ahead of the graph numbers (since 0.2.0-dev.33.28): their answers and every offset
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
-    -I"$here/../../../core/abi" "$here/rows_1_0_test.cpp" -o "$KILN_OUT/creatures-tests/rows-1-0-test"
-"$KILN_OUT/creatures-tests/rows-1-0-test"
+# Joint-attached creature hit shapes (since 1.0): pose extraction, scale-following transform composition,
+# live scale-change collider toggle pulse, >= 24 shapes / multiple shapes per joint, toggles and TSan concurrency.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/hit-shapes-test"
+"$KILN_OUT/creatures-tests/hit-shapes-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
+    -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; then
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" setarch "$(uname -m)" -R "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+else
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+fi

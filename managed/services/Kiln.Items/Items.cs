@@ -124,9 +124,14 @@ public static unsafe partial class Items
     /// </summary>
     /// <param name="item">The item's id.</param>
     /// <returns>The name, or null for an id Kiln knows no name of.</returns>
-    /// <remarks>Any thread, also a draw callback: it never waits for a read, but once for a mod's item asked right after it was
-    /// registered, which reads kiln.content's list of definitions on the asking thread so it answers at once (since
-    /// 0.2.0-dev.33.24). Keep the answer per frame, not per call site, if you draw many names. It names the item itself (a shape is "Single Terrain Block 0,5m"); for what a player sees in a
+    /// <remarks>Any thread, also a draw callback: it never waits for a read, a world being built or a data pack. A mod's item
+    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask once
+    /// kiln.content has applied a redefinition (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). For a data pack's
+    /// <c>items.add</c> item, packs re-apply on kiln.content's next world tick after <see cref="Mods.ReloadAsync"/>
+    /// (<c>ContentReadyEvent</c>); an item added through the registry keeps its start-time texts until restart. Unloading a mod
+    /// or pack keeps its items registered and named until restart so saved stacks stay named. One whose definition gives no text
+    /// has its base item's once a world has built it.
+    /// Keep the answer per frame, not per call site, if you draw many names. It names the item itself (a shape is "Single Terrain Block 0,5m"); for what a player sees in a
     /// slot, where the game shows a building tool's shape or brush as the tool, use <see cref="InventorySlot.DisplayName"/>
     /// or <c>Items.DisplayName(Items.ShownAs(item))</c> (since 0.2.0-dev.32.1).</remarks>
     [AnyThread]
@@ -291,22 +296,30 @@ public static unsafe partial class Items
     /// <seealso cref="Move"/>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Give(EntityId target, ItemId item, int count = 1, Gear? gear = null,
-        GiveOptions options = GiveOptions.None, SlotId? slot = null)
+        GiveOptions options = GiveOptions.None, SlotId? slot = null) =>
+        ModContext.TryCallerOrRetired("Items.Give", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            ? GiveAs(mod, target, item, count, gear, options, slot)
+            : LateResult(target, item, count);
+
+    // Give for a caller already named (1.0 late calls): the public members resolve it in their own frame.
+    private static Task<ItemsResult> GiveAs(ModContext? mod, EntityId target, ItemId item, int count, Gear? gear,
+        GiveOptions options, SlotId? slot)
     {
         var r = NewRequest(target, item, count);
         if (GearFlags(ref r, gear, item) is { } bad) return Invalid(target, item, count, bad);
         if (SkillPointItems.IsSkillPoint(item))
         {
             Require("Items.Give");
-            return SkillPointItems.Give(target, count, options);
+            return SkillPointItems.Give(mod, target, count, options);
         }
         if (options.HasFlag(GiveOptions.Notify)) r.Flags |= ItemsNative.Notify;
         if (options.HasFlag(GiveOptions.AllOrNothing)) r.Flags |= ItemsNative.AllOrNothing;
         if (options.HasFlag(GiveOptions.NoMerge)) r.Flags |= ItemsNative.NoMerge;
         if (options.HasFlag(GiveOptions.DryRun)) r.Flags |= ItemsNative.DryRun;
         if (slot is { } s) r.Slot = s.Value;
-        return Submit(false, r, "Items.Give");
+        return Submit(mod, false, r, "Items.Give");
     }
 
     /// <summary>
@@ -325,15 +338,18 @@ public static unsafe partial class Items
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> GiveRecipeResult(EntityId target, uint recipeId, int count = 1,
         GiveOptions options = GiveOptions.None)
     {
+        if (!ModContext.TryCallerOrRetired("Items.GiveRecipeResult", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return LateResult(target, new ItemId(recipeId), count);
         var r = NewRequest(target, new ItemId(recipeId), count);
         r.Flags |= ItemsNative.Recipe;
         if (options.HasFlag(GiveOptions.Notify)) r.Flags |= ItemsNative.Notify;
         if (options.HasFlag(GiveOptions.NoMerge)) r.Flags |= ItemsNative.NoMerge;
         if (options.HasFlag(GiveOptions.DryRun)) r.Flags |= ItemsNative.DryRun;
-        return Submit(false, r, "Items.GiveRecipeResult");
+        return Submit(mod, false, r, "Items.GiveRecipeResult");
     }
 
     /// <summary>Give by name or id (see <see cref="Lookup"/>); an unknown name completes with
@@ -349,11 +365,14 @@ public static unsafe partial class Items
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Give(EntityId target, string item, int count = 1, Gear? gear = null,
         GiveOptions options = GiveOptions.None)
     {
+        if (!ModContext.TryCallerOrRetired("Items.Give", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return LateResult(target, ItemId.None, count);
         var info = Lookup(item);
-        if (info != null) return Give(target, info.Id, count, gear, options);
+        if (info != null) return GiveAs(mod, target, info.Id, count, gear, options, null);
         // with no list yet the name was not looked up at all: a caller told "no such item" gives up for good
         return Task.FromResult(All.Count == 0
             ? ItemsResult.Fail(ItemsStatus.Unavailable, target, ItemId.None, count,
@@ -385,8 +404,15 @@ public static unsafe partial class Items
     /// <seealso cref="Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<ItemsResult> Take(EntityId target, ItemId item, int count = 1, SlotId? from = null,
-        bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false)
+        bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false) =>
+        ModContext.TryCallerOrRetired("Items.Take", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+            ? TakeAs(mod, target, item, count, from, exactSlot, itemEntity, dryRun)
+            : LateResult(target, item, count);
+
+    private static Task<ItemsResult> TakeAs(ModContext? mod, EntityId target, ItemId item, int count, SlotId? from,
+        bool exactSlot, EntityId? itemEntity, bool dryRun)
     {
         var r = NewRequest(target, item, count);
         if (from is { } s) r.Slot = s.Value;
@@ -397,7 +423,7 @@ public static unsafe partial class Items
             if (itemEntity is { } p) r.Pide = p.Value;
         }
         if (dryRun) r.Flags |= ItemsNative.DryRun;
-        return Submit(true, r, "Items.Take");
+        return Submit(mod, true, r, "Items.Take");
     }
 
     /// <summary>Takes everything in one slot as read (exact slot, the same item entity for gear).</summary>
@@ -409,11 +435,16 @@ public static unsafe partial class Items
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
-    public static Task<ItemsResult> TakeSlot(EntityId target, InventorySlot slot, bool dryRun = false) =>
-        slot.IsEmpty
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static Task<ItemsResult> TakeSlot(EntityId target, InventorySlot slot, bool dryRun = false)
+    {
+        if (!ModContext.TryCallerOrRetired("Items.TakeSlot", System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return LateResult(target, slot.Item, slot.ItemEntity.IsNone ? slot.Count : 1);
+        return slot.IsEmpty
             ? Invalid(target, slot.Item, 0, "the slot is empty")
-            : Take(target, slot.Item, slot.ItemEntity.IsNone ? slot.Count : 1, slot.Slot, true,
+            : TakeAs(mod, target, slot.Item, slot.ItemEntity.IsNone ? slot.Count : 1, slot.Slot, true,
                 slot.ItemEntity.IsNone ? null : slot.ItemEntity, dryRun);
+    }
 
     // ------------------------------------------------------------------------------------------- plumbing ------
 
@@ -496,33 +527,48 @@ public static unsafe partial class Items
     private static readonly HashSet<ModContext> Watched = new();
     private static long _nextKey;
 
-    private static Task<ItemsResult> Submit(bool take, ItemsNative.Request r, string api) =>
-        SubmitEx(take, new ItemsNative.RequestEx { Base = r }, api);
+    // 1.0 late calls: what a call of an unloaded mod answers.
+    internal const string Unloaded = "the mod has unloaded: nothing changed";
 
-    // v7: the request with its extension (Base.Size says which: the v1 size, or sizeof(RequestEx) for a dye / durability)
-    internal static Task<ItemsResult> SubmitEx(bool take, ItemsNative.RequestEx rx, string api) => SubmitAt(take, &rx.Base, api);
+    private static Task<ItemsResult> LateResult(EntityId entity, ItemId item, int count) =>
+        Task.FromResult(ItemsResult.Fail(ItemsStatus.Unavailable, entity, item, count, Unloaded));
+
+    private static Task<ItemsResult> Submit(ModContext? mod, bool take, ItemsNative.Request r, string api)
+    {
+        var rx = new ItemsNative.RequestEx { Base = r };
+        return SubmitAt(mod, take, &rx.Base, api);
+    }
+
+    // v7: the request with its extension (Base.Size says which: the v1 size, or sizeof(RequestEx) for a dye / durability).
+    // Kiln's services (Kiln.Build's undo, the socket members): for the running mod when one is on the thread.
+    internal static Task<ItemsResult> SubmitEx(bool take, ItemsNative.RequestEx rx, string api) =>
+        SubmitAt(ModContext.CurrentMod, take, &rx.Base, api);
 
     // 0.2.0-dev.32.11: a give in place of one item (Base.Size = sizeof(ReplaceRequest), Flags with ReplaceLinked)
-    private static Task<ItemsResult> SubmitReplace(ItemsNative.ReplaceRequest rq, string api) => SubmitAt(false, &rq.Ex.Base, api);
+    private static Task<ItemsResult> SubmitReplace(ModContext? mod, ItemsNative.ReplaceRequest rq, string api) =>
+        SubmitAt(mod, false, &rq.Ex.Base, api);
 
-    // `request` is the start of the whole request its Size says (v1, RequestEx or ReplaceRequest), valid during the call
-    private static Task<ItemsResult> SubmitAt(bool take, ItemsNative.Request* request, string api)
+    // `request` is the start of the whole request its Size says (v1, RequestEx or ReplaceRequest), valid during the call.
+    // `mod`: who the task is for (its callback is dropped when it unloads). The public members refuse a late call before this.
+    // The retired instance's own give, take or replace acts, as in 0.2.0-dev.33.23 (1.0 late calls: a player's items are not
+    // lost): Kiln's revoke does not redo what a mod hands back, or takes back, as it unloads.
+    private static Task<ItemsResult> SubmitAt(ModContext? mod, bool take, ItemsNative.Request* request, string api)
     {
         var r = *request;
         var t = Require(api);
         if (r.Count == 0) return Invalid(new EntityId(r.Entity), new ItemId(r.Item), 0, "count must be 1-100000");
         if (r.Entity == 0) return Invalid(default, new ItemId(r.Item), (int)r.Count, "no entity");
         if (r.Item == 0) return Invalid(new EntityId(r.Entity), default, (int)r.Count, "no item");
-        var mod = ModContext.CurrentMod;
         var tcs = new TaskCompletionSource<ItemsResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var p = new Pending(tcs, mod) { Take = take };
         TaskTickets.Add(tcs.Task, p);
         long key;
         lock (Gate)
         {
+            // never add first: the cleanup of a gone mod never runs, so the set would keep it
+            if (mod != null && !Watched.Contains(mod) && mod.TryOnRetiring(() => Retire(mod))) Watched.Add(mod);
             key = ++_nextKey;
             InFlight[key] = p;
-            if (mod != null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
         }
         ulong ticket = 0;
         var owner = Services.CallerOwner;

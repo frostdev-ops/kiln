@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.activity (native/services/ui/activity.cpp, 1.0): what the screen snapshot does not say. The reads are the ones GreeneyeDS's mods do (MIT, Copyright (c) 2026 Greeneye0): the UI root's text field flag and tabbed-menu tab byte (Deshrouded) and the game client's ready-for-gameplay latch (Hollow Halls Progression). Read only, nothing is hooked. Client 27410447; the older builds where a pattern is not found keep that one read unknown.",
+  "symbols": {
+    "@ui/ActivityRoot": {
+      "comment": "Two functions that load the UI root global and read its UI owner: the NPC window (ui/EntityNpcWindow) and the character view config (preview/ViewConfig). Captures ui/Root and ui/root.owner; both must agree.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 {ui/Root:rel32} 33 F6 48 8B 88 {ui/root.owner:d32} 4C 8B 39 4D 85 FF 75 0F 44 8B FE BB ?? ?? ?? ?? B9 ?? ?? ?? ?? EB 12 4D 8B 7F 38"
+        },
+        {
+          "pattern": "4C 89 74 24 20 55 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 {ui/Root:rel32} 45 33 F6 48 8B 88 {ui/root.owner:d32} 48 8B 01 48 85 C0 75 05 41 8B C6 EB 04 48 8B 40 38"
+        }
+      ]
+    },
+    "@ui/OwnerTextField": {
+      "comment": "The byte of the UI owner the game's text editor sets while a field has the keyboard (chat, a name).",
+      "find": [
+        {
+          "pattern": "8D 83 {ui/owner.text_input:d32} 0F 10 81 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@ui/OwnerTextFieldSelect": {
+      "comment": "The same byte where it is chosen between two owners.",
+      "find": [
+        {
+          "pattern": "8D 81 {ui/owner.text_input:d32} 48 0F 45 D0 40 38 32"
+        }
+      ]
+    },
+    "@ui/OwnerMenuTab": {
+      "comment": "The tabbed menu's tab byte in the UI owner (1: the map).",
+      "find": [
+        {
+          "pattern": "48 C7 85 ?? ?? ?? ?? 04 00 00 00 49 8D ?? {ui/owner.menu_tab:d32} B9 ?? ?? ?? ?? 48 0F 45 C8 0F B6 01 83 F8 06 0F 87"
+        }
+      ]
+    },
+    "@ui/ClientAreaReady": {
+      "comment": "The game client's ready-for-gameplay byte: 0 after a teleport, 1 once the area round the player has loaded.",
+      "find": [
+        {
+          "pattern": "0F B6 8E {ui/client.area_ready:d32} 84 DB 74 12 45 84 F6 74 0D 45 84 FF 75 08 84 C0 75 04 B0 01 EB 02 32 C0 0A C1 88 86"
+        }
+      ]
+    },
+    "@ui/ClientAreaReadySet": {
+      "comment": "Where the byte is stored next to the client's next flag.",
+      "find": [
+        {
+          "pattern": "88 8F {ui/client.area_ready:d32} C6 87 ?? ?? ?? ?? 01"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/root.owner": {
+      "min_votes": 1
+    },
+    "ui/owner.text_input": {
+      "min_votes": 1
+    },
+    "ui/owner.menu_tab": {
+      "min_votes": 1
+    },
+    "ui/client.area_ready": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "ui.activity_game": {
+      "symbols": [
+        "@ui/ActivityRoot",
+        "@ui/OwnerTextField",
+        "@ui/OwnerTextFieldSelect",
+        "@ui/OwnerMenuTab",
+        "@ui/ClientAreaReady",
+        "@ui/ClientAreaReadySet"
+      ],
+      "constants": [
+        "ui/root.owner",
+        "ui/owner.text_input",
+        "ui/owner.menu_tab",
+        "ui/client.area_ready"
+      ]
+    }
+  }
+}

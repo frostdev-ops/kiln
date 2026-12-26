@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The fake kiln.camera (native/core/abi/services/kiln_camera.h, v1) under the real Kiln.Camera: the lease rules of the
-// service (native/services/camera/state.cpp) without a backend. A request is applied the step after it was made.
+// The fake kiln.camera (native/core/abi/services/kiln_camera.h, v1 with the 1.0 lease read) under the real Kiln.Camera:
+// the lease rules of the service (native/services/camera/state.cpp) without a backend. A request is applied the step
+// after it was made.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -11,19 +12,79 @@ internal static unsafe class CameraAbi
 {
     public const string Service = "kiln.camera";
     public const uint Version = 1;
+    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
-    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
+    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
     public const uint Applied = 1, Updated = 2, Ended = 3;
     public const uint EndReleased = 1, EndExpired = 2, EndWorldStopped = 5, EndSuperseded = 6, EndOwnerRetired = 8, EndCancelledBeforeApply = 13;
     public const uint StaleWorld = 12;
     public const uint Busy = 1, AlreadyOwned = 2, UnknownLease = 3, ForeignOwner = 4, WrongEndpoint = 5, InputPolicy = 6, LeaseKind = 23;
     public const uint RequiresKilnClient = 7, PeerUnavailable = 8, ClientCapability = 25;
-    public const ulong CapRemote = 1ul << 6, LocalCloser = 1ul << 9, LocalMotion = 1ul << 10, LocalKick = 1ul << 11, LocalTilt = 1ul << 12,
-        LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | LocalCloser | LocalMotion | LocalKick | LocalTilt;
+    public const ulong CapRemote = 1ul << 6, CapLocalAim = 1ul << 8, LocalCloser = 1ul << 9, LocalMotion = 1ul << 10, LocalKick = 1ul << 11, LocalTilt = 1ul << 12;
+    public const ulong LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | CapLocalAim | LocalCloser | LocalMotion | LocalKick | LocalTilt;
+    public const uint AimToo = 2;
     public const uint FlagAlreadyEnded = 2;
     public const int Revoked = 6;
+    public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3, LeaseUpdatePending = 1;
+    public const int MaxKeys = 256;
 
-    [StructLayout(LayoutKind.Sequential, Size = 440)]
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Pose
+    {
+        public double X, Y, Z;
+        public float Qx, Qy, Qz, Qw;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Key
+    {
+        public uint AtMs, Reserved;
+        public Pose Pose;
+        public float FovDegrees;
+        public uint Reserved2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Profile
+    {
+        public uint Size, Follow, RotationMode, Collision;
+        public float Distance, OffsetX, OffsetY, OffsetZ, OffsetWorldY, Qx, Qy, Qz, Qw;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Shake
+    {
+        public float Amplitude, Frequency;
+        public uint FalloffMs, Seed;
+    }
+
+    /// <summary>KilnCameraCloser (since 0.2.0-dev.33.28).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Closer
+    {
+        public float BallMetres, LeastMetres;
+        public uint InMs, OutMs;
+    }
+
+    /// <summary>KilnCameraMotion (since 0.2.0-dev.33.28): 24 bytes and the 16 speed rows of 16 bytes. The fake keeps it as it came.</summary>
+    [StructLayout(LayoutKind.Sequential, Size = 280)]
+    public struct Motion
+    {
+        public uint SpeedRowCount, SpeedEaseMs;
+        public float LeadSeconds, LeadMostMetres;
+        public uint LeadEaseMs;
+        public float TrembleHz;
+    }
+
+    /// <summary>KilnCameraTilt (since 0.2.0-dev.33.28).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Tilt
+    {
+        public float DegreesPerTurnRate, MostDegrees;
+        public uint EaseMs, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Request
     {
         public uint Size, Parts, Endpoint, Player;
@@ -32,7 +93,24 @@ internal static unsafe class CameraAbi
         public uint LensSource;
         public float FovDegrees;
         public byte CameraId, Transition, Reserved0, Reserved1;
-        // the profile (52 bytes), the shake (16), the key count, the keys, the closer (16), the motion (280) and the tilt (16) follow: the fake reads none of them
+        public Profile Profile;
+        public Shake Shake;
+        public uint KeyCount;
+        public Key* Keys;
+        public Closer Closer;
+        public Motion Motion;
+        public Tilt Tilt;
+        public float NearPlane, FarPlane;
+    }
+
+    /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LeaseInfo
+    {
+        public uint Size, State, Endpoint, Player, Generation, Flags;
+        public ulong Owner, Lease, Revision;
+        public uint ElapsedMs, Reserved;
+        public Request Request;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -65,7 +143,10 @@ internal static unsafe class CameraAbi
         public delegate* unmanaged[Cdecl]<ulong, void*, int> BindTransport;
         public delegate* unmanaged[Cdecl]<ulong, int> UnbindTransport;
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, NativeStr, int> TransportEnded;
-        public void* LeaseInfo, LeasesOf;   // 1.0's
+        // appended in 1.0 (the version stays 1; the header's size says they are there)
+        public delegate* unmanaged[Cdecl]<ulong, LeaseInfo*, Key*, uint, int> LeaseInfo;
+        public delegate* unmanaged[Cdecl]<uint, uint, ulong*, uint, uint*, int> LeasesOf;
+        // 0.2.0-dev.33.28's
         public delegate* unmanaged[Cdecl]<ulong, ulong, Push*, uint*, int> Kick;
     }
 
@@ -76,6 +157,25 @@ internal static unsafe class CameraAbi
         public float X, Y, Z;
         public uint RiseMs, FallMs;
     }
+
+    // The service's stored copy of a request (state.cpp validate): what no selected part reads is zero, the keys are its own.
+    public static Request Stored(Request* req, out Key[] keys)
+    {
+        Request q = default;
+        Buffer.MemoryCopy(req, &q, sizeof(Request), Math.Min(req->Size, (uint)sizeof(Request)));
+        if ((q.Parts & PartClip) == 0) q.NearPlane = q.FarPlane = 0;
+        var n = (q.Parts & PartPath) != 0 && q.Keys != null ? (int)Math.Min(q.KeyCount, (uint)MaxKeys) : 0;
+        keys = n == 0 ? [] : new ReadOnlySpan<Key>(q.Keys, n).ToArray();
+        if ((q.Parts & PartMode) == 0) q.CameraId = q.Transition = 0;
+        if ((q.Parts & PartProfile) == 0) (q.Profile, q.Motion, q.Tilt) = (new Profile { Qw = 1 }, default, default);
+        if (q.Profile.Collision != 1) q.Closer = default;
+        q.Profile.Size = (uint)sizeof(Profile);
+        if ((q.Parts & PartShake) == 0) q.Shake = default;
+        q.Size = (uint)sizeof(Request);
+        q.KeyCount = (uint)n;
+        q.Keys = null;
+        return q;
+    }
 }
 
 internal sealed class FakeCameraLease
@@ -85,6 +185,12 @@ internal sealed class FakeCameraLease
     public int Priority;
     public bool Applied;   // its apply was answered Ok
     public bool Stopped;   // the world stopped while it lived (HarnessCamera.StopWorld)
+    // the lease read (since 1.0): the request in force (while pending, the one asked), its keys, an update that waits, and
+    // the step its clock starts at (its apply, or its last RESTART_TIMELINE update)
+    public CameraAbi.Request Request;
+    public CameraAbi.Key[] Keys = [];
+    public bool UpdatePending;
+    public ulong ClockStep;
 }
 
 /// <summary>One harness's kiln.camera: the leases, what waits for the next step, and the record.</summary>
@@ -105,6 +211,8 @@ internal sealed unsafe class CameraFake : IKitFake
     // the rows the fake serves (a test can switch one off), and the ones it does not model
     public const string ServiceRow = "camera.service", ModeRow = "camera.server_mode", RemoteRow = "camera.remote";
     public static readonly string[] LocalRows = ["camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake"];
+    // AimToo's row: not a part (RowsOf adds it for an AimToo request); offline there is no input to carry a pose to
+    public const string AimRow = "camera.local_aim";
     // never needed by a request: without them a profile has no collision, does not go by its target's movement, does not lean or tremble
     public const string CloserRow = "camera.local_closer", MotionRow = "camera.local_motion", TiltRow = "camera.local_tilt";
     public const string KickRow = "camera.local_kick";
@@ -134,11 +242,13 @@ internal sealed unsafe class CameraFake : IKitFake
             t->BindTransport = &BindTransport;
             t->UnbindTransport = &UnbindTransport;
             t->TransportEnded = &TransportEnded;
+            t->LeaseInfo = &LeaseInfo;
+            t->LeasesOf = &LeasesOf;
             t->Kick = &Kick;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(CameraAbi.Service, (nint)_table);
-        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, CloserRow, MotionRow, TiltRow, KickRow]);
+        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow]);
         foreach (var row in OfflineRows) FakeTables.Offline(row, "not modelled by the test kit's fake of kiln.camera");
     }
 
@@ -177,15 +287,19 @@ internal sealed unsafe class CameraFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, CloserRow, MotionRow, TiltRow, KickRow],
+        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow, MotionRow, TiltRow, KickRow],
             "Kiln.Camera's own code on the kit's kiln.camera. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
-            "Busy unless another mod's priority is higher (the old lease ends superseded before the new one is applied), update and end with their refusals, " +
+            "Busy unless another mod's priority is higher (the old lease holds until the new one is applied, then ends superseded just before it), update and end with their refusals, " +
             "answers and Camera.Changed one step after the call; calls outside mod code (owner 0) are refused, and a mod that unloads has its applied leases end " +
             "OwnerRetired. There is no picture and no clock offline: a request counts as applied the step after it was made, and a lease ends only when the mod " +
             "ends it or the test says so (KilnHarness.Camera.Expire, End, StopWorld; RefuseNext scripts a refusal); blends do nothing, and a push (Camera.Kick) is recorded and over at once. A server's visual request for a " +
             "player's client (camera.remote) reaches only a player the test made a Kiln client (KilnHarness.Camera.KilnClient, with the local parts it offers): " +
-            "another joined player is refused RequiresKilnClient, a player nobody joined PeerUnavailable, a missing part ClientCapability; there is no wire, ACK or timeout. Not modelled (the row reads offline): the frame " +
-            "snapshot (Camera.GetVisual)."));
+            "another joined player is refused RequiresKilnClient, a player nobody joined PeerUnavailable, a missing part ClientCapability; there is no wire, ACK or timeout. " +
+            "InputPolicy.AimToo is accepted for visual parts while camera.local_aim is on (for a remote player: the aim bit its client offers) and refused " +
+            "InputPolicyUnsupported on a mode lock; offline there is no input camera, so nothing reads the aim back (Player.Aim stays the kit's). Not modelled " +
+            "(the row reads offline): the frame snapshot (Camera.GetVisual). The lease read (Camera.InfoOf, LeasesOf, CurrentOf) answers as the service's: " +
+            "the request in force, Pending until the answer, the holder before a waiting candidate, a retiring mod's leases gone at once, and Elapsed counted in " +
+            "steps (KilnHarnessOptions.WallDeltaMs each); an End removes a lease at once, so it never reads Ending."));
 
     public static bool EndLease(CameraFakeState state, ulong lease, uint endReason)
     {
@@ -260,14 +374,15 @@ internal sealed unsafe class CameraFake : IKitFake
 
     // ---- the table ----
 
-    private static IEnumerable<string> RowsOf(uint endpoint, uint parts)
+    private static IEnumerable<string> RowsOf(uint endpoint, uint parts, uint policy)
     {
         if (endpoint == CameraAbi.ServerMode) yield return ModeRow;
         else if (endpoint == CameraAbi.Remote) yield return "camera.remote";
         else
         {
+            if (policy == CameraAbi.AimToo) yield return AimRow;
             if ((parts & CameraAbi.PartPath) != 0) yield return LocalRows[0];
-            if ((parts & CameraAbi.PartLens) != 0) yield return LocalRows[1];
+            if ((parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) yield return LocalRows[1];
             if ((parts & CameraAbi.PartProfile) != 0) yield return LocalRows[2];
             if ((parts & CameraAbi.PartShake) != 0) yield return LocalRows[3];
         }
@@ -284,9 +399,10 @@ internal sealed unsafe class CameraFake : IKitFake
             return harness.PlayersFake?.Present.Any(p => p.Entity.Value == req->Player) == true ? CameraAbi.RequiresKilnClient : CameraAbi.PeerUnavailable;
         ulong need = 0;
         if ((req->Parts & CameraAbi.PartPath) != 0) need |= 1ul << 1;
-        if ((req->Parts & CameraAbi.PartLens) != 0) need |= 1ul << 2;
+        if ((req->Parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) need |= 1ul << 2;
         if ((req->Parts & CameraAbi.PartProfile) != 0) need |= 1ul << 3;
         if ((req->Parts & CameraAbi.PartShake) != 0) need |= 1ul << 4;
+        if (req->InputPolicy == CameraAbi.AimToo) need |= CameraAbi.CapLocalAim;
         return (offered & need) == need ? 0 : CameraAbi.ClientCapability;
     }
 
@@ -294,12 +410,16 @@ internal sealed unsafe class CameraFake : IKitFake
     private static int Admit(CameraAbi.Request* req, out KilnHarness? harness)
     {
         harness = null;
-        if (req == null || req->Size < (uint)sizeof(CameraAbi.Request) || req->Parts == 0 || (req->Parts & ~31u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+        if (req == null || req->Size < CameraAbi.PreviousRequestBytes || req->Parts == 0 || (req->Parts & ~63u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+        if ((req->Parts & CameraAbi.PartClip) != 0 &&
+            (req->Size < (uint)sizeof(CameraAbi.Request) || req->Endpoint != CameraAbi.Local ||
+             !float.IsFinite(req->NearPlane) || !float.IsFinite(req->FarPlane) ||
+             req->NearPlane <= 0 || req->NearPlane >= req->FarPlane)) return FakeTables.InvalidArgument;
         if (req->Endpoint != CameraAbi.Local && req->Player == 0) return FakeTables.InvalidArgument;
         if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
         if (FakeTables.Active(CameraAbi.Service) is not { } h || !On(ServiceRow)) return FakeTables.Unavailable;
         var mode = (req->Parts & CameraAbi.PartMode) != 0;
-        if (mode == (req->Endpoint == CameraAbi.ServerMode) && RowsOf(req->Endpoint, req->Parts).Any(row => !On(row))) return FakeTables.Unavailable;
+        if (mode == (req->Endpoint == CameraAbi.ServerMode) && RowsOf(req->Endpoint, req->Parts, req->InputPolicy).Any(row => !On(row))) return FakeTables.Unavailable;
         if (h.EntitiesFake is not { Started: true }) return FakeTables.NotFound;
         harness = h;
         return FakeTables.Ok;
@@ -329,6 +449,7 @@ internal sealed unsafe class CameraFake : IKitFake
             {
                 for (var i = 0; i < LocalRows.Length; i++)
                     if (On(LocalRows[i])) *mask |= 2ul << i;   // pose 2, fov 4, profile 8, shake 16
+                if (On(AimRow)) *mask |= CameraAbi.CapLocalAim;
                 if (On(CloserRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalCloser;   // these three belong to a profile
                 if (On(MotionRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalMotion;
                 if (On(TiltRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalTilt;
@@ -350,18 +471,25 @@ internal sealed unsafe class CameraFake : IKitFake
             if (outLease == null || owner == 0) return FakeTables.InvalidArgument;  // as kiln.camera: a lease belongs to a real owner
             if (Admit(req, out var harness) is var rc and not FakeTables.Ok) return rc;
             var state = KitFakes.State<CameraFakeState>(harness!);
-            var lease = new FakeCameraLease { Owner = owner, Endpoint = req->Endpoint, Player = req->Endpoint == CameraAbi.Local ? 0 : req->Player, Priority = req->Priority };
+            var lease = new FakeCameraLease
+            {
+                Owner = owner, Endpoint = req->Endpoint, Player = req->Endpoint == CameraAbi.Local ? 0 : req->Player, Priority = req->Priority,
+                Request = CameraAbi.Stored(req, out var keys),
+            };
+            lease.Keys = keys;
             lock (Shared) lease.Id = ++_nextLease;
             *outLease = lease.Id;
             nint fn = (nint)done, u = (nint)user;
             lock (state.Lock)
             {
                 var mode = (req->Parts & CameraAbi.PartMode) != 0;
-                var holder = state.Leases.Values.FirstOrDefault(l => l.Endpoint == lease.Endpoint && l.Player == lease.Player);
+                // the slot's leases: the one in force (applied) and one that waits for its answer
+                var slot = state.Leases.Values.Where(l => l.Endpoint == lease.Endpoint && l.Player == lease.Player).ToList();
+                var holder = slot.FirstOrDefault(l => l.Applied);
                 uint refusal = 0;
                 if (mode != (req->Endpoint == CameraAbi.ServerMode)) refusal = CameraAbi.WrongEndpoint;
-                else if (req->InputPolicy == 2) refusal = CameraAbi.InputPolicy;
-                else if (holder is not null && holder.Owner == owner) refusal = CameraAbi.AlreadyOwned;
+                else if (mode && req->InputPolicy == CameraAbi.AimToo) refusal = CameraAbi.InputPolicy;  // a mode lock is StockMode
+                else if (slot.Any(l => l.Owner == owner)) refusal = CameraAbi.AlreadyOwned;
                 else if (state.InFlight.Contains((lease.Endpoint, lease.Player))) refusal = CameraAbi.Busy;  // one apply or update per endpoint at a time
                 else if (holder is not null && req->Priority <= holder.Priority) refusal = CameraAbi.Busy;
                 else if (Recipient(harness!, state, req) is var recipient and not 0) refusal = recipient;
@@ -374,12 +502,6 @@ internal sealed unsafe class CameraFake : IKitFake
                     state.Queue.Add(() => Answer(fn, u, lease, lease.Id, false, refusal));
                     return FakeTables.Ok;
                 }
-                if (holder is not null)
-                {
-                    state.Leases.Remove(holder.Id);
-                    state.Ended[holder.Id] = holder.Owner;
-                    state.Queue.Add(() => Raise(holder, CameraAbi.Ended, CameraAbi.EndSuperseded));
-                }
                 state.Leases[lease.Id] = lease;
                 state.InFlight.Add((lease.Endpoint, lease.Player));
                 var h = harness;
@@ -391,7 +513,27 @@ internal sealed unsafe class CameraFake : IKitFake
                         Answer(fn, u, lease, lease.Id, false, CameraAbi.StaleWorld);
                         return;
                     }
-                    lease.Applied = true;
+                    bool cancelled;
+                    lock (state.Lock) cancelled = !state.Leases.ContainsKey(lease.Id);  // its owner ended it before the answer
+                    if (cancelled)
+                    {
+                        Answer(fn, u, lease, lease.Id, false, 24u);  // as the service: Cancelled (the end says CancelledBeforeApply)
+                        return;
+                    }
+                    var superseded = false;
+                    lock (state.Lock)
+                    {
+                        // as the service: the old lease held the camera until now, and ends superseded just before this one
+                        // applies (unless it ended meanwhile)
+                        if (holder is not null && state.Leases.Remove(holder.Id))
+                        {
+                            state.Ended[holder.Id] = holder.Owner;
+                            superseded = true;
+                        }
+                        lease.Applied = true;
+                        lease.ClockStep = h.CurrentStep;
+                    }
+                    if (superseded) Raise(holder!, CameraAbi.Ended, CameraAbi.EndSuperseded);
                     Answer(fn, u, lease, lease.Id, true, 0);
                     Raise(lease, CameraAbi.Applied);
                 });
@@ -422,7 +564,7 @@ internal sealed unsafe class CameraFake : IKitFake
                 else if (lease.Owner != owner) refusal = CameraAbi.ForeignOwner;
                 else if (req->Endpoint != lease.Endpoint || (req->Endpoint != CameraAbi.Local && req->Player != lease.Player)) refusal = CameraAbi.WrongEndpoint;
                 else if (mode != (lease.Endpoint == CameraAbi.ServerMode)) refusal = CameraAbi.LeaseKind;
-                else if (req->InputPolicy == 2) refusal = CameraAbi.InputPolicy;
+                else if (mode && req->InputPolicy == CameraAbi.AimToo) refusal = CameraAbi.InputPolicy;
                 else if (state.InFlight.Contains((lease.Endpoint, lease.Player))) refusal = CameraAbi.Busy;
                 else if (Recipient(harness!, state, req) is var recipient and not 0) refusal = recipient;
                 else if (state.Refusals.Count > 0) refusal = state.Refusals.Dequeue();
@@ -436,10 +578,19 @@ internal sealed unsafe class CameraFake : IKitFake
                     return FakeTables.Ok;
                 }
                 state.InFlight.Add((lease!.Endpoint, lease.Player));
+                lease.UpdatePending = lease.Applied;
                 var priority = req->Priority;
+                var asked = CameraAbi.Stored(req, out var keys);
+                var h = harness!;
                 state.Queue.Add(() =>
                 {
-                    if (lease.Stopped || !state.Leases.ContainsKey(lease.Id))
+                    bool gone;
+                    lock (state.Lock)
+                    {
+                        lease.UpdatePending = false;
+                        gone = lease.Stopped || !state.Leases.ContainsKey(lease.Id);
+                    }
+                    if (gone)
                     {
                         Answer(fn, u, lease, id, false, lease.Stopped ? CameraAbi.StaleWorld : 24u);  // the lease ended first: Cancelled
                         return;
@@ -448,6 +599,9 @@ internal sealed unsafe class CameraFake : IKitFake
                     {
                         lease.Revision++;
                         lease.Priority = priority;  // as the service: the new priority holds from the answer on
+                        lease.Request = asked;      // the whole request is replaced
+                        lease.Keys = keys;
+                        if (timing == 1) lease.ClockStep = h.CurrentStep;  // RESTART_TIMELINE
                     }
                     Answer(fn, u, lease, id, true, 0);
                     Raise(lease, CameraAbi.Updated);
@@ -483,8 +637,12 @@ internal sealed unsafe class CameraFake : IKitFake
                     {
                         state.Leases.Remove(id);
                         state.Ended[id] = owner;
+                        // a lease still waiting for its apply's answer ends CancelledBeforeApply (the apply is answered Cancelled)
+                        var why = lease.Applied ? CameraAbi.EndReleased : CameraAbi.EndCancelledBeforeApply;
+                        // as the service: a lease that never applied has no revision, so its end's answer and change say 0
+                        if (!lease.Applied) lease.Revision = 0;
                         state.Queue.Add(() => Answer(fn, u, lease, id, true, 0));
-                        state.Queue.Add(() => Raise(lease, CameraAbi.Ended, CameraAbi.EndReleased));
+                        state.Queue.Add(() => Raise(lease, CameraAbi.Ended, why));
                     }
                 }
                 else if (state.Ended.TryGetValue(id, out var was))
@@ -566,4 +724,75 @@ internal sealed unsafe class CameraFake : IKitFake
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int TransportEnded(ulong owner, ulong lease, ulong revision, uint endReason, uint reasonCode, NativeStr reason) => FakeTables.Unavailable;
+
+    // ---- the lease read (since 1.0): any thread, not gated on a row, as the service's ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int LeaseInfo(ulong id, CameraAbi.LeaseInfo* info, CameraAbi.Key* keys, uint capacity)
+    {
+        try
+        {
+            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
+                (keys == null && capacity != 0)) return FakeTables.InvalidArgument;
+            if (KitBackend.Instance.Harness is not { } harness) return FakeTables.NotFound;
+            var state = KitFakes.State<CameraFakeState>(harness);
+            lock (state.Lock)
+            {
+                // a retiring owner's lease is gone for the read at once (its end comes at the next step)
+                if (!state.Leases.TryGetValue(id, out var l) || harness.CameraOwnerRevoked(l.Owner)) return FakeTables.NotFound;
+                var size = info->Size;  // the service leaves the caller's size as it was
+                var record = new CameraAbi.LeaseInfo
+                {
+                    Size = size, State = l.Applied ? CameraAbi.LeaseActive : CameraAbi.LeasePending, Endpoint = l.Endpoint, Player = l.Player, Generation = 1,
+                    Flags = l.Applied && l.UpdatePending ? CameraAbi.LeaseUpdatePending : 0, Owner = l.Owner, Lease = l.Id, Revision = l.Applied ? l.Revision : 0,
+                    ElapsedMs = l.Applied ? (uint)Math.Min(uint.MaxValue, Math.Floor((harness.CurrentStep - l.ClockStep) * harness.CameraStepMs)) : 0,
+                    Request = l.Request,
+                };
+                if (size == CameraAbi.PreviousInfoBytes)
+                {
+                    record.Request.Size = CameraAbi.PreviousRequestBytes;
+                    Buffer.MemoryCopy(&record, info, size, size);
+                }
+                else *info = record;
+                info->Request.KeyCount = (uint)l.Keys.Length;
+                info->Request.Keys = null;
+                if (l.Keys.Length == 0) return FakeTables.Ok;
+                if (l.Keys.Length > capacity) return FakeTables.BufferTooSmall;
+                l.Keys.CopyTo(new Span<CameraAbi.Key>(keys, l.Keys.Length));
+                info->Request.Keys = keys;
+                return FakeTables.Ok;
+            }
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int LeasesOf(uint endpoint, uint player, ulong* leases, uint capacity, uint* count)
+    {
+        try
+        {
+            if (count == null || (leases == null && capacity != 0) || endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+            if (endpoint != CameraAbi.Local && player == 0) return FakeTables.InvalidArgument;
+            *count = 0;
+            if (KitBackend.Instance.Harness is not { } harness) return FakeTables.Ok;
+            var state = KitFakes.State<CameraFakeState>(harness);
+            var key = endpoint == CameraAbi.Local ? 0 : player;  // the fake keeps the local view's leases without a player
+            lock (state.Lock)
+            {
+                // the one in force first, then the one that waits for its answer
+                var found = state.Leases.Values.Where(l => l.Endpoint == endpoint && l.Player == key && !harness.CameraOwnerRevoked(l.Owner))
+                    .OrderBy(l => l.Applied ? 0 : 1).Select(l => l.Id).ToArray();
+                *count = (uint)found.Length;
+                for (var i = 0; i < found.Length && i < capacity; i++) leases[i] = found[i];
+                return FakeTables.Ok;
+            }
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
 }

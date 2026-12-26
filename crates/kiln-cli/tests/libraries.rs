@@ -434,6 +434,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
         for name in required {
             std::fs::write(dir.join(name), format!("fixture {name}")).unwrap();
         }
+        std::fs::write(dir.join("Kiln.Libraries.json"), include_bytes!("../../../managed/Kiln.Host/Kiln.Libraries.json")).unwrap();
         if with_manifest {
             let mut files = BTreeMap::new();
             for name in required.iter().copied().chain(std::iter::once("Kiln.LibraryCheck")) {
@@ -620,8 +621,12 @@ fn staged_companion_archive_runs_real_install_verify_blocks_and_refuses_missing_
     }
     select_files(&tampered_run, &local_files, &tampered_cli, Some("SHA-256"));
 
-    // 6. Real mismatched-version compiled companion (built for 0.2.0-dev.33.5) fails closed both WITH and WITHOUT manifest.json!
-    let mismatched_zip = mismatched_sdk.join("kiln-library-check-0.2.0-dev.33.5.zip");
+    // 6. Reject a different build both with its manifest and by live identity alone.
+    let manifest = std::fs::read(mismatched_sdk.join("library-check/manifest.json")).unwrap();
+    let other: Value = serde_json::from_slice(&manifest).unwrap();
+    let version = other["kiln"].as_str().unwrap();
+    assert_ne!(version, kiln_manage::version());
+    let mismatched_zip = mismatched_sdk.join(format!("kiln-library-check-{version}.zip"));
     assert!(mismatched_zip.is_file(), "missing {}", mismatched_zip.display());
     for (label, keep_manifest) in [("mismatch-manifest", true), ("mismatch-live-identity", false)] {
         let mdir = scratch.path().join(label);

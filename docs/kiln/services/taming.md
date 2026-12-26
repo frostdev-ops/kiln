@@ -80,7 +80,10 @@ schema is `schema/kiln-taming.schema.json` (kiln lint and the editor check `tami
 applied step), `ExpectedRevision` and `StepIndex`. A client echoes it with its own request id (`Begin` takes none):
 - **A new id for each intended action**, and **the same id for a network retry**: the same request again returns the
   same task or result and never a second cost.
-- **The same id with another action** is `RequestConflict`.
+- **The same id with another action** is `RequestConflict`. An entity the request names (the begin's target, the
+  selection's owner and item) is compared by `EntityRef`'s same-entity rule (since 1.0): a resend that captured the
+  target again while kiln.world had no answer for it (serial 0 against the creature's incarnation) is the same request;
+  another serial of the entity (another incarnation, a spawn stamp against none) is another action.
 - **An old token under a new id** is `StaleStep`, so a completed tool step can never be replayed against an identical
   next one.
 
@@ -91,6 +94,10 @@ applied step), `ExpectedRevision` and `StepIndex`. A client echoes it with its o
 ...`. The same meaning has the same word as Kiln.Pets' `PetRefusal` (`Busy`, `Capacity`, `NotOwner`, `OwnerOffline`,
 `RequestConflict`, `RefusedByMod`, `UncertainCommit`, ...). A mod's veto of a before-event is `RefusedByMod` (the attempt
 goes on); `Canceled` is only an attempt that ended canceled.
+
+A handler can say why (since 1.0): set the event's `Reason` before `e.Cancel()`, and the refused call answers
+`RefusedByMod: ` and those words. Kiln shows a taming refusal to nobody itself: the mod that asked shows it to its player.
+Left unset, the answer names the mod that refused.
 
 Limits (Kiln's policy, not the game's):
 - 10 requests a second per player;
@@ -170,18 +177,26 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   the running server process (a restart forfeits them; dev.32 round 3's Gate save backs the store with the world's
   save). With the Gate's save, a world session reads its saved holds back for its first 120 seconds of world time (the
   Gate hands the list back at a turn after the world loads, which can come after Kiln.Taming has written the list in
-  that session): what the save brings is kept and written again with the holds of that session. A world's list carries
-  only that world session's holds, and each world's rows start empty (kiln.pets), so a world never takes another
-  world's holds. Within a session, an attempt held, given back or forfeited in it as that session's hold is never taken
-  from a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund
+  that session): what the save brings is kept and written again with the holds of that session. The Gate can apply the
+  load and a Kiln.Taming write of the same step in one turn, the load first, and a write replaces the whole list; so
+  kiln.pets keeps the list the load handed back for the rest of the session (Kiln-internal, not a Gate key), and
+  Kiln.Taming takes the saved holds from that copy too, each once. Once a mod's saved list has come and its list holds
+  that mod's holds, the mod's list is not read again in that session; the 120 seconds stay the bound for a mod whose
+  save has no list. A known limit: if another mod also wrote a taming mod's list, the load hands its record back too and
+  kiln.pets keeps only the list applied last; one applied after the mod's reads ended is not read (Kiln.Taming's next
+  write puts the mod's holds back). A world's list carries only that world session's holds, and each world's rows start
+  empty (kiln.pets), so a world never takes another world's holds. Within a session, an attempt held, given back or
+  forfeited in it as that session's hold is never taken from a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund
   is uncertain, or that kiln.item_costs answers `AlreadyRefunded`) is never held again while the server process runs. A
   hold forfeited only because its world ended (`WorldEnded`) stays in that world's save: when that world runs again (a
   restart, or a host who goes back to it, straight away or after another world), the hold comes back once with the time
   it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). Across starts without
   its taming mod, a held refund stays set aside in the world's save (`owner_missing`) and comes back when the mod
-  returns (since 0.2.0-dev.33.30; 0.2.0-dev.33.29 and older drop it at a start without the mod). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
+  returns (since 1.0; 0.2.0-dev.33.28 and older drop it at a start without the mod). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
   record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
-  in a later session: the tool is another item entity then (the receipt says `StaleSelection`).
+  in a later session: the tool is another item entity then (the receipt says `StaleSelection`). A known limit: a taming
+  mod removed while it holds refunds keeps its last list (Kiln.Taming's later writes for it are refused), so if it is
+  installed again after a restart, that list can bring back a hold given back since, and its owner could get it twice.
 - **Not promised:** crash atomicity across the inventory and the pet record. A committed receipt means the inventory
   changed in the running world, nothing more.
 
@@ -240,21 +255,53 @@ A tameable wild animal eats a bait of its favourite template. Each **petting whi
 steps the game makes it a farm animal (faction FarmAnimal, `IsTame`). Kiln hooks nothing in it and never erases a native
 offer.
 
-Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation (but for the mark of a finished meal: below, **A finished bait**); a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` follows `taming.native` and the server world session (below, **Placement**).
+Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation (but for the mark of a finished meal: below, **A finished bait**); a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` needs `taming.native`, so a layout error holds it too.
 
 | Call or event | What it is |
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
-| `NativeTaming.PlaceBait(creature)` | places the animal's current favourite bait on the server world's thread (`taming.native_bait`, experimental KILNX002): at an explicit spot within sensor range, or on the ground ahead (retrying `NotLoaded`/budget rays once a step for up to a second). Returns the bait entity once the animal's own sensor selects it, or none (removing Kiln's unclaimed spawn) after 15 s or on pickup/other bait/unload/world end. Lab-proven on server 27410843 and seen in a hosted world with wild dogs |
-| `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
-| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait the game finished, eaten to the end or taken by a step (below, **A finished bait**). It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id |
+| `NativeTaming.PlaceBait(creature, at, distance)` | **Experimental (KILNX002).** Places the animal's favourite bait at `at`, or on the ground `distance` metres ahead (ground not loaded yet is asked again once a step for up to a second, since 1.0). Returns the bait once this animal has chosen it, or none after 15 seconds of simulation, and logs why. Takes no item: the cost is your mod's. Any player can pick the bait up. On wherever a server world runs (`taming.native_bait`: a dedicated server, or a world a game hosts); in the main menu and in a joined game it throws naming the row and spawns nothing. In a server lab on build 27410843 (a dedicated server with a bot player), wild dogs chose, pursued and ate baits it placed, a petting step on one counted for the player, a player who is no admin picked one up through the game's own pickup, and none was left after a restart. In a real game that hosts its world (1.0's client pass) wild dogs chose and ate baits it placed and took petting steps on them; one dog that had made a step then ignored five baits, cause unknown. Not tried live yet: other animals, several players, many baits. |
+| `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature)` names nobody |
+| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait the game finished, eaten to the end or taken by a step (below, **A finished bait**). It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id. Within a world it tells animals apart by their entity serial, not their id alone (below, **Which animal**) |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
 
-What is tameable is registry data, the creatures registry's `tameable` (read only), `tamingSteps` (live: every animal of
-the entry, at once) and `favoriteBait` (read only) fields ([registries/creatures.md](../modding/registries/creatures.md),
-[docs/re/taming.md](../../re/taming.md) 8). A mod changes how many pettings an animal takes there, never through a game
-member.
+**Placement.** An explicit `at` is used exactly, ignoring `distance`. Otherwise Kiln probes the ground
+`distance` metres ahead (default 2.5) and places the bait 5 cm above the hit. Both paths use the animal's current
+favourite and three-dimensional sensor range. The dog has 8.5 m and the goat has 10 m on build 27410843. The 8 m
+item placement setting belongs to player use. The game checks line of sight and, beyond a short distance, the
+animal's facing. It can choose a nearer eligible bait. See [the sensor trace](../../re/taming.md#11-placing-a-bait-the-game-senses-v1-bait-server-27410843-static).
+The ground probe sees terrain and building voxels, not props: a bait aimed inside a statue or a brazier comes to rest on
+top of it (seen up to 4.2 m high), where an animal may not reach it. Next to props, pass `at` yourself.
+
+Kiln charges nothing. Mods decide cost and ordinary pickup remains available to every player. Only the requested
+live animal naming this live bait completes the task with its id. Pursuit, eating and a taming step each require
+separate evidence. Kiln observes a pending placement for 15 seconds of simulation. Failure returns none and logs
+a reason such as `NotSensed`, `OtherBait`, `BaitGone` or `OutOfRange`. Cleanup removes only Kiln's own unclaimed,
+pending transient spawn. Pickup, another animal's claim, a successful placement and reused entity ids are left alone.
+
+**Ground that is not loaded yet** (since 1.0). Without `at`, Kiln casts one ground ray below the spot ahead of the
+animal. At a spot nothing has read yet, that ray answers `NotLoaded`, even 10 m from a player, and the same spot has
+ground two or three steps later (a hosted world, 1.0's client pass). So on `NotLoaded`, `BudgetExceeded` or
+`FrameBudget` Kiln casts it again, once a server step, for up to a second of simulation. Before each ray it checks again
+that the mod is loaded, the world is the same, and the animal is the same one, has chosen no bait and still has steps
+to make, and it aims from where the animal is then. A ray that hits places the bait at once, in its step. Nothing is
+spawned while it waits, and an unload ends the wait with none. Ground still not there after the second answers
+`NoGround` with the ray's reason; any other miss answers at once, as before.
+
+**Where it runs.** On the server world's own thread: a dedicated server's tick, or the thread of a world a game hosts
+(it drives every mod while that world runs, so a server, both or client mod can place one there). A game client also runs
+mods in its main menu and in a joined game: there `PlaceBait` throws (`taming.native_bait` waits for a server world) and
+nothing is spawned. In a running world the row also waits until `spawn.world` (the world's save is loaded) and
+`identity.entities` are on, and its reason names which. When a hosted world closes, its pending placements end with none
+(`WorldEnded`) and Kiln touches nothing from the menu: the bait was transient and went with the world. At the world's stop
+event, a placement still pending is removed on the world's own thread. The game never saves a bait; the restart check of
+the lab is in [the research](../../re/taming.md#11-placing-a-bait-the-game-senses-v1-bait-server-27410843-static).
+
+Server mods can change `tameable`, `tamingSteps` and `favoriteBait` in the [creatures registry](../modding/registries/creatures.md).
+Changes apply to animals already in the world. Enabling taming requires a creature with the game's pet interaction
+and farm animal support. The favourite must name a bait template. `PlaceBait` reads the animal's current settings on
+each call. See [the taming research](../../re/taming.md) for the field mappings.
 
 **Placement** (`taming.native_bait`, KILNX002). An explicit `at` is used exactly, ignoring `distance`. Otherwise Kiln
 probes the ground `distance` metres ahead (default 2.5) and places the bait 5 cm above the hit; where the ground ray
@@ -277,7 +324,47 @@ at the watch's first look) names nobody:
 `NativeTamingProgressEvent.By`, `NativeTamingState.LastStepBy`. The tame names who made its last step
 (`NativeTamedEvent.TamedBy`, `NativeTamingState.TamedBy`) and every player who made one (`NativeTamedEvent.StepsBy`).
 `NativeTaming.PetStep(creature, by)` makes the server's step `by`'s. What counts is what Kiln watched: a step it did not
-see (no listener, another world session) has no name, and a mod that needs an owner decides with these.
+see (no listener, another world session, another animal that had the id) has no name, and a mod that needs an owner
+decides with these.
+
+**A finished bait.** `NativeBaitEatenEvent` (and a hook's `BaitEaten`) comes once the game itself ends the meal: the
+animal ate the bait to the end (`Counted` false) or a step took it (`Counted` true: its progress rose as the bait went).
+The game marks both in the animal's `DynamicWildlife.hasFullyAtenFoodBait`: it sets the mark then and keeps it until the
+next meal starts, and a meal starts with it clear ([docs/re/taming.md](../../re/taming.md) 3 and 9.2). A bait that goes
+away mid-meal without a step (a player picks it up, a mod removes it) leaves the mark clear and gives no event, whether
+a player threw it or `PlaceBait` placed it. To see such a bait go, read the animal (`NativeTaming.Read`: its `Phase`
+leaves `EatingBait` and its `Bait` turns none, with no event) or the pickup itself (`ItemsReceivedEvent`, `Kind` World,
+with the bait as its `Source`). Through a time nobody listens the watch keeps what it saw, and a meal the game finished
+then is posted at its first look after while the mark still says so; once the animal has begun another meal (it starts
+with the mark clear), that one is not posted. On a build where Kiln cannot read the mark (kiln.types has no unique field
+of that name), `taming.native` stays on and any bait gone mid-meal counts as eaten, as in 0.2.0-dev.33.22, and kiln.log
+says so once. A finished meal and a step leaving the mark set are lab-proven (trial 5); the clear mark after a bait
+taken away mid-meal is the static reading, not yet tested on a live server.
+
+**Which animal** (since 1.0). The game reuses an entity id once its entity is gone, and the watch keeps what it saw of an
+id from one look to the next (5 steps; it lists the wild animals again every 50) and through a time nobody listens. So it
+checks each animal's entity serial: kiln.world's incarnation of the id (`world.entity_incarnation`, the same identity
+`PlaceBait` checks). Another serial under the same id is another animal, and the watch sees it fresh:
+- `NativeTamingProgressEvent` compares this animal's progress with what the watch last saw of this animal, never of one
+  that had the id before. `NativeBaitEatenEvent` is a bait this animal was eating.
+- `NativeTamedEvent` means the watch saw this animal go from wild to tamed. An animal it first sees tamed (one that took
+  a gone animal's id, or a farm animal of the save) gets no tame event, and a hook's `Tamed` is not asked about it.
+- `TamedBy`, `LastStepBy` and `StepsBy` are what Kiln saw of this animal: a new animal under the id starts with none, and
+  a `PetStep(creature, by)` made for the animal that had the id names nobody.
+- The same serial is the same animal, as before 1.0: `TamedBy` stays through a time nobody listens, and a change made
+  meanwhile is posted at the first look after it (late, but this animal's).
+- Where Kiln cannot read a serial (the row is off on this build, the read is busy, or the id has no incarnation: an
+  entity from before kiln.world's ledger started, or one it forgot), the watch goes by the id alone, as before 1.0, and
+  drops no event for it. Once it reads a serial for an animal, it keeps that one.
+- A serial lives in one process's ledger and is never saved: after a load every animal has a new one. The watch starts
+  anew with each world session anyway, and `TamedBy` is Kiln's memory of that session (the game keeps no tamer), so a
+  load changes nothing a mod could read before.
+- Within a session, an animal whose entity leaves the game's entity map and comes back (a dedicated server unloads a
+  256 m area once every player is far from it, and loads it again when one returns) has a new serial, so it reads as a
+  new animal. While anyone listens that is as before 1.0: a look that finds the id gone forgets it. Only while nobody
+  listens did the id alone carry `TamedBy` over, if the animal came back under the same id. Not yet tested on a live
+  server: whether it does, and whether the game ever updates a live animal's entry in place (kiln.world's ledger counted
+  no such in-place update in the dev.33 labs).
 
 **A finished bait.** `NativeBaitEatenEvent` (and a hook's `BaitEaten`) comes once the game itself ends the meal: the
 animal ate the bait to the end (`Counted` false) or a step took it (`Counted` true: its progress rose as the bait went).

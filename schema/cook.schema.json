@@ -303,6 +303,8 @@
         "comment": {},
         "animation": { "type": "string", "description": "The glTF animation's name. Default: the clip's key. Not with \"from\"." },
         "from": { "type": "string", "minLength": 1, "description": "Rework a clip instead of sampling glTF: @input (one of the game's clips, an input of type keen::JointAnimation) or the key of a clip an earlier entry or step made. The operations run in this order, whatever the order of the keys: trim, reverse, speed, mirror, blend, offset." },
+        "fromSkeleton": { "type": "string", "minLength": 1, "description": "The skeleton \"from\" was made for, when it is not the step's: @input (keen::ModelHierarchyResource) or an earlier skeleton step. The operations run on it, then the clip is moved onto the step's skeleton." },
+        "retarget": { "$ref": "#/$defs/animRetarget", "description": "With \"fromSkeleton\": how the two skeletons pair (map, byName, translate, scale). Between two game skeletons, joints pair by their stored names." },
         "trim": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "[start, end]: keeps that span, in seconds of the source." },
         "reverse": { "type": "boolean", "description": "Plays it backwards." },
         "speed": { "type": "number", "exclusiveMinimum": 0, "description": "The length divided by this (2 plays twice as fast), sampled again at 60 frames a second." },
@@ -505,9 +507,13 @@
           "then": {
             "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves. Or, since 0.2.0-dev.33.33, \"from\" and \"add\": one of the game's graphs with states of yours added.",
             "required": ["name", "skeleton"],
-            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["from", "add"] } ],
+            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["furniture"] }, { "required": ["from", "add"] } ],
             "dependentRequired": { "from": ["add"], "add": ["from"] },
-            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] }, { "required": ["from", "states"] }, { "required": ["from", "raw"] }, { "required": ["from", "layers"] }, { "required": ["from", "entry"] }, { "required": ["from", "slots"] }, { "required": ["from", "flightRoles"] }, { "required": ["from", "feet"] } ] },
+            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] }, { "required": ["from", "states"] }, { "required": ["from", "raw"] }, { "required": ["from", "layers"] }, { "required": ["from", "entry"] }, { "required": ["from", "slots"] }, { "required": ["from", "flightRoles"] }, { "required": ["from", "feet"] }, { "required": ["from", "furniture"] } ] },
+            "allOf": [ { "not": { "required": ["furniture"], "anyOf": [ { "required": ["states"] }, { "required": ["entry"] }, { "required": ["raw"] }, { "required": ["flightRoles"] }, { "required": ["feet"] } ] },
+                         "x-kiln-message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet" },
+                       { "not": { "required": ["furniture", "layers"], "properties": { "layers": { "type": "array", "contains": { "type": "object", "required": ["states"] } } } },
+                         "x-kiln-message": "a layer of furniture has no states: give it a clip or a blend" } ],
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1 },
@@ -517,7 +523,8 @@
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
-              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
+              "furniture": { "$ref": "#/$defs/furniture" },
+              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, furniture, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
               "add": {
                 "type": "object",
                 "minProperties": 1,
@@ -621,6 +628,44 @@
           }
         }
       ]
+    },
+    "furniture": {
+      "description": "A chest's lid or a door, instead of states: the clips of the closed pose and of each way it opens. The game decides when it opens and closes (docs/kiln/modding/world-blocks.md).",
+      "type": "object",
+      "required": ["kind", "closed"],
+      "oneOf": [
+        { "properties": { "kind": { "const": "lid" }, "leaf": false, "front": false, "back": false }, "required": ["lid"] },
+        { "properties": { "kind": { "const": "door" }, "lid": false }, "required": ["leaf"], "anyOf": [ { "required": ["front"] }, { "required": ["back"] } ] }
+      ],
+      "x-kiln-message": "furniture: a lid has \"closed\" and \"lid\"; a door has \"closed\", \"leaf\" and \"front\", \"back\" or both",
+      "properties": {
+        "comment": {},
+        "kind": { "enum": ["lid", "door"], "description": "lid: a container's. door: a door's." },
+        "closed": { "type": "string", "minLength": 1, "description": "The clip of the closed pose, also what it looks like before anyone touched it." },
+        "lid": { "$ref": "#/$defs/furnitureWay", "description": "lid: how it opens and closes." },
+        "front": { "$ref": "#/$defs/furnitureWay", "description": "door: how it opens for someone who stands in front of it." },
+        "back": { "$ref": "#/$defs/furnitureWay", "description": "door: how it opens for someone who stands behind it." },
+        "leaf": {
+          "description": "door: the joint its solid part follows. A double door names both of its slots: { \"FootL\": joint, \"FootR\": joint }.",
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "blend": { "type": "number", "minimum": 0, "default": 0.3, "description": "Seconds one clip fades into the next. Tested up to 60 s; larger warns." }
+      },
+      "additionalProperties": false
+    },
+    "furnitureWay": {
+      "type": "object",
+      "required": ["open", "opened", "close"],
+      "properties": {
+        "comment": {},
+        "open": { "type": "string", "minLength": 1, "description": "The clip that opens it; plays once." },
+        "opened": { "type": "string", "minLength": 1, "description": "The clip it holds while open." },
+        "close": { "type": "string", "minLength": 1, "description": "The clip that closes it; plays once." }
+      },
+      "additionalProperties": false
     },
     "soundName": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}$", "x-kiln-message": "a name of letters, digits, _ . - (up to 96; unique per op)" },
     "positional": {
@@ -766,12 +811,14 @@
     },
     "anchor": {
       "type": "object",
-      "description": "{\"native\": \"getSelf\", \"nth\": 0, \"section\": \"code\"}, {\"pc\": 13}, or {\"label\": \"start\"|\"end\"}.",
+      "description": "{\"native\": \"getSelf\", \"nth\": 0, \"section\": \"code\"}, {\"pc\": 13}, {\"pc\": 120, \"to\": 125} (or {\"from\": 120, \"to\": 125}, inclusive base pc range), or {\"label\": \"start\"|\"end\"|\"<name>\"}.",
       "properties": {
         "native": { "type": "string" },
         "nth": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "const": "all" }] },
         "pc": { "type": "integer", "minimum": 0 },
-        "label": { "enum": ["start", "end"] },
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 0 },
+        "label": { "type": "string", "minLength": 1 },
         "section": { "enum": ["code", "shutdown"] }
       },
       "minProperties": 1
@@ -784,13 +831,14 @@
     },
     "edit": {
       "type": "object",
-      "description": "tools/impact/impact/patch.py: set, config, var, swap, insert, replace, remove, streams, stack.",
+      "description": "tools/impact/impact/patch.py: set, config, var, swap, label, insert, replace, remove, streams, stack.",
       "properties": {
         "comment": {},
         "set": { "type": "string" }, "value": {},
         "config": { "type": "string" }, "id": {},
         "var": { "type": "string" },
         "swap": { "type": "string" }, "with": { "type": "string" }, "nth": {}, "section": { "enum": ["code", "shutdown"] },
+        "label": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$" }, "at": { "$ref": "#/$defs/anchor" }, "pc": { "type": "integer", "minimum": 0 },
         "insert": { "$ref": "#/$defs/code" }, "before": { "$ref": "#/$defs/anchor" }, "after": { "$ref": "#/$defs/anchor" },
         "replace": { "$ref": "#/$defs/anchor" }, "code": { "$ref": "#/$defs/code" },
         "remove": { "$ref": "#/$defs/anchor" },
@@ -799,10 +847,11 @@
       },
       "anyOf": [
         { "required": ["set", "value"] }, { "required": ["config"] }, { "required": ["var"] }, { "required": ["swap", "with"] },
+        { "required": ["label"], "anyOf": [{ "required": ["at"] }, { "required": ["pc"] }] },
         { "required": ["insert"], "anyOf": [{ "required": ["before"] }, { "required": ["after"] }] },
         { "required": ["replace", "code"] }, { "required": ["remove"] }, { "required": ["streams"] }, { "required": ["stack"] }
       ],
-      "x-kiln-message": "an edit is one of {set, value}, {config}, {var}, {swap, with}, {insert, before|after}, {replace, code}, {remove}, {streams}, {stack}",
+      "x-kiln-message": "an edit is one of {set, value}, {config}, {var}, {swap, with}, {label, at|pc}, {insert, before|after}, {replace, code}, {remove}, {streams}, {stack}",
       "x-kiln-unknownKeys": "warning"
     },
     "impact": {

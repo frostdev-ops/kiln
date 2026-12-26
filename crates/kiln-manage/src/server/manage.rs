@@ -56,7 +56,7 @@ pub struct RemoveOptions {
 }
 
 /// What removing a mod that changes skill costs does (the ask's words; the launcher's own are in its locales).
-pub const SKILL_COSTS_WARNING: &str = "Players whose talent trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.";
+pub const SKILL_COSTS_WARNING: &str = "Players whose skill trees rely on this mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead.";
 
 /// (0.2.0-dev.32.25) What the player said yes to for a [`switch`]: switching off a mod that changes skill costs, switching
 /// on one that changes characters when players join (super::effects).
@@ -70,8 +70,8 @@ pub struct SwitchOptions {
 }
 
 /// [`control::set_enabled`] with the Mods page's asks checked on the mod's files (the page's list may be older than
-/// them): switching off a Kiln mod that changes skill costs (the game resets the talent trees bought at its prices at
-/// the next join, as after a removal) or switching on one that changes characters when players join refuses with
+/// them): switching off a Kiln mod that changes skill costs (a tree bought at its prices gives back what it can no longer
+/// pay for at the next join, or is reset whole by an older Kiln, as after a removal) or switching on one that changes characters when players join refuses with
 /// `consent_required` until `opts` says yes; the detail is [`remove`]'s and [`super::add::checked_with`]'s
 /// (`{byHand, skillCosts: [{id, name, where}], changesCharacters: [{id, name, what}]}`). A switch that changes nothing
 /// asks nothing.
@@ -296,7 +296,7 @@ fn part_of_kiln(server: &Path, rel: &str) -> Result<bool> {
 
 /// (0.2.0-dev.32.25 review) Why the copy at `path` of mod `id` is Kiln's own (Kiln.Admin, or a place Kiln's receipt
 /// lists): it comes and goes with Kiln, so the Mods page never removes it nor replaces it with a Library copy.
-pub(super) fn kiln_owned(server: &Path, kind: ModKind, id: &str, path: &Path) -> Result<Option<String>> {
+pub(crate) fn kiln_owned(server: &Path, kind: ModKind, id: &str, path: &Path) -> Result<Option<String>> {
     if control::refuse_admin_mod(kind, id, path, false).is_err() {
         return Ok(Some("Kiln.Admin is part of Kiln: it is installed and updated with Kiln, not from the Library.".into()));
     }

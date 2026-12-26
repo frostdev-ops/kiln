@@ -245,6 +245,53 @@ public sealed unsafe class PadBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_context_label_changes_neither_which_binding_fires_nor_what_counts_as_a_conflict()
+    {
+        var mode = new KeyContext { Active = "map" };
+        using var map = Register("map.tab", "Tab");
+        using var find = Register("find.tab", "Tab");
+        using var global = Register("other.tab", "Tab");
+        map.SetContext(mode, "map");
+        find.SetContext(mode, "find");
+        var page = new PageKeys();
+
+        (int, int, int, string) PressAndClashes()
+        {
+            Assert.True(Send(9));
+            Send(9, down: false);
+            var clashes = KeysModel.Clashes(page.ShownForTests);
+            return (map.TakePresses(), find.TakePresses(), global.TakePresses(), string.Join(" ", new[] { map, find, global }.Select(b =>
+                b.Id + ":" + string.Join(",", KeysModel.SharedWith(page.Action(b.Id)!, clashes).Select(a => a.Id)))));
+        }
+
+        var plain = PressAndClashes();
+        Assert.Equal((1, 0, 1), (plain.Item1, plain.Item2, plain.Item3));
+        // one label on two exclusive actions and on the global one, then words that contradict the selector
+        map.ContextLabel = find.ContextLabel = global.ContextLabel = "World map";
+        Assert.Equal(plain, PressAndClashes());
+        map.ContextLabel = "While Find is open";
+        find.ContextLabel = "World map";
+        global.ContextLabel = null;
+        Assert.Equal(plain, PressAndClashes());
+
+        // a controller press too: a pad binding with a label fires once a press, as without one, and is kept the same way
+        var stick = 0;
+        using var pad = Register("ctx.pad", "Pad:LS", () => stick++);
+        int Press()
+        {
+            Assert.True(Send(LS));
+            Assert.False(Send(LS, down: false));
+            return stick;
+        }
+        string[] SharesWith() => [.. KeysModel.SharedWith(page.Action(pad.Id)!, KeysModel.Clashes(page.ShownForTests)).Select(a => a.Id)];
+        var shares = SharesWith();
+        Assert.Equal(1, Press());
+        pad.ContextLabel = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+        Assert.Equal(2, Press());
+        Assert.Equal(shares, SharesWith());
+    }
+
+    [Fact]
     public void Pin_and_filter_share_a_modifier_but_only_the_current_click_target_runs()
     {
         var target = new KeyContext();
@@ -277,6 +324,7 @@ public sealed unsafe class PadBindingTests : IDisposable
             Assert.Equal("Ctrl", binding.Key.ToString());
             Send(0x10, down: false);
             Assert.False(page.Capture.Armed);
+            page.Answer(true);
             Assert.Equal("Shift", binding.Key.ToString());
         }
         KeyBindings.Save();
@@ -462,6 +510,7 @@ public sealed unsafe class PadBindingTests : IDisposable
         Assert.True(PadEdge(LS, 2, true, KeyMods.PadLT));
         PadEdge(LS, 2, false);
         PadEdge(LT, 2, false);
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Pad:LT+LS", b.Key.ToString());
     }
 
@@ -494,6 +543,7 @@ public sealed unsafe class PadBindingTests : IDisposable
         Send(0x10, KeyMods.Shift);
         Assert.Equal("Ctrl", click.Key.ToString());
         Send(0x10, down: false);
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Shift", click.Key.ToString());
         Assert.Null(Remapping.GetValue(null));
     }
@@ -702,6 +752,7 @@ public sealed unsafe class PadBindingTests : IDisposable
             Assert.True(Send(LB));                     // held: a combination may follow
             Assert.Equal("F9", b.Key.ToString());
             Assert.True(Send(A, KeyMods.PadLB));
+            UiEngine.AnswerInTab(change: true);
             Assert.Equal("Pad:LB+A", b.PadKey.ToString());
             Assert.Equal("F9", b.KeyboardKey.ToString());   // the keyboard key stays beside the button
             Assert.Null(Remapping.GetValue(null));
@@ -710,10 +761,12 @@ public sealed unsafe class PadBindingTests : IDisposable
             Remapping.SetValue(null, "t.x");
             Assert.True(Send(LT));
             Assert.True(Send(LT, down: false));       // let go alone: LT itself
+            UiEngine.AnswerInTab(change: true);
             Assert.Equal("Pad:LT", b.PadKey.ToString());
 
             Remapping.SetValue(null, "t.x");
             Assert.True(Send(B));                     // B is a button like any other here (a kept B is not Escape)
+            UiEngine.AnswerInTab(change: true);
             Assert.Equal("Pad:B", b.PadKey.ToString());
             Assert.Equal("F9", b.Key.ToString());
             var saved = File.ReadAllText(Path.Combine(_root, "config", "keybinds.json"));

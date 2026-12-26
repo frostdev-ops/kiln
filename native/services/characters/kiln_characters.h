@@ -73,6 +73,32 @@ typedef struct KilnCharacterExchange {
 } KilnCharacterExchange;
 typedef size_t(KILN_CALL* KilnCharacterDispatch)(KilnCharacterExchange* exchange);
 
+/* The character the player plays on this computer (since 1.0, game clients): the game's CharacterId and name, read from
+ * the main menu's character selection. */
+typedef struct KilnCharacterLocal {
+    uint32_t size;    /* set to sizeof(KilnCharacterLocal) before calling */
+    uint32_t session; /* the client world session (KilnClientState.client_session) the character plays */
+    uint32_t slot;    /* its slot in the character list, 1..16 */
+    uint32_t steam;   /* 1: a Steam Cloud slot, 0: a local one */
+    uint8_t id[16];   /* CharacterId, Windows GUID layout */
+    uint32_t name_len;
+    char name[124];   /* UTF-8, name_len bytes, no NUL */
+} KilnCharacterLocal;
+
+/* Since 1.0. A player a game client knows of (`client_players`). */
+#define KILN_CLIENT_PLAYERS_MAX 16u
+#define KILN_CLIENT_PLAYER_LOADED 1u /* its character is in this client's world: position and name are the game's own */
+#define KILN_CLIENT_PLAYER_LOCAL 2u  /* the player at this computer */
+
+typedef struct KilnClientPlayer {
+    uint32_t size;     /* in: sizeof(KilnClientPlayer), in the first record; the records are this far apart */
+    uint32_t entity;   /* the player's entity id, the same in the server's world */
+    uint32_t flags;    /* KILN_CLIENT_PLAYER_* */
+    uint32_t name_len; /* 0: not known here (not loaded, and not seen since this world started) */
+    double x, y, z;    /* metres; 0 unless LOADED */
+    char name[128];    /* UTF-8, name_len bytes, no NUL */
+} KilnClientPlayer;
+
 typedef struct KilnCharactersApi {
     KilnServiceHeader header; /* { sizeof(KilnCharactersApi), KILN_CHARACTERS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnCharactersStatus* out);
@@ -86,6 +112,18 @@ typedef struct KilnCharactersApi {
     /* Appended in 0.2.0-dev.32.38. Dedicated startup only. Enable publishes all hooks together for process lifetime. */
     KilnResult(KILN_CALL* availability)(KilnStr* reason, uint32_t* enabled);
     KilnResult(KILN_CALL* enable)(KilnCharacterDispatch dispatch);
+    /* Appended in 1.0 (check header.size >= offsetof(KilnCharactersApi, local) + sizeof(void*)). Any thread. The character
+     * the player plays in the world the game client is in (hosting or joined; any server, a vanilla one too).
+     * The main menu is followed only for who uses this, from the first call on (Kiln.Host makes it for C# mods): call it
+     * once at your start. KILN_ERR_UNAVAILABLE: not a game client, or this build's character selection is unknown;
+     * KILN_ERR_NOT_FOUND: in the main menu or loading, or the selection could not be read or was made before the first call. */
+    KilnResult(KILN_CALL* local)(KilnCharacterLocal* out);
+    /* Appended in 1.0 (check header.size >= offsetof(KilnCharactersApi, client_players) + sizeof(void*)). Any thread. The
+     * players in the game as this game client knows them (hosting or joined; any server, a vanilla one too), the local one
+     * included, as of the last step of the client's world (read from the first call on, for who uses it). *count gets how many there are; out (with room for `capacity`,
+     * out[0].size set) gets that many at most. KILN_ERR_UNAVAILABLE: not a game client, or this build's list is unknown;
+     * KILN_ERR_NOT_FOUND: in the main menu or loading; KILN_ERR_INVALID_ARGUMENT: no count, or a short out. */
+    KilnResult(KILN_CALL* client_players)(KilnClientPlayer* out, uint32_t capacity, uint32_t* count);
 } KilnCharactersApi;
 
 #ifdef __cplusplus

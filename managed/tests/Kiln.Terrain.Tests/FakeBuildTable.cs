@@ -26,7 +26,7 @@ internal static unsafe class FakeBuildTable
         public delegate* unmanaged[Cdecl]<int*, uint*, int> Ready;
         public delegate* unmanaged[Cdecl]<int*, uint*, ushort*, nuint, int> Read;
         public delegate* unmanaged[Cdecl]<WriteArgs*, ResultArgs*, int> WriteCells;
-        // shape_box, shape, prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
+        // shape_box and shape (a box dig only), prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
         // release: never reached by these tests
         public fixed ulong Rest[25]; // allocate the optional rows through kept_chunks (248 bytes), normally advertise the original 136-byte prefix
     }
@@ -88,7 +88,10 @@ internal static unsafe class FakeBuildTable
             t->Ready = &ReadyFn;
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
+            *((nint*)((byte*)t + 48)) = (nint)(delegate* unmanaged[Cdecl]<byte*, int*, uint*, int>)&ShapeBoxFn;
+            *((nint*)((byte*)t + 56)) = (nint)(delegate* unmanaged[Cdecl]<byte*, ResultArgs*, int>)&ShapeFn;
             *((nint*)((byte*)t + 96)) = (nint)(delegate* unmanaged[Cdecl]<BuildNative.Base*, nuint, nuint*, int>)&BasesFn;
+            *((nint*)((byte*)t + 128)) = (nint)(delegate* unmanaged[Cdecl]<int*, uint*, ulong*, int>)&ReleaseFn;
             var kit = typeof(Kiln.TestKit.KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend", throwOnError: true)!;
             var backend = kit.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
             kit.GetMethod("RegisterTable", BindingFlags.Public | BindingFlags.Instance)!.Invoke(backend, ["kiln.build", (nint)t]);
@@ -127,6 +130,8 @@ internal static unsafe class FakeBuildTable
     public static bool FailAfterFirstCell, FailWrites;
     public static bool LoseReadback, DenyDryProp, UnverifiedWrite;
     public static int FailPlaceAfter = -1;
+    /// <summary>From this many RespectZones writes on, kiln.build's zone check cannot answer (-1: never).</summary>
+    public static int ZoneAfterWrites = -1;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
     public static uint BreakRefusalCode;
@@ -301,7 +306,7 @@ internal static unsafe class FakeBuildTable
                 {
                     var at = i * per + k;
                     if (cur[at] == old[at]) continue;
-                    Cells[(ox + k % Block, oy + k / Block % Block, oz + k / (Block * Block))] = cur[at];
+                    Set((ox + k % Block, oy + k / Block % Block, oz + k / (Block * Block)), cur[at]);
                     if (j == PatchFaultAt) break;  // the fault: this block's first changed cell went in, the rest did not
                 }
                 if (j == PatchFaultAt) { faulted = i; break; }
@@ -368,6 +373,34 @@ internal static unsafe class FakeBuildTable
         return BreakRefusalCode == 0 ? 0 : 7;
     }
 
+    // ---- cuts ----
+    /// <summary>The step each cell was last opened at (solid or a building block before, air after), by a write through this
+    /// table or by <see cref="Pickaxe"/>: what a test's water world needs to take nothing right after a cut.</summary>
+    public static readonly Dictionary<(int, int, int), ulong> CutAt = [];
+    /// <summary>The step a cut is noted with; a test that steps a harness gives its step.</summary>
+    public static Func<ulong> Now = static () => 0;
+    /// <summary>write_cells refuses with these KILN_BUILD_R_* bits (ZONE 1&lt;&lt;2, BASE 1&lt;&lt;3) and this zone or altar; 0: no
+    /// refusal. Cleared by <see cref="Reset"/>.</summary>
+    public static uint CellRefusal, CellRefusalZone;
+
+    private static bool Solid(ushort raw) => !new Voxel(raw).IsAir || new Voxel(raw).IsBuilding;
+
+    private static void Set((int, int, int) at, ushort raw)
+    {
+        if (Solid(At(at.Item1, at.Item2, at.Item3)) && !Solid(raw)) CutAt[at] = Now();
+        Cells[at] = raw;
+    }
+
+    /// <summary>A player's pickaxe: the cells of a box turn to air without kiln.build.</summary>
+    public static void Pickaxe(CellBox box)
+    {
+        lock (Lock)
+            for (var z = 0; z < box.SizeZ; z++)
+            for (var y = 0; y < box.SizeY; y++)
+            for (var x = 0; x < box.SizeX; x++)
+                Set((box.X + x, box.Y + y, box.Z + z), 0);
+    }
+
     /// <summary>Flat ground again, tiles loaded, no commits counted.</summary>
     public static void Reset()
     {
@@ -375,11 +408,13 @@ internal static unsafe class FakeBuildTable
         {
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null; BasesCalls = 0;
             FailAfterFirstCell = FailWrites = HidePropInfo = LoseReadback = DenyDryProp = UnverifiedWrite = false;
-            FailPlaceAfter = -1;
+            ZoneAfterWrites = -1; FailRemoveAfter = -1; ReleaseCalls = 0;
+            FailPlaceAfter = -1; NoLootChoice = false;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
             _commits = 0;
             _blockCommits = 0; _writeBoxes.Clear();
+            CutAt.Clear(); CellRefusal = CellRefusalZone = 0; Now = static () => 0;
         }
     }
 
@@ -430,6 +465,11 @@ internal static unsafe class FakeBuildTable
     public static EntityId LastPlaced => new(_nextProp);
     public static uint LastPlaceSize;
     public static float LastPlaceScale;
+    /// <summary>The loot choice and node the last prop_place was asked with (KilnBuildProp.loot, .loot_node).</summary>
+    public static uint LastPlaceLoot, LastPlaceLootNode;
+    /// <summary>This game build takes no loot choice: prop_place answers "unavailable" to one, as the native service does
+    /// when it cannot read the loot components' layout. Cleared by <see cref="Reset"/>.</summary>
+    public static bool NoLootChoice;
     /// <summary>Templates with a scale of their own (a ScaleComponent's uniformScale), the scale a prop placed without
     /// one gets. Cleared by <see cref="Reset"/>.</summary>
     public static readonly Dictionary<Guid, float> TemplateScales = new();
@@ -455,6 +495,7 @@ internal static unsafe class FakeBuildTable
     {
         *id = 0;
         if ((*(uint*)(p + 4) & BuildNative.FDryRun) != 0) return DenyDryProp ? BuildNative.Revoked : Ok;
+        if (NoLootChoice && *(uint*)p >= 120 && *(uint*)(p + 112) != 0) return BuildNative.Unavailable;
         if (FailPlaceAfter == 0) return BuildNative.Revoked;
         if (FailPlaceAfter > 0) FailPlaceAfter--;
         *id = ++_nextProp;
@@ -466,8 +507,11 @@ internal static unsafe class FakeBuildTable
             new ReadOnlySpan<byte>(p + 40, 40).CopyTo(new Span<byte>(q + 24, 40));
             // since 0.2.0-dev.32.17: KilnBuildProp.scale at +104 (size 112), the absolute uniform scale; 0 or a v1 request
             // (size 104) = the template's own (its ScaleComponent's, TemplateScales; 1 without one)
+            // since 1.0 (size 120): the loot choice at +112 and its node at +116
             LastPlaceSize = *(uint*)p;
             LastPlaceScale = LastPlaceSize >= 108 ? *(float*)(p + 104) : 0;
+            LastPlaceLoot = LastPlaceSize >= 120 ? *(uint*)(p + 112) : 0;
+            LastPlaceLootNode = LastPlaceSize >= 120 ? *(uint*)(p + 116) : 0;
             var own = TemplateScales.TryGetValue(new Guid(new ReadOnlySpan<byte>(p + 8, 16)), out var t) ? t : 1f;
             var s = LastPlaceScale == 0 ? own : LastPlaceScale;
             *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = s;
@@ -476,8 +520,27 @@ internal static unsafe class FakeBuildTable
         Props[*id] = bytes;
         return Ok;
     }
+    /// <summary>prop_remove removes the prop and then answers "internal" this many removals from now (-1: never), as a
+    /// removal whose answer is lost.</summary>
+    public static int FailRemoveAfter = -1;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int RemoveFn(uint id) => Props.Remove(id) ? Ok : 2;
+    private static int RemoveFn(uint id)
+    {
+        if (!Props.Remove(id)) return 2;
+        if (FailRemoveAfter < 0 || FailRemoveAfter-- > 0) return Ok;
+        FailRemoveAfter = -1;
+        return 7;
+    }
+
+    /// <summary>Calls of release.</summary>
+    public static int ReleaseCalls;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReleaseFn(int* origin, uint* dims, ulong* released)
+    {
+        ReleaseCalls++;
+        *released = 3;
+        return Ok;
+    }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int InfoFn(uint id, byte* p)
     {
@@ -536,6 +599,68 @@ internal static unsafe class FakeBuildTable
         }
     }
 
+    // shape_box of a box (KilnBuildShape: op +8, center +16, half +40), in half-metre cells
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShapeBoxFn(byte* s, int* origin, uint* dims)
+    {
+        for (var a = 0; a < 3; a++)
+        {
+            double center = *(double*)(s + 16 + 8 * a), half = *(double*)(s + 40 + 8 * a);
+            origin[a] = (int)Math.Floor((center - half) / .5);
+            dims[a] = (uint)((int)Math.Ceiling((center + half) / .5) - origin[a]);
+        }
+        return Ok;
+    }
+
+    // shape: box dig and box replace (matching shapes.cpp); other operations are not modelled
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShapeFn(byte* s, ResultArgs* r)
+    {
+        var sh = (BuildNative.Shape*)s;
+        var op = (ShapeOp)sh->Op;
+        if (op is not (ShapeOp.Dig or ShapeOp.Replace)) return 1;
+        var dry = (sh->Flags & BuildNative.FDryRun) != 0;
+        var low = stackalloc int[3];
+        var size = stackalloc int[3];
+        for (var a = 0; a < 3; a++)
+        {
+            double center = *(double*)(s + 16 + 8 * a), half = *(double*)(s + 40 + 8 * a);
+            low[a] = (int)Math.Floor((center - half) / .5);
+            size[a] = (int)Math.Ceiling((center + half) / .5) - low[a];
+        }
+        lock (Lock)
+        {
+            ulong changed = 0;
+            for (var z = 0; z < size[2]; z++)
+            for (var y = 0; y < size[1]; y++)
+            for (var x = 0; x < size[0]; x++)
+            {
+                var at = (low[0] + x, low[1] + y, low[2] + z);
+                var cur = At(at.Item1, at.Item2, at.Item3);
+                ushort next;
+                if (op == ShapeOp.Dig)
+                {
+                    if (cur == 0) continue;
+                    next = 0;
+                }
+                else
+                {
+                    var v = new Voxel(cur);
+                    if (v.Material != sh->FromMaterial) continue;
+                    // matches native/services/build/shapes.cpp:172 (fill == 0 becomes air)
+                    next = v.Fill != 0 ? Voxel.Of(sh->Material, v.Fill).Raw : (ushort)0;
+                    if (next == cur) continue;
+                }
+                changed++;
+                if (!dry) Set(at, next);
+            }
+            r->Flags = dry ? (changed == 0 ? RVerified : BuildNative.RDryRun)
+                : (changed > 0 ? RChanged | RVerified : RVerified);
+            r->CellsChanged = changed;
+            return Ok;
+        }
+    }
+
     // write_cells: the masked cells of the box (every cell without a mask); flags CHANGED and VERIFIED as the native
     // writer sets them. Dry runs count differences without committing. Bases and zones are not modelled.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -555,6 +680,10 @@ internal static unsafe class FakeBuildTable
             }
             var box = new CellBox(w->Origin[0], w->Origin[1], w->Origin[2], (int)w->Dims[0], (int)w->Dims[1], (int)w->Dims[2]);
             var dry = (w->Flags & BuildNative.FDryRun) != 0;
+            if (CellRefusal != 0) { r->Flags = CellRefusal; r->CellsChanged = 0; r->Zone = CellRefusalZone; return BuildNative.Revoked; }
+            // the native asks before the commit, and only for a write that respects zones (a rollback does not)
+            if (!dry && (w->Flags & BuildNative.FRespectZones) != 0 && ZoneAfterWrites >= 0 && ZoneAfterWrites-- == 0)
+            { ZoneAfterWrites = 0; r->Flags = BuildNative.RZone; r->CellsChanged = 0; r->Zone = uint.MaxValue; return BuildNative.Revoked; }
             if (!dry) _writeBoxes.Add(box);
             ulong changed = 0;
             var blocks = new HashSet<(int, int, int)>();
@@ -568,7 +697,7 @@ internal static unsafe class FakeBuildTable
                 if (At(at.Item1, at.Item2, at.Item3) == w->Cells[i]) continue;
                 changed++;
                 if (dry) continue;
-                Cells[at] = w->Cells[i];
+                Set(at, w->Cells[i]);
                 blocks.Add((Down(at.Item1), Down(at.Item2), Down(at.Item3)));
                 if (FailAfterFirstCell)
                 { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; _blockCommits += blocks.Count; return 7; }

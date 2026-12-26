@@ -25,6 +25,7 @@
 #include "game_functions_dynamic_host.h"
 #include "game_functions_host.h"
 #include "game_functions_link.h"
+#include "game_functions_use_log.h"
 #include "library_observations.h"
 #include "hooks_chain.h"
 #include "hooks_code.h"
@@ -144,7 +145,7 @@ __declspec(noinline) OwnerAccess env_owner_access_miss(OwnerCache& cache, KilnOw
     try {
         if (kiln::service_owner(owner) || kiln::trusted_plugin_owner(owner)) {
             advanced = false;
-        } else if (reg::owner_name(owner).starts_with("kiln.")) {
+        } else if (!reg::owner_external(owner) && reg::owner_name(owner).starts_with("kiln.")) {
             advanced = false;
         }
     } catch (...) {
@@ -191,7 +192,7 @@ bool env_owner_is_advanced_mod(void* ctx, KilnOwner owner) {
     bool advanced = true;
     if (kiln::service_owner(owner) || kiln::trusted_plugin_owner(owner)) {
         advanced = false;
-    } else if (reg::owner_name(owner).starts_with("kiln.")) {
+    } else if (!reg::owner_external(owner) && reg::owner_name(owner).starts_with("kiln.")) {
         advanced = false;
     }
     return advanced;
@@ -237,15 +238,58 @@ KilnResult env_install_tap_hook(void*, uint32_t func_idx, uint32_t tap_idx, uint
                                      /*multiplexed=*/true, gpr_only);
 }
 
+// wrap(): the raw link a mod would place with kiln.hooks raw_detour, on the function's address.
+KilnResult env_install_wrap(void*, KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                            void** original, KilnHandle* out) {
+    if (!hooks::ensure_ready()) return KILN_ERR_UNAVAILABLE;
+    return hooks::chain::install_raw(owner, target, wrap_link_order(*order), fn, original, out);
+}
+
+KilnResult env_remove_wrap(void*, KilnHandle link) { return hooks::chain::revoke(link); }
+
+bool env_chain_order(void*, uintptr_t target, std::vector<KilnHandle>* out) {
+    if (!hooks::chain::ready()) return false;
+    *out = hooks::chain::chain_of(target);
+    return true;
+}
+
+// wrap_call(): the engine's chain on one call of the game (hooks_chain.h install_call).
+KilnResult env_install_call(void*, KilnOwner owner, uintptr_t site, uintptr_t callee, const KilnHookOrder* order,
+                            void* fn, void** original, KilnHandle* out, std::string* why) {
+    if (!hooks::ensure_ready()) {
+        *why = "kiln.hooks is not available";
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return hooks::chain::install_call(owner, site, callee, wrap_link_order(*order), fn, original, out, why);
+}
+
+std::string env_call_blocker(void*, uintptr_t site, uintptr_t callee) {
+    if (!hooks::ensure_ready()) return "kiln.hooks is not available";
+    return hooks::chain::call_blocker(site, callee);
+}
+
+bool env_call_order(void*, uintptr_t site, std::vector<KilnHandle>* out) {
+    if (!hooks::chain::ready()) return false;
+    *out = hooks::chain::call_chain_of(site);
+    return true;
+}
+
+bool env_same_function(void*, uintptr_t a, uintptr_t b) { return sigdb::same_function(a, b); }
+
+void env_log_call_refused(void*, std::string_view call, std::string_view mod, std::string_view why) {
+    KLOG_W("game_functions: wrapping the call %.*s by %.*s refused, nothing written: %.*s", static_cast<int>(call.size()),
+           call.data(), static_cast<int>(mod.size()), mod.data(), static_cast<int>(why.size()), why.data());
+}
+
 // A Kiln service subscribed through `link` (the function's or tap's multiplexer link): the link answers to its name in
 // other links' before/after, as that service's own link did before gameFunctions (game_functions_link.h).
 void env_add_link_alias(void*, KilnHandle link, std::string_view owner_name) {
     hooks::chain::add_alias(link, owner_name);
 }
 
-// Review-Z F1: a "kiln."-named owner counts as Kiln-side (env_owner_is_advanced_mod) but claims an alias only when Kiln
-// made it: an owner from the public KilnApi's owner_create (a plugin's or native mod's, reg::owner_external) never does.
-// Service and trusted plugin owners are the loader's (reg::owner_create), never external.
+// Review-Z F1: an owner from the public KilnApi's owner_create (a plugin's or native mod's, reg::owner_external) never
+// counts as Kiln-side or claims a link alias, whatever its name. Service and trusted plugin owners are the loader's
+// (reg::owner_create), never external.
 bool env_owner_may_alias(void*, KilnOwner owner) { return owner == 0 || !reg::owner_external(owner); }
 
 bool env_owner_managed_host(void*, KilnOwner owner) { return owner != 0 && reg::owner_managed_host(owner); }
@@ -357,6 +401,14 @@ void env_report_fault(void*, const GameFunctionFault& f) {
            static_cast<int>(f.func_id.size()), f.func_id.data(), hooks::seh::last_gf_fault_code(), also.c_str());
 }
 
+void env_report_non_advanced_use(void*, KilnOwner, std::string_view owner_name, std::string_view func_id,
+                                 uint32_t stability) {
+    const char* tier = stability == KILN_GF_STABILITY_INTERNAL ? "internal" : "service";
+    KLOG_I("game_functions: %.*s uses %.*s, which is %s: it may change in any Kiln release.",
+           static_cast<int>(owner_name.size()), owner_name.data(), static_cast<int>(func_id.size()), func_id.data(),
+           tier);
+}
+
 void KILN_CALL on_retiring(KilnOwner retiring, void*) {
     if (!g_core) return;
     static std::atomic<bool> once{false};
@@ -404,9 +456,13 @@ void map_extension(void* json_ptr, const char* phase) {
                 if (!label.empty()) row["gameFunction"] = label;
             }
         }
-        const std::string text = g_core->report_json_string();
+        std::vector<NonAdvancedUseSummary> summaries;
+        const std::string text = g_core->report_json_string(phase_writes_hooks_map(phase) ? &summaries : nullptr);
         auto parsed = nlohmann::ordered_json::parse(text, nullptr, false);
         if (parsed.is_object()) doc["gameFunctions"] = std::move(parsed);
+        for (const auto& s : summaries) {
+            KLOG_I("%s", format_non_advanced_summary(s.owner_name, s.count).c_str());
+        }
     } catch (const std::exception& e) {
         static std::atomic<bool> once{false};
         if (!once.exchange(true)) KLOG_W("game_functions: hooks.json section skipped: %s", e.what());
@@ -532,6 +588,31 @@ KilnResult KILN_CALL t_prepare_call(KilnOwner o, uint32_t sid, int32_t below_pri
 void KILN_CALL t_note_call_fault(uint32_t sid, uintptr_t target, unsigned long code) {
     if (g_core) g_core->note_call_fault(sid, target, code);
 }
+KilnResult KILN_CALL t_wrap(KilnOwner o, uint32_t sid, const KilnHookOrder* order, void* fn, void** original,
+                            KilnHandle* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("wrap", static_cast<KilnResult>(KILN_ERR_INTERNAL),
+             return g_core->wrap(o, sid, order, fn, original, out););
+}
+
+KilnResult KILN_CALL t_wrap_call(KilnOwner o, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
+                                 KilnHandle* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("wrap_call", static_cast<KilnResult>(KILN_ERR_INTERNAL),
+             return g_core->wrap_call(o, name, order, fn, original, out););
+}
+KilnResult KILN_CALL t_find_call(KilnStr name, KilnGameCallPointInfo* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("find_call", static_cast<KilnResult>(KILN_ERR_INTERNAL), return g_core->find_call(name, out););
+}
+KilnResult KILN_CALL t_call_at(uint32_t sid, uint32_t index, KilnGameCallPointInfo* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("call_at", static_cast<KilnResult>(KILN_ERR_INTERNAL), return g_core->call_at(sid, index, out););
+}
+KilnResult KILN_CALL t_call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("call_link", static_cast<KilnResult>(KILN_ERR_INTERNAL), return g_core->call_link(name, index, out););
+}
 
 const KilnGateFunctionsApi kTable = {
     {sizeof(KilnGateFunctionsApi), KILN_GATE_FUNCTIONS_VERSION},
@@ -560,6 +641,11 @@ const KilnGateFunctionsApi kTable = {
     &t_tap_address,
     &t_prepare_call,
     &t_note_call_fault,
+    &t_wrap,
+    &t_wrap_call,
+    &t_find_call,
+    &t_call_at,
+    &t_call_link,
 };
 
 bool init() {
@@ -581,6 +667,14 @@ bool init() {
     env.install_entry_hook = &env_install_entry_hook;
     env.install_tap_hook = &env_install_tap_hook;
     env.add_link_alias = &env_add_link_alias;
+    env.install_wrap = &env_install_wrap;
+    env.remove_wrap = &env_remove_wrap;
+    env.chain_order = &env_chain_order;
+    env.install_call = &env_install_call;
+    env.call_blocker = &env_call_blocker;
+    env.call_order = &env_call_order;
+    env.same_function = &env_same_function;
+    env.log_call_refused = &env_log_call_refused;
     env.owner_may_alias = &env_owner_may_alias;
     env.call_original_frame = &env_call_original_frame;
     env.caller_of = &env_caller_of;
@@ -600,6 +694,7 @@ bool init() {
     env.account_is_timing_counter = true;
     env.notify_changed = &env_notify_changed;
     env.report_fault = &env_report_fault;
+    env.report_non_advanced_use = &env_report_non_advanced_use;
     env.owner_is_managed_host = &env_owner_managed_host;
     env.ctx = nullptr;
 

@@ -2,6 +2,9 @@
 // BlockUi's live game values (dossier 09 §4.4, §5.2): ReadWorld, DemandWorld and UiWorldSnapshotChangedEvent over the
 // native kiln.ui.snapshot (Ui/UiWorldSnapshotNative.cs). Collected by kiln-core on the right world's own thread, never by
 // a renderer: a joined client's UI never calls the server-bound World, Items or Time APIs for these.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 public static partial class BlockUi
@@ -38,22 +41,34 @@ public static partial class BlockUi
 
     /// <summary>
     /// Asks kiln-core to collect <paramref name="fields"/> (any combination of <see cref="UiWorldFields"/>) until the
-    /// registration is disposed or the calling mod unloads. Demands of all mods and windows are joined; nothing is read
+    /// registration is disposed or the calling mod unloads (since 1.0 also for a call from the mod's own thread, a timer or
+    /// an await: before, that demand stayed). Demands of all mods and windows are joined; nothing is read
     /// from the game while nobody asks. <see cref="UiWorldFields.HostTime"/> on a joined world is accepted and stays
     /// unavailable (<c>DeferredSource</c>): no network subscription is made for it.
     /// </summary>
-    /// <returns>Ok, or Ok false with <c>Budget</c> (a mod holds at most 64 demands, all of them 1024).</returns>
+    /// <returns>Ok, or Ok false with <c>Budget</c> (a mod holds at most 64 demands, all of them 1024), or with <c>Revoked</c>
+    /// for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload), which asks for
+    /// nothing (since 1.0; it asked as Kiln's own before).</returns>
     /// <exception cref="ArgumentException"><paramref name="fields"/> is <see cref="UiWorldFields.None"/> or has an unknown bit.</exception>
     /// <exception cref="KilnUnavailableException"><c>ui.blocks.world</c> is off.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
+    /// <seealso cref="UiDemandRegistration.Fields"/>
     [ClientOnly, AnyThread, RequiresCapability("ui.blocks.world")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that asks
     public static UiDemandRegistration DemandWorld(UiWorldFields fields)
     {
         if (!UiWorldSnapshotNative.ValidFields(fields))
             throw new ArgumentException($"no known group of live game values in {fields}", nameof(fields));
+        // a late call asks for nothing, not as Kiln's own (a demand no unload would take back). A retired mod's own call goes on
+        // to kiln-core, which refuses its revoked owner with the documented "the mod is unloading". A live mod's call from its own
+        // thread, a timer or an await is its own (its calling code, else its flow; decision 3).
+        if (!ModContext.TryCallerOrRetired(DemandApi, Assembly.GetCallingAssembly(), out var mod))
+            return new UiDemandRegistration(false, "Revoked", 0, null);
         UiWorldCaps.Require();
-        return UiWorldSnapshotNative.Demand(UiWorldSnapshotNative.OwnerOf(ModContext.CurrentMod), fields, strict: true);
+        return UiWorldSnapshotNative.Demand(UiWorldSnapshotNative.OwnerOf(mod), fields, strict: true, mod);
     }
+
+    internal const string DemandApi = "BlockUi.DemandWorld";
 }
 
 /// <summary>

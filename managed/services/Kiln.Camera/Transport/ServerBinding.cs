@@ -90,6 +90,7 @@ internal sealed class ServerBinding
         public byte[]? Bytes;          // null while parked (no binding yet)
         public long FirstSentAt, LastSentAt, ParkedAt;
         public int Retries;
+        public RemoteEnded? EndBeforeAck;
     }
 
     private readonly ServerBindingOptions _o;
@@ -98,6 +99,7 @@ internal sealed class ServerBinding
     private long _readySince;
     private bool _ready;
     private HelloMessage? _hello;
+    private readonly BindingHistory<(ulong Nonce, uint Epoch)> _clientWorlds = new();
     private WireBinding _binding;
     private byte[]? _welcome;
     private long _welcomeSentAt;
@@ -221,12 +223,17 @@ internal sealed class ServerBinding
         }
         if (op == TransportOp.End)
         {
+            // The bridge retires this route at submission. Withdraw its authority now too:
+            // a second End can take the retry slot before the first reaches the client.
+            if (_active is { } held && held.Lease == lease && held.Owner == owner) _active = null;
             // End has priority: whatever is in flight is cancelled (it may have reached the client), and the End goes next
             if (_pending is { } old)
             {
                 _pending = null;
                 Queue(old, TransportResult.Refused(CameraReasons.Cancelled, old.Lease, old.Revision,
                     old.Bytes is not null ? CameraWireAbi.FlagMayHaveApplied : 0, "ended before the client answered"));
+                // Another lease's Apply may already show there, and its caller has no lease left to end.
+                if (old is { Op: TransportOp.Apply, Bytes: not null } && old.Lease != lease) SendEnd(old);
             }
         }
         else
@@ -285,12 +292,21 @@ internal sealed class ServerBinding
 
     private void SendPending(Pending p, long now)
     {
+        // An apply parked before Hello and updates to an established lease bypass the initial route check.
+        // Older peers know the policy number but cannot carry aim. Refuse before allocating a wire serial.
+        if (p.Request is { InputPolicy: CameraWireAbi.AimToo } request &&
+            CameraBridge.DecideRoute(request.Parts, true, false, CameraBridgePeer.Ready, _clientCaps, request.InputPolicy).Route == CameraBridgeRoute.Refused)
+        {
+            _pending = null;
+            Queue(p, TransportResult.Refused(CameraReasons.ClientCapability, p.Lease, p.Revision, 0, "the client did not offer the requested camera capabilities"));
+            return;
+        }
         p.Serial = ++_serial;
         p.RequestId = ++_requestId;
         var header = new WireHeader(_binding, p.Owner, p.Lease, p.RequestId, p.Serial, p.Revision);
         var kind = p.Op switch { TransportOp.Apply => CameraMessage.Apply, TransportOp.End => CameraMessage.End, _ => CameraMessage.Update };
         var timing = p.Op == TransportOp.UpdateRestart ? CameraWireAbi.TimingRestart : CameraWireAbi.TimingPreserve;
-        p.Bytes = CameraWire.Mutation(kind, header, timing, p.Request is { } request ? CameraWire.For(request, _clientCaps) : null, Math.Min(_maxBody, _o.ChannelMaxBody));
+        p.Bytes = CameraWire.Mutation(kind, header, timing, p.Request is { } asked ? CameraWire.For(asked, _clientCaps) : null, Math.Min(_maxBody, _o.ChannelMaxBody));
         if (p.Bytes is null)
         {
             // the negotiated limit is smaller than the one it was checked against while parked
@@ -323,7 +339,7 @@ internal sealed class ServerBinding
             case CameraMessage.Status when _state == ServerBindingState.Bound && CameraWire.TryStatus(body, out var status) && status.Binding == _binding:
                 if (_active is not { } a) break;
                 if (status.Lease != a.Lease && status.Sequence > _activeAfter)
-                    // It answers a heartbeat sent after the client confirmed this lease, and the client holds it no more. Its
+                    // It answers a heartbeat that named this lease, which the client had confirmed and holds no more. Its
                     // Ended, or the ACK of what replaced it, says why and may still come: Tick waits the grace for it.
                     _activeMissed ??= _o.Clock();
                 else if (status.Lease == a.Lease && status.Revision == a.Revision)
@@ -350,10 +366,11 @@ internal sealed class ServerBinding
             _o.Send(CameraMessage.Welcome, _welcome!);
             return;
         }
+        // Only remember accepted worlds. A Hello ignored by the throttle still needs its retry.
+        if (_state == ServerBindingState.Bound && _helloRebindAt is { } last && now - last < HelloRebindIntervalMs) return;
+        if (!_clientWorlds.Remember((hello.ClientNonce, hello.ClientEpoch))) return;
         if (_state == ServerBindingState.Bound)
         {
-            // a new client world replaces the binding, at most once a second: a client churning nonces is ignored
-            if (_helloRebindAt is { } last && now - last < HelloRebindIntervalMs) return;
             _helloRebindAt = now;
             // the same client world again: it let go after a silence (ClientBinding.Tick), and did not leave
             DropBinding(_hello is { } before && before.ClientEpoch == hello.ClientEpoch ? CameraEndReasons.AuthorityTimeout : CameraEndReasons.PeerDisconnected);
@@ -383,8 +400,11 @@ internal sealed class ServerBinding
     private void OnAck(AckMessage ack)
     {
         if (_pending is not { Bytes: not null } p || ack.Header.Serial != p.Serial || ack.Header.RequestId != p.RequestId ||
-            ack.Header.Lease != p.Lease || ack.Header.Revision != p.Revision)
+            ack.Header.Lease != p.Lease || ack.Header.Revision != p.Revision || ack.Header.OwnerToken != p.Owner)
             return;  // late, duplicate (a replayed ACK), or for something already given up
+        // A peer can report its own frame only. An AimToo success without one cannot confirm the request.
+        if (ack.Ok && p.Request is { InputPolicy: CameraWireAbi.AimToo } &&
+            (ack.Scope != CameraWireAbi.CommitClientFrame || ack.Frame == 0 || ack.Reason != CameraReasons.None || ack.Flags != 0)) return;
         _pending = null;
         var now = _o.Clock();
         // The client's numbers are not trusted: its times are clamped to the Duration it was sent (an ok Apply/Update), else
@@ -395,23 +415,28 @@ internal sealed class ServerBinding
         var remaining = Math.Min(ack.RemainingMs, bound);
         var scope = ack.Scope;
         var flags = ack.Flags & (CameraWireAbi.FlagMayHaveApplied | CameraWireAbi.FlagAlreadyEnded);
-        if (ack.Ok)
+        if (visual)
         {
-            if (p.Op == TransportOp.End)
+            // The ACK can overtake or outlive the previous holder's Ended. Whichever
+            // arrives first retires its route, even if the other message is lost.
+            if (p.Op == TransportOp.Apply && _active is { } prior && prior.Lease != p.Lease)
+                _ends.Add(new RemoteEnded(prior.Lease, prior.Revision, CameraEndReasons.Superseded, CameraReasons.None, ack.Frame));
+            // a Preserve update keeps the lease's timeline (and so its start); Apply and Restart begin a new one
+            if (p.Op != TransportOp.UpdatePreserve || _active is not { } cur || cur.Lease != p.Lease) _activeSince = now;
+            if (p.EndBeforeAck is { } ended)
             {
-                if (_active is { } a && a.Lease == p.Lease) _active = null;
+                _active = null;
+                _ends.Add(ended);  // deliver the confirmed revision first, then its end
             }
             else
             {
-                // a Preserve update keeps the lease's timeline (and so its start); Apply and Restart begin a new one
-                if (p.Op != TransportOp.UpdatePreserve || _active is not { } cur || cur.Lease != p.Lease) _activeSince = now;
                 _active = (p.Lease, p.Revision, p.Owner, bound);
                 _activeHeard = now;
                 _activeRemaining = remaining;
                 _activeAfter = _heartbeats;
                 _activeMissed = null;
-                scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
             }
+            scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
         }
         Queue(p, new TransportResult(ack.Ok, ack.Reason, scope, flags, ack.Frame, elapsed, remaining,
             ack.Diagnostic.Length == 0 ? null : ack.Diagnostic, p.Lease, p.Revision));
@@ -419,16 +444,24 @@ internal sealed class ServerBinding
 
     private void OnEnded(EndedMessage ended)
     {
-        // checked against the lease, revision and owner the server has: a stale notification changes nothing
-        if (_active is not { } a || ended.Header.Lease != a.Lease || ended.Header.Revision != a.Revision || ended.Header.OwnerToken != a.Owner) return;
-        _active = null;
-        _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, ended.EndReason, ended.Reason, ended.Frame));
+        var h = ended.Header;
+        var note = new RemoteEnded(h.Lease, h.Revision, ended.EndReason, ended.Reason, ended.Frame);
+        if (_active is { } a && h.Lease == a.Lease && h.Revision == a.Revision && h.OwnerToken == a.Owner)
+        {
+            _active = null;
+            _o.OnEnded?.Invoke(note);
+        }
+        // An Ended can overtake a lost ACK. Remember it only for that exact attempt.
+        // It cannot confirm a frame, end the previous revision or survive a refusal.
+        else if (_pending is { Bytes: not null, Op: not TransportOp.End } p && h.Serial == p.Serial &&
+            h.Lease == p.Lease && h.Revision == p.Revision && h.OwnerToken == p.Owner)
+            p.EndBeforeAck ??= note;
     }
 
     // ---- time ----
 
-    /// <summary>SERVER Pre, once a step: the negotiation window, retries and the ACK deadline, the heartbeat, the
-    /// bookkeeping expiry; then the outcomes of the step are handed over in order.</summary>
+    /// <summary>SERVER Pre, once a step: the negotiation window, retries and the ACK deadline, the bookkeeping expiry,
+    /// the heartbeat (after it, so it names no lease this step ended); then the outcomes are handed over in order.</summary>
     public void Tick()
     {
         var now = _o.Clock();
@@ -470,51 +503,63 @@ internal sealed class ServerBinding
         }
         else if (_active is { } left && now - _activeMissed >= CleanupGraceMs)
         {
-            // the client let it go and what said why was lost
+            // the client let it go and what said why was lost: after 10 s the client has nothing left to repeat
             _active = null;
             _o.OnEnded?.Invoke(new RemoteEnded(left.Lease, left.Revision, CameraEndReasons.AuthorityTimeout, CameraReasons.None, 0));
         }
         if (_state == ServerBindingState.Bound && now - _lastHeartbeat >= HeartbeatIntervalMs)
         {
             _lastHeartbeat = now;
-            var (lease, revision) = Authorized();
-            _o.Send(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(_binding, ++_heartbeats, _serial, lease, revision)));
+            var (through, lease, revision) = Authorized();
+            _o.Send(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(_binding, ++_heartbeats, through, lease, revision)));
         }
         Deliver();
     }
 
-    // What the heartbeat authorizes: the request in flight (so an ACK still on its way does not lose its lease), else the
-    // active lease; never a lease a timeout excluded; 0/0 clears.
-    private (ulong Lease, ulong Revision) Authorized()
+    // While a replacement is unconfirmed, cover the holder through the preceding serial.
+    // This renews the holder even if every Apply is lost. A client already showing the
+    // replacement ignores that authorization because it predates the new Apply.
+    private (ulong Through, ulong Lease, ulong Revision) Authorized()
     {
-        if (_pending is { Bytes: not null, Op: not TransportOp.End } p && !_excluded.Contains(p.Lease)) return (p.Lease, p.Revision);
-        if (_pending is { Bytes: not null, Op: TransportOp.End }) return (0, 0);
-        if (_active is { } a && !_excluded.Contains(a.Lease)) return (a.Lease, a.Revision);
-        return (0, 0);
+        if (_pending is { Bytes: not null, Op: not TransportOp.End } p && !_excluded.Contains(p.Lease))
+        {
+            if (p.Op == TransportOp.Apply && _active is { } held && held.Lease != p.Lease && !_excluded.Contains(held.Lease))
+                return (p.Serial - 1, held.Lease, held.Revision);
+            return (_serial, p.Lease, p.Revision);
+        }
+        // End can withdraw an unconfirmed candidate. Keep authorizing the distinct holder.
+        if (_active is { } a && !_excluded.Contains(a.Lease)) return (_serial, a.Lease, a.Revision);
+        return (_serial, 0, 0);
     }
 
     private void TimeOut(Pending p, long now)
     {
         _pending = null;
         // honest uncertainty: the client may have shown it; a higher-serial End follows and the heartbeat stops covering it
-        _excluded.Add(p.Lease);
         (ulong Lease, ulong Revision, ulong Owner, uint DurationMs)? ended = null;
-        if (_active is { } a && a.Lease == p.Lease)
+        if (p.Op != TransportOp.End)
         {
-            _active = null;
-            if (p.Op != TransportOp.End) ended = a;
+            _excluded.Add(p.Lease);
+            if (_active is { } a && a.Lease == p.Lease)
+            {
+                _active = null;
+                ended = a;
+            }
         }
         Queue(p, TransportResult.Refused(CameraReasons.TransportTimeout, p.Lease, p.Revision, CameraWireAbi.FlagMayHaveApplied,
             "the client did not answer within 3 s"));
-        if (p.Op != TransportOp.End)
-        {
-            var end = new WireHeader(_binding, p.Owner, p.Lease, ++_requestId, ++_serial, p.Revision);
-            _o.Send(CameraMessage.End, CameraWire.Mutation(CameraMessage.End, end, 0, null, _maxBody)!);
-        }
+        if (p.Op != TransportOp.End) SendEnd(p);
         // An Update of the applied lease timed out: the client lets go of the lease (the End above), so the lease ends here
         // too, TransportTimeout, at its applied revision. A refused update alone would keep it held at the server forever,
         // with nothing left to end it (review S8 M1). The refusal above is reported first, then this end.
         if (ended is { } gone) _ends.Add(new RemoteEnded(gone.Lease, gone.Revision, CameraEndReasons.TransportTimeout, CameraReasons.TransportTimeout, 0));
+    }
+
+    // Tells the client to let go of a request the server gave up. Sent once: the heartbeats stop covering it too.
+    private void SendEnd(Pending p)
+    {
+        var end = new WireHeader(_binding, p.Owner, p.Lease, ++_requestId, ++_serial, p.Revision);
+        _o.Send(CameraMessage.End, CameraWire.Mutation(CameraMessage.End, end, 0, null, _maxBody)!);
     }
 
     private void Refill(long now)

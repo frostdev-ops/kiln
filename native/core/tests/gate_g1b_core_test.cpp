@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
 #include "nlohmann/json.hpp"
@@ -156,8 +157,7 @@ std::vector<uint64_t> take_tickets(const KilnGateNetApi* net) {
     return tickets;
 }
 
-// Use the shipping descriptors and client binder without enabling an unproven
-// action. suppress and send use the same entity key formatter.
+// Test the shipping entity key formatter and a temporary refusal on this Gate alone.
 void request_keys() {
     namespace schema = kiln::gate::schema;
     World c(KILN_SIDE_CLIENT);
@@ -221,13 +221,18 @@ void request_keys() {
     check(notices == std::vector<std::string>(2, "playerMarkers.suppress"),
           "keys: the client gets both refusals without inventing an entity ref");
     w.field = markers.field(schema::kPlayerMarkersFieldSend);
+    check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:no_key") && take().empty(),
+          "keys: send also refuses a holder before encoding");
+    gate.turn(KILN_WORLD_CLIENT, 2);
+    check(gate.set_mapping(w.field, KILN_REGISTRY_UNPROVEN, ks("test mapping")) == KILN_OK,
+          "keys: simulate a build where the action is unavailable");
     check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") && take_tickets(net).empty(),
           "keys: the unproven mapping still takes precedence");
     notices.clear();
     w.key = kiln::clientgate::entity(100);
     check(gate.request(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") &&
               res(gate, t).outcome == KILN_GATE_REFUSED, "keys: a valid recipient cannot bypass an unproven mapping");
-    gate.turn(KILN_WORLD_CLIENT, 2);
+    gate.turn(KILN_WORLD_CLIENT, 3);
     check(notices == std::vector<std::string>{"playerMarkers.send", "playerMarkers[e:100].send"},
           "keys: both mapping refusals reach the joined client with honest refs");
     notices.clear();
@@ -1072,6 +1077,73 @@ int main() {
             }
             w.turn();
             check(w.cr.get(3).stamina == 1.7, "away: the character joins: the hold is back");
+        }
+    }
+
+    // ---- READ-NATIVE A2: a hold a hot reload did not take again ended while its character was away: the stop's final save
+    // marks what it left "released", and the next start, with the mod running, reverts it once the character joins instead
+    // of giving it to the mod ----
+    {
+        std::vector<std::pair<std::string, std::string>> final_save;
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        {
+            World w;
+            w.g->set_mod_order(ks(R"([{"mod":"rel","gate":1,"state":"loaded"}])"));
+            const KilnOwner r1 = w.core.make("mod:rel");
+            KilnGateHold h = hd(w.cr.field(0), Creatures::key(3), KILN_GATE_MIN, vi(900));
+            KilnHandle hh = 0;
+            check(w.g->hold(r1, &h, &hh, nullptr) == KILN_OK, "released: rel raises character 3's health to 900");
+            w.turn();
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.insert(3);  // the character leaves
+            }
+            w.g->mod_reload(ks("rel"), KILN_GATE_RELOAD_BEGIN);
+            w.core.revoke(r1);
+            w.turn();
+            const KilnOwner r2 = w.core.make("mod:rel");
+            w.g->owner_info(r2, &info);
+            w.g->mod_reload(ks("rel"), KILN_GATE_RELOAD_END);
+            for (int i = 0; i < 5; ++i) w.turn();  // the hold not taken again ends while the character is away
+            w.g->session_ending(KILN_WORLD_SERVER);
+            w.core.revoke(r2);
+            for (int i = 0; i < 5; ++i) w.turn();
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            final_save = e.stage(7100, 0);
+            bool marked = false;
+            for (const auto& [scope, text] : final_save)
+                for (const gs::Record& r : gs::decode(text).bundle.records)
+                    marked |= r.owner == "rel" && r.kind == gs::Kind::Once && r.key == "t:wolf@3" && r.released && r.last.i == 900;
+            check(marked, "released: the stop's final save has what the ended hold left, marked released");
+        }
+        {
+            World w;  // the restart: the mod runs, the character is not in game yet
+            w.g->set_mod_order(ks(R"([{"mod":"rel","gate":1,"state":"loaded"}])"));
+            w.g->owner_info(w.core.make("mod:rel"), &info);
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.insert(3);
+                w.cr.ents[3].health = 900;  // the game saved the value the hold left
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 7100, 0);
+            for (int i = 0; i < 40; ++i) w.turn();
+            check(w.cr.get(3).health == 900 && e.carried() == 1, "released: after the restart it waits for the character, not adopted");
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.erase(3);  // the character joins
+            }
+            e.pump(1000);
+            w.turn();
+            check(w.cr.get(3).health == 100 && e.carried() == 0 &&
+                      has(report(*w.g), R"("mod":"rel","ref":"creatureState[e:3.1].health","outcome":"reverted")"),
+                  "released: ... reverted when the character joins, though its mod runs (900 -> 100)");
         }
     }
 

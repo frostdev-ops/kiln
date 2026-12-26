@@ -12,10 +12,28 @@ bash "$here/run-window-constraints.sh"
 bash "$here/run-window-state.sh"
 # is_window_hovered, the answer the scroll rail asks at a press (0.2.0-dev.32.28)
 bash "$here/run-window-hover.sh"
+# table_sort_specs, the sort of a sortable table's headers (ui.TableSort(), kiln#392)
+bash "$here/run-table-sort.sh"
+# struck-through text (text_strike, ui.Strikethrough())
+bash "$here/run-text-strike.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
 bash "$here/test-hud-panels.sh"
+# kiln.ui.activity: what the player is doing, as one answer (activity_core.h): plain logic
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" \
+    "$here/activity_core_test.cpp" -o "$out/activity_core_test"
+# activity.cpp itself over a fake KilnApi: nothing runs until a mod reads, unknown where it cannot tell, leaving a world
+# empties what was sampled. A copy beside no ui.h, so the stand-ins of activity_host/ serve its includes.
+mkdir -p "$out/activity_host"
+cp "$here/../activity.cpp" "$here/../activity_core.h" "$here/../hud_screens.h" "$out/activity_host/"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/activity_host" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$out/activity_host" "$here/activity_test.cpp" -o "$out/activity_test"
+"$out/activity_test"
+"$out/activity_core_test"
+# kiln.ui.input shares: who holds what of the game's input, who wins, every way one ends (input_share.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined "$here/input_share_test.cpp" -o "$out/input_share_test"
+"$out/input_share_test"
 # Kiln's graphics tools: the frame cap's pacing, kiln.json "graphics", the DLSS render size, when they step aside, NGX's
 # parameter slots (frame_pacer.h, graphics_settings.h, graphics_aside.h, ngx_param.h): plain logic
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/graphics_test.cpp" -o "$out/graphics_test"
@@ -119,6 +137,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__d
 # sites on the measured client copies (read as files, never launched; the shape only without them)
 bash "$here/native_images_test.sh"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_images_sigdb_test.py"
+# kiln.ui.native (native_pass_core.h, Kiln 1.0): zero-cost idle, ordering, all widgets, fault/exception unwind,
+# 17-hint SmallDynamicArray guard, self-retiring owner, thread discipline, recorded lists (ASan/UBSan + TSan + bench)
+bash "$here/native_pass_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_pass_sigdb_test.py"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"
@@ -146,6 +168,21 @@ bash "$here/fog_shader_test.sh"
 # held-weapon mesh glow (kiln#325; mesh_glow_core.h, mesh_glow_patch.cpp): RGB565/intensity packing, pulse, 2-hop links,
 # lock-free upload table, SPIR-V G-buffer matcher/rewriter + spirv-val on synthetic fixture
 bash "$here/mesh_glow_test.sh"
+# whole-character overlay linker (overlay_patch.cpp): its refusal rules, broken input, spirv-val on the linked modules
+bash "$here/overlay_patch_test.sh"
+# the overlay's marking: the upload tap's bytes, the reference table, the layers' book, the instance tracker (overlay_core.h)
+bash "$here/overlay_core_test.sh"
+# the marking itself (overlay.cpp) over a fake client world and renderer: which instances, when, and what a world change leaves
+bash "$here/overlay_marking_test.sh"
+# the overlay's images, table pages and bindless slots over a fake game (overlay_store_core.cpp), with TSan
+bash "$here/overlay_store_test.sh"
+# their start (overlay_store.cpp's ready()) over a fake KilnApi: on with a build's values, else the row and the log say why
+bash "$here/overlay_ready_test.sh"
+# the overlay's game sites on read-only client exes (skips what it has no exe for)
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/overlay_sigdb_test.py"
+# transparent materials' hooks in the game's Grid pass (surface_shader.cpp over shader_swap.h, with mesh glow's module swap) over a
+# fake driver and a fake kiln.internal.vfx.surface: the graft's verdicts, the driver's refusals, the crash marker and the switch
+bash "$here/surface_shader_test.sh"
 # model colours (0.2.0-dev.33.28; model_colors_core.h): the instance words, owners, easing, the beat, the table the upload
 # tap reads (also under TSan); then its signatures on the static client copies (model_colors_sigdb_test.py)
 bash "$here/model_colors_test.sh"
@@ -154,8 +191,9 @@ bash "$here/model_colors_test.sh"
 # and dispatches the fixture on a GPU (skipped without a Vulkan device; run by hand, this suite takes no GPU)
 if [[ -n ${KILN_GAME:-} ]]; then
     PYTHONDONTWRITEBYTECODE=1 KILN_OUT=$KILN_OUT python3 -I "$here/fog_patch_game_test.py"
+    PYTHONDONTWRITEBYTECODE=1 KILN_OUT=$KILN_OUT python3 -I "$here/overlay_patch_game_test.py"
 else
-    echo "SKIP fog patch on the game's shaders: supply KILN_GAME (a game folder, read only)"
+    echo "SKIP fog patch and overlay linker on the game's shaders: supply KILN_GAME (a game folder, read only)"
 fi
 # which present queue the overlay draws on, queues handed out while the device is made, one present's semaphores
 # (vk_present.h, inbox 80)
@@ -383,7 +421,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     "$here/render_host_test.cpp" "${objs[@]}" -o "$out/render_host_test"
 "$out/render_host_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
-    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" -I"$here/../../../third_party" \
     "$here/wheel_host_test.cpp" "${objs[@]}" -o "$out/wheel_host_test"
 "$out/wheel_host_test"
 # the pointer, held buttons and drag and drop between widgets (draw_slots_pointer.inl, 0.2.0-dev.30.3, GitHub issue 113)

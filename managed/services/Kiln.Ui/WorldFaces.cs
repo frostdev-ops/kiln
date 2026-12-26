@@ -264,6 +264,16 @@ public sealed unsafe class WorldFaceBatch : IDisposable
             Reason = (uint)WorldFaceBatchReason.NoBackend, WhyNot = (uint)WorldFaceShown.Ended };
     }
 
+    /// <summary>A late call's batch (since 1.0): Ended because its mod unloaded, as the unload ends a batch it made; no
+    /// native batch, never drawn, not kept.</summary>
+    internal static WorldFaceBatch OfUnloadedMod(WorldFaceOptions options, string displayName)
+    {
+        var b = new WorldFaceBatch(null, 0, options, displayName, null, UiModCalls.Unloaded);
+        b._info.State = (uint)WorldFaceBatchState.Ended;
+        b._info.Reason = (uint)WorldFaceBatchReason.OwnerUnloaded;
+        return b;
+    }
+
     /// <summary>The name given at creation, or "World faces". Never null. Since 0.2.0-dev.32.16.</summary>
     public string DisplayName { get; }
 
@@ -420,7 +430,10 @@ public static partial class Render
 
     /// <summary>A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is
     /// disposed. Never null: where world faces do not work it is Unavailable, past a limit (64 batches and 262,144 faces a
-    /// mod, 512 batches and 524,288 faces in all) Failed, and <see cref="WorldFaceBatch.Detail"/> says why. Any thread.</summary>
+    /// mod, 512 batches and 524,288 faces in all) Failed, and <see cref="WorldFaceBatch.Detail"/> says why. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets a batch that has already
+    /// Ended, with the reason OwnerUnloaded (its Detail "the mod has unloaded"), and that Kiln does not keep (since 1.0). Any
+    /// thread.</summary>
     /// <param name="faces">The faces (0..131,072), copied.</param>
     /// <param name="options">Where and how it draws; null: at the world's origin, tested against the scene depth.</param>
     /// <param name="displayName">A name for logs and tools; null: "World faces".</param>
@@ -428,15 +441,21 @@ public static partial class Render
     /// <exception cref="ArgumentException">A face has a value that is not finite or lies beyond 65,536 m of the origin.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
     [AnyThread]
-    public static unsafe WorldFaceBatch CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null)
+    public static WorldFaceBatch CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) =>
+        CreateFaces("Render.CreateFaces", faces, options, displayName);
+
+    /// <summary><paramref name="api"/>: the member the mod called (this one or <see cref="CreateRings"/>), which a late call is
+    /// logged under.</summary>
+    private static unsafe WorldFaceBatch CreateFaces(string api, ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options, string? displayName)
     {
         ValidateFaceCount(faces.Length);
         options ??= new WorldFaceOptions();
         options.Validate();
-        var owner = UiModCalls.Caller;
+        var name = string.IsNullOrWhiteSpace(displayName) ? "World faces" : displayName;
+        // a late call: an Ended batch (OwnerUnloaded) Kiln does not keep, not even as Kiln's own
+        if (!UiModCalls.TryCaller(api, out var owner)) return WorldFaceBatch.OfUnloadedMod(options, name);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
-        var name = string.IsNullOrWhiteSpace(displayName) ? "World faces" : displayName;
         var table = UiNative.Available ? RenderNative.T7 : null;
         ulong handle = 0;
         var detail = !UiNative.Available ? "Kiln's overlay (kiln.ui) is not here"
@@ -446,7 +465,11 @@ public static partial class Render
             var b = options.ToNative();
             int rc;
             fixed (WorldFace* p = faces) rc = table->FacesCreate(UiModCalls.OwnerId(owner), &b, p, (uint)faces.Length, &handle);
-            if (rc == 6) throw new InvalidOperationException("the mod is unloading");
+            if (rc == 6)
+            {
+                UiModCalls.Refuse(owner);
+                return WorldFaceBatch.OfUnloadedMod(options, name);
+            }
             if (rc == 1 && !options.Rings)
                 throw new ArgumentException("a face has a value that is not finite or lies beyond 65,536 m of the origin", nameof(faces));
             if (rc != 0 || handle == 0)

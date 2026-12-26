@@ -9,11 +9,21 @@ enum: Abandon, Reclaim, RemoveWater, SetAsSpawn
 - `Player { get; } -> EntityId` — The player.
 - `Position { get; } -> WorldPosition?` — Where the altar is; null when it has no position.
 
+## BuildChangeBox `1.0.0` — The box round the building cells and terrain an action changed (`BuildEvent.ChangedBox`), in world metres.
+- `BuildChangeBox()`
+- `BuildChangeBox(WorldPosition Min, WorldPosition Max, bool Exact)`
+- `Exact { get; init; } -> bool` — True when this is the smallest box that holds every cell that changed.
+- `IsEmpty { get; } -> bool` — True when the action changed no cell: a prop (props are not cells), or a zone's refusal.
+- `Max { get; init; } -> WorldPosition` — The high corner.
+- `Min { get; init; } -> WorldPosition` — The low corner.
+
 ## BuildEvent — A building or terraforming operation of this step (Forge's BlockEvent.EntityPlaceEvent / BreakEvent).
+- `ChangedBox { get; } -> BuildChangeBox?` `1.0.0` — The box of cells this action changed, so a mod that counts or watches blocks looks only there.
+- `ChangedBoxReason { get; } -> string` `1.0.0` — Why `BuildEvent.ChangedBox` is null; empty when it is not.
 - `DeniedByZone { get; } -> uint` — The id of the zone that refused it (0 = none).
 - `IsPlacement { get; } -> bool` — True for placing a block or a prop.
 - `IsRemoval { get; } -> bool` — True for dismantling a block, picking up a prop, or digging terrain (terraform type 0).
-- `ItemId { get; } -> uint` — Block / prop item (place), material item (dismantle); 0 for terraforming.
+- `ItemId { get; } -> uint` — The shape's item (a block) or the prop's (a prop) for a placement, the material item for a dismantle; 0 for...
 - `Kind { get; } -> BuildKind` — What the operation was.
 - `Outcome { get; } -> BuildOutcome` — How it ended.
 - `Player { get; } -> EntityId` — The player who did it.
@@ -259,7 +269,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 - `Succeeded { get; } -> bool` — True when the craft went through (`ItemCraftedEvent.RawResult` is 0).
 - `WorkshopId { get; } -> uint` — The id of the workshop the recipe belongs to.
 
-## ItemPickingUpEvent `0.2.4` — The game is about to give a receiver an item it walked over (an automatic pickup in range, not an interaction: interaction loot is `LootEvent`).
+## ItemPickingUpEvent `0.2.4` — The game is about to give a receiver a drop with no interaction offer that it is standing on.
 - `ItemPickingUpEvent(DecisionId id, EventEntityKey receiver, EventEntityKey ground, ItemId item, int amount, WorldPosition? position, ulong exposureEpoch)` — Makes the event (Kiln posts it; a mod has no reason to).
 - `Amount { get; } -> int` — The drop's raw amount (read only).
 - `ExposureEpoch { get; } -> ulong` — Kiln's number of this sampled exposure (unique in the process): a new one after the receiver left and came back...
@@ -295,6 +305,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 ## LootEvent — A loot interaction: take an item lying in the world, loot a container all at once, harvest a plant, gather produce (Forge's EntityItemPickupEvent).
 - `BypassInteraction { get; } -> bool` — The game's `bypassInteraction` flag of the request.
 - `ByPlayer { get; } -> bool` — True when the guest is a player.
+- `GameCollected { get; } -> bool` `1.0.0` — True when the game itself collects a loose drop near the player (the player's auto-collect loose loot option, or the...
 - `Guest { get; } -> EntityId` — Who receives: a player, or a chest / villager for mod-sent loot.
 - `Host { get; } -> EntityId` — What is looted: the item pickup, container, plant, animal.
 - `HostPosition { get; } -> WorldPosition?` — Where the looted entity is; null when it has no position.
@@ -364,6 +375,20 @@ enum: None, Pending, Active, Removing
 - `const Talk = 3649444939 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
 - `const Touch = 413737516 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
 - `const Use = 641956883 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
+
+## PiecePlacingEvent `1.0.0` — A player is about to place a building piece (a block or blueprint piece, or a prop) with the build tool.
+- `PiecePlacingEvent(DecisionId id, EventEntityKey player, BuildKind kind, ItemId item, ItemId material, WorldPosition position, Quaternion rotation)` — Makes the event (Kiln posts it; a mod has no reason to).
+- `DisplayName { get; } -> string` — What players call the piece, never null or empty: the game's text for `PiecePlacingEvent.Item`, else a name made...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `PiecePlacingEvent.DisplayName` comes from.
+- `Id { get; } -> DecisionId` — The decision; the same id is on its `DecisionCompletedEvent`.
+- `Involves(EntityId entity) -> bool` — Whether the event is about `entity` (the player).
+- `Item { get; } -> ItemId` — The piece's item (the block or blueprint piece, or the prop).
+- `Kind { get; } -> BuildKind` — `BuildKind.PlaceBlock` (a block or blueprint piece) or `BuildKind.PlaceProp`.
+- `Material { get; } -> ItemId` — The material item the block is built from; `ItemId.None` for a prop.
+- `Player { get; } -> EntityId` — The player placing the piece.
+- `PlayerKey { get; } -> EventEntityKey` — Which life of the player.
+- `Position { get; } -> WorldPosition` — Where the player aims to place the piece (world metres).
+- `Rotation { get; } -> Quaternion` — The piece's rotation as the player aims it.
 
 ## ProtectedObject `0.2.30` — One protected object: a chest, door, station, altar, bed, switch...
 - `AllowAdmins { get; init; } -> bool` — Players with the game's admin bit are allowed too.

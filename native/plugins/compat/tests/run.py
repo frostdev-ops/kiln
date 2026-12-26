@@ -99,6 +99,8 @@ class Game:
                 self.log = f.read()
         except OSError:
             self.log = ""
+        if r.returncode:  # a crash beside a hook: what the installer said about the threads it stopped
+            self.failures += ["log: " + line for line in self.log.splitlines() if "hooks:" in line][-6:]
         self.has("RESULT done")
         self.checks_pass("compat", 21)
         return self
@@ -176,7 +178,7 @@ def greeneye_legacy_client():
     greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
     greeneye_mod(g, "greeneye/gbad", "gbad", "gbad.dll")
     greeneye_mod(g, "greeneye/gserver", "gserver", "greeneye_test.dll", side="server")
-    greeneye_mod(g, "greeneye/gnewer", "gnewer", "greeneye_test.dll", api=3)
+    greeneye_mod(g, "greeneye/gnewer", "gnewer", "greeneye_test.dll", api=4)
     greeneye_mod(g, "greeneye/goff", "goff", "greeneye_test.dll", enabled=False)
     greeneye_mod(g, "greeneye/gnoexp", "gnoexp", "dummy.dll")
     g.run(g.plugin("kiln-greeneye.dll"), 300)
@@ -185,7 +187,7 @@ def greeneye_legacy_client():
     g.has("GTEST 1.0 (folder): started (active generation 1")
     g.has("GBAD 1.0 (folder): a hook could not be installed")
     g.has("GSERVER 1.0: server only")
-    g.has("GNEWER 1.0: needs a newer Greeneye Loader (API 3, this is 2)")
+    g.has("GNEWER 1.0: needs a newer Greeneye Loader (API 4, this is 3)")
     g.has("GOFF 1.0: disabled in mod.json")
     g.has("no GreeneyeModStart in")
     g.has("side=1 hotReload=0")
@@ -207,6 +209,31 @@ def greeneye_legacy_client():
     # the start it is of, as boot.json names it (the support report compares the two; the times say nothing)
     g.expect(isinstance(st.get("pid"), int) and st.get("pid") > 0, f"state: pid: {st.get('pid')}")
     g.expect(os.path.isfile(g.p("kiln", "logs", "greeneye-loader.log")), "logs/greeneye-loader.log written")
+    return g
+
+
+def greeneye_hooks_txt(g):
+    with open(g.p("greeneye", "hooks.txt"), encoding="utf-8") as f:
+        return f.read()
+
+
+def greeneye_api_3():
+    """Loader 1.2.4: a mod that asks for API 3 starts and is told the loader's name; greeneye\\hooks.txt lists what was
+    patched and for whom."""
+    g = Game("greeneye-api-3")
+    greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll", api=3)
+    g.run(g.plugin("kiln-greeneye.dll"), 300)
+    g.checks_pass("greeneye:gtest", 20)
+    g.has("GTEST 1.0 (folder): started")
+    g.has("[greeneye:gtest] CHECK loader_name ok")
+    g.has("[greeneye:gtest] CHECK loader_env ok")
+    hooks = greeneye_hooks_txt(g)
+    g.expect("patched for a Greeneye mod at game start" in hooks, f"hooks.txt: header: {hooks}")
+    lines = [l for l in hooks.splitlines() if l.startswith("exe+0x")]
+    g.expect(len(lines) == 2 and re.match(r"exe\+0x[0-9a-f]{6}  hook 12 bytes  GTEST$", lines[0]) is not None
+             and re.match(r"exe\+0x[0-9a-f]{6}  call +\d+ bytes  GTEST$", lines[1]) is not None,
+             f"hooks.txt: the entry hook and the redirected call, nothing before them: {lines}")
+    g.has("hooks.txt: 2 places patched, none patched by anything else first")
     return g
 
 
@@ -281,6 +308,82 @@ def greeneye_aside():
     g.lacks("[greeneye:gtest]")
     g.expect(g.result("gt_target") == "5", "nothing hooked")
     g.expect(g.state("greeneye").get("steppedAside") is True, "state: steppedAside")
+    return g
+
+
+def greeneye_native_host():
+    """A native mod hosts Greeneye mods: kiln-greeneye takes no loader claim, starts nothing, does not hot-reload, keeps
+    kiln_greeneye_bridge exported, and writes an early state file marking each enabled mod stepped aside for the host."""
+    g = Game("greeneye-native-host", server=True)
+    greeneye_mod(g, "library/gtest", "gtest", "greeneye_test.dll")
+    greeneye_mod(g, "library/goff", "goff", "greeneye_test.dll")
+    greeneye_mod(g, "greeneye/gdrop", "gdrop", "greeneye_test.dll")
+    g.put("greeneye/hotreload.enable", "")
+    g.put("request", "")
+    g.profile({"greeneye": [
+        {"id": "gtest", "path": winpath(g.p("library", "gtest"))},
+        {"id": "goff", "path": winpath(g.p("library", "goff")), "enabled": False},
+    ]}, dropins=["greeneye"])
+    g.run(g.plugin("kiln-greeneye.dll"), 900, "--engine-host", "greeneye=sample-host:Sample Host",
+          "--at", "200", "--copy", "request", "greeneye\\gdrop\\reload")
+    g.has("kiln-greeneye steps aside: Sample Host hosts the Greeneye mods")
+    g.lacks("[greeneye:gtest]")
+    g.lacks("[greeneye:gdrop]")
+    g.lacks("hot reload on")
+    g.expect(g.result("gt_target") == "5", f"nothing hooked: {g.result('gt_target')}")
+    g.expect(g.result("greeneye_claim_free") == "yes", f"no loader claim taken: {g.result('greeneye_claim_free')}")
+    g.expect(g.result("greeneye_bridge_export") == "yes", "kiln_greeneye_bridge export stays reachable")
+    g.expect(not os.path.isdir(g.p("greeneye", "gdrop", ".hot")), "no hot-reload shadow copies")
+    st = g.state("greeneye")
+    g.expect(st.get("status") == "stepped aside" and st.get("steppedAside") is True, f"state stepped aside: {st}")
+    g.expect(st.get("hostedBy") == {"id": "sample-host", "name": "Sample Host"}, f"state hostedBy: {st.get('hostedBy')}")
+    g.expect("Sample Host hosts the Greeneye mods" in st.get("steppedAsideReason", ""), f"reason: {st}")
+    for mod_id in ("gtest", "gdrop"):
+        m = mods_by(g, "greeneye", "id", mod_id)
+        g.expect(len(m) == 1 and m[0].get("status") == "stepped aside" and
+                 m[0].get("reason") == "stepped aside: Sample Host hosts the Greeneye mods",
+                 f"{mod_id}: stepped aside for host: {m}")
+    goff = mods_by(g, "greeneye", "id", "goff")
+    g.expect(len(goff) == 1 and goff[0].get("status") == "disabled", f"goff stays disabled: {goff}")
+    return g
+
+
+def greeneye_native_host_state_preserved():
+    """When the host mod replaces kiln/state/greeneye.json after on_ready, kiln-greeneye's on_unload must not overwrite it."""
+    g = Game("greeneye-native-host-state-preserved")
+    greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
+    host_state = {
+        "format": 1,
+        "plugin": "sample-host",
+        "hostName": "Sample Host",
+        "hostedBy": {"id": "sample-host", "name": "Sample Host"},
+        "status": "running",
+        "started": 1,
+        "failed": 0,
+        "steppedAside": False,
+        "mods": [{"id": "gtest", "name": "GTEST", "status": "started", "version": "1.0"}],
+    }
+    g.put("host-greeneye.json", host_state)
+    g.run(g.plugin("kiln-greeneye.dll"), 300,
+          "--engine-host", "greeneye=sample-host:Sample Host",
+          "--after-ready-copy", "host-greeneye.json", "kiln\\state\\greeneye.json")
+    g.expect(g.result("after_ready_copy") == "ok", "host wrote greeneye.json after on_ready")
+    st = g.state("greeneye")
+    g.expect(st.get("plugin") == "sample-host" and st.get("status") == "running" and st.get("started") == 1,
+             f"on_unload preserved the host's greeneye.json: {st}")
+    return g
+
+
+def greeneye_old_core_api_size():
+    """An older core whose KilnApi lacks engine_host still runs kiln-greeneye normally."""
+    g = Game("greeneye-old-core-api-size")
+    greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
+    g.run(g.plugin("kiln-greeneye.dll"), 300, "--old-api-size")
+    g.checks_pass("greeneye:gtest", 18)
+    g.expect(g.result("gt_target") == "1005", f"gt_target hooked normally: {g.result('gt_target')}")
+    g.expect(g.result("greeneye_claim_free") == "no", "loader claim taken without a native host")
+    st = g.state("greeneye")
+    g.expect(st.get("status") == "running" and "hostedBy" not in st, f"unchanged state without host: {st}")
     return g
 
 
@@ -903,6 +1006,9 @@ def greeneye_chaining():
         greeneye_in_chain(g, "b", 1)  # the newest runs first: both are links on the one function
         if prehook:
             g.expect(g.result("prehook") == "ok", "host safetyhook installed")
+        hooks = greeneye_hooks_txt(g)
+        g.expect("(also hooked by a mod listed above)" in hooks, f"hooks.txt: the second mod's hook of a place: {hooks}")
+        g.expect(("<< patched before us" in hooks) == prehook, f"hooks.txt: the host's hook is named as there before: {hooks}")
         if combined is None:
             combined = g
         else:
@@ -1445,7 +1551,8 @@ def wine_builtin_not_a_loader():
 
 
 SCENARIOS = {f.__name__.replace("_", "-"): f for f in [
-    greeneye_legacy_client, greeneye_profile_server, greeneye_hot_reload_server, greeneye_hooks_unavailable, greeneye_aside, greeneye_nomods,
+    greeneye_legacy_client, greeneye_api_3, greeneye_profile_server, greeneye_hot_reload_server, greeneye_hooks_unavailable, greeneye_aside,
+    greeneye_native_host, greeneye_native_host_state_preserved, greeneye_old_core_api_size, greeneye_nomods,
     flame_legacy, flame_profile, flame_reads_from, flame_manifest_id_differs, flame_aside,
     shroudtopia_legacy_server, shroudtopia_hooks_full, shroudtopia_hooks_refused, shroudtopia_profile_client, shroudtopia_with_an_eml_part, shroudtopia_eml_entry_with_a_module, shroudtopia_aside, idle_without_mods,
     invalid_profiles, path_boundaries, flame_dllmain_fault, flame_fault_running, flame_lifetime, flame_late_loader, flame_dependency_loader,

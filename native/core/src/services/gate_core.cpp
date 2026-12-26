@@ -245,7 +245,15 @@ bool normalize(const Value& in, uint32_t reg_type, Value* out, std::string* why)
         *why = "gate:not_exact: the field holds true or false";
         return false;
     case KILN_CV_FLOAT:
-        if (numeric(in.type)) { *out = vflt(as_d(in)); return true; }
+        if (numeric(in.type)) {
+            const double d = as_d(in);
+            if (!std::isfinite(d)) {
+                *why = "gate:range: the value must be a finite number";
+                return false;
+            }
+            *out = vflt(d);
+            return true;
+        }
         *why = "gate:not_exact: the field holds a number";
         return false;
     case KILN_CV_GUID:
@@ -777,6 +785,9 @@ struct Gate::Impl {
         uint32_t flags = 0;
         uint64_t ticket = 0;
         bool armed = false, orphan = false, parked = false;
+        // checked at the turn: a STEP hold, and an INLINE one of a field whose own cadence is STEP (the step keeps it, the
+        // turn does too: the reads between two steps, and a binder that could not take it into the step)
+        bool at_turn = false;
         uint64_t deadline = 0;
         Value before{};
         bool has_before = false;
@@ -797,6 +808,15 @@ struct Gate::Impl {
         // INT3 (D11): its mod was removed while the key was away (a character not in game): orphaned with kInfTurn (one of
         // W.waiting), reverted when the key names its thing again (expire_orphans), dropped when it names nothing then
         bool away = false;
+        // what a hold left when it ended while its key was away (end_hold): it waits for the key only, never for its mod's
+        // live owner, and is reverted when the key is back, whether or not the mod has an instance by then (a restored row
+        // and a ONCE the mod wrote wait for the mod instead). Cleared when the mod's instance writes the row again
+        bool released = false;
+        // made by restore_cell from a saved record, and no write of this session has touched it since: older than every
+        // write of this session whatever its last_order (a record whose key came back late lands after other mods' writes)
+        bool restored = false;
+        // LIVE_REVERT: this ONCE/kept row currently owns a live Gate override layer
+        bool owns_layer = false;
         uint64_t deadline = 0;
         std::string source;
         // a list row (kRowList) of a field saved with the world: the list before the owner's first op and after its last
@@ -853,6 +873,10 @@ struct Gate::Impl {
         // complete()). That value is what Kiln left, never a game change, and nothing is sent again while the holds ask it
         Value asked{}, kept_value{};
         bool has_kept = false;
+        bool pin_sync_pending = false;  // LIVE_REVERT constant hold armed/restored while away: sync binder once live
+        bool clear_sync_pending = false;  // LIVE_REVERT hold ended while away leaving non-constant holds: clear before check
+        bool has_gate_once = false;  // LIVE_REVERT: Gate's own layer currently carries a ONCE override
+        Value gate_once{};           // LIVE_REVERT: last ONCE value written through Gate (also beneath a hold)
         uint64_t kept_step = 0;  // review of INT3a: the step the game kept it (asked again kKeptRetrySteps later)
         std::vector<HoldView> view;
         // Nonzero while this PRE STEP cell contributes its last check to the world's lag histogram.
@@ -860,14 +884,15 @@ struct Gate::Impl {
         uint64_t lag(uint64_t step) const { return lag_step && step > lag_step ? step - lag_step : 0; }
         bool has_step_hold() const {
             return std::any_of(holds.begin(), holds.end(), [](const HoldRec* h) {
-                return h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                return h->armed && !h->parked && h->at_turn;
             });
         }
     };
-    // Keep the approximate journal charge at its pre-owned-effects value. Application revisions are bookkeeping,
-    // not additional journal data; charging them would evict unflagged fields earlier under the same byte budget.
+    // Keep the approximate journal charge at its pre-owned-effects value. Application revisions and LIVE_REVERT
+    // bookkeeping are not additional journal data; charging them would evict unflagged fields earlier under the
+    // same byte budget.
     static constexpr size_t kCellJournalBytes = sizeof(Cell) - sizeof(Cell::effect_revision) - sizeof(Cell::pending_effect) -
-                                                sizeof(Cell::truth) -
+                                                sizeof(Cell::truth) - sizeof(Cell::gate_once) -
                                                 std::tuple_size_v<decltype(Cell::ring)> * sizeof(Ev::effect_revision);
     struct RawRow {
         uintptr_t address = 0;
@@ -1046,6 +1071,122 @@ struct Gate::Impl {
     std::deque<Slot> early_notices[KILN_WORLD_KINDS];
     std::atomic<uint64_t> next_ticket{1};
     std::atomic<uint64_t> next_handle{1};
+
+    // ---- in place (declare_in_place): fields an owner says its own code writes in the game's own step ----
+    struct InPlace {
+        KilnOwner owner = 0;
+        uint32_t gen = 0;
+        std::string mod, label;
+        uint32_t field = 0;    // the declared field (an alias with its key: its target)
+        uint32_t covers = 0;   // with the key open: the cell field its keys live in (a claim or an alias), 0: none
+        KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0};  // KILN_GATE_KEY_NONE: every key
+        bool of(uint32_t f, const KilnGateKey& k) const {
+            return (field == f || covers == f) &&
+                   (key.kind == KILN_GATE_KEY_NONE || (key.kind == k.kind && key.a == k.a && key.b == k.b));
+        }
+    };
+    std::mutex ipmu;  // never held while another Gate lock is taken (a result's flush holds rmu and takes it)
+    std::vector<InPlace> in_place;
+    std::atomic<uint32_t> in_place_count{0};
+
+    // the other mods that declared (field, key): "a, b" ("" : none)
+    std::string in_place_others(uint32_t field, const KilnGateKey& key, const std::string& mod) {
+        std::string out;
+        if (!in_place_count.load(std::memory_order_acquire)) return out;
+        std::lock_guard l(ipmu);
+        std::set<std::string_view> named;  // a mod with several declarations over this key is named once
+        for (const InPlace& d : in_place) {
+            if (d.mod == mod || !d.of(field, key) || !named.insert(d.mod).second) continue;
+            out += (out.empty() ? "" : ", ") + d.label;
+        }
+        return out;
+    }
+
+    KilnResult declare_in_place(KilnOwner owner, KilnStr ref) {
+        if (!readable(ref) || !ref.ptr || ref.len == 0) return KILN_ERR_INVALID_ARGUMENT;
+        if (const KilnResult rc = owner_ok(owner)) return rc;
+        std::string text(sv(ref));
+        bool open = false;
+        if (const size_t at = text.find("[*]"); at != std::string::npos) text.erase(at, 3), open = true;
+        KilnGateField f{};
+        f.size = sizeof f;
+        KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0};
+        if (const KilnResult rc = resolve(KilnStr{text.data(), text.size()}, &f, &key)) return rc;
+        if (!f.id) return KILN_ERR_NOT_FOUND;
+        if (f.space != KILN_GATE_SPACE_INST || (f.flags & KILN_GATE_F_ACTION)) return KILN_ERR_INVALID_ARGUMENT;
+        if (open && key.kind != KILN_GATE_KEY_NONE) return KILN_ERR_INVALID_ARGUMENT;  // "[*]" and a key: one or the other
+        uint32_t field = f.id, covers = 0;
+        std::string name;
+        if (key.kind != KILN_GATE_KEY_NONE) {
+            std::string why;
+            if (!alias_redirect(&field, &key, &why)) return KILN_ERR_NOT_FOUND;
+        } else {
+            covers = covered_by(field);
+        }
+        const OwnerSnap o = snap(owner);
+        bool again = false;
+        {
+            std::lock_guard l(ipmu);
+            size_t mine = 0;
+            for (InPlace& d : in_place) {
+                if (d.mod != o.mod) continue;
+                ++mine;
+                if (d.field == field && d.key.kind == key.kind && d.key.a == key.a && d.key.b == key.b) {
+                    d.owner = owner, d.gen = o.gen, d.label = o.label;  // the mod again (a hot reload)
+                    again = true;
+                    break;
+                }
+            }
+            if (!again) {
+                if (mine >= KILN_GATE_IN_PLACE_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
+                in_place.push_back(InPlace{owner, o.gen, o.mod, o.label, field, covers, key});
+                in_place_count.store(static_cast<uint32_t>(in_place.size()), std::memory_order_release);
+            }
+        }
+        // revoked on another thread since the first look: its cleanup may have run before this declaration was there
+        if (const KilnResult rc = owner_ok(owner)) {
+            end_in_place(owner);
+            return rc;
+        }
+        if (again) return KILN_OK;
+        // whoever holds it already hears of it too (the log; its report and result do)
+        std::set<std::string> holders;
+        for (World& W : worlds) {
+            std::lock_guard l(W.tmx);
+            for (const auto& [handle, h] : W.holds)
+                if (h->mod != o.mod && (h->field == field || h->field == covers) &&
+                    (key.kind == KILN_GATE_KEY_NONE || (key.a == h->key.a && key.b == h->key.b)))
+                    holders.insert(h->label);
+        }
+        for (const std::string& who : holders)
+            log(KILN_LOG_WARN, "gate: " + o.label + " writes " + text + " in the game's own step, by its own code; " + who +
+                                   " holds it");
+        return KILN_OK;
+    }
+
+    // the field whose cells serve this one's keys (a claim or an alias), 0: none
+    uint32_t covered_by(uint32_t field) {
+        std::shared_lock l(kmu);
+        Kind* k;
+        FieldInfo* f;
+        if (!field_of(field, &k, &f)) return 0;
+        if (const auto c = claims.find(k->registry + "." + f->name); c != claims.end()) return c->second.field;
+        const auto a = aliases.find(field);
+        if (a == aliases.end()) return 0;
+        const auto t = kind_by_name.find(a->second.target_registry);
+        if (t == kind_by_name.end() || !kinds[t->second]->alive) return 0;
+        const Kind& tk = *kinds[t->second];
+        for (uint32_t i = 0; i < tk.count; ++i)
+            if (fields[tk.first - 1 + i].name == a->second.target_field) return tk.first + i;
+        return 0;
+    }
+
+    void end_in_place(KilnOwner owner) {
+        if (!in_place_count.load(std::memory_order_acquire)) return;
+        std::lock_guard l(ipmu);
+        std::erase_if(in_place, [owner](const InPlace& d) { return d.owner == owner; });
+        in_place_count.store(static_cast<uint32_t>(in_place.size()), std::memory_order_release);
+    }
 
     // ---- hold handles (any-thread checks for release) ----
     struct HoldHandle {
@@ -1356,6 +1497,14 @@ struct Gate::Impl {
                 if (f.has_after) r.after = f.after;
                 set_reason(r.reason, f.reason);
                 if (!f.ref.empty()) it->second.ref = std::move(f.ref);
+                if (in_place_count.load(std::memory_order_acquire) &&
+                    (f.outcome == KILN_GATE_APPLIED || f.outcome == KILN_GATE_CLAMPED || f.outcome == KILN_GATE_PENDING)) {
+                    const std::string by = in_place_others(r.field, it->second.key, snap_mod(it->second.owner));
+                    if (!by.empty()) {
+                        r.flags |= KILN_GATE_RESULT_IN_PLACE;
+                        if (!r.reason[0]) set_reason(r.reason, "gate:in_place: " + by + " also writes it in the game's own step");
+                    }
+                }
                 it->second.decide();
                 if (batch) batch->push_back(it->second);
                 else snapshot_notice_locked(it->second);
@@ -1715,8 +1864,28 @@ struct Gate::Impl {
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
         out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
+        static_assert((KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_READ_REPLICA) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_SET_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_SET_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
+                      (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
+                      (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
+                      (KILN_GATE_FIELD_OWNED_EFFECTS & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_OWNED_EFFECTS & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
+                      (KILN_GATE_FIELD_SAVE_HOLDS_ONLY & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
+                      (((KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA | KILN_GATE_FIELD_SET_ONLY |
+                         KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT) &
+                        ((1u << 9) - 1u)) == 0),
+                      "private KILN_GATE_FIELD_* bits must be pairwise disjoint and disjoint from public KILN_GATE_F_*");
         out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA |
-                                      KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS)) |
+                                      KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS |
+                                      KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT)) |
                      ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
@@ -2106,6 +2275,10 @@ struct Gate::Impl {
             return;
         }
         if (k->desc.flags & KILN_GATE_KIND_LAYERED) return;  // the binder's layer semantics decide
+        if ((f->desc.flags & KILN_GATE_F_IN_STEP) && f->desc.cadence == KILN_GATE_CADENCE_INLINE) {
+            *reason = "gate:read_only: " + f->name + " cannot be written, the game makes it anew every step: hold it (inside the step)";
+            return;
+        }
         if ((f->desc.flags & KILN_GATE_FIELD_SET_ONLY) && e.wop != KILN_GATE_OP_SET) {
             *reason = "gate:not_exact: " + f->name + " takes SET only";
             return;
@@ -2260,7 +2433,12 @@ struct Gate::Impl {
             else {
                 const uint32_t def = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
                 const uint32_t want = h->cadence ? h->cadence : def;
-                if (want != def && want != KILN_GATE_CADENCE_STEP)
+                const bool in_step = (f->desc.flags & KILN_GATE_F_IN_STEP) != 0;
+                if (want == KILN_GATE_CADENCE_INLINE && def != want && !in_step)
+                    reason = "gate:no_hold: " + f->name + " cannot be held inside the game's step (cadence STEP, or its own)";
+                else if (in_step && def == KILN_GATE_CADENCE_INLINE && want != def)
+                    reason = "gate:no_hold: " + f->name + " is held inside the game's step only (cadence INLINE, its own)";
+                else if (want != def && want != KILN_GATE_CADENCE_STEP && !(in_step && want == KILN_GATE_CADENCE_INLINE))
                     reason = "gate:no_hold: " + f->name + " has no such cadence (STEP, or its own)";
                 std::string w2;
                 if (reason.empty() && (h->kind == KILN_GATE_PIN || h->kind == KILN_GATE_MIN || h->kind == KILN_GATE_RANGE) &&
@@ -2360,6 +2538,23 @@ struct Gate::Impl {
         e.handle = h;
         e.removal = removal;
         return push(worlds[wk], std::move(e), false);
+    }
+
+    // is the hold still there (GateHold.Ok, which a mod may ask each step): every way a hold ends takes its handle out of
+    // hold_handles. Two lookups; the mod's name is read only for a hold an earlier instance of the mod took
+    KilnResult hold_status(KilnOwner owner, KilnHandle h) {
+        if (!owner || !h) return KILN_ERR_INVALID_ARGUMENT;
+        if (const KilnResult rc = owner_ok(owner)) return rc;
+        {
+            std::lock_guard l(hmu);
+            auto it = hold_handles.find(h);
+            if (it == hold_handles.end()) return KILN_ERR_NOT_FOUND;
+            if (it->second.owner == owner) return KILN_OK;
+        }
+        const OwnerSnap o = snap(owner);
+        std::lock_guard l(hmu);
+        auto it = hold_handles.find(h);
+        return it != hold_handles.end() && it->second.mod == o.mod ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
 
     KilnResult set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal) {
@@ -2680,13 +2875,13 @@ struct Gate::Impl {
                 dst->key = nk;
                 dst->gkey = KilnGateKey{sizeof(KilnGateKey), to.kind, to.a, to.b};
                 for (HoldRec* h : dst->holds) h->key = dst->gkey;
-                dst->has_left = dst->has_unheld = dst->held_made = dst->has_published = dst->has_kept = false;
+                dst->has_left = dst->has_unheld = dst->held_made = dst->has_published = dst->has_kept = dst->has_gate_once = false;
                 dst->truth = EffectTruth{};
                 dst->inline_armed = false;
                 dst->checked_step = 0;
                 dst->recompose = true;
                 bool step = false;
-                for (HoldRec* h : dst->holds) step |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                for (HoldRec* h : dst->holds) step |= h->armed && !h->parked && h->at_turn;
                 if (step && b.ok && b.hold_point == KILN_GATE_POINT_PRE && !dst->in_rr) {
                     dst->in_rr = true;
                     W.rr.push_back(nk);
@@ -2923,6 +3118,7 @@ struct Gate::Impl {
                 // The write's values roll back, not a revoke/reload that happened while it was pending.
                 OwnerRow prior = *row.prior;
                 prior.owner = it->owner, prior.orphan = it->orphan, prior.away = it->away, prior.deadline = it->deadline;
+                prior.released = it->released;
                 *it = std::move(prior);
             } else {
                 if (it->orphan && W.orphans) --W.orphans;
@@ -3139,6 +3335,10 @@ struct Gate::Impl {
     }
 
     // ---- holds over a value ----
+    static bool in_step_only(const Bind& b) { return (b.flags & KILN_GATE_F_IN_STEP) && b.cadence == KILN_GATE_CADENCE_INLINE; }
+    static bool at_turn(const Bind& b, uint32_t cadence) {
+        return cadence == KILN_GATE_CADENCE_STEP || (cadence == KILN_GATE_CADENCE_INLINE && b.cadence == KILN_GATE_CADENCE_STEP);
+    }
     static bool lt(const Value& a, const Value& b) {
         return int_like(a.type) && int_like(b.type) ? a.i < b.i : as_d(a) < as_d(b);
     }
@@ -3176,6 +3376,44 @@ struct Gate::Impl {
             r = n;
         }
         return r;
+    }
+
+    static bool has_other_once_row(const Cell& c, const OwnerRow* skip = nullptr) {
+        return std::any_of(c.rows.begin(), c.rows.end(), [&](const OwnerRow& row) {
+            return &row != skip && row.owns_layer &&
+                   (row.kind == KILN_GATE_ONCE || (row.kind == kRowClosed && row.removal == KILN_GATE_REMOVAL_KEEP));
+        });
+    }
+
+    // True when the active holds compose to a single constant value independent of the value beneath them
+    // (a PIN hold, a degenerate [x, x] range, or opposing clamps meeting at one value).
+    bool holds_are_constant(Cell& c, const Bind& b) {
+        if (!cfg.holds) return false;
+        const std::vector<HoldRec*> hs = active_holds(c);
+        if (hs.empty()) return false;
+        auto run = [&](Value v) {
+            for (HoldRec* h : hs) v = clamp1(v, *h);
+            return v;
+        };
+        const uint32_t t = cv_of(b.type);
+        if (t == KILN_CV_BOOL) return same(run(vint(0, KILN_CV_BOOL)), run(vint(1, KILN_CV_BOOL)));
+        if (t == KILN_CV_FLOAT) {
+            const double lo = b.min <= b.max ? b.min : -std::numeric_limits<double>::infinity();
+            const double hi = b.min <= b.max ? b.max : std::numeric_limits<double>::infinity();
+            return same(run(vflt(lo)), run(vflt(hi)));
+        }
+        if (t == KILN_CV_INT) {
+            constexpr double kMinI64 = -9223372036854775808.0;
+            constexpr double kMaxI64 = 9223372036854774784.0;  // largest double strictly below 2^63
+            const int64_t lo = (b.min <= b.max && std::isfinite(b.min))
+                                   ? (b.min <= kMinI64 ? INT64_MIN : b.min >= kMaxI64 ? INT64_MAX : static_cast<int64_t>(b.min))
+                                   : INT64_MIN;
+            const int64_t hi = (b.min <= b.max && std::isfinite(b.max))
+                                   ? (b.max <= kMinI64 ? INT64_MIN : b.max >= kMaxI64 ? INT64_MAX : static_cast<int64_t>(b.max))
+                                   : INT64_MAX;
+            return same(run(vint(lo)), run(vint(hi)));
+        }
+        return true;
     }
 
     void ring_push(Cell& c, uint64_t step, uint32_t kind, const std::string& who, const Value& before, const Value& after,
@@ -3319,15 +3557,39 @@ struct Gate::Impl {
         if (owns_effects(b) && writes.empty() && c.holds.empty()) return true;
         if (const int32_t a = alive(b, key); a != KILN_GATE_KEY_ALIVE) {
             const bool away = a == KILN_GATE_KEY_AWAY;  // not here now, back later under this key: its holds stay
+            if (away && (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0 && holds_are_constant(c, b))
+                c.pin_sync_pending = true;
             const std::string why = away ? "gate:stale_key: " + ref() + " is not here now" : "gate:stale_key: " + ref() + " names nothing now";
+            // an in-step hold of a key that is away (a character not in game) is armed at its binder already, for when it is back
+            const std::string not_in_step =
+                away && holds_changed && (b.flags & KILN_GATE_F_IN_STEP) ? sync_inline(W, c, b, key) : std::string();
             for (Entry* w : writes) finish(W.kind, w->ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
             for (HoldRec* h : c.holds)
-                if (h->ticket)
-                    finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
-                           away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
+                if (h->ticket) {
+                    // the step only holds it, and the binder could not take it: nothing would apply it when the key is back
+                    if (away && in_step_only(b) && !not_in_step.empty())
+                        finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, nullptr, nullptr, not_in_step);
+                    else
+                        finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
+                               away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
+                }
             if (txn_reason) *txn_reason = "gate:stale_key: " + ref() + " names nothing now";
             return writes.empty();
         }
+        // held inside the game's step only: the game makes the value anew every step, so nothing is read or written at the turn;
+        // the binder applies the composed holds in the step
+        if (in_step_only(b)) {
+            const std::string why = holds_changed ? sync_inline(W, c, b, key) : std::string();
+            for (HoldRec* h : c.holds)
+                if (h->ticket)
+                    finish(W.kind, std::exchange(h->ticket, 0), why.empty() ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, nullptr, nullptr, why, 0);
+            if (holds_changed) W.serial.fetch_add(1, std::memory_order_relaxed);
+            return writes.empty();
+        }
+        // a value that cannot be read or written now does not keep the step from its holds: the binder has them for later
+        const auto sync_step = [&] {
+            if (holds_changed && (b.flags & KILN_GATE_F_IN_STEP)) sync_inline(W, c, b, key);
+        };
         Value current{};
         if (const KilnResult rrc = bread(b, key, &current); rrc != KILN_OK) {
             // the read before the write failed (a live key without this value, e.g. a creature without Mana): refused with the
@@ -3341,6 +3603,7 @@ struct Gate::Impl {
             }
             for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, nullptr, nullptr, why);
             if (txn_reason) *txn_reason = why;
+            sync_step();
             return writes.empty();
         }
         if (c.has_left && !same(current, c.left) && !c.holds.empty()) game_change(W, c, current, "game");
@@ -3391,11 +3654,16 @@ struct Gate::Impl {
         KilnGateResult br{};
         KilnGateBindWrite effect_write{};
         std::shared_ptr<EffectPending> effect;
-        if (!same(hv, current) || (owned && (last_write || !active_holds(c).empty()))) {
+        const bool live_revert = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0;
+        const bool constant_hold = live_revert && !c.holds.empty() && holds_are_constant(c, b);
+        const bool live_sync = live_revert && (last_write != nullptr || (holds_changed && !active_holds(c).empty()));
+        if (!same(hv, current) || live_sync || (owned && (last_write || !active_holds(c).empty()))) {
             KilnGateBindWrite bw{};
             // only the holds changed the value (a hold armed, released or restored): the binder gets a hold's write, as at
             // a hold check (Q3: a min hold of health never undoes a death; a ONCE write of a mod may revive)
             bw.bind = last_write ? KILN_GATE_BIND_ONCE : KILN_GATE_BIND_HOLD;
+            if (live_revert && !last_write && !c.holds.empty())
+                bw.hold_kind = constant_hold ? KILN_GATE_PIN : KILN_GATE_RANGE;
             bw.value = hv;
             bw.hi = hv;
             if (last_write) {
@@ -3438,6 +3706,7 @@ struct Gate::Impl {
                 for (W1& x : ws) if (x.ok) finish(W.kind, x.e->ticket, KILN_GATE_REFUSED, &current, &current, why, 0);
                 for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, &current, &current, why, 0);
                 if (txn_reason) *txn_reason = why;
+                sync_step();
                 return false;
             }
             if (txn_reason && br.outcome != KILN_GATE_APPLIED && br.outcome != KILN_GATE_CLAMPED) {
@@ -3452,6 +3721,8 @@ struct Gate::Impl {
                 return false;
             }
             wrote = true;
+            c.pin_sync_pending = false;
+            c.clear_sync_pending = false;
             if (txn_undo && (!same(br.after, current) || br.before.type != current.type || !same(br.before, current)))
                 *txn_undo = br.before;
         }
@@ -3468,6 +3739,13 @@ struct Gate::Impl {
         if (any) {
             journal_touch(W, c, current);
             std::lock_guard l(W.tmx);
+            // a ONCE row's before and after are the values beneath the holds (an owned-effects field's rows take its receipts'
+            // values instead): the first write of the turn over what the holds composed over when they made the field's value,
+            // and the last one's own result where the holds changed it. Its removal then puts back what was beneath it, as if
+            // the write had never happened, whether the holds stay, go in the same look or went before (v1-gate-once-hold)
+            const bool under = !owned && beneath && c.held_made;
+            const bool cleared_layer = live_revert && wrote && (br.flags & KILN_GATE_RESULT_INTERNAL_CLEARED) != 0;
+            bool first_row = true;
             for (W1& x : ws) {
                 if (!x.ok) continue;
                 std::optional<OwnerRow> prior;
@@ -3487,14 +3765,27 @@ struct Gate::Impl {
                 // the value beneath this owner's first write: same-turn writes journal as if one came after the other. An
                 // orphan the mod takes again (its reloaded instance in the grace, a late load over a restored row) keeps its
                 // before: the row stays the mod's, and its real removal puts back the value before the mod's first write
-                if (r.writes == 0) r.before = x.below;
-                r.after = &x == last_write ? out : x.v;
+                if (r.writes == 0) r.before = first_row && under ? c.unheld : x.below;
+                first_row = false;
+                const Value shown = &x == last_write ? out : x.v;
+                r.after = &x == last_write && !owned && !same(hv, v) ? x.v : shown;
                 r.flags = x.e->flags;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
+                if (live_revert) r.owns_layer = !cleared_layer;
                 if (r.orphan) take_orphan(W, r.orphan, r.deadline);
+                r.released = false;  // the mod's value now, no longer what a released hold left
                 ++r.writes;
-                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after, effect ? effect->revision : 0);
+                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, shown, effect ? effect->revision : 0);
+            }
+            if (live_revert && last_write) {
+                if (cleared_layer) {
+                    c.has_gate_once = false;
+                    for (OwnerRow& row : c.rows) row.owns_layer = false;
+                } else {
+                    c.has_gate_once = true;
+                    c.gate_once = !same(hv, v) ? v : out;
+                }
             }
             c.last = out, c.has_last = true, c.touched = W.step;
             c.published = out, c.has_published = true;
@@ -3532,18 +3823,18 @@ struct Gate::Impl {
                 finish(W.kind, x.e->ticket, KILN_GATE_APPLIED, &receipt_before, &out, "", multi);
             }
         }
+        const std::string not_in_step = holds_changed ? sync_inline(W, c, b, key) : std::string();
         for (HoldRec* h : c.holds)
             if (h->ticket) {
+                // asked for the step too, and the binder could not take it there: applied at the turn, and the result says so
+                const std::string turn_only = h->cadence == KILN_GATE_CADENCE_INLINE && h->at_turn ? not_in_step : std::string();
                 if (pending) pend(W, std::exchange(h->ticket, 0), current, hv, KILN_GATE_RESULT_HOLD, bind_ticket);
                 else if (bclamped) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_CLAMPED, &receipt_before, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", 0);
-                else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &receipt_before, &out, "", 0);
+                else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &receipt_before, &out, turn_only, 0);
             }
         if (effect) effect_ready(W, c, effect_write, br, effect);
         if (!owned && pending && bind_ticket) pending_ready(W, bind_ticket);
-        if (holds_changed) {
-            sync_inline(W, c, b, key);
-            W.serial.fetch_add(1, std::memory_order_relaxed);
-        }
+        if (holds_changed) W.serial.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
@@ -3557,11 +3848,18 @@ struct Gate::Impl {
         return n;
     }
 
+    // the newer of two rows of one cell: a row of this session's writes before a restored one, else the later last_order
+    static bool newer_row(const OwnerRow& a, const OwnerRow& b) {
+        if (a.restored != b.restored) return b.restored;
+        return a.last_order > b.last_order;
+    }
+
     OwnerRow& row_of_locked(World& W, Cell& c, const OwnerSnap& o, uint32_t kind) {
         const uint64_t order = ++W.row_order;
         for (OwnerRow& r : c.rows) {
             if (r.mod != o.mod || r.kind != kind) continue;
             r.last_order = order;
+            r.restored = false;
             return r;
         }
         OwnerRow r;
@@ -3580,7 +3878,20 @@ struct Gate::Impl {
         c.asked = asked, c.kept_value = kept_v, c.has_kept = true, c.kept_step = W.step;
         if (c.has_left && same(c.left, asked)) {
             c.left = kept_v;
-            if (c.has_unheld) c.held_made = !same(kept_v, c.unheld);
+            if (c.has_unheld) {
+                // no hold changed what was asked: the kept value is beneath them too, as compose_cell's CLAMPED (held_made
+                // says the holds made the field's value; a ONCE row's removal compares beneath them only then)
+                if (same(c.unheld, asked)) {
+                    c.unheld = kept_v;
+                    // the holds over the kept value ask what lies between it and the value asked (they left that one as it
+                    // was): beyond the same bound of the game's, which keeps kept_v for it too. Else a binder that answers a
+                    // hold's write without CLAMPED (a PENDING one, the flame level's) had the hold send it at every check,
+                    // each read back a game change. Asked again every kKeptRetrySteps, as the asked value was
+                    const Value hv = apply_holds(c, kept_v, nullptr);
+                    if (!same(hv, kept_v)) c.asked = hv;
+                }
+                c.held_made = !same(kept_v, c.unheld);
+            }
         }
         if (c.has_last && same(c.last, asked)) c.last = kept_v;
         for (OwnerRow& row : c.rows)
@@ -3714,6 +4025,7 @@ struct Gate::Impl {
         h.hi = e.hi.type ? e.hi : e.value;
         if (h.kind == KILN_GATE_PIN) h.hi = h.lo;
         h.cadence = e.cadence ? e.cadence : b.cadence;
+        h.at_turn = at_turn(b, h.cadence);
         h.removal = e.removal, h.flags = e.flags, h.ticket = e.ticket, h.armed = true, h.armed_step = W.step;
         Value cur{};
         if (bread(b, e.key, &cur) == KILN_OK) h.before = cur, h.has_before = true;
@@ -3728,6 +4040,9 @@ struct Gate::Impl {
             c.holds.push_back(&h);
             W.holds.emplace(h.handle, std::move(rec));
         }
+        if (const std::string by = in_place_others(h.field, h.key, o.mod); !by.empty())
+            log(KILN_LOG_WARN, "gate: " + o.label + " holds " + b.reg() + "[" + key_text_bind(b, h.key) + "]." + b.nm() + ", which " +
+                                   by + " also writes in the game's own step, by its own code");
         journal_touch(W, c, h.has_before ? h.before : cur);
         {
             std::lock_guard l(W.tmx);
@@ -3737,11 +4052,11 @@ struct Gate::Impl {
             ++r.writes;
             ring_push(c, W.step, kRowHold, o.label, cur, h.lo);
         }
-        if ((h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_PRE) && !c.in_rr) {
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_PRE && !c.in_rr) {
             c.in_rr = true;
             W.rr.push_back(c.key);
         }
-        if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
             W.after_programs[b.kind_index].insert(c.key);
         }
         if (replaced) {
@@ -3883,6 +4198,7 @@ struct Gate::Impl {
         std::string outcome = "kept";
         Value cur{};
         const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
+        const bool live_revert = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0;
         if (how == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
             // the kept value is plain game data from now on: the holds that stay compose over it
@@ -3890,20 +4206,50 @@ struct Gate::Impl {
             if (!c.holds.empty() && cfg.holds) check_cell(W, c, b, W.step);
         } else if (!c.holds.empty()) {
             outcome = "released";  // the holds that stay decide the value, recomposed over the value beneath them now
+            if (live_revert && !c.has_gate_once && !holds_are_constant(c, b)) {
+                if (live) {
+                    KilnGateBindWrite bw{};
+                    bw.bind = KILN_GATE_BIND_REVERT;
+                    bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
+                    const Value want = c.has_unheld ? c.unheld : cur;
+                    bw.value = want, bw.hi = want;
+                    KilnGateResult r{};
+                    bwrite(W, b, c.gkey, bw, &r, cur);
+                    if (r.outcome != KILN_GATE_REFUSED) {
+                        const Value k = kept(r, want);
+                        std::lock_guard l(W.tmx);
+                        c.has_kept = false;
+                        c.unheld = k, c.has_unheld = true, c.held_made = false;
+                        c.left = k, c.last = k;
+                        c.published = k, c.has_published = true;
+                        publish(W, c, k);
+                    }
+                } else if (alive(b, c.gkey) == KILN_GATE_KEY_AWAY) {
+                    c.clear_sync_pending = true;
+                }
+            }
             if (cfg.holds) check_cell(W, c, b, W.step);
             else c.recompose = true;
-        } else if (!live && removed && alive(b, c.gkey) == KILN_GATE_KEY_AWAY && c.has_left && c.has_unheld && c.held_made) {
+        } else if (!live && alive(b, c.gkey) == KILN_GATE_KEY_AWAY && c.has_left && (c.has_unheld || live_revert) &&
+                   ((removed && c.held_made) || live_revert)) {
             // INT3 (D11): the last hold of a field whose key is away made its value: what it left waits as a removed ONCE
-            // row (before: the value beneath it), reverted when the key is back (wait_away)
+            // row (before: the value beneath it), reverted when the key is back (wait_away). The hold ended, so the row
+            // is no longer the mod's: a new instance of it (a hot reload that did not take the hold again, or the mod
+            // loaded again) does not take it over (released, expire_orphans). On LIVE_REVERT fields an explicit release
+            // while away also queues wait_away so the binder's character layer clears on rejoin.
             {
                 std::lock_guard l(W.tmx);
                 OwnerRow row;
                 row.owner = owner, row.mod = mod, row.label = label, row.gen = gen, row.kind = KILN_GATE_ONCE;
-                row.before = c.unheld, row.after = c.left, row.step = W.step, row.wall_us = W.turn_wall, row.source = mod;
+                row.before = live_revert && c.has_gate_once ? c.gate_once : (c.has_unheld ? c.unheld : c.left);
+                row.after = c.left, row.step = W.step, row.wall_us = W.turn_wall, row.source = mod;
+                row.writes = 1, row.released = true;  // writes: a later write of the mod keeps `before` as its revert target
                 row.last_order = ++W.row_order;
                 c.rows.push_back(std::move(row));
                 W.journal_bytes += sizeof(OwnerRow) + mod.size() + label.size();
                 c.held_made = false;
+                c.pin_sync_pending = false;
+                c.clear_sync_pending = false;
             }
             wait_away(W, c.rows.back(), ref);
             sync_inline(W, c, b, c.gkey);
@@ -3914,22 +4260,36 @@ struct Gate::Impl {
             outcome = "dropped";
         } else if (!c.has_left) {
             outcome = "reverted";  // released before it applied: nothing of it is in the field
-        } else if (same(cur, c.left)) {
+        } else if (same(cur, c.left) || live_revert) {
             // the holds made the value: put back the one beneath them (a write they clamped, the game's last change
-            // they undid, the value before the hold); a value no hold changed (another mod's write) stays
-            if (c.held_made && c.has_unheld && !same(c.unheld, cur)) {
+            // they undid, the value before the hold); a value no hold changed (another mod's write) stays.
+            // On LIVE_REVERT fields, ending the last hold restores the Gate's own ONCE layer (if any) or clears it,
+            // never writing a live Rules.Apply / Creative value beneath into the Gate's layer.
+            const bool clear_layer = live_revert && !c.has_gate_once;
+            const Value want = live_revert && c.has_gate_once ? c.gate_once : (c.has_unheld ? c.unheld : cur);
+            if ((c.held_made && c.has_unheld && !same(c.unheld, cur)) || clear_layer || live_revert) {
                 KilnGateBindWrite bw{};
                 bw.bind = KILN_GATE_BIND_REVERT;
-                bw.value = c.unheld, bw.hi = c.unheld;
+                if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
+                bw.value = want, bw.hi = want;
                 KilnGateResult r{};
                 bwrite(W, b, c.gkey, bw, &r, cur);
                 outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                 if (r.outcome != KILN_GATE_REFUSED) {
-                    const Value k = kept(r, c.unheld);
+                    const bool cleared = clear_layer || (live_revert && (r.flags & KILN_GATE_RESULT_INTERNAL_CLEARED) != 0);
+                    const Value k = kept(r, want);
                     std::lock_guard l(W.tmx);
-                    if (!same(k, c.unheld)) {
-                        for (OwnerRow& row : c.rows)
-                            if (row.kind == KILN_GATE_ONCE && same(row.after, c.unheld)) row.after = k;
+                    if (cleared) {
+                        c.has_kept = false;
+                        c.has_gate_once = false;
+                        for (OwnerRow& row : c.rows) row.owns_layer = false;
+                        c.unheld = k;
+                    } else {
+                        if (live_revert) c.gate_once = k;
+                        if (!same(k, want)) {
+                            for (OwnerRow& row : c.rows)
+                                if (row.kind == KILN_GATE_ONCE && same(row.after, want)) row.after = k;
+                        }
                         c.unheld = k;
                     }
                     c.left = k, c.last = k, c.held_made = false;
@@ -3943,12 +4303,17 @@ struct Gate::Impl {
             outcome = "drifted";
         }
         removed_row(W, mod, ref, std::string(why) + ": " + outcome, outcome == "drifted" ? c.game_who : std::string());
+        if (c.holds.empty()) c.pin_sync_pending = false, c.clear_sync_pending = false;
         sync_inline(W, c, b, c.gkey);
     }
 
-    // inline cadence: the binder enforces the composed interval of the cell's inline holds
-    void sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
+    // inline cadence: the binder enforces the composed interval of the cell's inline holds. The binder's reason when it could
+    // not take them ("": it did, or there are none): it keeps nothing of them then, and the next change of the holds asks anew
+    std::string sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
         std::vector<HoldRec*> hs = active_holds(c, true);
+        // an in-step field: once one hold asks for the step, the step gets every hold of the field composed, as the turn does
+        // (two mods, one of them without INLINE, still see one value)
+        if ((b.flags & KILN_GATE_F_IN_STEP) && !hs.empty()) hs = cfg.holds ? active_holds(c) : std::vector<HoldRec*>{};
         if (hs.empty()) {
             if (c.inline_armed) {
                 KilnGateBindWrite bw{};
@@ -3957,7 +4322,7 @@ struct Gate::Impl {
                 bwrite(W, b, key, bw, &r, Value{});
                 c.inline_armed = false;
             }
-            return;
+            return {};
         }
         // the clamps compose into one interval [L, H] (monotone clamps): apply the chain to the bounds
         const uint32_t t = cv_of(b.type);
@@ -3966,7 +4331,7 @@ struct Gate::Impl {
         if (t == KILN_CV_GUID) L = H = hs.back()->lo;
         else
             for (HoldRec* h : hs) L = clamp1(L, *h), H = clamp1(H, *h);
-        if (c.inline_armed && same(L, c.inline_lo) && same(H, c.inline_hi)) return;
+        if (c.inline_armed && same(L, c.inline_lo) && same(H, c.inline_hi)) return {};
         KilnGateBindWrite bw{};
         bw.bind = KILN_GATE_BIND_ARM;
         bw.value = L, bw.hi = H;
@@ -3976,6 +4341,8 @@ struct Gate::Impl {
         bwrite(W, b, key, bw, &r, Value{});
         c.inline_armed = r.outcome != KILN_GATE_REFUSED;
         c.inline_lo = L, c.inline_hi = H;
+        if (c.inline_armed) return {};
+        return r.reason[0] ? r.reason : "gate:no_key: the binder refused the hold";
     }
 
     static void track_lag(World& W, Cell& c, uint64_t step) {
@@ -4010,8 +4377,30 @@ struct Gate::Impl {
             }
             return;
         }
+        if (in_step_only(b)) return;  // the binder applies its holds in the step: nothing to compare or write here
         Value cur{};
         if (bread(b, c.gkey, &cur) != KILN_OK) return;
+        const bool live_revert = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0;
+        if (live_revert && c.clear_sync_pending) {
+            c.clear_sync_pending = false;
+            if (!c.has_gate_once && !holds_are_constant(c, b)) {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
+                const Value want = c.has_unheld ? c.unheld : cur;
+                bw.value = want, bw.hi = want;
+                KilnGateResult r{};
+                bwrite(W, b, c.gkey, bw, &r, cur);
+                if (r.outcome != KILN_GATE_REFUSED) {
+                    const Value k = kept(r, want);
+                    cur = k;
+                    std::lock_guard l(W.tmx);
+                    c.has_kept = false;
+                    c.unheld = k, c.has_unheld = true, c.held_made = false;
+                    c.left = k, c.has_left = true, c.last = k;
+                }
+            }
+        }
         // INT3: Kiln asked a value the game keeps as another (CLAMPED, also told later through complete()): that one is
         // what Kiln left, not a game change
         if (c.has_kept && c.has_left && same(c.left, c.asked) && same(cur, c.kept_value)) c.left = cur;
@@ -4052,19 +4441,24 @@ struct Gate::Impl {
             return;
         }
         Value unheld = base;
+        const bool constant_hold = live_revert && holds_are_constant(c, b);
+        const bool pin_sync = live_revert && constant_hold && (c.pin_sync_pending || (!beneath && c.has_left));
+        if (!constant_hold) c.pin_sync_pending = false;
         if (kept_now && step - c.kept_step < kKeptRetrySteps) {
             now = cur;  // the game keeps this for the value the holds ask: nothing to send again (asked again later: kKeptRetrySteps)
-        } else if (!same(hv, cur)) {
+        } else if (!same(hv, cur) || pin_sync) {
             // the ask again of a kept value starts the next kKeptRetrySteps whatever the binder answers (a PENDING one answers
             // no CLAMPED: it would ask at every check again)
             if (kept_now) c.kept_step = step;
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_HOLD;
+            if (live_revert) bw.hold_kind = constant_hold ? KILN_GATE_PIN : KILN_GATE_RANGE;
             bw.value = hv, bw.hi = hv;
             const std::vector<HoldRec*> hs = active_holds(c);
             if (!hs.empty()) bw.owner = hs.back()->owner, bw.generation = hs.back()->gen;
             KilnGateResult r{};
             bwrite(W, b, c.gkey, bw, &r, cur);
+            c.pin_sync_pending = false;
             if (r.outcome != KILN_GATE_REFUSED) {
                 ++W.stats.hold_writes;
                 now = kept(r, hv);  // the value the binder kept (CLAMPED or float32 rounding), so the next check sees no game change
@@ -4153,7 +4547,7 @@ struct Gate::Impl {
                 auto c = W.cells.find(ck);
                 bool keep = false;
                 if (c != W.cells.end())
-                    for (HoldRec* h : c->second.holds) keep |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                    for (HoldRec* h : c->second.holds) keep |= h->armed && !h->parked && h->at_turn;
                 if (!keep) { gone.push_back(ck); continue; }
                 const Bind b = bind_of(ck.field);
                 if (b.ok && !b.failed && cfg.holds) check_cell(W, c->second, b, step);
@@ -4760,6 +5154,7 @@ struct Gate::Impl {
             revokes.fetch_add(1, std::memory_order_release);
         }
         if (known) drop_unsent(owner, "gate:revoked: its owner was revoked");
+        end_in_place(owner);
         std::vector<Kind*> retiring_kinds;
         {
             std::unique_lock l(kmu);
@@ -4916,8 +5311,9 @@ struct Gate::Impl {
             }
             for (size_t i = 0; i < c.rows.size(); ++i) {
                 OwnerRow& r = c.rows[i];
-                if (r.orphan) settle(r.mod, r.deadline, r.owner, r.orphan);
-                if (!r.orphan) r.away = false;  // the same mod came back first: its row is its own again
+                // what a hold left when it ended while its key was away waits for that key, never for its mod (released)
+                if (r.orphan && !r.released) settle(r.mod, r.deadline, r.owner, r.orphan);
+                if (!r.orphan) r.away = false, r.released = false;  // the same mod came back first: its row is its own again
                 if (r.orphan && r.away) {
                     // INT3 (D11): removed while its key was away: due when the key names its thing again (or nothing)
                     const Bind kb = bind_of(c.key.field);
@@ -4927,7 +5323,7 @@ struct Gate::Impl {
                     r.deadline = W.turn_no;
                 }
                 if (!r.orphan || r.deadline > W.turn_no) continue;
-                const KilnOwner n = live_of(r.mod);
+                const KilnOwner n = r.released ? 0 : live_of(r.mod);
                 if (n) {  // the same mod came back: ONCE rows are not reverted on a reload
                     r.owner = n;
                     r.orphan = false;
@@ -4943,6 +5339,20 @@ struct Gate::Impl {
             if (!b.ok) { remove_hold_rec(W, *c, h, true); continue; }
             const uint32_t how = h->removal;
             end_hold(W, *c, b, h, how, ref, live_of(h->mod) ? "not taken again after a reload" : "removed");
+        }
+        // the rows of one cell due in this look unwind newest first (newer_row: last_order, a restored row before none of
+        // this session's), as raw rows do: each puts back the value beneath its own write (compare-before-write), so the
+        // stack comes down to the game's value. Oldest first, the older row found the newer one's value (drifted, left) and
+        // the newer one then put the older mod's value back for good. rows_out holds each cell's rows together (one pass per
+        // cell above)
+        for (size_t i = 0; i < rows_out.size();) {
+            size_t j = i + 1;
+            while (j < rows_out.size() && rows_out[j].first == rows_out[i].first) ++j;
+            std::stable_sort(rows_out.begin() + static_cast<std::ptrdiff_t>(i), rows_out.begin() + static_cast<std::ptrdiff_t>(j),
+                             [](const std::pair<Cell*, size_t>& a, const std::pair<Cell*, size_t>& b) {
+                                 return newer_row(a.first->rows[a.second], b.first->rows[b.second]);
+                             });
+            i = j;
         }
         for (auto& [c, i] : rows_out) {
             OwnerRow& r = c->rows[i];
@@ -5018,10 +5428,11 @@ struct Gate::Impl {
                            KILN_GATE_EFFECT_END_ONCE, flags, 0, r.mod, ref, outcome, who);
             return;
         }
+        const bool live_revert = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0;
         if (r.removal == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
         } else if (r.kind == kRowList) {
-            // a list: the binder puts back what this owner's list ops changed (its own layers), or says why it cannot
+            // a list: the binder puts back what this owner's list ops changed (its own layers), or says why it cannot, now or later
             if (alive(b, c.gkey) != 1) {
                 outcome = "dropped";
             } else {
@@ -5029,22 +5440,61 @@ struct Gate::Impl {
                 bw.bind = KILN_GATE_BIND_REVERT;
                 bw.owner = r.owner, bw.generation = r.gen, bw.removal = KILN_GATE_REMOVAL_REVERT;
                 bw.source = KilnStr{r.source.data(), r.source.size()};
+                // the revert's own ticket, as a field's below: a binder that puts the list back later (PENDING: the game
+                // applies a character's nodes and knowledge in a later step) says with complete() what became of it. A list
+                // has no value of its own: the ticket holds none, so complete() compares none
+                bw.ticket = new_ticket(r.owner, c.key.field, W.kind, 0, &c.gkey);
+                pend(W, bw.ticket, Value{}, Value{}, 0);
                 KilnGateResult res{};
                 bwrite(W, b, c.gkey, bw, &res, Value{});
+                if (res.outcome == KILN_GATE_PENDING) {
+                    r.kind = kRowClosed;
+                    removed_row(W, r.mod, ref, "pending", {}, bw.ticket);
+                    return;
+                }
+                {
+                    std::lock_guard l(rmu);
+                    results.erase(bw.ticket);
+                }
                 outcome = res.outcome == KILN_GATE_REFUSED ? std::string("kept: ") + (res.reason[0] ? res.reason : "the binder cannot revert list ops")
                                                            : "reverted";
             }
         } else {
             Value cur{};
-            if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) {
+            // compare-before-write: while the field still holds what Kiln left and the holds made it, the row is compared
+            // beneath them (its after is the value beneath the holds, compose_cell), else with the field itself. What a hold
+            // left when it ended while its key was away (released) is the field's own value, compared with the field. So is
+            // a row a save of 33.23 or older journaled at the held value (restored, before and after both that value) while
+            // it is the field's newest write: it unwinds as it did there. A newer write (of the save or this session) lies
+            // beneath the holds over it, and its value there must stay: the row is compared beneath them as any other
+            const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
+            const bool held_shape = r.restored && same(r.before, r.after) && same(cur, r.after) &&
+                                    std::none_of(c.rows.begin(), c.rows.end(), [&](const OwnerRow& o) {
+                                        return &o != &r && o.kind == KILN_GATE_ONCE && newer_row(o, r);
+                                    });
+            const bool under = live && !r.released && !held_shape && cfg.holds && c.has_left && c.has_unheld && c.held_made &&
+                               same(cur, c.left);
+            if (!live) {
                 outcome = "dropped";
-            } else if (same(cur, r.after)) {
+            } else if (live_revert && !r.released && !r.owns_layer) {
+                if (same(cur, r.after)) {
+                    outcome = "reverted";
+                } else {
+                    outcome = "drifted";
+                    for (const OwnerRow& o : c.rows)
+                        if (&o != &r && o.step >= r.step && o.kind == KILN_GATE_ONCE) who = o.label;
+                    if (who.empty()) who = c.game_who.empty() ? "unknown" : c.game_who;
+                }
+            } else if ((under ? same(c.unheld, r.after) : same(cur, r.after)) ||
+                       (live_revert && r.released && !has_other_once_row(c, &r))) {
                 // compare-before-write: the field still holds this mod's value. The value beneath it comes back,
                 // under the holds that stay (they still apply over it)
                 const Value target = apply_holds(c, r.before, nullptr);
-                if (!same(cur, target)) {
+                const bool clear_layer = live_revert && !has_other_once_row(c, &r);
+                if (!same(cur, target) || clear_layer) {
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
+                    if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
                     bw.value = target, bw.hi = target;
                     // review-gate-g12: the revert's own ticket, so a binder that puts the value back later (PENDING: kiln.assets'
                     // loaded scalars, off the world thread) can say what became of it (complete). PENDING before the call: the
@@ -5067,24 +5517,50 @@ struct Gate::Impl {
                     }
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
+                        const bool cleared = clear_layer || (live_revert && (res.flags & KILN_GATE_RESULT_INTERNAL_CLEARED) != 0);
                         const Value k = kept(res, target);
-                        const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
-                                             res.after.type != KILN_CV_NONE && !same(res.after, target);
-                        std::lock_guard l(W.tmx);
-                        if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
-                        Value unheld = r.before;
-                        if (rounded && same(target, r.before)) {
-                            for (OwnerRow& row : c.rows)
-                                if (&row != &r && row.kind == KILN_GATE_ONCE && same(row.after, r.before)) row.after = k;
-                            unheld = k;
+                        if (cleared) {
+                            const bool live_below = res.outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE;
+                            {
+                                std::lock_guard l(W.tmx);
+                                c.has_kept = false;
+                                c.has_gate_once = false;
+                                if (!clear_layer) {
+                                    for (OwnerRow& row : c.rows) row.owns_layer = false;
+                                }
+                                const Value unheld = live_below ? k : r.before;
+                                c.last = k, c.left = k;
+                                c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
+                                c.published = k, c.has_published = true;
+                                publish(W, c, k);
+                            }
+                            if (live_below && cfg.holds && !c.holds.empty() &&
+                                (!same(apply_holds(c, k, nullptr), k) || holds_are_constant(c, b))) {
+                                if (holds_are_constant(c, b)) c.pin_sync_pending = true;
+                                check_cell(W, c, b, W.step);
+                            }
+                        } else {
+                            const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                                                 res.after.type != KILN_CV_NONE && !same(res.after, target);
+                            std::lock_guard l(W.tmx);
+                            if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+                            Value unheld = r.before;
+                            if (rounded && same(target, r.before)) {
+                                for (OwnerRow& row : c.rows)
+                                    if (&row != &r && row.kind == KILN_GATE_ONCE && same(row.after, r.before)) row.after = k;
+                                unheld = k;
+                            }
+                            if (live_revert) c.has_gate_once = true, c.gate_once = unheld;
+                            c.last = k, c.left = k;
+                            c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
+                            c.published = k, c.has_published = true;
+                            publish(W, c, k);
                         }
-                        c.last = k, c.left = k;
-                        c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
-                        c.published = k, c.has_published = true;
-                        publish(W, c, k);
                     }
                 } else {
                     outcome = "reverted";
+                    std::lock_guard l(W.tmx);
+                    if (live_revert) c.gate_once = r.before;
                     c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
                 }
             } else {
@@ -5094,6 +5570,10 @@ struct Gate::Impl {
                     if (&o != &r && o.step >= r.step && o.kind == KILN_GATE_ONCE) who = o.label;
                 if (who.empty()) who = c.game_who.empty() ? "unknown" : c.game_who;
             }
+        }
+        if (r.removal != KILN_GATE_REMOVAL_KEEP) {
+            r.owns_layer = false;
+            if (live_revert && !has_other_once_row(c, &r)) c.has_gate_once = false;
         }
         r.kind = kRowClosed;
         removed_row(W, r.mod, ref, outcome, who);
@@ -5152,12 +5632,104 @@ struct Gate::Impl {
         }
         Value cur{};
         if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) { removed_row(W, r.mod, ref, "dropped", {}); return std::nullopt; }
-        // after a newer record of the chain was put back, the field holds what the binder kept of that (float32), not r.last
         const Value& expected_last = chain_last ? *chain_last : r.last;
+        // a ONCE journaled beneath holds re-armed at this load (their mods are installed): while the field holds what they
+        // left and its value beneath them is this record's, it is put back beneath them (they still apply over it), as
+        // revert_row does, so the hold's later removal leaves the value before this write, not this write's
+        const bool live_revert = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0;
+        const bool clear_layer = live_revert && !c.has_gate_once;
+        if (!r.hold && !r.released && cfg.holds && c.has_left && c.has_unheld && !c.holds.empty() && same(cur, c.left) &&
+            same(c.unheld, expected_last)) {
+            const Value target = apply_holds(c, r.base, nullptr);
+            Value now = cur;
+            Value unheld = r.base;
+            std::optional<Value> next_last;
+            bool need_check = false;
+            if (!same(cur, target) || clear_layer) {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
+                bw.value = target, bw.hi = target;
+                bw.source = KilnStr{r.mod.data(), r.mod.size()};
+                KilnGateResult res{};
+                bwrite(W, b, c.gkey, bw, &res, cur);
+                if (res.outcome == KILN_GATE_REFUSED) { removed_row(W, r.mod, ref, "drifted", {}); return std::nullopt; }
+                const Value k = kept(res, target);
+                now = k;
+                if (clear_layer) {
+                    const bool live_below = res.outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE;
+                    std::lock_guard l(W.tmx);
+                    c.has_kept = false;
+                    unheld = live_below ? k : r.base;
+                    c.last = k, c.left = k;
+                    c.published = k, c.has_published = true;
+                    publish(W, c, k);
+                    const bool pin_hold = holds_are_constant(c, b);
+                    if (live_below && pin_hold) c.pin_sync_pending = true;
+                    need_check = live_below && (!same(apply_holds(c, k, nullptr), k) || pin_hold);
+                } else {
+                    const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                                         res.after.type != KILN_CV_NONE && !same(res.after, target);
+                    std::lock_guard l(W.tmx);
+                    if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+                    if (rounded && same(target, r.base)) { unheld = k; next_last = k; }
+                    c.last = k, c.left = k;
+                    c.published = k, c.has_published = true;
+                    publish(W, c, k);
+                }
+            }
+            {
+                std::lock_guard l(W.tmx);
+                c.unheld = unheld, c.has_unheld = true, c.held_made = !same(now, unheld);
+            }
+            if (need_check) check_cell(W, c, b, W.step);
+            removed_row(W, r.mod, ref, "reverted", {});
+            return next_last;
+        }
+        if (live_revert && !c.holds.empty()) {
+            if (!r.hold && !r.released) {
+                removed_row(W, r.mod, ref, "drifted", "unknown");
+                return std::nullopt;
+            }
+            if (!same(cur, expected_last)) {
+                removed_row(W, r.mod, ref, "drifted", "unknown");
+                return std::nullopt;
+            }
+            if (holds_are_constant(c, b)) {
+                removed_row(W, r.mod, ref, "reverted", {});
+                return std::nullopt;
+            }
+            if (clear_layer) {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
+                bw.value = r.base, bw.hi = r.base;
+                bw.source = KilnStr{r.mod.data(), r.mod.size()};
+                KilnGateResult res{};
+                bwrite(W, b, c.gkey, bw, &res, cur);
+                if (res.outcome == KILN_GATE_REFUSED) {
+                    removed_row(W, r.mod, ref, "drifted", {});
+                    return std::nullopt;
+                }
+                const Value k = kept(res, r.base);
+                {
+                    std::lock_guard l(W.tmx);
+                    c.has_kept = false;
+                    c.unheld = k, c.has_unheld = true, c.held_made = false;
+                    c.last = k, c.left = k;
+                    c.published = k, c.has_published = true;
+                    publish(W, c, k);
+                }
+                if (cfg.holds) check_cell(W, c, b, W.step);
+                removed_row(W, r.mod, ref, "reverted", {});
+                return std::nullopt;
+            }
+        }
         if (!same(cur, expected_last)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return std::nullopt; }
-        if (!same(cur, r.base)) {
+        if (!same(cur, r.base) || clear_layer) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_REVERT;
+            if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
             bw.value = r.base, bw.hi = r.base;
             bw.source = KilnStr{r.mod.data(), r.mod.size()};  // G5b: the removed mod, for what the binder keeps per mod
             KilnGateResult res{};
@@ -5165,7 +5737,7 @@ struct Gate::Impl {
             removed_row(W, r.mod, ref, res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted", {});
             if (res.outcome != KILN_GATE_REFUSED) {
                 const Value k = kept(res, r.base);
-                if ((res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                if (!clear_layer && (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
                     res.after.type != KILN_CV_NONE && !same(k, r.base))
                     return k;
             }
@@ -5187,8 +5759,10 @@ struct Gate::Impl {
             OwnerSnap o;
             o.id = live_owner_of_locked_free(r.mod);
             o.mod = r.mod, o.label = r.label.empty() ? r.mod : r.label, o.gen = r.generation;
+            const size_t had = c.rows.size();
             if (b.flags & KILN_GATE_F_LIST) {  // a list row: its lists before and after, for the next save and a removal
                 OwnerRow& row = row_of_locked(W, c, o, kRowList);
+                row.restored = c.rows.size() != had;  // a new row: older than this session's writes (a mod's own row stays its)
                 row.flags = r.flags;
                 set_json(W, row.before_json, r.base_json);
                 set_json(W, row.after_json, r.last_json);
@@ -5198,7 +5772,20 @@ struct Gate::Impl {
                 if (!o.id) { row.orphan = true; row.deadline = kInfTurn; ++W.orphans; ++W.waiting; }
                 return false;
             }
+            const auto own = std::find_if(c.rows.begin(), c.rows.end(), [&](const OwnerRow& x) {
+                return x.mod == r.mod && x.kind == KILN_GATE_ONCE;
+            });
+            if (own != c.rows.end() && !own->released) {
+                // the mod wrote the field in this session before its saved record reached the cell (its key came back late):
+                // the row stays this session's (its value, removal, step and place among this session's writes, untouched by
+                // row_of_locked: what the field holds, what the next save keeps, the order rows due together unwind in). Its
+                // revert target is the value before the saved write when this session's first write went over that write's
+                // value; else something else changed the field in between and the saved write is not beneath it
+                if (same(own->before, r.last)) own->before = r.base, c.base = r.base;
+                return false;
+            }
             OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
+            row.restored = c.rows.size() != had;
             row.flags = r.flags;
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
             c.base = r.base, c.last = r.last, c.has_last = true, c.since = r.since;
@@ -5215,6 +5802,7 @@ struct Gate::Impl {
         h.seq = e.seq, h.field = c.key.field, h.key = c.gkey, h.kind = r.hold_kind, h.lo = r.lo;
         h.hi = r.hold_kind == KILN_GATE_PIN ? r.lo : r.hi;
         h.cadence = r.cadence ? r.cadence : b.cadence, h.removal = r.removal, h.flags = r.flags, h.armed = true;
+        h.at_turn = at_turn(b, h.cadence);
         h.before = r.base, h.has_before = true, h.armed_step = W.step;
         if (!c.has_left && r.last.type != KILN_CV_NONE && r.base.type != KILN_CV_NONE) {
             // The first composition uses this base only if the field still equals the saved result.
@@ -5227,12 +5815,11 @@ struct Gate::Impl {
         W.holds.emplace(h.handle, std::move(rec));
         c.base = r.base, c.since = r.since;
         c.game_count = r.game_count, c.game_last = r.game_last, c.game_step = r.game_step;
-        if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_PRE && !c.in_rr) {
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_PRE && !c.in_rr) {
             c.in_rr = true;
             W.rr.push_back(c.key);
         }
-        if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS)
-            W.after_programs[b.kind_index].insert(c.key);
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) W.after_programs[b.kind_index].insert(c.key);
         c.recompose = true;
         return true;
     }
@@ -5244,6 +5831,11 @@ struct Gate::Impl {
         if (r.hold || !(b.flags & KILN_GATE_F_RESTORE)) return;
         const bool list = (b.flags & KILN_GATE_F_LIST) != 0;
         if (list ? r.last_json.empty() : r.last.type == KILN_CV_NONE) return;
+        if (!list) {  // the mod wrote it in this session before the record came (restore_cell kept that row): its value stands
+            std::lock_guard l(W.tmx);
+            for (const OwnerRow& row : c.rows)
+                if (row.mod == r.mod && row.kind == KILN_GATE_ONCE && !row.restored && !row.released) return;
+        }
         auto refused = [&](const std::string& why) {
             log(KILN_LOG_WARN, "gate: " + ref + ": " + r.mod + "'s saved value was not written back at the load (" + why + ")");
         };
@@ -5405,6 +5997,7 @@ KilnResult Gate::read_json(KilnOwner owner, KilnStr ref, char* buf, size_t cap, 
 KilnResult Gate::write(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) { return impl_->write(owner, w, ticket, Impl::Route::Write, {}); }
 KilnResult Gate::hold(KilnOwner owner, const KilnGateHold* h, KilnHandle* out, uint64_t* ticket) { return impl_->hold(owner, h, out, ticket); }
 KilnResult Gate::release(KilnOwner owner, KilnHandle h, uint32_t removal) { return impl_->release(owner, h, removal); }
+KilnResult Gate::hold_status(KilnOwner owner, KilnHandle h) { return impl_->hold_status(owner, h); }
 KilnResult Gate::set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal) {
     return impl_->set_removal(owner, field, key, removal);
 }
@@ -5806,6 +6399,16 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
     std::lock_guard l(W.tmx);
     auto it = W.cells.find(impl_->cell_of(f.id, key));
     j = "{\"ref\":" + jesc(rtext);
+    // the mods that declared they write it in the game's own step (declare_in_place)
+    if (impl_->in_place_count.load(std::memory_order_acquire)) {
+        std::string rows;
+        std::lock_guard p(impl_->ipmu);
+        for (const auto& d : impl_->in_place)
+            if (d.of(f.id, key))
+                rows += (rows.empty() ? "" : ",") + std::string("{\"who\":") + jesc(d.label) + ",\"generation\":" +
+                        std::to_string(d.gen) + "}";
+        if (!rows.empty()) j += ",\"inPlace\":[" + rows + "]";
+    }
     if (it == W.cells.end() || (!it->second.journal && it->second.holds.empty() && it->second.view.empty())) {
         j += ",\"journal\":null}";
         return copy_out(j, buf, cap, out_len);
@@ -5869,6 +6472,8 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
     return copy_out(j, buf, cap, out_len);
 }
 
+KilnResult Gate::declare_in_place(KilnOwner owner, KilnStr ref) { return impl_->declare_in_place(owner, ref); }
+
 KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
     if (!buf && cap) return KILN_ERR_INVALID_ARGUMENT;
     {
@@ -5895,6 +6500,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
     j += std::string("},\"holdsEnabled\":") + (impl_->cfg.holds ? "true" : "false");
     // owners
     j += ",\"owners\":[";
+    std::unordered_set<KilnOwner> removed_owners;
     {
         std::lock_guard l(impl_->omu);
         bool first = true;
@@ -5902,6 +6508,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
         for (auto& [id, o] : impl_->owners) os.push_back(&o);
         std::sort(os.begin(), os.end(), [](auto* a, auto* b) { return a->id < b->id; });
         for (const Impl::OwnerRec* o : os) {
+            if (o->revoked) removed_owners.insert(o->id);
             if (!first) j += ',';
             first = false;
             j += "{\"who\":" + jesc(o->label) + ",\"mod\":" + jesc(o->mod) + ",\"kind\":\"" + owner_kind_name(o->kind) +
@@ -5915,6 +6522,8 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
         struct Agg {
             std::map<std::string, std::tuple<std::string, uint32_t, uint64_t, std::string>> writers;  // label -> kind, gen, keys, removal
             std::map<std::string, std::string> cadence;  // label -> a hold's cadence (G14: Conflicts shows it)
+            std::set<std::string> standing;  // labels with a row or hold that still says something of the value
+            std::map<std::string, uint32_t> in_place;  // label -> generation: declare_in_place
             uint64_t keys = 0, game = 0, lag = 0;
             std::vector<std::string> sample;
         };
@@ -5937,8 +6546,13 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                     std::get<1>(w) = r.gen;
                     ++std::get<2>(w);
                     std::get<3>(w) = r.removal == KILN_GATE_REMOVAL_KEEP ? "keep" : "revert";
+                    // a removed mod's action (Time.SetSpeed) and what was taken back of it only tell what it did; a row that
+                    // still waits for its removal, or whose value stays by the mod's own wish, stands
+                    const bool stays = r.removal == KILN_GATE_REMOVAL_KEEP && r.kind != KILN_GATE_ACTION;
+                    if (r.orphan || stays || !removed_owners.count(r.owner)) a.standing.insert(r.label);
                 }
                 for (const Impl::HoldRec* h : c.holds) {
+                    a.standing.insert(h->label);
                     auto& w = a.writers[h->label];
                     std::get<0>(w) = std::string("hold:") + hold_name(h->kind);
                     a.cadence[h->label] = h->cadence == KILN_GATE_CADENCE_INLINE ? "inline" : h->cadence == KILN_GATE_CADENCE_CHANGE ? "change" : "step";
@@ -5946,6 +6560,15 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                     std::get<3>(w) = h->removal == KILN_GATE_REMOVAL_KEEP ? "keep" : "revert";
                 }
             }
+        }
+        if (impl_->in_place_count.load(std::memory_order_acquire)) {
+            std::vector<Impl::InPlace> declared;
+            {
+                std::lock_guard l(impl_->ipmu);
+                declared = impl_->in_place;
+            }
+            for (const Impl::InPlace& d : declared)
+                if (const Impl::Bind b = impl_->bind_of(d.covers ? d.covers : d.field); b.ok) agg[{b.reg(), b.nm()}].in_place[d.label] = d.gen;
         }
         bool first = true;
         for (auto& [k, a] : agg) {
@@ -5963,7 +6586,15 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                      std::to_string(std::get<1>(w)) + ",\"keys\":" + std::to_string(std::get<2>(w)) + ",\"removal\":" +
                      jesc(std::get<3>(w));
                 if (const auto cd = a.cadence.find(who); cd != a.cadence.end()) j += ",\"cadence\":\"" + cd->second + "\"";
+                if (!a.standing.count(who)) j += ",\"removed\":true";
                 j += "}";
+            }
+            // in place, by its own code: nothing of it is applied or put back by Kiln
+            for (const auto& [who, gen] : a.in_place) {
+                if (!f2) j += ',';
+                f2 = false;
+                j += "{\"who\":" + jesc(who) + ",\"kind\":\"inPlace\",\"generation\":" + std::to_string(gen) +
+                     ",\"keys\":0,\"removal\":\"keep\"}";
             }
             j += "]}";
         }
@@ -6719,6 +7350,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 out.push_back(std::move(r));
             }
             const bool saved_hold = out.size() != first_hold && c.held_made && c.has_unheld;
+            if (saved_only && (b.flags & KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) continue;
             once.clear();
             for (const Impl::OwnerRow& row : c.rows) {
                 if (saved_only && (row.flags & KILN_GATE_SESSION)) continue;
@@ -6735,7 +7367,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 if (row.kind == KILN_GATE_ONCE) once.push_back(&row);
             }
             if (saved_only) {
-                std::sort(once.begin(), once.end(), [](const auto* a, const auto* b) { return a->last_order > b->last_order; });
+                std::sort(once.begin(), once.end(), [](const auto* a, const auto* b) { return Impl::newer_row(*a, *b); });
             }
             Value visible = c.has_left ? c.left : c.last;
             Value below_hold = c.unheld;
@@ -6758,6 +7390,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
                 r.flags = row.flags, r.removal = row.removal, r.base = row.before, r.last = row.after, r.since = row.step;
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
+                r.released = row.released;
                 out.push_back(std::move(r));
             }
             // Format 1 preserves array order. Replay binder-owned values oldest first, leaving the top write last.
@@ -6769,6 +7402,10 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
             auto append_queued = [&](const std::vector<Impl::Entry>& entries) {
                 for (const auto& e : entries) {
                     if (!e.rec || (e.rec->flags & KILN_GATE_SESSION)) continue;
+                    if (!e.rec->hold) {
+                        const Impl::Bind qb = impl_->bind_of(e.field);
+                        if (qb.ok && (qb.flags & KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) continue;
+                    }
                     if (e.op == Impl::Op::Restore && e.rec->hold) {
                         const auto cell = W.cells.find(impl_->cell_of(e.field, e.key));
                         if (cell != W.cells.end() && Impl::hold_for_mod(cell->second, e.rec->mod)) continue;
@@ -6855,6 +7492,22 @@ KilnResult Gate::restore(const Record& r, std::string* why) {
     if (b.space != KILN_GATE_SPACE_INST) {
         if (why) *why = "gate:use_a_layer: only instance records are restored";
         return KILN_ERR_INVALID_ARGUMENT;
+    }
+    {
+        std::shared_lock l(impl_->kmu);
+        const Impl::FieldInfo& f = impl_->fields[r.field - 1];
+        if (std::string m = impl_->mapping_reason(f); !m.empty()) {
+            if (why) *why = std::move(m);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (f.desc.save == KILN_GATE_SAVE_SESSION || (b.desc.flags & KILN_GATE_KIND_NO_SAVE)) {
+            if (why) *why = "gate:session_only: " + f.name + " is session-only on this build";
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (!r.hold && (f.desc.flags & KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) {
+            if (why) *why = "gate:session_only: " + f.name + " saves holds only; one-off writes are session-only on this build";
+            return KILN_ERR_UNAVAILABLE;
+        }
     }
     const uint32_t wk = std::min<uint32_t>(b.desc.world_kind, 2);
     Impl::Entry e;

@@ -6,6 +6,28 @@
     "native/services/creature_control/pets_service.cpp#pets_pre": [
       "off = Caps->find(KilnStr"
     ],
+    "native/services/decisions/build_core.h#Holds::visit_locked": [
+      "for (uintptr_t ev : handed_"
+    ],
+    "native/services/decisions/build_core.h#is_attempt": [
+      "inline bool is_attempt"
+    ],
+    "native/services/decisions/build_core.h#kTransformBytes": [
+      "inline constexpr uint32_t kTransformBytes"
+    ],
+    "native/services/decisions/build_core.h#layout_of": [
+      "inline bool layout_of"
+    ],
+    "native/services/decisions/build_core.h#position_of": [
+      "inline void position_of"
+    ],
+    "native/services/decisions/build_piece.cpp#arm": [
+      "auto block = gf::decisions",
+      "auto prop = gf::decisions"
+    ],
+    "native/services/decisions/build_piece.cpp#ready": [
+      "void ready() {"
+    ],
     "native/services/decisions/component_changes.cpp": [
       "// It needs no game hook"
     ],
@@ -63,6 +85,12 @@
     ],
     "native/services/decisions/pickup_core.h#drop_layout": [
       "inline bool drop_layout"
+    ],
+    "sigdb/symbols/server.d/decisions-build.json#events.build.pieces": [
+      "\"events.build.pieces"
+    ],
+    "tools/sigport/tests/test_decisions_build.py#DecisionsBuildOnEveryBuild": [
+      "class DecisionsBuildOnEveryBuild"
     ]
   }
 }

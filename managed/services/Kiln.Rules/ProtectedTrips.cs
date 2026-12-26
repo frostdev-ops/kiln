@@ -266,11 +266,27 @@ internal static class ProtectedTrips
         lock (Gate) return ByPlayer.TryGetValue(player, out var t) ? t.Handle.Id : 0;
     }
 
+    private static uint NextId()
+    {
+        var id = unchecked((uint)Interlocked.Increment(ref _next));
+        return id != 0 ? id : unchecked((uint)Interlocked.Increment(ref _next));
+    }
+
+    // A late ProtectedTeleport.To's trip (code of a mod that already unloaded; a boot-time author's code after its OnBoot):
+    // it has ended, Refused, before anything was read, applied or moved, and only the late call's one line is logged.
+    // Refused, not abandoned: a canceled Completion would throw into the late code's await.
+    internal static ProtectedTrip Late(EntityId player, WorldPosition target, ModContext? mod)
+    {
+        var handle = new ProtectedTrip(NextId(), player, default, target, mod?.Info.Id ?? "");
+        handle.Finish(new ProtectedTeleportResult(ProtectedTeleportOutcome.Refused, player, default, target, "the mod has unloaded",
+            TimeSpan.Zero, false));
+        return handle;
+    }
+
     internal static ProtectedTrip Start(EntityId player, WorldPosition target, ProtectedTeleportOptions o, ModContext? mod)
     {
         EnsureStarted();
-        var id = unchecked((uint)Interlocked.Increment(ref _next));
-        if (id == 0) id = unchecked((uint)Interlocked.Increment(ref _next));
+        var id = NextId();
         var began = DateTime.UtcNow;
         var start = World.TryGetPosition(player, out var at) ? at : default;
         var handle = new ProtectedTrip(id, player, start, target, mod?.Info.Id ?? "kiln");
@@ -291,7 +307,7 @@ internal static class ProtectedTrips
         try
         {
             As(mod, () => Rules.Apply(RuleScope.ForPlayer(player), Full, ProtectedTeleport.MaxDuration,
-                $"landing protection (protected teleport {id})", made: s => set = s));
+                $"landing protection (protected teleport {id})", made: s => set = s, mod));
             eff = Rules.Of(player);
         }
         catch (Exception e)
@@ -314,8 +330,14 @@ internal static class ProtectedTrips
         if (mod is not null)
         {
             Action retire = () => Abandon(trip);
-            mod.Retiring += retire;
             trip.Unhook = () => mod.Retiring -= retire;
+            // a mod that went gone while its set was applied: its Retiring never runs, so the trip ends here (after the
+            // add, so a retirement that runs meanwhile finds it)
+            if (!mod.TryOnRetiring(retire))
+            {
+                Abandon(trip);
+                return handle;
+            }
         }
         RulesRuntime.Dirty();  // the player's game hears the trip's id with its rules
         RulesRuntime.Log(LogLevel.Info, $"{handle.DisplayName}: started by {handle.Owner} from {start}" +
@@ -429,10 +451,17 @@ internal static class ProtectedTrips
                 As(t.Mod, () => t.Move = Teleport.To(p, t.Handle.Target, new TeleportOptions
                 {
                     FindGround = t.Options.FindGround, YawDegrees = t.Options.YawDegrees, Checkpoint = t.Options.Checkpoint,
+                    // where the game can: not put down before the server has loaded the place (the trip then waits for
+                    // the player's own game as before). Loaded or not after the wait, the trip goes on.
+                    WaitForGround = Teleport.CanWaitForGround, OnGroundTimeout = TeleportGroundTimeout.Land,
                 }));
                 break;
             case TripAction.MoveBack:
-                As(t.Mod, () => t.Move = Teleport.To(p, t.Handle.Start, new TeleportOptions { FindGround = true, Checkpoint = t.Options.Checkpoint }));
+                As(t.Mod, () => t.Move = Teleport.To(p, t.Handle.Start, new TeleportOptions
+                {
+                    FindGround = true, Checkpoint = t.Options.Checkpoint,
+                    WaitForGround = Teleport.CanWaitForGround, OnGroundTimeout = TeleportGroundTimeout.Land,
+                }));
                 break;
             case TripAction.Restore:
                 As(t.Mod, () => t.Set!.Update(LandingRules));

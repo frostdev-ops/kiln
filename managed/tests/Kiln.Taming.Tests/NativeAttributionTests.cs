@@ -177,76 +177,7 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.Equal((PlayerRef?)BotRef, NativeTaming.Read(Dog)!.TamedBy);
     }
 
-    // ---- one server world at a time, on its own thread ----
-
-    // A host leaves its world and hosts another one, or the same one again, in the same process: entity ids start over. The
-    // watch kept the first world's state, so an animal of the second world with a reused id was read against the old one: a
-    // step, a bait eaten, a tame (and a hook's Remove took the second world's farm animal), and NativeTaming.Read named the
-    // first world's petter. The watch starts anew with each server world (Lifecycle.ServerSession, raised as each boots).
-    [Fact]
-    public void A_new_hosted_world_starts_the_watch_anew()
-    {
-        var phase = Lifecycle.Phase;
-        try
-        {
-            Lifecycle.Phase = ServerPhase.Booting;                    // world 1, a world this game hosts
-            Lifecycle.Phase = ServerPhase.Running;
-            using var h = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook { Tamed = _ => NativeTamedOutcome.Remove });
-            Tick();                                                   // world 1: the dog's first sight
-            _w.Alive.Add(new EntityId(9001));
-            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001);
-            NativeTamingRuntime.Petted(Dog, BotRef);                  // a mod's PetStep for the bot
-            Tick();
-            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001, progress: 1);
-            Tick();
-            Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
-            NativeTamingRuntime.Petted(Dog, OtherRef);                // a PetStep for the other player, no step from it yet
-            _events.Clear();
-
-            Lifecycle.Phase = ServerPhase.Idle;                       // the host closes it and hosts another world
-            Lifecycle.Phase = ServerPhase.Booting;
-            Lifecycle.Phase = ServerPhase.Running;
-            _w.Alive.Remove(new EntityId(9001));                      // there 2042 is a tamed farm animal, its steps done
-            _w.Set(Dog, 0, progress: 2);
-            _w.Parts[(Dog, "IsTame")] = [1];
-            for (var i = 0; i < 12; i++) Tick();                      // the watch's own looks, no mod's read before them
-            Assert.Empty(_events);
-            Assert.Empty(_w.Destroyed);
-            Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);
-
-            _w.Set(Dog, 0, progress: 1);                              // world 2's own changes are watched as before
-            Tick();
-            var ev = Assert.IsType<NativeTamingProgressEvent>(Assert.Single(_events));
-            Assert.Equal((2, 1, NativeTamingCause.Other, (PlayerRef?)null), (ev.Before, ev.After, ev.Cause, ev.By));
-        }
-        finally { Lifecycle.Phase = phase; }
-    }
-
-    // A mod's NativeTaming.Read in a new world before the watch's first look there: the id is another animal's, so the
-    // first world's petter is not its last step's player.
-    [Fact]
-    public void A_read_in_a_new_hosted_world_names_nobody_of_the_last_one()
-    {
-        var phase = Lifecycle.Phase;
-        try
-        {
-            Lifecycle.Phase = ServerPhase.Booting;                    // world 1, a world this game hosts
-            Lifecycle.Phase = ServerPhase.Running;
-            Tick();
-            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);
-            NativeTamingRuntime.Petted(Dog, BotRef);                  // a mod's PetStep for the bot
-            Tick();
-            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77, progress: 1);
-            Tick();
-            Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
-
-            Lifecycle.Phase = ServerPhase.Idle;                       // the host closes it and hosts another world
-            Lifecycle.Phase = ServerPhase.Booting;
-            Lifecycle.Phase = ServerPhase.Running;
-            Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);          // no look of the watch in world 2 yet
-        }
-        finally { Lifecycle.Phase = phase; }
-    }
+    // ---- the watch on its own thread (33.24's 63657af860; 1.0 has the per-world tests below) ----
 
     // A game client runs Kiln's service tick in its main menu (the UI thread) and in a joined game (the main thread), where
     // kiln.world answers WRONG_THREAD. With a mod listening to the native taming events, the watch called World.Find there
@@ -270,6 +201,61 @@ public sealed class NativeAttributionTests : IDisposable
     }
 
     // ---- hooks of a mod's creature ----
+
+    // A host leaves its world and hosts another one, or the same one again, in the same process: entity ids start over. The
+    // watch kept the first world's state, so an animal of the second world with a reused id was read against the old one: a
+    // step, a bait eaten, a tame (and a hook's Remove took the second world's pet), and NativeTaming.Read named the first
+    // world's petter (review round 1). The watch starts anew with each server world (Lifecycle.ServerSession).
+    [Fact]
+    public void A_new_hosted_world_starts_the_watch_anew()
+    {
+        ulong world = 1;
+        NativeBaitRuntime.Epoch = () => world;
+        using var h = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook { Tamed = _ => NativeTamedOutcome.Remove });
+        Tick();                                                       // world 1: the dog's first sight
+        _w.Alive.Add(new EntityId(9001));
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001);
+        NativeTamingRuntime.Petted(Dog, BotRef);                      // a mod's PetStep for the bot
+        Tick();
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001, progress: 1);
+        Tick();
+        Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
+        NativeTamingRuntime.Petted(Dog, OtherRef);                    // a PetStep for the other player, no step from it yet
+        _events.Clear();
+
+        world = 2;                                                    // the host closes it and hosts another world
+        _w.Alive.Remove(new EntityId(9001));                          // there 2042 is a tamed farm animal, its steps done
+        _w.Set(Dog, 0, progress: 2);
+        _w.Parts[(Dog, "IsTame")] = [1];
+        for (var i = 0; i < 12; i++) Tick();                          // the watch's own looks, no mod's read before them
+        Assert.Empty(_events);
+        Assert.Empty(_w.Destroyed);
+        Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);
+
+        _w.Set(Dog, 0, progress: 1);                                  // world 2's own changes are watched as before
+        Tick();
+        var ev = Assert.IsType<NativeTamingProgressEvent>(Assert.Single(_events));
+        Assert.Equal((2, 1, NativeTamingCause.Other, (PlayerRef?)null), (ev.Before, ev.After, ev.Cause, ev.By));
+    }
+
+    // A mod's NativeTaming.Read in a new world before the watch's first look there: the id is another animal's, so the
+    // first world's petter is not its last step's player.
+    [Fact]
+    public void A_read_in_a_new_hosted_world_names_nobody_of_the_last_one()
+    {
+        ulong world = 1;
+        NativeBaitRuntime.Epoch = () => world;
+        Tick();                                                       // world 1
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);
+        NativeTamingRuntime.Petted(Dog, BotRef);                      // a mod's PetStep for the bot
+        Tick();
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77, progress: 1);
+        Tick();
+        Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
+
+        world = 2;                                                    // the host closes it and hosts another world
+        Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);              // no look of the watch in world 2 yet
+    }
 
     [Fact]
     public void A_hook_on_a_creature_gets_its_steps_and_decides_what_becomes_of_the_tamed_animal()
@@ -439,14 +425,14 @@ public sealed class NativeAttributionTests : IDisposable
     }
 
     // owner 11-27: PetStep for a player is a normal API (no KILNX002): its server side is lab-proven, and a mod uses it to
-    // name who made a step. PetStep(creature), the one with nobody named, stays experimental until a real client shows it.
+    // name who made a step. PetStep(creature), the one with nobody named, is one since 1.0.
     [Fact]
-    public void PetStep_for_a_player_is_not_experimental_and_PetStep_alone_still_is()
+    public void Neither_PetStep_is_experimental()
     {
         static bool Experimental(params Type[] args) => typeof(NativeTaming).GetMethod(nameof(NativeTaming.PetStep), args)!
             .GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false).Length > 0;
         Assert.False(Experimental(typeof(EntityId), typeof(PlayerRef)));
-        Assert.True(Experimental(typeof(EntityId)));
+        Assert.False(Experimental(typeof(EntityId)));
     }
 
     // Two mods' hooks may overlap (one on game:animal_wildlife_*, another on game:animal_wildlife_dog_*): the most
@@ -472,5 +458,59 @@ public sealed class NativeAttributionTests : IDisposable
             Assert.Contains(_logged, l => l.Contains("game:animal_wildlife_cat_01") && l.Contains("game:animal_wildlife_cat_*"));
         }
         finally { ModContext.CurrentMod = was; }
+    }
+
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) hooked the id with the gone mod's
+    // hook: its code stayed referenced, its taming went to it, and the next load of the mod was refused ("hooked already").
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 B20, C21): code Kiln runs for a mod as it unloads (the retired
+    // instance on the thread) gets Hook's 0.2.0-dev.33.23 checks and their throws (an id that is none, an id another load
+    // hooks already), then hooks nothing, logged once: 33.23 hooked it for good. Code of the gone mod with no mod on the
+    // thread makes no check and hooks nothing.
+    [Fact]
+    public void The_retired_instances_hook_gets_33_23s_checks_and_then_hooks_nothing()
+    {
+        var old = new ModContext(new ModInfo("retired-hook", "retired-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d03 };
+        var next = new ModContext(new ModInfo("retired-hook", "retired-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d04 };
+        var was = ModContext.CurrentMod;
+        ModContext.CurrentMod = next;
+        try { _ = NativeTaming.Hook("retired-hook:fox", new NativeTamingHook { Progress = _ => { } }); }
+        finally { ModContext.CurrentMod = was; }
+        var held = NativeTamingRuntime.HookOf("retired-hook:fox");
+        var thrown = new List<string>();
+        void Try(Action hook)
+        {
+            try { hook(); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { lock (thrown) thrown.Add(e.GetType().Name); }
+        }
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            Try(() => NativeTaming.Hook("Retired-Hook:Fox", new NativeTamingHook { Progress = _ => { } }));
+            Try(() => NativeTaming.Hook("retired-hook:fox", new NativeTamingHook { Progress = _ => { } }));
+            Try(() => NativeTaming.Hook("retired-hook:wolf", new NativeTamingHook { Progress = _ => { } }).Dispose());
+        }, () => (NativeTamingRuntime.HookOf("retired-hook:fox") == held, NativeTamingRuntime.HookOf("retired-hook:wolf") is null));
+        // the retired instance, on the tick and on a worker: a bad id, then the next load's id
+        Assert.Equal(["ArgumentException", "InvalidOperationException", "ArgumentException", "InvalidOperationException"], thrown);
+        Assert.Null(NativeTamingRuntime.HookOf("retired-hook:wolf"));
+        next.Retire();
+        Assert.Null(NativeTamingRuntime.HookOf("retired-hook:fox"));
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_hooks_nothing_and_leaves_the_id_to_the_next_load()
+    {
+        var old = new ModContext(new ModInfo("late-hook", "late-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d01 };
+        Kiln.TestKit.LateCalls.LateCall(old, () => NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }).Dispose(),
+            () => NativeTamingRuntime.HookOf("late-hook:fox") is null, refused: static _ => false);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }),
+            () => NativeTamingRuntime.HookOf("late-hook:fox") is null, refused: static _ => false);
+        Assert.Null(NativeTamingRuntime.HookOf("late-hook:fox"));
+        var next = new ModContext(new ModInfo("late-hook", "late-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d02 };
+        var was = ModContext.CurrentMod;
+        ModContext.CurrentMod = next;
+        try { _ = NativeTaming.Hook("late-hook:fox", new NativeTamingHook { Progress = _ => { } }); }
+        finally { ModContext.CurrentMod = was; }
+        Assert.NotNull(NativeTamingRuntime.HookOf("late-hook:fox"));
+        next.Retire();
+        Assert.Null(NativeTamingRuntime.HookOf("late-hook:fox"));
     }
 }

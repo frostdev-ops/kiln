@@ -15,26 +15,43 @@
     "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.ScreenRelayRow": [
       "public const string ScreenRelayRow"
     ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceRow": [
+      "public const string SurfaceRow"
+    ],
     "managed/services/Kiln.Vfx/VfxSlots.cs#VfxSlots.TryNative": [
       "internal static bool"
     ],
     "native/core/abi/services/kiln_vfx.h#KILN_VFX_SERVICE": [
       "#define KILN_VFX_SERVICE"
     ],
+    "native/services/ui/surface_shader.cpp#surface_create_shader_module": [
+      "bool surface_create_shader_module"
+    ],
     "native/services/vfx/boot.cpp#budget_start": [
       "else g_registration_row"
+    ],
+    "native/services/vfx/boot.cpp#build_on_ready": [
+      "kvx::surface::publish_build(r, opt); // kiln"
     ],
     "native/services/vfx/boot.cpp#lower_rows": [
       "KV_W(\"vfx: %s%s off:"
     ],
+    "native/services/vfx/boot.cpp#report_decals_row": [
+      "void report_decals_row"
+    ],
     "native/services/vfx/cook/build.cpp#build_vfx": [
-      "// models: VfxModelPatchPoint"
+      "// models: VfxModelPatchPoint",
+      "w.array(0x44, at, static_cast"
     ],
     "native/services/vfx/cook/define.cpp#parse_model": [
       "if ((it = find(v, \"spinAxis"
     ],
     "native/services/vfx/cook/pack.cpp#cook_mods": [
-      "// A model particle'"
+      "// A model particle'",
+      "d.built = build_decal"
+    ],
+    "native/services/vfx/cook/spvlink.cpp#graft_grid_surface": [
+      "GridGraftInfo graft_grid_surface"
     ],
     "native/services/vfx/core.cpp#core_move": [
       "KilnResult core_move"
@@ -86,17 +103,35 @@
       "auto start_sub = gf::",
       "auto update_sub = gf"
     ],
+    "native/services/vfx/kiln_vfx_surface_internal.h#KILN_VFX_SURFACE_INTERNAL_SERVICE": [
+      "#define KILN_VFX_SURFACE_INTERNAL_SERVICE"
+    ],
     "native/services/vfx/model_particle.cpp#learn_tick": [
       "void KILN_CALL learn_tick"
     ],
     "native/services/vfx/model_particle.cpp#report_rows": [
       "void report_rows(const"
     ],
+    "native/services/vfx/shaders/kiln_decal.hlsl#cs_main": [
+      "[numthreads(32, 1, 1"
+    ],
     "native/services/vfx/shaders/kiln_model.hlsl#cs_main": [
       "float4 orientation ="
     ],
     "native/services/vfx/shaders/kiln_model.hlsl#kAppendModel": [
       "void kAppendModel(KilnParticle"
+    ],
+    "native/services/vfx/surface.cpp#kRow": [
+      "constexpr char kRow[]"
+    ],
+    "native/services/vfx/surface.cpp#publish_build": [
+      "void publish_build(const"
+    ],
+    "native/services/vfx/surface.cpp#t_graft": [
+      "KilnResult KILN_CALL t_graft"
+    ],
+    "native/services/vfx/surface.cpp#t_report": [
+      "void KILN_CALL t_report"
     ],
     "native/services/vfx/texture_pool_hook.cpp#install": [
       "if (g_hook.install(g_api"
@@ -106,6 +141,9 @@
     ],
     "native/services/vfx/texture_pool_hook.cpp#read_settings": [
       "if (!g_at.properties"
+    ],
+    "native/services/vfx/vfx.cpp#kiln_plugin_main": [
+      "if (api->register_service"
     ],
     "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites": [
       "\"caps.vfx.expansion_sites"

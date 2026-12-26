@@ -69,6 +69,7 @@ const std::vector<Member> kModelState = {{"age", 1, 0, KS_S_AGE},   {"lifetime",
                                          {"velocity", 3, 0, KS_S_VEL}, {"roll", 1, 0, KS_S_ROLL},          {"spin", 1, 0, KS_S_SPIN},
                                          {"aux", 1, 0, KS_S_AUX},      {"orbitRate", 1, 0, KMP_S_ORBIT_RATE}, {"orbitAngle", 1, 0, KMP_S_ORBIT_ANGLE}};
 const std::vector<Member> kLightState = {{"age", 1, 0, KL_S_AGE}, {"stopAge", 1, 0, KL_S_STOP_AGE}};
+const std::vector<Member> kDecalState = {{"age", 1, 0, KD_S_AGE}, {"stopAge", 1, 0, KD_S_STOP_AGE}, {"yaw", 1, 0, KD_S_YAW}};
 // The game's compact sprite module: its own state, and a block with fixed offsets (docs/re/vfx.md 3.7).
 const std::vector<Member> kGameSpriteState = {{"age", 1, 0, 20}, {"alpha", 1, 0, 24}, {"max_life", 1, 0, 28}, {"offset", 1, 0, 32},
                                               {"position", 3, 0, 36}, {"size", 1, 0, 48}, {"speed", 1, 0, 52}};
@@ -91,7 +92,7 @@ void put_u(Bytes& d, size_t at, uint32_t v) { std::memcpy(&d[at], &v, 4); }
 Bytes emitter_block(const ParticleDef& p) {
     Bytes d(KE_BLOCK_SIZE, 0);
     put_u(d, KE_VERSION, KILN_VFX_ABI);
-    put_u(d, KE_FLAGS, p.loop ? KE_FLAG_LOOP : 0u);
+    put_u(d, KE_FLAGS, (p.loop ? KE_FLAG_LOOP : 0u) | (p.speed_time ? KE_FLAG_SPEED_TIME : 0u));
     put_f(d, KE_DURATION, p.duration);
     put_f(d, KE_DELAY, p.delay);
     put_f(d, KE_RATE, p.rate);
@@ -205,6 +206,30 @@ Bytes light_block(const LightDef& l) {
     return d;
 }
 
+// `seed`: what picks the yaw together with the place. KD_MATERIAL stays 0: the loader writes the RenderDecal's index there.
+Bytes decal_block(const DecalDef& decal, uint32_t seed) {
+    constexpr float kRadians = 0.017453292519943295f;
+    Bytes d(decal.flatten_grass > 0 ? KD_GRASS_BLOCK_SIZE : KD_BLOCK_SIZE, 0);   // the grass module reads one word more
+    if (decal.flatten_grass > 0) put_f(d, KD_FLATTEN, decal.flatten_grass);
+    put_u(d, KD_VERSION, KILN_VFX_ABI);
+    put_f(d, KD_LIFETIME, decal.lifetime);
+    put_f(d, KD_FADE_IN, decal.fade_in);
+    put_f(d, KD_FADE_OUT, decal.fade_out);
+    const float length = decal.length > 0 ? decal.length : decal.size;
+    const float depth = decal.depth > 0 ? decal.depth : std::max(0.25f, std::max(decal.size, length) / 2);
+    const float half[3] = {decal.size / 2, length / 2, depth};
+    for (int c = 0; c < 3; ++c) put_f(d, KD_HALF + c * 4, half[c]);
+    for (int c = 0; c < 3; ++c) put_f(d, KD_COLOR + c * 4, decal.color[c]);
+    put_f(d, KD_COLOR + 12, decal.alpha);
+    // Where the game's lighting has faded the decal out: cos(slope) * 0.5 + 0.5, plus the 0.1 its fade takes. 0: every side.
+    put_f(d, KD_NORMAL_FADE, decal.max_slope >= 180 ? 0.0f : std::cos(decal.max_slope * kRadians) * 0.5f + 0.6f);
+    for (int c = 0; c < 3; ++c) put_f(d, KD_OFFSET + c * 4, decal.offset[c]);
+    put_f(d, KD_YAW_MIN, decal.rotation.min * kRadians);
+    put_f(d, KD_YAW_MAX, decal.rotation.max * kRadians);
+    put_u(d, KD_SEED, seed);
+    return d;
+}
+
 }  // namespace
 
 const std::vector<PlayParameter>& play_parameters() {
@@ -218,7 +243,7 @@ const std::vector<PlayParameter>& play_parameters() {
         return std::vector<PlayParameter>{
             {"color", fnv("color"), kParamColor, KX_COLOR, 4},       {"size", fnv("size"), kParamFloat, KX_SIZE, 4},
             {"speed", fnv("speed"), kParamFloat, KX_SPEED, 4},       {"brightness", fnv("brightness"), kParamFloat, KX_BRIGHTNESS, 4},
-            {"count", fnv("count"), kParamFloat, KX_COUNT, 4},
+            {"count", fnv("count"), kParamFloat, KX_COUNT, 4},       {"age", fnv("age"), kParamFloat, KX_AGE, 4},
 #define KX_NUMBER(n) {"number" #n, fnv("number" #n), kParamFloat, KX_NUMBERS + 4 * n, 4}
             KX_NUMBER(0), KX_NUMBER(1), KX_NUMBER(2), KX_NUMBER(3), KX_NUMBER(4), KX_NUMBER(5), KX_NUMBER(6), KX_NUMBER(7),
 #undef KX_NUMBER
@@ -248,8 +273,19 @@ bool soft_glow_default(const ParticleDef& p) {
     return p.texture.empty() && p.material.empty() && p.mesh == "quad" && p.shader.empty() && p.flip_columns == 0;
 }
 
+float PlayLength::at(float speed) const {
+    if (emission <= 0 && after <= 0) return fixed;
+    const float s = std::isfinite(speed) ? std::clamp(speed, 1.0f / static_cast<float>(KX_MAX_FACTOR), static_cast<float>(KX_MAX_FACTOR)) : 1.0f;
+    return std::max(fixed, emission / s + after);
+}
+
 bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Guid(const ParticleDef&)>& mesh_of,
-               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules) {
+               const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules,
+               const std::vector<Guid>& decal_guids) {
+    if (decal_guids.size() != def.decals.size()) {
+        *why = "a decal without its RenderDecal";
+        return false;
+    }
     Bytes data;
     std::vector<Entry> entries;
     struct MeshPatch {
@@ -261,7 +297,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         Guid g;
         uint8_t address[3];
     };
-    std::vector<MeshPatch> mesh_patches, model_patches;
+    std::vector<MeshPatch> mesh_patches, model_patches, decal_patches;
     std::vector<ImagePatch> image_patches;
     auto add = [&](const Bytes& block) {
         const uint32_t at = static_cast<uint32_t>(data.size());
@@ -269,7 +305,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         return at;
     };
 
-    // Two entries per ParticleBlock (root, child); a LightBlock is one more root.
+    // Two entries per ParticleBlock (root, child); a LightBlock is one more root, and so is each DecalBlock.
     for (const ParticleDef& p : def.particles) {
         Entry root;
         root.module = Module::Emitter;
@@ -333,13 +369,25 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         l.count = static_cast<uint32_t>(lb.size());
         entries.push_back(l);
     }
+    for (size_t i = 0; i < def.decals.size(); ++i) {
+        Entry d;
+        d.module = def.decals[i].flatten_grass > 0 ? Module::DecalGrass : Module::Decal;
+        d.state = KD_STATE_SIZE;
+        d.members = &kDecalState;
+        uint32_t seed = 0x811c9dc5u;
+        for (char c : mod + ":" + def.id_name + ":" + std::to_string(i)) seed = (seed ^ static_cast<uint8_t>(c)) * 0x01000193u;
+        const Bytes db = decal_block(def.decals[i], seed);
+        d.start = add(db);
+        d.count = static_cast<uint32_t>(db.size());
+        entries.push_back(d);
+        decal_patches.push_back({d.start + KD_MATERIAL, decal_guids[i]});
+    }
 
     // The parameter data must fit a Range16 (65,532 B, a multiple of 4).
     if (entries.empty()) {
         *why = "needs at least 1 particle entry";
         return false;
     }
-    // parse_block refuses it too; a direct caller would hand the game an effect that ends it
     if (entries.size() > kEntrySlots) {
         *why = "has " + std::to_string(entries.size()) + " particle entries; the game starts an effect with at most " +
                std::to_string(kEntrySlots);
@@ -363,7 +411,8 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     }
 
     W w(kVfxSize);
-    float longest_life = 0, stop_after = 0;
+    float longest_life = 0;
+    PlayLength length;
     bool loops = false;
     for (const ParticleDef& p : def.particles) {
         longest_life = std::max(longest_life, p.life.max);
@@ -371,14 +420,25 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
             loops = true;
         } else {
             const float spawning = std::ceil(static_cast<float>(p.burst) * KX_MAX_FACTOR / KILN_VFX_MAX_SPAWNS_PER_TICK) / 60.0f;
-            stop_after = std::max(stop_after, p.delay + p.duration + spawning + p.life.max);
+            if (p.speed_time) {
+                length.emission = std::max(length.emission, p.delay + p.duration);
+                length.after = std::max(length.after, spawning + p.life.max);
+            } else {
+                length.fixed = std::max(length.fixed, p.delay + p.duration + spawning + p.life.max);
+            }
         }
     }
     float fade_out = 0;
     if (def.light) {
         fade_out = def.light->fade_out;
-        if (def.light->lifetime > 0) stop_after = std::max(stop_after, def.light->lifetime);
+        if (def.light->lifetime > 0) length.fixed = std::max(length.fixed, def.light->lifetime);
         else if (def.particles.empty()) loops = true;
+    }
+    // A decal without a lifetime lasts as long as its effect: with nothing else that ends it, the effect runs until it is stopped.
+    for (const DecalDef& d : def.decals) {
+        fade_out = std::max(fade_out, d.fade_out);
+        if (d.lifetime > 0) length.fixed = std::max(length.fixed, d.lifetime);
+        else if (def.particles.empty() && !(def.light && def.light->lifetime > 0)) loops = true;
     }
     const uint32_t kill = std::max(kDefaultKillTime, static_cast<uint32_t>(std::min(std::ceil(double{longest_life} + fade_out), double{UINT32_MAX})));
     uint32_t emitters = 0;
@@ -455,7 +515,17 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
             w.guid(at + 20 * i + 4, model_patches[i].g);
         }
     }
-    // decals (0x44) empty; images
+    // decals: VfxDecalPatchPoint, 20 B as the meshes. The loader writes the RenderDecal's material index into the block.
+    if (!decal_patches.empty()) {
+        const size_t at = w.reserve(20 * decal_patches.size(), 4);
+        w.array(0x44, at, static_cast<uint32_t>(decal_patches.size()));
+        for (size_t i = 0; i < decal_patches.size(); ++i) {
+            w.u16(at + 20 * i, static_cast<uint16_t>(decal_patches[i].at));
+            w.u16(at + 20 * i + 2, 4);
+            w.guid(at + 20 * i + 4, decal_patches[i].g);
+        }
+    }
+    // images
     if (!image_patches.empty()) {
         const size_t at = w.reserve(24 * image_patches.size(), 4);
         w.array(0x4c, at, static_cast<uint32_t>(image_patches.size()));
@@ -489,7 +559,8 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     out->emitters = emitters;
     out->kill_time = kill;
     out->loops = loops;
-    out->stop_after = loops ? -1.0f : std::min(stop_after, 1e9f);  // Kiln's timer counts nanoseconds in 64 bits
+    out->stop_after = loops ? -1.0f : std::min(length.at(1.0f), 1e9f);  // Kiln's timer counts nanoseconds in 64 bits
+    out->length = length;
     out->max_count_total = static_cast<uint32_t>(alive);
     return true;
 }

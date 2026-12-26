@@ -89,6 +89,11 @@ public abstract class ReplicatedExtension
     /// <paramref name="value"/> empty: the value went.</summary>
     internal abstract void RaiseChanged(EntityId entity, uint createTick, ReadOnlySpan<byte> value, NetPeer? peer);
 
+    /// <summary>A late call got it (<see cref="Sidecars.Register{T}"/>: code of a mod that already unloaded): it was never
+    /// registered, and its <see cref="ReplicatedExtension{T}.On{TComponent}"/> adds nothing rather than throw as for one
+    /// disposed. Before 1.0 that call registered the extension and On added the provider.</summary>
+    internal bool MadeLate { get; set; }
+
     /// <summary>Marks it gone (dispose, its mod's unload); its view empties.</summary>
     internal void MarkUnregistered()
     {
@@ -264,7 +269,7 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
 {
     private SidecarProvider[] _providers = [];
     private readonly object _gate = new();
-    private Action<ReplExtensionChanged<T>>? _changed;
+    private readonly OwnedEvent<Action<ReplExtensionChanged<T>>> _changed = new("ReplicatedExtension.Changed");
 
     internal ReplicatedExtension(string name, int version, int size, uint layoutHash, ModContext? owner)
         : base(name, version, size, layoutHash) => Owner = owner;
@@ -278,11 +283,16 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     /// several providers, the first registered whose component the entity has gives the value.
     /// </summary>
     /// <typeparam name="TComponent">A game component (a Kiln.Game type, such as <c>Kiln.Ecs.Fuel</c>).</typeparam>
-    /// <returns>Dispose it to remove the provider (the values it gave are cleared on the clients).</returns>
+    /// <returns>Dispose it to remove the provider (the values it gave are cleared on the clients). It also goes when the mod
+    /// that added it unloads, whichever mod's extension it is on (since 1.0). A late call (code of a mod that already
+    /// unloaded: its own thread, a timer, or an await that resumes after the unload) adds nothing and gets a handle that
+    /// stands for nothing.</returns>
     /// <remarks>On a game client that does not host, the provider is kept and never called (only a server computes
     /// values), so one OnLoad can serve both sides.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="provider"/> is null.</exception>
-    /// <exception cref="ObjectDisposedException">The extension was disposed or its mod unloaded.</exception>
+    /// <exception cref="ObjectDisposedException">The extension was disposed or its mod unloaded. Not for the extension a late
+    /// call got from <see cref="Replication.Extension{T}"/>: its On adds nothing and returns a handle that stands for nothing
+    /// (logged once).</exception>
     /// <exception cref="KilnUnavailableException"><c>repl.sidecar</c> is off on this server (its tracking or kiln.net's
     /// transport).</exception>
     [ServerOnly]
@@ -291,6 +301,18 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     public IDisposable On<TComponent>(ExtensionProvider<T> provider) where TComponent : unmanaged, IGameComponent<TComponent>
     {
         ArgumentNullException.ThrowIfNull(provider);
+        // The extension of a late call was never registered: its On does nothing either, never a new throw on the mod's own
+        // thread (before 1.0 that extension was registered and On added the provider)
+        if (MadeLate)
+        {
+            if (ModContext.TryCallerOrRetired("ReplicatedExtension.On", out var caller))
+            {
+                // the unloading instance's own call keeps the capability refusal 33.23 gave it
+                if (caller is { Alive: false }) Sidecars.RequireProviders();
+                ModContext.LateCall("ReplicatedExtension.On", caller);  // logs the late call once
+            }
+            return Replication.NoHandle;
+        }
         ObjectDisposedException.ThrowIf(!IsRegistered, this);
         Sidecars.RequireProviders();
         return AddProvider(TComponent.Hash, TComponent.Name, provider);
@@ -298,31 +320,56 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
 
     internal IDisposable AddProvider(uint componentHash, string componentName, ExtensionProvider<T> provider)
     {
-        var mod = ModContext.CurrentMod ?? Owner;
-        var entry = new SidecarProvider(componentHash, componentName, entity =>
-        {
-            var v = default(T);
-            if (!provider(entity, ref v)) return null;
-            var into = new byte[Size];
-            MemoryMarshal.Write(into, in v);
-            return into;
-        }, mod);
+        // a late call (code of a mod that already unloaded) adds no provider, which nothing would take out again. With no mod on
+        // the thread, a live mod's provider is that mod's (its unload takes it out; 1.0, decision 3), not the extension's mod's.
+        if (!ModContext.TryCaller("ReplicatedExtension.On", null, out var caller, provider)) return Replication.NoHandle;
+        var entry = new SidecarProvider(componentHash, componentName, Provide(provider, Size), caller ?? Owner);
+        var registration = new ProviderRegistration(this, entry);
+        // The calling mod's unload takes its provider out, also from another mod's extension (before 1.0 only the extension's
+        // own mod's unload did, so a provider of another mod stayed, with its code, until that extension went). Its cleanup
+        // holds the extension weakly, and the provider none of it: an extension of another mod that unloads first (its Changed
+        // handlers, its owner) is never kept alive by this mod's cleanup.
+        if (caller is null) Insert(entry);
+        else caller.TryRegister(() => Insert(entry), registration.Dispose, RemoveLater(new(this), entry));
+        return registration;
+    }
+
+    // Static, so that what they make captures only their parameters (never the extension).
+    private static Func<EntityId, byte[]?> Provide(ExtensionProvider<T> provider, int size) => entity =>
+    {
+        var v = default(T);
+        if (!provider(entity, ref v)) return null;
+        var into = new byte[size];
+        MemoryMarshal.Write(into, in v);
+        return into;
+    };
+
+    private static Action RemoveLater(WeakReference<ReplicatedExtension<T>> ext, SidecarProvider entry) => () =>
+    {
+        if (ext.TryGetTarget(out var e)) e.RemoveProvider(entry);
+    };
+
+    private void Insert(SidecarProvider entry)
+    {
         lock (_gate) Volatile.Write(ref _providers, [.. _providers, entry]);
         Sidecars.ProvidersChanged(this);
-        return new ProviderRegistration(this, entry);
+    }
+
+    // Takes the provider out (its handle's Dispose, its mod's unload). Idempotent.
+    private void RemoveProvider(SidecarProvider entry)
+    {
+        lock (_gate)
+        {
+            if (entry.Removed) return;
+            entry.Removed = true;
+            Volatile.Write(ref _providers, Array.FindAll(_providers, p => !ReferenceEquals(p, entry)));
+        }
+        Sidecars.ProvidersChanged(this);
     }
 
     private sealed class ProviderRegistration(ReplicatedExtension<T> ext, SidecarProvider entry) : IDisposable
     {
-        private int _done;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _done, 1) != 0) return;
-            entry.Removed = true;
-            lock (ext._gate) Volatile.Write(ref ext._providers, Array.FindAll(ext._providers, p => !ReferenceEquals(p, entry)));
-            Sidecars.ProvidersChanged(ext);
-        }
+        public void Dispose() => ext.RemoveProvider(entry);
     }
 
     /// <summary>
@@ -345,34 +392,45 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     }
 
     /// <summary>A value changed. Server: raised on the tick thread for every value sent to a peer (and cleared there).
-    /// Client: raised on the main thread when a value from the server arrives or goes. A handler's exception is logged.</summary>
+    /// Client: raised on the main thread when a value from the server arrives or goes. A handler's exception is logged. A
+    /// mod's handler goes when that mod unloads, also on another mod's (or Kiln's) extension, and one added by a late call
+    /// (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the unload) is not added
+    /// (since 1.0; before, a handler stayed until the extension went, with its mod's code).</summary>
     public event Action<ReplExtensionChanged<T>>? Changed
     {
-        add { lock (_gate) _changed += value; }
-        remove { lock (_gate) _changed -= value; }
+        add => _changed.Add(value);
+        remove => _changed.Remove(value);
     }
 
+    /// <summary>Tests: how many Changed handlers it holds.</summary>
+    internal int ChangedHandlers => _changed.Count;
+
+    // Each handler runs as the mod that added it (1.0, decision 3; before, every handler ran as the extension's mod): what it
+    // does, a handler it adds included, is that mod's and goes at its unload, never the extension's mod's. Kiln's own
+    // handler (added with no mod) runs as Kiln's. A handler whose mod is gone is skipped (its unload takes it out).
     internal override void RaiseChanged(EntityId entity, uint createTick, ReadOnlySpan<byte> value, NetPeer? peer)
     {
-        var handlers = Volatile.Read(ref _changed);
-        if (handlers is null) return;
+        var entries = _changed.Entries;
+        if (entries.Length == 0) return;
         T? v = value.Length == Size ? MemoryMarshal.Read<T>(value) : null;
         var e = new ReplExtensionChanged<T>(entity, createTick, v, peer);
         var outer = ModAttribution.Capture();
         try
         {
-            foreach (var h in handlers.GetInvocationList())
+            foreach (var entry in entries)
             {
-                using var admission = ModAttribution.Admit(Owner);
-                if (admission.Refused) break;
-                outer.SwitchTo(Owner);
+                var mod = entry.Owner;
+                if (ModContext.Skips("ReplicatedExtension.Changed", mod)) continue;
+                using var admission = ModAttribution.Admit(mod);
+                if (admission.Refused) continue;
+                outer.SwitchTo(mod);
                 try
                 {
-                    ((Action<ReplExtensionChanged<T>>)h)(e);
+                    ((Action<ReplExtensionChanged<T>>)entry.Handler)(e);
                 }
                 catch (Exception ex)
                 {
-                    Sidecars.Report(Owner, $"a Changed handler of extension {this} threw", ex);
+                    Sidecars.Report(mod ?? Owner, $"a Changed handler of extension {this} threw", ex);
                 }
             }
         }

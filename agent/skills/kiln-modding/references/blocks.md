@@ -16,7 +16,7 @@ A perk's tooltip number is its `Value` only (no guess from `Modifies`/chance; li
 ## Items, loot and templates
 
 `LootTableBlock` / `lootTables` define weighted entries for rewards, container `DefaultLoot` and creature drops.
-When updating dev.19 C# code, an item's `Loot.Tables` entries are now `DropPlace`, not `LootTableBlock`:
+When updating dev.19 C# code, an item's `item.Loot.Tables` entries are now `DropPlace`, not `LootTableBlock`:
 `new DropPlace { DropsLike = GameItems.Material_T1_Twigs }`. Their JSON `loot.tables` shape is unchanged.
 `RecipeBlock` / `recipes` can name a game station. `kiln new item-blocks`, `world-blocks`, `creature-blocks`, `npc`,
 `cosmetic`, `building-material`, `ability-blocks`, `quest` scaffold block projects. `kiln new ui MyUi --set blocks=true`
@@ -47,7 +47,8 @@ state by name, a GUID or a `0x` id; a list for several state events), `Like` (th
 Wands: `WandMoves.Heavy with { Animation = ..., HitAt = 1.1 }` (a `like` other than the premades is refused); spells:
 `CastBlock.Animation` (`CastAnimation.Lob with { ... }`); an ability's cast refuses both. `VisualBlock.Animated`
 (`AnimatedModel`: `Model`, `Graph`, `LeftModel`, `LeftGraph`) is a held model with moving parts; a game that did not cook
-it shows the rigid model. Only the primary and heavy chains link; other follow-ups stay the game's. A name that cannot be
+it shows the rigid model. On a `ContainerBlock` or a `DoorBlock` it is a lid that opens or a door that swings: its graph step
+has `furniture` (world-blocks.md, "A lid and a door of your own"); other placed things refuse it. Only the primary and heavy chains link; other follow-ups stay the game's. A name that cannot be
 looked up is reported by block and slot and the move keeps its `like` state. dev.28+: `MoveBlock.FollowUps` points a
 window the motion has (`Primary`, `Heavy`, `Block`, `Parried`) at another move of the same weapon; a weapon with
 follow-ups gets all its moves or none (`Blocks.MovesStatus`, `WeaponMovesApplicationChangedEvent`). Not confirmed in a
@@ -169,6 +170,13 @@ starters do not support several boxes. The placement check uses the enclosing bo
 gives your own shape that list. Read at game or server start only (a later one is stored for the next start); needs
 `clients: mod`. A player whose pools differ is refused at the join. `kiln lint` checks pools (KL334). Sample
 `MaterialPools`.
+
+**Station menus from code (1.0+ reads).** `StationMenus.Define(station, new StationMenuDefinition { Key, Tabs })` lays a
+layout over a station with a workshop of its own (tick thread; the newest wins). Read it back on the tick thread:
+`StationMenus.Find(key)` is the calling mod's layer of that key (`StationMenuLayer`: `Station`, `Definition` as written,
+`DefinitionId`, `Generation`), null after `Dispose` or unload; `StationMenus.Layers(station)` lists every mod's layers in
+store order, the last on top. The block's own tabs, the `kiln:stationMenus` registry and a joined server's menus are not
+in that list.
 Wiki: [world blocks](https://frostdev.io/kiln/wiki/world-blocks).
 
 ## UI as data
@@ -197,6 +205,12 @@ Unloading removes windows, menus, HUD and keys and drops pending commands/config
 reload. Rebinding persists under `<mod>:<name>`; use `was` when renaming a key. Real rendering, clicks, gamepad input and
 joined-server actions need a client check. Wiki: [UI blocks](https://frostdev.io/kiln/wiki/ui-blocks).
 
+Read back what a mod set (1.0+, its own only): `BlockUi.Bindings.Schema(id)` and `.Defined` (sources it `Define`d),
+`BlockUi.Bindings.Current(id)` (the last **committed** `Publish`: `UiDataPublication` with `Snapshot` and `Version`; null
+before the first commit and on a dedicated server), and `UiDemandRegistration.Fields` (what that `DemandWorld` asked for;
+`None` if refused, disposed or its mod unloaded). Any thread; outside mod code they throw. A late call of an unloaded mod
+(an await resuming after the unload): Define/Publish refused `Unloaded`, reads null/empty; the reloaded mod keeps its own.
+
 ## Spell deliveries (0.2.0-dev.32.37)
 
 - **Ground ring** (dev.32.37+). For spells, `Cast.Aim = CastAim.Ground` (JSON `"cast": { "aim": "ground" }`, optional
@@ -217,7 +231,9 @@ joined-server actions need a client check. Wiki: [UI blocks](https://frostdev.io
 - **Held spell**: `SpellBlock.Cast.Channel = new ChannelBlock { ManaPerSecond = 16 }` + a `BeamBlock`. The game's channel
   motion and Shroud Beam item; the beam is the game's follow-beam (camera aim, stops at the first wall, VFX to its end, lives
   while held), hitting what it touches once every `TickEvery`. Mana is paid twice a second (half each). Only spells, only
-  beams; no `ManaCost`/`ReleaseAt`/`Seconds` with it. Docs: docs/kiln/modding/blocks.md "Held spells".
+  beams; no `ManaCost`/`ReleaseAt`/`Seconds` with it. Since 1.0.0: `Cast.Vfx` replaces its charge-up effect, and
+  `Channel.ShroudFatigue` (`bool?`; left out: false for a mod made for API 1.0.0+, true for 0.x) says whether it brings Shroud
+  Fatigue as the Shroud Beam does. Docs: docs/kiln/modding/blocks.md "Held spells".
 - **Zones**: `Shape = AreaShape.Line` (`Length`, `Width`) or `AreaShape.Ring` (`Radius`, `Inner`); `FollowsCaster = true`
   (aura); `Moves = new ZoneMotion { Speed, Toward = ZoneToward.Forward | NearestEnemy, SeekRange }`; `OnStart` (first hit's
   burst before `Effects`). `ZoneToward.Aim` (+ `AimRange`) drifts toward the caster's aim point (kiln.AimPoint). Circle
@@ -274,3 +290,12 @@ takes the status off when the holder attacks/casts/uses an item or special abili
 `ProjectileBlock.Count` (1..255) + `Spread` (degrees between extras, default 5) on a staff spell, a wand attack or an arrow:
 the game's own shot through `Combat.OnRelease`, extras free. Abilities and creature attacks: error (Kiln spawns those).
 Kiln's handler runs first (priority int.MaxValue): the block's count is the base, mods' handlers add to it.
+
+## Creature visibility range (since 1.0)
+
+`CreatureBlock.VisibilityRange` (JSON `"visibilityRange"`, metres, server-only, works with unmodified clients) sets how
+far horizontally the server replicates that creature (`0` or unset = the game's own rule; a `creatures.visibilityRange`
+registry edit wins over the block). No upper limit of Kiln's own: values above 400 m warn once and run as asked.
+`Tweak` edits to `farCulling` and `omitTransformReplication` also mirror into live `TemplateInfo` automatically. Read
+back via `World.GetTemplateVisibilityRange`, `CreatureRef.VisibilityRange` and `CreatureRef.VisibilityRangeInfo`.
+Pages: `docs/kiln/modding/npc-blocks.md`, `docs/kiln/services/world.md`, `docs/kiln/modding/limits.md`.
