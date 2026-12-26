@@ -6635,10 +6635,10 @@
             "item_info": 72,
             "loot_filter_add": 448,
             "loot_filter_end": 456,
+            "loot_judge_container": 480,
             "loot_knowledge_ask": 488,
             "loot_knowledge_take": 496,
             "loot_left": 472,
-            "loot_mark_container": 480,
             "loot_player_set": 464,
             "loot_status": 440,
             "move": 136,
@@ -7416,18 +7416,21 @@
         "KilnLootRule": {
           "align": 8,
           "fields": {
+            "below_level": 36,
             "categories": 8,
             "counted": 16,
+            "except": 56,
+            "except_count": 32,
             "item_count": 24,
-            "items": 32,
+            "items": 40,
             "node_count": 28,
-            "nodes": 40,
+            "nodes": 48,
             "rarities": 12,
             "size": 0,
             "sources": 4,
             "take_up_to": 20
           },
-          "size": 48
+          "size": 64
         },
         "KilnSalvageGot": {
           "align": 4,
@@ -7570,7 +7573,7 @@
           "size": 40
         }
       },
-      "sha256": "bdf12826cc371a1fa1e1b610d3de0d0f02b6572a5ee12434f4f16e8ff55044ba"
+      "sha256": "0c8b0ea25f7d897c671e3336bae708a625daef1eb643d890da22a6c8180c9967"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -18745,7 +18748,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "34d300e2acc964ee0c2e80f170024230eefc2c4d59f70296fcb01bf865ecc120",
+    "src/layout.rs": "47b49b473ca54709fb3efb474020cc2039bca74ce848dacbb8f71acb4516d949",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18805,7 +18808,7 @@
     "src/services/kiln_hit_shapes_internal.rs": "1a2aa2bd06d4452310d59a1d20b0f958dd7375279bdfdf597b2250d33fb42f17",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "44ecee276e4ccefd28fd54eca5c6a250bba1a188977a7b34cb48605c67c490d5",
+    "src/services/kiln_items.rs": "8f3f11ab30bf1c690502e00cebcba84a0e04b8d3c02883cb57f9b66d63b99bb8",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",

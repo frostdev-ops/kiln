@@ -5808,17 +5808,17 @@
         {
           "symbol": "items/AreaLootSystem",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:482"
+          "at": "native/services/items/loot.cpp:537"
         },
         {
           "symbol": "items/AreaLootBoxSite",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:518"
+          "at": "native/services/items/loot.cpp:573"
         },
         {
           "symbol": "items/AreaLootRadiusSite",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:519"
+          "at": "native/services/items/loot.cpp:574"
         }
       ],
       "writes": [
@@ -5829,9 +5829,9 @@
             "items/AreaLootRadiusSite"
           ],
           "literals": [
-            "native/services/items/loot_core.h:192-203 the box half extent (xmm5) and the pickup radii (xmm13, xmm14) are 4-byte floats in those registers at the two sites"
+            "native/services/items/loot_core.h:197-208 the box half extent (xmm5) and the pickup radii (xmm13, xmm14) are 4-byte floats in those registers at the two sites"
           ],
-          "at": "native/services/items/loot.cpp:463-467"
+          "at": "native/services/items/loot.cpp:518-522"
         }
       ],
       "api": [
@@ -5865,12 +5865,12 @@
         {
           "symbol": "items/AreaLootSystem",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:482"
+          "at": "native/services/items/loot.cpp:537"
         },
         {
           "symbol": "items/AreaLootPullSite",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:522"
+          "at": "native/services/items/loot.cpp:577"
         }
       ],
       "writes": [
@@ -5880,9 +5880,9 @@
             "items/AreaLootPullSite"
           ],
           "literals": [
-            "native/services/items/loot_core.h:206 x86 RFLAGS: CF = 0x1, ZF = 0x40 (the jbe is not taken with both clear)"
+            "native/services/items/loot_core.h:211 x86 RFLAGS: CF = 0x1, ZF = 0x40 (the jbe is not taken with both clear)"
           ],
-          "at": "native/services/items/loot.cpp:468"
+          "at": "native/services/items/loot.cpp:523"
         }
       ],
       "api": [
@@ -5923,17 +5923,17 @@
         {
           "symbol": "items/AreaLootSystem",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:482"
+          "at": "native/services/items/loot.cpp:537"
         },
         {
           "symbol": "items/AreaLootSystem.LootSearchCall",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:510"
+          "at": "native/services/items/loot.cpp:565"
         },
         {
           "symbol": "items/LootAction.SourceInventoryCall",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:513"
+          "at": "native/services/items/loot.cpp:568"
         }
       ],
       "writes": [
@@ -5944,9 +5944,9 @@
             "items/LootAction.SourceInventoryCall"
           ],
           "literals": [
-            "native/services/items/loot.cpp:425-430 the copy of a container is 8 x {u32 item; u32 count; u32 item entity}"
+            "native/services/items/loot.cpp:505-510 the copy of a container is 8 x {u32 item; u32 count; u32 item entity}"
           ],
-          "at": "native/services/items/loot.cpp:319-461"
+          "at": "native/services/items/loot.cpp:333-475"
         }
       ],
       "api": [
@@ -5984,7 +5984,7 @@
         {
           "symbol": "items/AreaLootSystem",
           "mode": "steer",
-          "at": "native/services/items/loot.cpp:482"
+          "at": "native/services/items/loot.cpp:537"
         }
       ],
       "writes": [
@@ -5994,9 +5994,9 @@
             "world/KnowledgeOps"
           ],
           "literals": [
-            "native/services/items/loot.cpp:222-238 a knowledge row is {u32 id; u32 type; u32 value}, the buffer is {entries, count}"
+            "native/services/items/loot.cpp:224-240 a knowledge row is {u32 id; u32 type; u32 value}, the buffer is {entries, count}"
           ],
-          "at": "native/services/items/loot.cpp:221-239"
+          "at": "native/services/items/loot.cpp:223-241"
         }
       ],
       "api": [
@@ -6040,7 +6040,7 @@
           "world/job.entity_count"
         ],
         "literals": [
-          "native/services/items/salvage.cpp:43 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots); the item action is 24 bytes with its version at 0x10 and type at 0x14"
+          "native/services/items/salvage.cpp:47 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots); the item action is 24 bytes with its version at 0x10 and type at 0x14"
         ]
       },
       "writes": [
@@ -6055,7 +6055,7 @@
             "gameplay/pi.item.type",
             "gameplay/scpi.item"
           ],
-          "at": "native/services/items/salvage.cpp:165-197"
+          "at": "native/services/items/salvage.cpp:196-233"
         }
       ],
       "api": [
@@ -6063,7 +6063,7 @@
         "Kiln.Items.Salvage"
       ],
       "evidence": [
-        "native/services/items/salvage.cpp:200-233",
+        "native/services/items/salvage.cpp:236-269",
         "native/services/items/tests/salvage_runtime_test.cpp:1-327"
       ],
       "confidence": "checked",
