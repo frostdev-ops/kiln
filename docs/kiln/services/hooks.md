@@ -47,7 +47,9 @@ Stability tiers are informational:
 
 The 1.0 promise covers only **advanced**. On a mod's first use of a **service** or **internal** entry, Kiln logs one
 information line per mod and function (`<mod> uses <function>, which is <tier>: it may change in any Kiln release.`)
-and records the same entry in `state/hooks.json` under `gameFunctions.nonAdvancedUses`. Priority ranges, the engine
+and records the same entry in `state/hooks.json` under `gameFunctions.nonAdvancedUses`. After the first 8 lines for a
+mod, Kiln folds further functions into one summary line per mod when `state/hooks.json` is written, while still listing
+every function there. Priority ranges, the engine
 boundary (`INT32_MIN`), `KILN_GF_SUB_TYPED_ISOLATED`, and link aliases remain reserved for Kiln's own services.
 `KILN_GF_ERR_STABILITY_DENIED` remains defined in the ABI; only the host's community library catalog projection
 answers it now.
