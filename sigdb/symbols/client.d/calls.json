@@ -594,13 +594,6 @@
         }
       ]
     },
-    "render/SceneInstanceTransform": {
-      "find": [
-        {
-          "pattern": "48 8B 89 A0 00 00 00 E9 ?? ?? ?? ?? CC CC CC CC E9 ?? ?? ?? ?? CC CC CC CC CC CC CC"
-        }
-      ]
-    },
     "render/MatrixClear": {
       "find": [
         {
