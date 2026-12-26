@@ -32,7 +32,9 @@ struct Rule {
     uint32_t rarities = 0;     // bit n: rarity n; 0: any
     uint32_t counted = kCountedAny;
     uint32_t take_up_to = 0;   // 0: leave it; else: take it while the player carries fewer than this
+    uint32_t below_level = 0;  // only gear of a lower level than this; 0: any thing
     std::vector<uint32_t> items;  // sorted; empty: any
+    std::vector<uint32_t> except; // sorted; never these
     std::vector<uint32_t> nodes;  // loot node ids, sorted; empty: any
 };
 
@@ -49,6 +51,7 @@ struct Thing {
     uint32_t node = 0;  // loot node id, 0: none
     uint8_t category = 0xff;  // 0xff: unknown
     uint8_t rarity = 0xff;    // 0xff: unknown
+    uint8_t level = 0;        // a gear piece's own level; 0: no gear, or unknown
     uint32_t source = kGround;
     bool counted = false;  // taking it counts for a quest or a collection
 };
@@ -76,6 +79,8 @@ struct Needs {
 inline bool rule_matches(const Rule& r, const Thing& t) {
     if (r.sources && !(r.sources & t.source)) return false;
     if (!r.items.empty() && (!t.item || !has(r.items, t.item))) return false;
+    if (!r.except.empty() && (!t.item || has(r.except, t.item))) return false;
+    if (r.below_level && (!t.level || t.level >= r.below_level)) return false;
     if (r.categories && (t.category >= 32 || !(r.categories & (1u << t.category)))) return false;
     if (r.rarities && (t.rarity >= 32 || !(r.rarities & (1u << t.rarity)))) return false;
     if (!r.nodes.empty() && (!t.node || !has(r.nodes, t.node))) return false;

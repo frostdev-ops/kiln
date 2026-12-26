@@ -18,7 +18,8 @@ public enum LootSources
     Corpses = 2,
     /// <summary>Chests and other lootable containers.</summary>
     Chests = 4,
-    /// <summary>Plants and crops.</summary>
+    /// <summary>Plants. The game hands out all a plant gives or nothing, so a filter leaves one only when it leaves
+    /// everything the plant gives.</summary>
     Plants = 8,
     /// <summary>All of them.</summary>
     All = Ground | Corpses | Chests | Plants,
@@ -52,11 +53,17 @@ public sealed record LootRule
 {
     /// <summary>These items only. Empty: any item.</summary>
     public IReadOnlyList<ItemId> Items { get; init; } = [];
+    /// <summary>Never these items, whatever else the rule says. A rule with nothing but this matches everything else
+    /// (<see cref="LeaveAllBut"/>). Empty: none.</summary>
+    public IReadOnlyList<ItemId> ExceptItems { get; init; } = [];
     /// <summary>These categories only. Empty: any.</summary>
     public IReadOnlyList<ItemCategory> Categories { get; init; } = [];
     /// <summary>These rarities only: the rarity of the piece offered, which may differ from the item's usual one.
     /// Empty: any.</summary>
     public IReadOnlyList<ItemRarity> Rarities { get; init; } = [];
+    /// <summary>Above 0: gear of a lower level than this only, by the level of the piece offered. What has no level (wood, a
+    /// potion) does not match. 0: any thing.</summary>
+    public int BelowLevel { get; init; }
     /// <summary>Things of these loot nodes only (the ids of the game's scene loot nodes). Empty: any.</summary>
     public IReadOnlyList<uint> LootNodes { get; init; } = [];
     /// <summary>Where the rule applies: <see cref="LootSources.All"/> unless said.</summary>
@@ -69,6 +76,9 @@ public sealed record LootRule
 
     /// <summary>A rule that leaves these items; with no item, one that leaves everything its other fields match.</summary>
     public static LootRule Leave(params ItemId[] items) => new() { Items = items };
+
+    /// <summary>A rule that leaves everything except these items.</summary>
+    public static LootRule LeaveAllBut(params ItemId[] items) => new() { ExceptItems = items };
 
     /// <summary>A rule that takes these items only while the player carries fewer than <paramref name="count"/>.</summary>
     public static LootRule UpTo(int count, params ItemId[] items) => new() { Items = items, TakeUpTo = count };
@@ -182,7 +192,8 @@ public static unsafe class Loot
     /// <param name="rules">At least one rule.</param>
     /// <param name="player">Only this player's loot; none: every player's.</param>
     /// <exception cref="ArgumentException">No rule, a rule with no source or an unknown category, rarity or source, a
-    /// negative <see cref="LootRule.TakeUpTo"/>, or <see cref="ItemId.None"/> among the items.</exception>
+    /// negative <see cref="LootRule.TakeUpTo"/> or <see cref="LootRule.BelowLevel"/>, or <see cref="ItemId.None"/> among the
+    /// items.</exception>
     /// <exception cref="KilnUnavailableException"><c>items.loot.filter</c> is off here, or <see cref="MaxFilters"/> filters
     /// are set.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(FilterCapability)]
@@ -205,7 +216,11 @@ public static unsafe class Loot
             throw ServiceCaps.Unavailable(FilterCapability, $"Loot.SetFilter: kiln.items cannot filter loot here, or {MaxFilters} filters are set ({rc})");
         var set = new LootFilter(own, player, handle, mod, owner);
         if (ModContext.FiledAsKilns(mod)) set.SetOffMod = true;
-        lock (Gate) Filtering[handle] = set;
+        lock (Gate)
+        {
+            Filtering[handle] = set;
+            FilterChanges++;
+        }
         if (player != EntityId.None) WatchWorld();
         if (mod != null)
         {
@@ -347,7 +362,11 @@ public static unsafe class Loot
         if (filter.Gone) return;
         filter.Gone = true;
         filter.Detach?.Invoke();
-        lock (Gate) Filtering.Remove(filter.Handle);
+        lock (Gate)
+        {
+            Filtering.Remove(filter.Handle);
+            FilterChanges++;
+        }
         Current?.FilterEnd(filter.Owner, filter.Handle);  // not found: the native side took it when the owner or the world went
     }
 
@@ -364,10 +383,15 @@ public static unsafe class Loot
             if (r.Counted is < LootCounted.Any or > LootCounted.Never)
                 throw new ArgumentException($"rule {i}: unknown Counted {(int)r.Counted}", nameof(rules));
             if (r.TakeUpTo < 0) throw new ArgumentException($"rule {i}: TakeUpTo is 0 or more, not {r.TakeUpTo}", nameof(rules));
-            if (r.Items.Contains(ItemId.None)) throw new ArgumentException($"rule {i}: ItemId.None is no item", nameof(rules));
+            if (r.BelowLevel < 0) throw new ArgumentException($"rule {i}: BelowLevel is 0 or more, not {r.BelowLevel}", nameof(rules));
+            if (r.Items.Contains(ItemId.None) || r.ExceptItems.Contains(ItemId.None)) throw new ArgumentException($"rule {i}: ItemId.None is no item", nameof(rules));
             if (r.Categories.Any(c => !Enum.IsDefined(c))) throw new ArgumentException($"rule {i}: unknown item category", nameof(rules));
             if (r.Rarities.Any(x => !Enum.IsDefined(x))) throw new ArgumentException($"rule {i}: unknown rarity", nameof(rules));
-            copy[i] = r with { Items = r.Items.ToArray(), Categories = r.Categories.ToArray(), Rarities = r.Rarities.ToArray(), LootNodes = r.LootNodes.ToArray() };
+            copy[i] = r with
+            {
+                Items = r.Items.ToArray(), ExceptItems = r.ExceptItems.ToArray(), Categories = r.Categories.ToArray(),
+                Rarities = r.Rarities.ToArray(), LootNodes = r.LootNodes.ToArray(),
+            };
         }
         return copy;
     }
@@ -378,15 +402,21 @@ public static unsafe class Loot
     internal static bool SetPlayer(EntityId player, float loose, float corpses, float chests, float plants, bool instant) =>
         Current is { } t && t.PlayerSet(0, player.Value, loose, corpses, chests, plants, instant) == ItemsNative.Ok;
 
-    /// <summary>True while any filter is set (Kiln's collector marks a container only then).</summary>
+    /// <summary>True while any filter is set (Kiln's collector asks what is wanted only then).</summary>
     internal static bool HasFilters
     {
         get { lock (Gate) return Filtering.Count > 0; }
     }
 
-    /// <summary>The next loot of this container by this player takes only what the filters let through.</summary>
-    internal static bool MarkContainer(EntityId container, EntityId player, LootSources source) =>
-        Current is { } t && t.MarkContainer(0, container.Value, player.Value, (uint)source) == ItemsNative.Ok;
+    /// <summary>Goes up when a filter is set or taken away.</summary>
+    internal static ulong FilterChanges { get; private set; }
+
+    /// <summary>Whether the filters leave the player anything in this container; true when it holds nothing that can be judged
+    /// (it is not filled yet). With <paramref name="take"/> the player's next loot of it, within half a second, takes only what
+    /// they let through. A plant holds nothing and gives all or nothing: <paramref name="yield"/> names what it gives.</summary>
+    internal static bool Wants(EntityId container, EntityId player, LootSources source, bool take, uint[]? yield = null) =>
+        Current is not { } t || t.JudgeContainer(0, container.Value, player.Value, (uint)source, take, yield, out var wanted, out var left) != ItemsNative.Ok ||
+        wanted > 0 || left == 0;
 
     /// <summary>Drops the player filters of a world that went (the native side dropped them with the world).</summary>
     internal static void WorldClosed()
@@ -441,7 +471,7 @@ internal interface ILootTable
     int FilterEnd(ulong owner, ulong handle);
     int PlayerSet(ulong owner, uint player, float loose, float corpses, float chests, float plants, bool instant);
     uint LeftOf(uint player, Span<ItemLootNative.Left> rows);
-    int MarkContainer(ulong owner, uint container, uint player, uint source);
+    int JudgeContainer(ulong owner, uint container, uint player, uint source, bool take, ReadOnlySpan<uint> yield, out uint wanted, out uint left);
     int KnowledgeAsk(ulong owner, uint player, uint entity, out ulong ticket);
     int KnowledgeTake(ulong ticket, Span<ItemLootNative.Knowledge> rows, out uint count);
 }
@@ -455,7 +485,7 @@ internal sealed unsafe class NativeLootTable(ItemLootNative.Table* table) : ILoo
     public int FilterAdd(ulong owner, uint player, IReadOnlyList<LootRule> rules, out ulong handle)
     {
         var ids = 0;
-        foreach (var r in rules) ids += r.Items.Count + r.LootNodes.Count;
+        foreach (var r in rules) ids += r.Items.Count + r.LootNodes.Count + r.ExceptItems.Count;
         var listed = new uint[Math.Max(ids, 1)];
         var native = new ItemLootNative.Rule[rules.Count];
         ulong h = 0;
@@ -472,11 +502,13 @@ internal sealed unsafe class NativeLootTable(ItemLootNative.Table* table) : ILoo
                 {
                     Size = (uint)sizeof(ItemLootNative.Rule), Sources = (uint)r.Sources, Categories = categories, Rarities = rarities,
                     Counted = (uint)r.Counted, TakeUpTo = (uint)r.TakeUpTo, ItemCount = (uint)r.Items.Count, NodeCount = (uint)r.LootNodes.Count,
-                    Items = list + at,
+                    ExceptCount = (uint)r.ExceptItems.Count, BelowLevel = (uint)r.BelowLevel, Items = list + at,
                 };
                 foreach (var item in r.Items) list[at++] = item.Value;
                 native[i].Nodes = list + at;
                 foreach (var node in r.LootNodes) list[at++] = node;
+                native[i].Except = list + at;
+                foreach (var item in r.ExceptItems) list[at++] = item.Value;
             }
             fixed (ItemLootNative.Rule* first = native)
             {
@@ -504,7 +536,16 @@ internal sealed unsafe class NativeLootTable(ItemLootNative.Table* table) : ILoo
         fixed (ItemLootNative.Left* r = rows) return _t->LeftOf(player, r, (uint)rows.Length);
     }
 
-    public int MarkContainer(ulong owner, uint container, uint player, uint source) => _t->MarkContainer(owner, container, player, source);
+    public int JudgeContainer(ulong owner, uint container, uint player, uint source, bool take, ReadOnlySpan<uint> yield, out uint wanted, out uint left)
+    {
+        uint w = 0, l = 0;
+        fixed (uint* items = yield)
+        {
+            var rc = _t->JudgeContainer(owner, container, player, source, take ? 1u : 0u, items, (uint)yield.Length, &w, &l);
+            (wanted, left) = (w, l);
+            return rc;
+        }
+    }
 
     public int KnowledgeAsk(ulong owner, uint player, uint entity, out ulong ticket)
     {

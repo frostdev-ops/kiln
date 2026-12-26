@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -61,6 +62,7 @@ constexpr uint32_t kHashLootNode = fnv("keen::ecs::SceneLootNodeId");
 constexpr uint32_t kHashItemState = fnv("keen::ecs::ItemState");
 constexpr uint32_t kHashPlayerInput = fnv("keen::ecs::PlayerInput");
 constexpr uint32_t kHashOffer = fnv("keen::ecs::InteractionOfferRuntime");
+constexpr uint32_t kHashInventory = fnv("keen::ecs::Inventory");
 
 // kiln-game-value: kept: keen::ecs::Inventory is 8 stacks, as items.cpp reads it; the component's size is checked before a read (1.0 loot lane)
 constexpr uint32_t kStacks = 8;        // keen::ecs::Inventory: 8 stacks of {u32 item, u32 count, u32 item entity}
@@ -81,7 +83,7 @@ struct QueryList {  // the list world.spatialQuery fills
 struct Layout {
     bool runtime = false;  // DynamicRuntimePickupItem (else PickupItem)
     uint32_t item = 0, level = 0, rarity = 0, amount = 0;  // in the loose item's component
-    uint32_t state_item = 0, state_rarity = 0, state_size = 0;
+    uint32_t state_item = 0, state_rarity = 0, state_level = 0, state_size = 0;  // state_level 0: not on this build
     uint32_t input_flags = 0, input_size = 0;
     int collect_bit = -1;  // PlayerSettingFlags.AutoCollectLooseLoot
 };
@@ -265,18 +267,30 @@ void note_left(uint32_t player, const Left* lefts, size_t n) {
     for (size_t i = 0; i < n; ++i) log.note(lefts[i]);
 }
 
+// The game's own function runs outside the lock: the other players' passes go on meanwhile.
 void answer_asks(const Reader& r, uint64_t knowledge, uint32_t player) {
-    std::unique_lock<std::mutex> lock(g_lock);
-    bool answered = false;
-    for (Ask& a : g_asks) {
-        if (a.done || a.player != player) continue;
-        KilnLootKnowledge rows[kKnowledgeRoom];
-        const uint32_t n = knowledge_of(r, knowledge, a.entity, rows, kKnowledgeRoom);
-        a.rows.assign(rows, rows + n);
-        a.done = true;
-        answered = true;
+    struct Answer {
+        uint64_t ticket;
+        uint32_t entity;
+        std::vector<KilnLootKnowledge> rows;
+    };
+    std::vector<Answer> answers;
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        for (const Ask& a : g_asks)
+            if (!a.done && a.player == player) answers.push_back({a.ticket, a.entity, {}});
     }
-    if (answered) relist_locked();
+    if (answers.empty()) return;
+    for (Answer& a : answers) {
+        KilnLootKnowledge rows[kKnowledgeRoom];
+        a.rows.assign(rows, rows + knowledge_of(r, knowledge, a.entity, rows, kKnowledgeRoom));
+    }
+    std::lock_guard<std::mutex> lock(g_lock);
+    for (Answer& a : answers) {
+        const auto it = std::find_if(g_asks.begin(), g_asks.end(), [&](const Ask& q) { return q.ticket == a.ticket; });
+        if (it != g_asks.end()) it->rows = std::move(a.rows), it->done = true;  // else: its mod went meanwhile
+    }
+    relist_locked();
 }
 
 void begin_pass(uint64_t* context, bool collecting) {
@@ -317,7 +331,9 @@ void end_pass() {
     t_site = {};
 }
 
-// Takes the drops the filters leave out of the pass's search, so they neither fly to the player nor are picked up.
+// Takes the drops the filters leave out of the pass's search, so they neither fly to the player nor are picked up. The
+// list is changed only once every drop is judged: a read that faults half way leaves the game its whole list, and never a
+// list with one drop in it twice.
 void drop_unwanted(QueryList* list) {
     Pass& p = t_pass;
     const float radius = t_site.reach > 0 ? t_site.reach : g_game_radius.load(std::memory_order_relaxed);
@@ -325,9 +341,10 @@ void drop_unwanted(QueryList* list) {
     std::vector<std::pair<uint32_t, uint64_t>> have;  // per item: carried, plus what this pass lets through
     Left lefts[kLeftKept];
     size_t left_n = 0;
-    uint64_t kept = 0;
+    static thread_local std::vector<uint8_t> leave;
+    leave.assign(n, 0);
     for (uint64_t i = 0; i < n; ++i) {
-        uint8_t* row = list->data + i * kRowBytes;
+        const uint8_t* row = list->data + i * kRowBytes;
         uint32_t entity;
         float distance2;
         std::memcpy(&entity, row, 4);
@@ -341,7 +358,7 @@ void drop_unwanted(QueryList* list) {
             t.item = item;
             t.source = kGround;
             kind_of(item, &t.category, &t.rarity);
-            if (g_l.level && data[g_l.level]) t.rarity = data[g_l.rarity];  // a gear piece's own rarity
+            if (g_l.level && data[g_l.level]) t.level = data[g_l.level], t.rarity = data[g_l.rarity];  // a gear piece's own
             if (p.judge.needs.node) t.node = loot_node(p.reader, entity);
             if (p.judge.needs.counted) {
                 KilnLootKnowledge one;
@@ -364,8 +381,12 @@ void drop_unwanted(QueryList* list) {
             if (!take && in_reach && left_n < kLeftKept)
                 lefts[left_n++] = {item, kGround, v.why, v.filter, v.rule, GetTickCount64()};
         }
-        if (!take) continue;
-        if (kept != i) std::memcpy(list->data + kept * kRowBytes, row, kRowBytes);
+        leave[i] = !take;
+    }
+    uint64_t kept = 0;
+    for (uint64_t i = 0; i < n; ++i) {
+        if (leave[i]) continue;
+        if (kept != i) std::memcpy(list->data + kept * kRowBytes, list->data + i * kRowBytes, kRowBytes);
         ++kept;
     }
     list->count = kept;
@@ -400,59 +421,93 @@ void search_wrapper(void* world, void* list, void* index, const void* box, uint3
 using SourceFn = void* (*)(void* program, void* source, void* reader);
 std::atomic<SourceFn> g_source{nullptr};
 
-// A marked container's stacks, copied with the unwanted item ids cleared; the game then leaves those in the container.
-const uint32_t* wanted_only(void* program, const void* record, const uint32_t* inventory) {
-    Mark mark;
-    std::shared_ptr<const Filters> filters;
-    {
-        std::lock_guard<std::mutex> lock(g_lock);
-        const ULONGLONG now = GetTickCount64();
-        for (const Mark& m : g_marks) {
-            if (now >= m.until) continue;
-            const auto r = gf::world::entityRecord::call(g_owner, program, m.container);
-            if (r.ok() && r.value == record) {
-                mark = m;
-                break;
-            }
-        }
-        if (!mark.container) return inventory;
-        filters = g_filters;
-    }
-    const Judge judge = filters->for_player(mark.player);
-    if (judge.empty()) return inventory;
-    const Reader r = reader_of(program);
-    // Another player the game has let in since (two at one corpse) takes it by their own rules, not the marked player's.
-    const uint8_t* offer = component(r, kHashOffer, mark.container, static_cast<uint64_t>(g_guest_at) + 4);
-    if (offer && u32_at(offer, static_cast<uint32_t>(g_guest_at)) != mark.player) return inventory;
-    static thread_local uint32_t copy[kStacks * 3];
-    std::memcpy(copy, inventory, sizeof copy);
-    const uint32_t node = judge.needs.node ? loot_node(r, mark.container) : 0;
+// What the filters say about a container's stacks. `stacks` (8 of {item, count, piece}) is the caller's copy: the item ids
+// they leave are cleared in it. *wanted and *left count the filled ones.
+void judge_stacks(const Reader& r, const Judge& judge, uint32_t container, uint32_t player, uint32_t source, uint32_t* stacks,
+                  uint32_t* wanted, uint32_t* left, bool note = true) {
+    const uint32_t node = judge.needs.node ? loot_node(r, container) : 0;
     Left lefts[kStacks];
-    size_t left_n = 0;
+    *wanted = *left = 0;
     for (uint32_t i = 0; i < kStacks; ++i) {
-        const uint32_t item = copy[i * 3], count = copy[i * 3 + 1], piece = copy[i * 3 + 2];
+        const uint32_t item = stacks[i * 3], count = stacks[i * 3 + 1], piece = stacks[i * 3 + 2];
         if (!item || !count) continue;
         Thing t;
         t.item = item;
         t.node = node;
-        t.source = mark.source;
+        t.source = source;
         kind_of(item, &t.category, &t.rarity);
         if (piece && piece != 0xffffffffu && g_l.state_size) {
-            if (const uint8_t* state = component(r, kHashItemState, piece, g_l.state_size); state && u32_at(state, g_l.state_item) == item)
+            if (const uint8_t* state = component(r, kHashItemState, piece, g_l.state_size); state && u32_at(state, g_l.state_item) == item) {
                 t.rarity = state[g_l.state_rarity];
+                if (g_l.state_level) t.level = state[g_l.state_level];
+            }
         }
         uint64_t have = 0;
         if (judge.needs.have) {
-            have = carried(r, mark.player, item);
+            have = carried(r, player, item);
             for (uint32_t k = 0; k < i; ++k)
-                if (copy[k * 3] == item) have += copy[k * 3 + 1];  // what this loot already takes
+                if (stacks[k * 3] == item) have += stacks[k * 3 + 1];  // what this loot already takes
         }
         const auto v = judge.judge(t, have);
-        if (v.take) continue;
-        copy[i * 3] = 0;
-        lefts[left_n++] = {item, mark.source, v.why, v.filter, v.rule, GetTickCount64()};
+        if (v.take) {
+            ++*wanted;
+            continue;
+        }
+        stacks[i * 3] = 0;
+        lefts[(*left)++] = {item, source, v.why, v.filter, v.rule, GetTickCount64()};
     }
-    note_left(mark.player, lefts, left_n);
+    if (note) note_left(player, lefts, *left);
+}
+
+// A plant's yield: the game hands out all of it or nothing, so it is left only when the filters leave every item of it.
+void judge_yield(const Reader& r, const Judge& judge, uint32_t plant, uint32_t player, uint32_t source, const KilnItemId* items,
+                 uint32_t count, uint32_t* wanted, uint32_t* left) {
+    for (const bool note : {false, true}) {
+        *wanted = *left = 0;
+        for (uint32_t at = 0; at < count; at += kStacks) {
+            uint32_t stacks[kStacks * 3] = {}, some = 0, none = 0;
+            for (uint32_t i = 0; i < kStacks && at + i < count; ++i) stacks[i * 3] = items[at + i], stacks[i * 3 + 1] = 1;
+            judge_stacks(r, judge, plant, player, source, stacks, &some, &none, note);
+            *wanted += some;
+            *left += none;
+        }
+        if (*wanted) return;  // taken whole: nothing was left
+    }
+}
+
+// A marked container's stacks, copied with the unwanted item ids cleared; the game then leaves those in the container.
+const uint32_t* wanted_only(void* program, const void* record, const uint32_t* inventory) {
+    Mark marks[kMaxMarks];
+    size_t marked = 0;
+    std::shared_ptr<const Filters> filters;
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        const ULONGLONG now = GetTickCount64();
+        for (const Mark& m : g_marks)
+            if (now < m.until) marks[marked++] = m;
+        if (!marked) {
+            g_marks.clear();
+            g_marked.store(false, std::memory_order_release);
+            return inventory;
+        }
+        filters = g_filters;
+    }
+    const Mark* mark = nullptr;
+    for (size_t i = 0; i < marked && !mark; ++i) {
+        const auto r = gf::world::entityRecord::call(g_owner, program, marks[i].container);
+        if (r.ok() && r.value == record) mark = &marks[i];
+    }
+    if (!mark) return inventory;
+    const Judge judge = filters->for_player(mark->player);
+    if (judge.empty()) return inventory;
+    const Reader r = reader_of(program);
+    // Another player the game has let in since (two at one corpse) takes it by their own rules, not the marked player's.
+    const uint8_t* offer = component(r, kHashOffer, mark->container, static_cast<uint64_t>(g_guest_at) + 4);
+    if (offer && u32_at(offer, static_cast<uint32_t>(g_guest_at)) != mark->player) return inventory;
+    static thread_local uint32_t copy[kStacks * 3];
+    std::memcpy(copy, inventory, sizeof copy);
+    uint32_t wanted = 0, left = 0;
+    judge_stacks(r, judge, mark->container, mark->player, mark->source, copy, &wanted, &left);
     return copy;
 }
 
@@ -566,6 +621,10 @@ bool resolve_layout() {
         if (ge::field(t, "keen::ecs::ItemState", "itemRarityUi", &at, &size) && size == 1) {
             g_l.state_rarity = static_cast<uint32_t>(at);
             g_l.state_size = std::max(g_l.state_item + 4, g_l.state_rarity + 1);
+            if (ge::field(t, "keen::ecs::ItemState", "itemLevelUi", &at, &size) && size == 1 && at) {
+                g_l.state_level = static_cast<uint32_t>(at);
+                g_l.state_size = std::max(g_l.state_size, g_l.state_level + 1);
+            }
         }
     }
     uint64_t settings = 0, flags = 0;
@@ -639,9 +698,9 @@ KilnResult KILN_CALL t_filter_add(KilnOwner owner, KilnEntity player, const Kiln
     for (uint32_t i = 0; i < count; ++i) {
         const KilnLootRule& in = rules[i];
         if (in.size != sizeof(KilnLootRule) || (in.sources & ~kAllSources) || in.counted > KILN_LOOT_COUNTED_NEVER ||
-            (in.item_count && !in.items) || (in.node_count && !in.nodes))
+            (in.item_count && !in.items) || (in.node_count && !in.nodes) || (in.except_count && !in.except))
             return KILN_ERR_INVALID_ARGUMENT;
-        listed_ids += size_t(in.item_count) + in.node_count;
+        listed_ids += size_t(in.item_count) + in.node_count + in.except_count;
         if (listed_ids > KILN_LOOT_MAX_ITEMS) return KILN_ERR_INVALID_ARGUMENT;
         Rule r;
         r.sources = in.sources;
@@ -649,10 +708,13 @@ KilnResult KILN_CALL t_filter_add(KilnOwner owner, KilnEntity player, const Kiln
         r.rarities = in.rarities;
         r.counted = in.counted;
         r.take_up_to = in.take_up_to;
+        r.below_level = in.below_level;
         r.items.assign(in.items, in.items + in.item_count);
         r.nodes.assign(in.nodes, in.nodes + in.node_count);
+        r.except.assign(in.except, in.except + in.except_count);
         std::sort(r.items.begin(), r.items.end());
         std::sort(r.nodes.begin(), r.nodes.end());
+        std::sort(r.except.begin(), r.except.end());
         f.rules.push_back(std::move(r));
     }
     const uint32_t bits = can() & (KILN_LOOT_CAN_FILTER_GROUND | KILN_LOOT_CAN_FILTER_CONTAINERS);
@@ -686,7 +748,7 @@ KilnResult KILN_CALL t_player_set(KilnOwner owner, KilnEntity player, const Kiln
     if (settings) {
         for (int i = 0; i < 4; ++i) {
             const float r = settings->reach[i];
-            if (!(r >= 0.0f && r <= 200.0f)) return KILN_ERR_INVALID_ARGUMENT;
+            if (!(r >= 0.0f && r <= FLT_MAX)) return KILN_ERR_INVALID_ARGUMENT;  // no number, or no end
             s.reach[i] = r;
         }
         s.instant = settings->instant != 0;
@@ -715,12 +777,46 @@ uint32_t KILN_CALL t_left(KilnEntity player, KilnLootLeft* rows, uint32_t capaci
     return n;
 }
 
-KilnResult KILN_CALL t_mark_container(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source) {
-    if (!container || !player || player > kMaxPlayers || (source != kCorpse && source != kChest && source != kPlant))
+namespace {
+// Reads the container on the tick thread, where the world is at rest. False: it could not be read.
+bool judge_now(const Judge& judge, uint32_t container, uint32_t player, uint32_t source, uint32_t* wanted, uint32_t* left) {
+    bool read = false;
+    guarded([&] {
+        const Reader r{nullptr, g_api->world(KILN_WORLD_SERVER)};
+        const uint8_t* inventory = component(r, kHashInventory, container, kStacks * 12);
+        if (!inventory) return;
+        uint32_t stacks[kStacks * 3];
+        std::memcpy(stacks, inventory, sizeof stacks);
+        judge_stacks(r, judge, container, player, source, stacks, wanted, left);
+        read = true;
+    });
+    return read;
+}
+}  // namespace
+
+KilnResult KILN_CALL t_judge_container(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source, uint32_t take,
+                                       const KilnItemId* yield, uint32_t yield_count, uint32_t* wanted, uint32_t* left) {
+    if (!container || !player || player > kMaxPlayers || (source != kCorpse && source != kChest && source != kPlant) || !wanted ||
+        !left || (yield_count && !yield) || yield_count > KILN_LOOT_MAX_ITEMS)
         return KILN_ERR_INVALID_ARGUMENT;
-    if (!(g_installed.load() & KILN_LOOT_CAN_FILTER_CONTAINERS)) return KILN_ERR_NOT_FOUND;
+    *wanted = *left = 0;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    std::shared_ptr<const Filters> filters;
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        filters = g_filters;
+    }
+    const Judge judge = filters->for_player(player);
+    if (yield_count) {
+        guarded([&] {
+            judge_yield(Reader{nullptr, g_api->world(KILN_WORLD_SERVER)}, judge, container, player, source, yield, yield_count, wanted, left);
+        });
+        return KILN_OK;
+    }
+    if (!judge_now(judge, container, player, source, wanted, left)) return KILN_ERR_NOT_FOUND;
+    if (*left && !(g_installed.load() & KILN_LOOT_CAN_FILTER_CONTAINERS)) *wanted = 0;  // it could only be taken whole
+    if (!take || !*wanted || judge.empty()) return KILN_OK;
     std::lock_guard<std::mutex> lock(g_lock);
-    if (g_filters->for_player(player).empty()) return KILN_ERR_NOT_FOUND;
     const ULONGLONG now = GetTickCount64();
     std::erase_if(g_marks, [&](const Mark& m) { return now >= m.until || m.container == container; });
     if (g_marks.size() >= kMaxMarks) g_marks.erase(g_marks.begin());

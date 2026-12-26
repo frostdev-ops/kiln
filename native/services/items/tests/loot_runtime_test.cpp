@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -36,7 +37,7 @@ std::atomic<int> g_checks{0}, g_failed{0};
 // ---- the fake world ----
 constexpr uintptr_t kWorld = 0x40000000;
 constexpr uintptr_t kStorageAt = 0x100;
-constexpr uint32_t kWood = 100, kStone = 200;
+constexpr uint32_t kWood = 100, kStone = 200, kSword = 300;
 constexpr KilnOwner kMod = 7, kOtherMod = 8;
 
 int g_job = 0;
@@ -45,6 +46,7 @@ struct Program {
 } g_program{&g_job};
 
 std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> g_components;  // (type hash, entity)
+uint32_t g_broken = 0;  // an entity whose components the game points at nowhere (reading one faults)
 std::map<uint32_t, std::vector<std::pair<uint32_t, uint32_t>>> g_carried;    // player -> (item, count)
 std::map<uint32_t, int> g_records;                                           // container -> its record
 std::map<const void*, std::vector<uint32_t>> g_inventories;                  // record -> 8 stacks of {item, count, piece}
@@ -58,10 +60,11 @@ struct Drop {
 std::vector<Drop> g_ground;
 
 void put(uint32_t hash, uint32_t entity, std::vector<uint8_t> bytes) { g_components[{hash, entity}] = std::move(bytes); }
-void put_drop(uint32_t entity, uint32_t item, uint16_t amount, float distance2) {
+void put_drop(uint32_t entity, uint32_t item, uint16_t amount, float distance2, uint8_t level = 0) {
     std::vector<uint8_t> b(8, 0);
     std::memcpy(b.data(), &item, 4);
     std::memcpy(b.data() + 4, &amount, 2);
+    b[6] = level;
     put(kitems::loot_game::kHashRuntimePickup, entity, std::move(b));
     g_ground.push_back({entity, distance2});
 }
@@ -168,15 +171,35 @@ std::vector<uint32_t> read_container(uint32_t container) {
     const auto* p = static_cast<const uint32_t*>(source(&g_program, &g_records[container], nullptr));
     return std::vector<uint32_t>(p, p + 24);
 }
+// Kiln is about to loot it: what it is told, and whether the next loot is judged.
+struct Judged {
+    KilnResult rc;
+    uint32_t wanted = 9, left = 9;
+};
+Judged judge(KilnOwner owner, uint32_t container, uint32_t player, uint32_t take = 1) {
+    Judged j{};
+    j.rc = kitems::loot_game::t_judge_container(owner, container, player, KILN_LOOT_CORPSE, take, nullptr, 0, &j.wanted, &j.left);
+    return j;
+}
+void put_piece(uint32_t entity, uint32_t item, uint8_t level) {
+    std::vector<uint8_t> b(8, 0);
+    std::memcpy(b.data(), &item, 4);
+    b[5] = level;
+    put(kitems::loot_game::kHashItemState, entity, std::move(b));
+}
 uint32_t units(const std::vector<uint32_t>& stacks) {
     uint32_t n = 0;
     for (size_t i = 0; i < 8; ++i)
         if (stacks[i * 3]) n += stacks[i * 3 + 1];
     return n;
 }
-void put_container(uint32_t container, std::vector<std::pair<uint32_t, uint32_t>> stacks) {
+void put_container(uint32_t container, std::vector<std::pair<uint32_t, uint32_t>> stacks, std::vector<uint32_t> pieces = {}) {
     std::vector<uint32_t> s(24, 0);
     for (size_t i = 0; i < stacks.size(); ++i) s[i * 3] = stacks[i].first, s[i * 3 + 1] = stacks[i].second;
+    for (size_t i = 0; i < pieces.size(); ++i) s[i * 3 + 2] = pieces[i];
+    std::vector<uint8_t> bytes(96);
+    std::memcpy(bytes.data(), s.data(), bytes.size());
+    put(kitems::loot_game::kHashInventory, container, std::move(bytes));
     g_inventories[&g_records[container]] = std::move(s);
 }
 
@@ -196,7 +219,7 @@ void build_types() {
                          {{"itemId", "keen::u32", 0}, {"pickupAmount", "keen::u16", 4}, {"level", "keen::u8", 6},
                           {"rarity", "keen::u8", 7}});
     g_catalog.add_struct("keen::ecs::DynamicRuntimePickupItem", 8, {{"data", "keen::ecs::PickupItemData", 0}});
-    g_catalog.add_struct("keen::ecs::ItemState", 8, {{"itemId", "keen::u32", 0}, {"itemRarityUi", "keen::u8", 4}});
+    g_catalog.add_struct("keen::ecs::ItemState", 8, {{"itemId", "keen::u32", 0}, {"itemRarityUi", "keen::u8", 4}, {"itemLevelUi", "keen::u8", 5}});
     g_catalog.add("keen::ecs::PlayerSettingFlags", 2, KILN_TYPE_BITMASK16, 1);
     g_catalog.add_struct("keen::ecs::PlayerClientSettings", 2, {{"flags", "keen::ecs::PlayerSettingFlags", 0}});
     g_catalog.add_struct("keen::ecs::PlayerInput", 32, {{"fromClientSettings", "keen::ecs::PlayerClientSettings", 8}});
@@ -219,6 +242,11 @@ void build_fakes() {
     g_fakes.push_back(w::getComponent::set_fake([](void* out, void* world, uint32_t hash, uint32_t entity) {
         ++g_reads;
         auto* ps = static_cast<kitems::PtrSize*>(out);
+        if (entity == g_broken && entity) {
+            ps->ptr = reinterpret_cast<uint8_t*>(uintptr_t{0x10});
+            ps->size = 4096;
+            return out;
+        }
         const auto found = g_components.find({hash, entity});
         const bool ok = world == reinterpret_cast<void*>(kWorld) && found != g_components.end();
         ps->ptr = ok ? found->second.data() : nullptr;
@@ -267,6 +295,8 @@ void setup() {
     };
     fns::bind(&g_gate);
     g_api.size = sizeof g_api;
+    g_api.on_tick_thread = []() -> bool { return true; };
+    g_api.world = [](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_SERVER ? kWorld : 0; };
     g_api.feature = [](KilnStr) -> bool { return true; };
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         const std::string n(name.ptr, name.len);
@@ -352,7 +382,8 @@ int main() {
     const KilnLootPlayer nothing = reach(0);
     CHECK(lg::t_player_set(kMod, 5, &nothing) == KILN_OK);
     CHECK(lg::t_player_set(kMod, 5, nullptr) == KILN_OK);
-    CHECK(lg::t_mark_container(kMod, 2000, 5, KILN_LOOT_CORPSE) == KILN_ERR_NOT_FOUND);
+    CHECK(judge(kMod, 2000, 5).rc == KILN_ERR_NOT_FOUND);
+    g_reads = 0;
     KilnLootLeft left[32];
     CHECK(lg::t_left(5, left, 32) == 0);
     CHECK(!hooked());
@@ -363,6 +394,11 @@ int main() {
     CHECK(g_who == 0 && g_reads == 0);
 
     // ---- reach and instant pickup, two players in one step ----
+    const KilnLootPlayer no_number = reach(std::nanf("")), no_end = reach(HUGE_VALF), below = reach(-1), far_away = reach(5000);
+    CHECK(lg::t_player_set(kMod, 5, &no_number) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(lg::t_player_set(kMod, 5, &no_end) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(lg::t_player_set(kMod, 5, &below) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(lg::t_player_set(kMod, 5, &far_away) == KILN_OK && pass(5).usual == 5000);  // any distance is taken as asked
     const KilnLootPlayer near_instant = reach(12, true), distant = reach(40);
     CHECK(lg::t_player_set(kMod, 5, &near_instant) == KILN_OK);
     CHECK(lg::t_player_set(kMod, 6, &distant) == KILN_OK);
@@ -409,6 +445,13 @@ int main() {
     CHECK(pass(5, false).list.size() == 1);
     put_input(5, true);
     CHECK(pass(5, true).list.size() == 1);
+    // a read that faults in the middle of the list: the game gets its whole list, no drop missing and none twice
+    put_drop(1005, kStone, 1, 2.5f);
+    g_broken = 1005;
+    CHECK((pass(5).list == std::vector<uint32_t>{1001, 1002, 1005}));
+    g_broken = 0;
+    CHECK((pass(5).list == std::vector<uint32_t>{1002, 1005}));
+    g_ground.pop_back();
     CHECK(lg::t_filter_end(kOtherMod, handle) == KILN_ERR_NOT_FOUND);  // another mod can't end it
     CHECK(lg::t_filter_end(kMod, handle) == KILN_OK);
     CHECK(pass(5).list.size() == 2);
@@ -423,6 +466,32 @@ int main() {
     CHECK(pass(5).list == std::vector<uint32_t>{1003});  // 8 carried: one stack of 5 more, then no more
     CHECK(lg::t_left(5, left, 32) == 2 && left[1].item == kStone && left[1].why == KILN_LOOT_LEFT_LIMIT);
 
+    // ---- gear below a level: by the piece's own level, loose and in a corpse; what has no level is not matched ----
+    const auto ground = std::exchange(g_ground, {});
+    KilnLootRule weak = rule(nullptr, 0);
+    weak.below_level = 20;
+    uint64_t weak_eight = 0;
+    CHECK(lg::t_filter_add(kMod, 8, &weak, 1, &weak_eight) == KILN_OK);
+    put_input(8, true);
+    put_drop(1010, kStone, 1, 1.0f);
+    put_drop(1011, kSword, 1, 1.0f, 19);
+    put_drop(1012, kSword, 1, 1.0f, 20);
+    CHECK((pass(8).list == std::vector<uint32_t>{1010, 1012}));
+    put_piece(4001, kSword, 19);
+    put_piece(4002, kSword, 20);
+    put_container(2003, {{kSword, 1}, {kSword, 1}, {kStone, 2}}, {4001, 4002});
+    Judged gear = judge(kMod, 2003, 8, 0);
+    CHECK(gear.rc == KILN_OK && gear.wanted == 2 && gear.left == 1);
+    // everything but the named items
+    KilnLootRule swords = rule(nullptr, 0);
+    const uint32_t sword = kSword;
+    swords.except_count = 1;
+    CHECK(lg::t_filter_add(kMod, 8, &swords, 1, &weak_eight) == KILN_ERR_INVALID_ARGUMENT);  // a count and no list
+    swords.except = &sword;
+    CHECK(lg::t_filter_add(kMod, 8, &swords, 1, &weak_eight) == KILN_OK);
+    CHECK(pass(8).list == std::vector<uint32_t>{1012});
+    g_ground = ground;
+
     // ---- a corpse, two players ----
     put_container(2000, {{kWood, 3}, {kStone, 4}});
     put_offer(2000, 5);
@@ -431,7 +500,11 @@ int main() {
     CHECK(lg::t_filter_add(kOtherMod, 5, &no_wood, 1, &no_wood_five) == KILN_OK);
     g_carried[5].clear();
     CHECK(units(read_container(2000)) == 7);  // not marked: the game reads the corpse itself
-    CHECK(lg::t_mark_container(kMod, 2000, 5, KILN_LOOT_CORPSE) == KILN_OK);
+    Judged j = judge(kMod, 2000, 5, 0);
+    CHECK(j.rc == KILN_OK && j.wanted == 1 && j.left == 1);
+    CHECK(units(read_container(2000)) == 7);  // only asked: nothing is marked
+    j = judge(kMod, 2000, 5);
+    CHECK(j.rc == KILN_OK && j.wanted == 1 && j.left == 1);
     std::vector<uint32_t> seen = read_container(2000);
     CHECK(seen[0] == 0 && seen[3] == kStone && units(seen) == 4);
     CHECK(g_inventories[&g_records[2000]] == corpse_before && units(corpse_before) == 7);  // the wood stays in the corpse
@@ -441,8 +514,35 @@ int main() {
     CHECK(units(read_container(2000)) == 4);
     put_container(2001, {{kWood, 2}});
     CHECK(units(read_container(2001)) == 2);  // another container is not the marked one
+    // a corpse the filters leave all of: said so, and never marked, so the game is not asked to loot a corpse it sees empty
+    j = judge(kMod, 2001, 5);
+    CHECK(j.rc == KILN_OK && j.wanted == 0 && j.left == 1);
+    CHECK(units(read_container(2001)) == 2);
+    j = judge(kMod, 2001, 6);  // no filter leaves wood for the other player
+    CHECK(j.rc == KILN_OK && j.wanted == 1 && j.left == 0);
+    put_container(2002, {});
+    j = judge(kMod, 2002, 5);
+    CHECK(j.rc == KILN_OK && j.wanted == 0 && j.left == 0);  // not filled yet
+    CHECK(judge(kMod, 2999, 5).rc == KILN_ERR_NOT_FOUND);
+    // a plant: the game hands out all it gives or nothing, so one wanted item is enough to take it
+    const uint32_t both[] = {kWood, kStone}, only_wood[] = {kWood};
+    const auto plant = [](uint32_t who, const uint32_t* items, uint32_t count) {
+        Judged p{};
+        p.rc = kitems::loot_game::t_judge_container(kMod, 3000, who, KILN_LOOT_PLANT, 0, items, count, &p.wanted, &p.left);
+        return p;
+    };
+    const uint32_t left_before = lg::t_left(5, left, 32);
+    j = plant(5, both, 2);
+    CHECK(j.rc == KILN_OK && j.wanted == 1 && j.left == 1 && lg::t_left(5, left, 32) == left_before);
+    j = plant(5, only_wood, 1);
+    CHECK(j.rc == KILN_OK && j.wanted == 0 && j.left == 1);
+    CHECK(lg::t_left(5, left, 32) == left_before + 1 && left[left_before].source == KILN_LOOT_PLANT);
+    j = plant(6, only_wood, 1);
+    CHECK(j.rc == KILN_OK && j.wanted == 1 && j.left == 0);
     Sleep(600);
     CHECK(units(read_container(2000)) == 7);  // a mark ends by itself
+    const int reads_after = g_reads;
+    CHECK(units(read_container(2000)) == 7 && g_reads == reads_after);  // and costs nothing any more
 
     // ---- what a thing is needed for ----
     uint64_t ticket = 0;
@@ -455,12 +555,12 @@ int main() {
     CHECK(lg::t_knowledge_take(ticket, rows, 32, &n) == KILN_ERR_NOT_FOUND);
 
     // ---- a mod unloads with a mark pending: its things go, the other mod's stay ----
-    CHECK(lg::t_mark_container(kMod, 2000, 5, KILN_LOOT_CORPSE) == KILN_OK);
+    CHECK(judge(kMod, 2000, 5).rc == KILN_OK);
     lg::end_owner(kMod);
     CHECK(units(read_container(2000)) == 7);
     s = pass(6);
     CHECK(s.box == 3.5f && s.list.size() == 2 && s.flies);
-    CHECK(lg::t_mark_container(kOtherMod, 2000, 5, KILN_LOOT_CORPSE) == KILN_OK);
+    CHECK(judge(kOtherMod, 2000, 5).rc == KILN_OK);
     CHECK(units(read_container(2000)) == 4);
 
     // ---- a new world: what named a player goes, a filter for everyone stays ----

@@ -136,6 +136,30 @@ int main() {
     t.category = 0xff;
     CHECK(j.judge(t, 0).take);
 
+    // everything but some items; a thing the pass could not name is not left by it
+    Filters only;
+    Rule all_but;
+    all_but.except = {10, 20};
+    only.all.push_back({12, 100, 0, {all_but, up_to(10, 50)}});
+    j = only.for_player(7);
+    CHECK(j.judge(thing(20), 0).take);
+    CHECK(j.judge(thing(10), 49).take && !j.judge(thing(10), 50).take);
+    CHECK(!j.judge(thing(30), 0).take && j.judge(thing(30), 0).rule == 0);
+    CHECK(j.judge(thing(0), 0).take);
+
+    // gear below a level: a thing without a level is not matched
+    Filters low;
+    Rule weak;
+    weak.below_level = 20;
+    low.all.push_back({13, 100, 0, {weak}});
+    j = low.for_player(7);
+    t = thing(5);
+    CHECK(j.judge(t, 0).take);
+    t.level = 19;
+    CHECK(!j.judge(t, 0).take);
+    t.level = 20;
+    CHECK(j.judge(t, 0).take);
+
     // counted for a quest or a collection, and the loot node: asked for only when a rule names them
     Filters counted;
     Rule only_counted;

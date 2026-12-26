@@ -146,11 +146,15 @@ Kiln.LootLeftReason.Filter = 1 -> Kiln.LootLeftReason
 Kiln.LootLeftReason.Limit = 2 -> Kiln.LootLeftReason
 Kiln.LootRule
 Kiln.LootRule.<Clone>$() -> Kiln.LootRule!
+Kiln.LootRule.BelowLevel.get -> int
+Kiln.LootRule.BelowLevel.init -> void
 Kiln.LootRule.Categories.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemCategory>!
 Kiln.LootRule.Categories.init -> void
 Kiln.LootRule.Counted.get -> Kiln.LootCounted
 Kiln.LootRule.Counted.init -> void
 Kiln.LootRule.Equals(Kiln.LootRule? other) -> bool
+Kiln.LootRule.ExceptItems.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+Kiln.LootRule.ExceptItems.init -> void
 Kiln.LootRule.Items.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
 Kiln.LootRule.Items.init -> void
 Kiln.LootRule.LootNodes.get -> System.Collections.Generic.IReadOnlyList<uint>!
@@ -183,11 +187,11 @@ Kiln.SalvageOutcome.Gone = 3 -> Kiln.SalvageOutcome
 Kiln.SalvageOutcome.NotRun = 4 -> Kiln.SalvageOutcome
 Kiln.SalvageOutcome.Refused = 2 -> Kiln.SalvageOutcome
 Kiln.SalvageOutcome.Salvaged = 1 -> Kiln.SalvageOutcome
+Kiln.SalvageOutcome.Worn = 5 -> Kiln.SalvageOutcome
 Kiln.SalvageResult
 Kiln.SalvageResult.<Clone>$() -> Kiln.SalvageResult!
 Kiln.SalvageResult.Deconstruct(out Kiln.SalvageOutcome Outcome, out Kiln.ItemId Item, out System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>! Got) -> void
 Kiln.SalvageResult.DisplayName.get -> string!
-Kiln.SalvageOutcome.Worn = 5 -> Kiln.SalvageOutcome
 Kiln.SalvageResult.Equals(Kiln.SalvageResult? other) -> bool
 Kiln.SalvageResult.Got.get -> System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>!
 Kiln.SalvageResult.Got.init -> void
@@ -265,6 +269,7 @@ static Kiln.LootKnowledge.operator ==(Kiln.LootKnowledge? left, Kiln.LootKnowled
 static Kiln.LootLeft.operator !=(Kiln.LootLeft? left, Kiln.LootLeft? right) -> bool
 static Kiln.LootLeft.operator ==(Kiln.LootLeft? left, Kiln.LootLeft? right) -> bool
 static Kiln.LootRule.Leave(params Kiln.ItemId[]! items) -> Kiln.LootRule!
+static Kiln.LootRule.LeaveAllBut(params Kiln.ItemId[]! items) -> Kiln.LootRule!
 static Kiln.LootRule.operator !=(Kiln.LootRule? left, Kiln.LootRule? right) -> bool
 static Kiln.LootRule.operator ==(Kiln.LootRule? left, Kiln.LootRule? right) -> bool
 static Kiln.LootRule.UpTo(int count, params Kiln.ItemId[]! items) -> Kiln.LootRule!

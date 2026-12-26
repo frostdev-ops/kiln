@@ -36,23 +36,43 @@ public sealed class LootRulesTests : IDisposable
         public uint Everything => (uint)(Holds.Values.Sum(v => v) + Bags.Values.Sum(v => v));
         public string? Unavailable() => null;
         public void NewPass() { }
-        public bool MayCollect(EntityId player) => true;
+        public readonly HashSet<EntityId> Away = [];
+        public bool MayCollect(EntityId player) => !Away.Contains(player);
         public bool Busy(EntityId player) => Busiers.Contains(player);
         public IReadOnlyList<EntityId> Near(EntityId player, LootSources source, double radius) =>
-            source == LootSources.Corpses ? [.. Holds.Keys] : [];
-        public bool Takeable(EntityId entity, LootSources source) => !Locked.Contains(entity) && Holds.GetValueOrDefault(entity) > 0;
+            source == Kind ? [.. Holds.Keys] : [];
+        public LootSources Kind = LootSources.Corpses;
+        public int Looks;
+        public bool Takeable(EntityId entity, LootSources source)
+        {
+            Looks++;
+            return !Locked.Contains(entity) && Holds.GetValueOrDefault(entity) > 0;
+        }
         public LootOffer? Offer(EntityId entity)
         {
             var a = Accepted.GetValueOrDefault(entity);
             return new LootOffer(true, 3, 0, a.Id, a.By);
         }
         public ulong Contents(EntityId entity) => Holds.GetValueOrDefault(entity);
-        public Task<IReadOnlyList<LootKnowledge>?> Knowledge(EntityId entity, EntityId player) =>
-            Task.FromResult<IReadOnlyList<LootKnowledge>?>(Noted.Contains(entity) ? [new LootKnowledge(1, 1, 1)] : []);
+        public int Asked;
+        public TaskCompletionSource<IReadOnlyList<LootKnowledge>?>? Answers;  // set: the game answers when this does
+        public Task<IReadOnlyList<LootKnowledge>?> Knowledge(EntityId entity, EntityId player)
+        {
+            Asked++;
+            return Answers?.Task ?? Task.FromResult<IReadOnlyList<LootKnowledge>?>(Noted.Contains(entity) ? [new LootKnowledge(1, 1, 1)] : []);
+        }
         public void Accept(EntityId player, EntityId entity, uint offerId)
         {
             Accepts.Add((player, entity));
             if (AnswersAccept) Accepted[entity] = (offerId, player.Value);
+        }
+        public Func<EntityId, EntityId, ulong, bool>? Refuse;  // asked about every loot request
+        public readonly HashSet<EntityId> Gone = [];           // given out, about to go
+        public bool Taken(EntityId entity) => Gone.Contains(entity);
+        public IDisposable? OnLoot(Func<EntityId, EntityId, ulong, bool> refuse)
+        {
+            Refuse = refuse;
+            return new Tick(() => Refuse = null);
         }
         public void Loot(EntityId player, EntityId entity, uint offerId)
         {
@@ -61,7 +81,11 @@ public sealed class LootRulesTests : IDisposable
             Holds[entity] -= moved;
             Bags[player] = Bags.GetValueOrDefault(player) + moved;
         }
-        public void Mark(EntityId entity, EntityId player, LootSources source) { }
+        public readonly HashSet<EntityId> Unwanted = [];  // the filters leave all of it
+        public readonly Dictionary<EntityId, ulong> Carried = [];
+        public ulong Filters { get; set; }
+        public ulong Carries(EntityId player) => Carried.GetValueOrDefault(player);
+        public bool Wants(EntityId player, EntityId entity, LootSources source, bool take) => !Unwanted.Contains(entity);
         public IDisposable? AddTick(Action<ulong> step)
         {
             Step = step;
@@ -202,6 +226,168 @@ public sealed class LootRulesTests : IDisposable
         _game.Holds[Corpse] = 8;     // something was put in
         Run(20);
         Assert.Equal((2, 0u, 8u), (_game.Loots.Count, _game.Holds[Corpse], _game.Bags[P]));
+    }
+
+    [Fact]
+    public void Full_bags_are_tried_again_once_the_player_made_room()
+    {
+        _game.Room = 0;
+        LootCollector.Set(P, Corpses);
+        Run(60);
+        Assert.Single(_game.Loots);
+        _game.Room = 100;
+        _game.Carried[P] = 1;  // something left the bags
+        Run(20);
+        Assert.Equal((2, 0u, 7u), (_game.Loots.Count, _game.Holds[Corpse], _game.Bags[P]));
+    }
+
+    [Fact]
+    public void A_corpse_the_filters_leave_all_of_is_not_touched_until_a_filter_goes()
+    {
+        _game.Unwanted.Add(Corpse);
+        LootCollector.Set(P, Corpses);
+        Run(60);
+        Assert.Empty(_game.Accepts);  // not even opened
+        Assert.Empty(_game.Loots);
+        Assert.Equal(7u, _game.Holds[Corpse]);
+        _game.Unwanted.Clear();
+        Run(8);
+        Assert.Empty(_game.Loots);
+        _game.Filters++;
+        Run(12);
+        Assert.Equal((1, 7u), (_game.Loots.Count, _game.Bags[P]));
+    }
+
+    [Fact]
+    public void A_corpse_that_turns_out_to_hold_nothing_wanted_or_nothing_yet_is_opened_and_not_looted()
+    {
+        LootCollector.Set(P, Corpses);
+        Run(4);  // the game let the player in
+        Assert.Single(_game.Accepts);
+        _game.Unwanted.Add(Corpse);  // its loot appeared, and the filters leave it
+        Run(60);
+        Assert.Empty(_game.Loots);
+        Assert.Equal(7u, _game.Holds[Corpse]);
+    }
+
+    [Fact]
+    public void What_a_quest_counted_is_asked_again_after_a_minute()
+    {
+        _game.Noted.Add(Corpse);
+        LootCollector.Set(P, Corpses);
+        Run(40);
+        Assert.Equal(1, _game.Asked);
+        _game.Noted.Clear();  // the quest moved on
+        Run(230);
+        Assert.Equal((2, 1, 7u), (_game.Asked, _game.Loots.Count, _game.Bags[P]));
+    }
+
+    [Fact]
+    public void What_is_no_plant_is_looked_at_once_for_every_player_and_not_at_each_pass()
+    {
+        _game.Kind = LootSources.Plants;
+        _game.Locked.Add(Corpse);
+        for (uint i = 0; i < 16; i++) LootCollector.Set(new EntityId(1 + i), new LootReachRule(Plants: 20));
+        Run(8);  // two seconds
+        Assert.Equal(1, _game.Looks);
+        _game.Locked.Clear();  // it is ripe by now
+        Run(12);
+        Assert.Single(_game.Loots);
+    }
+
+    [Fact]
+    public void A_plants_yield_is_given_once_when_the_players_own_press_meets_Kilns_request()
+    {
+        _game.Kind = LootSources.Plants;
+        var given = 0;
+        bool Arrives(EntityId by, ulong step)  // the game: whatever gets here before the plant is gone has the yield
+        {
+            if (_game.Refuse is { } refuse && refuse(Corpse, by, step)) return false;
+            given++;
+            return true;
+        }
+        LootCollector.Set(P, new LootReachRule(Plants: 20));
+        Assert.True(Arrives(P, 1));  // a plant Kiln has not asked for is no business of Kiln's
+        Assert.True(Arrives(P, 1));
+        given = 0;
+        Run(6);
+        Assert.Single(_game.Loots);
+        Assert.True(Arrives(P, 50));   // Kiln's
+        Assert.False(Arrives(P, 50));  // the player's own, in the same step
+        Assert.False(Arrives(Q, 50));
+        Assert.False(Arrives(P, 53));  // and one that was on its way
+        _game.Gone.Add(Corpse);
+        Assert.False(Arrives(Q, 54));
+        Assert.Equal(1, given);
+        LootCollector.Set(P, Corpses);
+        Assert.Null(_game.Refuse);  // nobody collects plants: nothing is asked
+        Assert.Empty(LootCollector.Given);
+    }
+
+    [Fact]
+    public void The_players_own_press_first_and_Kilns_request_for_the_plant_is_the_one_refused()
+    {
+        _game.Kind = LootSources.Plants;
+        LootCollector.Set(P, new LootReachRule(Plants: 20));
+        Run(6);
+        Assert.Single(_game.Loots);
+        Assert.False(_game.Refuse!(Corpse, P, 50));
+        Assert.True(_game.Refuse!(Corpse, P, 50));
+        _game.Millis += LootCollector.SentMs;
+        Assert.False(_game.Refuse!(Corpse, P, 120));  // full bags the first time: the plant still stands, and they may try
+    }
+
+    [Fact]
+    public void A_wide_reach_asks_the_game_for_a_few_things_at_a_time()
+    {
+        for (uint i = 0; i < 300; i++) _game.Holds[new EntityId(200 + i)] = 1;
+        _game.Answers = new();
+        LootCollector.Set(P, Corpses);
+        Run(10);
+        Assert.Equal(LootCollector.MaxAsking, _game.Asked);  // the rest wait for answers, no error, no flood
+        _game.Answers.SetResult([]);
+        Run(30);
+        Assert.Equal(301, _game.Asked);
+    }
+
+    [Fact]
+    public void A_player_who_walks_off_in_the_middle_does_not_keep_the_others_waiting()
+    {
+        _game.Room = 0;
+        LootCollector.Set(P, Corpses);
+        LootCollector.Set(Q, Corpses);
+        Run(3);
+        Assert.Equal((P, Corpse), Assert.Single(_game.Accepts));
+        _game.Room = 100;
+        _game.Away.Add(P);
+        Run(30);
+        Assert.Equal((Q, Corpse), Assert.Single(_game.Loots));
+        Assert.Equal(7u, _game.Bags[Q]);
+    }
+
+    [Fact]
+    public void A_chest_another_player_opened_by_hand_is_theirs_for_a_minute()
+    {
+        _game.Kind = LootSources.Chests;
+        _game.Accepted[Corpse] = (3, Q.Value);
+        LootCollector.Set(P, new LootReachRule(Chests: 20));
+        Run(200);
+        Assert.Empty(_game.Accepts);
+        Run(80);
+        Assert.Equal((P, Corpse), Assert.Single(_game.Loots));
+    }
+
+    [Fact]
+    public void Somebody_opens_it_by_hand_after_Kiln_did_and_before_the_loot_and_it_is_theirs()
+    {
+        _game.Kind = LootSources.Chests;
+        LootCollector.Set(P, new LootReachRule(Chests: 20));
+        Run(4);
+        Assert.Single(_game.Accepts);
+        _game.Accepted[Corpse] = (4, Q.Value);
+        Run(40);
+        Assert.Empty(_game.Loots);
+        Assert.Single(_game.Accepts);
     }
 
     [Fact]
