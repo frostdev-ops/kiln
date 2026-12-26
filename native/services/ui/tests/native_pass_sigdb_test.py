@@ -9,6 +9,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/sigport"))
 from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
-from sigdb_check import Resolver  # noqa: E402
+from sigdb_check import HOLE, Resolver  # noqa: E402
 
 KNOWN = {
     "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": 26430625,
@@ -34,9 +35,9 @@ def check(ok: bool, msg: str) -> None:
     global checks
     checks += 1
     if not ok:
-        print(f"FAIL native_pass_sigdb: {msg}", file=sys.stderr)
+        print(f"FAIL native_pass_sigdb: {msg}", file=sys.stderr, flush=True)
         sys.exit(1)
-    print(f"PASS {msg}")
+    print(f"PASS {msg}", flush=True)
 
 
 def check_shape(doc: dict) -> None:
@@ -47,18 +48,59 @@ def check_shape(doc: dict) -> None:
         check(c in feat["constants"], f"ui.native_pass declares constant {c}")
 
 
-def run_exe(exe: str) -> None:
+def build_minimal_doc() -> dict:
+    """Slice composed client definitions down to ui.native_pass, ui.native_pass.option and their transitive deps."""
+    full = {"symbols": {}, "constants": {}, "features": {}}
+    for _, d, _ in compose("client"):
+        for k in ("symbols", "constants", "features"):
+            full[k].update(copy.deepcopy(d.get(k, {})))
+
+    need_feats = ("ui.native_pass", "ui.native_pass.option")
+    need_syms = set()
+    need_consts = set()
+    for fn in need_feats:
+        f = full["features"][fn]
+        need_syms.update(f.get("symbols", []))
+        need_consts.update(f.get("constants", []))
+
+    # Include any symbol whose pattern captures a needed constant or a needed symbol (e.g. @ui/SettingOptionBool.call).
+    changed = True
+    while changed:
+        changed = False
+        for sname, sdef in full["symbols"].items():
+            if sname in need_syms:
+                # Pull referenced symbols inside strategies (e.g. "symbol": "...", "within": "...").
+                for st in sdef.get("find", []):
+                    for k in ("symbol", "within", "after", "before", "target"):
+                        ref = st.get(k)
+                        if isinstance(ref, str) and ref in full["symbols"] and ref not in need_syms:
+                            need_syms.add(ref)
+                            changed = True
+                continue
+            for st in sdef.get("find", []):
+                pat = st.get("pattern", "")
+                for cap_name, _ in HOLE.findall(pat):
+                    if cap_name in need_consts or cap_name in need_syms:
+                        need_syms.add(sname)
+                        changed = True
+                        break
+                if sname in need_syms:
+                    break
+
+    return {
+        "symbols": {k: full["symbols"][k] for k in sorted(need_syms) if k in full["symbols"]},
+        "constants": {k: full["constants"][k] for k in sorted(need_consts) if k in full["constants"]},
+        "features": {k: full["features"][k] for k in need_feats if k in full["features"]},
+    }
+
+
+def run_exe(exe: str, minimal_doc: dict) -> None:
     raw = Path(exe).read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     build = KNOWN.get(sha, 0)
     label = f"client {build}" if build else f"client {sha[:8]}"
     image = Image(exe)
-    parts = {name: doc for name, doc, _ in compose("client")}
-    doc = {"symbols": {}, "constants": {}, "features": {}}
-    for d in parts.values():
-        for k in ("symbols", "constants", "features"):
-            doc[k].update(copy.deepcopy(d.get(k, {})))
-    found, consts, feats = Resolver(image, copy.deepcopy(doc)).run()
+    found, consts, feats = Resolver(image, copy.deepcopy(minimal_doc)).run()
 
     ok_pass = bool(feats.get("ui.native_pass"))
     ok_opt = bool(feats.get("ui.native_pass.option"))
@@ -78,8 +120,16 @@ def run_exe(exe: str) -> None:
         f"hint(list={hex(h_list) if h_list is not None else None}, "
         f"count={hex(h_count) if h_count is not None else None}, "
         f"entry={hex(h_entry) if h_entry is not None else None}, invariant={invariant}) "
-        f"SettingOptionBool={hex(opt_rva) if opt_rva is not None else None}"
+        f"SettingOptionBool={hex(opt_rva) if opt_rva is not None else None}",
+        flush=True,
     )
+    if not ok_pass or not ok_opt:
+        for fn in ("ui.native_pass", "ui.native_pass.option"):
+            f = minimal_doc["features"][fn]
+            ms = [s for s in f.get("symbols", []) if s not in found]
+            mc = [c for c in f.get("constants", []) if c not in consts]
+            if ms or mc:
+                print(f"  DETAIL {label} {fn}: missing syms={ms} consts={mc}", flush=True)
     if ok_pass:
         check(invariant, f"{label}: ui/hint.count == ui/hint.list + {h_max} * ui/hint.entry")
     if build == 27410447:
@@ -108,11 +158,13 @@ def main() -> int:
                 if p.is_file() and str(p) not in exes:
                     exes.append(str(p))
     if not exes:
-        print(f"PASS native_pass_sigdb: {checks} shape checks passed (no client exe supplied)")
+        print(f"PASS native_pass_sigdb: {checks} shape checks passed (no client exe supplied)", flush=True)
         return 0
+    minimal = build_minimal_doc()
+    print(f"INFO minimal sigdb slice: {len(minimal['symbols'])} symbols, {len(minimal['constants'])} constants", flush=True)
     for exe in exes:
-        run_exe(exe)
-    print(f"PASS native_pass_sigdb: {checks} checks passed across {len(exes)} client exe(s)")
+        run_exe(exe, minimal)
+    print(f"PASS native_pass_sigdb: {checks} checks passed across {len(exes)} client exe(s)", flush=True)
     return 0
 
 
