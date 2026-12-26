@@ -40259,6 +40259,7 @@
           "stability": "internal",
           "symbol": "players/ButtonHeld",
           "modes": [
+            "call",
             "observe"
           ],
           "taps": [],
