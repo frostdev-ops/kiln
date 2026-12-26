@@ -545,6 +545,10 @@
     "docs/kiln/services/world.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition far"] },
       "3": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition home", "bool Forbidden(WorldPosition to) => false"] }
+    } },
+    "docs/kiln/services/ui-native.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" },
+      "2": { "wrap": "file" }
     } }
   }
 }

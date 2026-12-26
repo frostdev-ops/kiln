@@ -88,6 +88,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [types.md](types.md) | kiln.types: the game's types, systems, events and components by name |
 | [ui-layout-and-client-views.md](ui-layout-and-client-views.md) | Kiln.Ui (0.2.0-dev.33.3): remembered window corners and the saved placement before showing, the hardened title state behind `UiWindow.Title` / `TitleNote`; the joined client's views and recipe-list marks (not in this version) |
 | [ui.md](ui.md) | kiln.ui, native side: window size constraints, the main menu's footer line, overlay images, looks and fonts, drag and drop, docking, popup panels and slot subscriptions (the managed guide is [../ui.md](../ui.md)) |
+| [ui-native.md](ui-native.md) | kiln.ui.native / `Ui.NativePanel` (Kiln.Ui, client, since Kiln 1.0): callbacks inside chosen parts of the game's own UI on `[ClientMainThread]`, native game widgets, automatic widget/key-hint/keyboard clean-up, draw order, and native recorded draw lists with zero C# calls per frame |
 | [vfx-cook.md](vfx-cook.md) | VFX blocks: the builder |
 | [vfx.md](vfx.md) | kiln.vfx / Kiln.Vfx: play any VFX from code |
 | [world-progress.md](world-progress.md) | World progress: the world's flame, difficulty, spires, shrines, bosses, chests and a character's quests |
