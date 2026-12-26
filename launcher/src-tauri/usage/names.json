@@ -551,6 +551,7 @@
 "net/SessionAbort",
 "net/SessionAlloc",
 "net/SessionCommit",
+"net/SessionCreate",
 "net/SessionFree",
 "net/SessionKickMachine",
 "net/SessionRead",

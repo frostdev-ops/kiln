@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 3113,
-    "constants": 3075,
-    "features": 606
+    "symbols": 3119,
+    "constants": 3078,
+    "features": 608
   },
   "features": {
     "abilities.attributes": true,
@@ -365,6 +365,8 @@
     "net.host_take": true,
     "net.kick": true,
     "net.players": true,
+    "net.receive_store": true,
+    "net.receive_store_room": true,
     "net.withhold": true,
     "npcai.sight": true,
     "npcspeech.bubble": true,
@@ -1371,7 +1373,9 @@
     "net/SessionAbort": "0xa71df0",
     "net/SessionAlloc": "0xa763d0",
     "net/SessionCommit": "0xa6cc60",
+    "net/SessionCreate": "0xa6f5a0",
     "net/SessionFree": "0xa6cc00",
+    "net/SessionInit": "0xa6f960",
     "net/SessionRead": "0xa76240",
     "net/SyncReturn": "0xe825c8",
     "net/SyncSockets": "0xe81e40",
@@ -3949,6 +3953,9 @@
     "net/rec.peer": "0x4",
     "net/rec.state": "0xa",
     "net/rec.stride": "0x148",
+    "net/session_config.meta": "0x28",
+    "net/session_config.receive": "0x20",
+    "net/session_config.send": "0x18",
     "net/sockets.machines": "0x28",
     "night/eye.automatic": "0x461",
     "night/eye.average": "0x24",
@@ -10291,6 +10298,10 @@
         "@net.machine_lookup": "static",
         "@net.machines": "static",
         "@net.player_state_map": "static",
+        "@net.receive_store.init": "static",
+        "@net.receive_store.meta": "static",
+        "@net.receive_store.receive": "static",
+        "@net.receive_store.send": "static",
         "@net.records": "static",
         "@net.state_in_heap": "static",
         "net/ClientGameplayReady": "static",
@@ -10307,7 +10318,9 @@
         "net/SessionAbort": "static",
         "net/SessionAlloc": "static",
         "net/SessionCommit": "static",
+        "net/SessionCreate": "static",
         "net/SessionFree": "static",
+        "net/SessionInit": "static",
         "net/SessionRead": "static",
         "net/SyncReturn": "static",
         "net/SyncSockets": "static"
@@ -10335,6 +10348,9 @@
         "net/rec.peer": "static",
         "net/rec.state": "static",
         "net/rec.stride": "static",
+        "net/session_config.meta": "static",
+        "net/session_config.receive": "static",
+        "net/session_config.send": "static",
         "net/sockets.machines": "static"
       },
       "features": {
@@ -10348,6 +10364,8 @@
         "net.host_take": "static",
         "net.kick": "static",
         "net.players": "static",
+        "net.receive_store": "static",
+        "net.receive_store_room": "static",
         "net.withhold": "static"
       }
     },

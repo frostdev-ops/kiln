@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher-lib"
-version = "0.2.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "arboard",
  "bytes",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-launcher-update"
-version = "0.2.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-stamp"
-version = "0.2.0-dev"
+version = "1.0.0-dev"
 
 [[package]]
 name = "kilnctl"
