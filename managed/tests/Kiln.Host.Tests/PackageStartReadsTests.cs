@@ -180,4 +180,33 @@ public sealed class PackageStartReadsTests : ModsFixture
         Assert.Equal(Slow(123u, data), ModPackage.Crc32(123u, data));
         Assert.Equal(0xCBF43926u, ~ModPackage.Crc32(uint.MaxValue, "123456789"u8));
     }
+
+    [Fact]
+    public void Many_files_are_unpacked_and_one_damaged_among_them_is_still_found()
+    {
+        var path = Path.Combine(Root, "many.kiln");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry(Manifest.FileName).Open()))
+                writer.Write("""{"id":"many","version":"1.0.0","apiVersion":"0.2"}""");
+            for (var i = 0; i < 200; i++)
+            {
+                using var entry = new StreamWriter(zip.CreateEntry($"data/{i % 7}/file-{i}.txt").Open());
+                entry.Write(new string((char)('a' + i % 26), 100 + i * 37));
+            }
+        }
+        var package = ModPackage.Read(path);
+        var root = Path.Combine(DataDir, ModPackageCache.Folder, package.Hash);
+        using (ModPackageCache.Materialize(package, root)) { }
+        for (var i = 0; i < 200; i += 51)
+        {
+            var file = Path.Combine(root, "data", $"{i % 7}", $"file-{i}.txt");
+            var held = File.ReadAllText(file);
+            File.SetAttributes(file, FileAttributes.Normal);
+            File.WriteAllText(file, held.ToUpperInvariant());  // the same size
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            using (ModPackageCache.Materialize(package, root)) { }
+            Assert.Equal(held, File.ReadAllText(file));
+        }
+    }
 }

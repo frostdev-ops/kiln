@@ -116,6 +116,8 @@ internal sealed class ModPackage
         return same && input.Length == length;
     }
 
+    internal long Size(string name) => _entries.TryGetValue(name, out var e) ? e.Size : 0;
+
     internal bool Matches(string name, FileStream file) => _entries.TryGetValue(name, out var e) &&
         file.Length == e.Size && SHA256.HashData(file).AsSpan().SequenceEqual(e.Digest);
 
