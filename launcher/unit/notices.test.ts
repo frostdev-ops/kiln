@@ -65,7 +65,7 @@ test("the note of a Kiln mod beside the ShroudForge mod of its id is said in the
 
 test("the long path note translates the advice and leaves the exact file name intact", () => {
   const path = "Z:\\folder with spaces\\{id}\\🔥.spv";
-  const note = "deep may have trouble opening this long path (260 UTF-16 units). If the game crashes, try a shorter path for the Kiln data folder. " + path;
+  const note = "deep may have trouble opening this long path (260 characters). If the game crashes, try a shorter path for the Kiln data folder. " + path;
   const before = languagePref();
   try {
     setLanguage("en");

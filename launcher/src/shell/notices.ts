@@ -38,7 +38,7 @@ export const folderNotesOf = (a: Pick<Activation, "retained" | "keptFiles" | "wa
 export const folderNotesCount = (n: FolderNotes) => n.retained.length + n.keptFiles.length + n.warnings.length;
 /** Translate known activation notes from profile.rs. Keep the backend's words for all others. */
 export function noteText(note: string): string {
-  const long = /^(\S+) may have trouble opening this long path \((\d+) UTF-16 units\)\. If the game crashes, try a shorter path for the Kiln data folder\. (.+)$/.exec(note);
+  const long = /^(\S+) may have trouble opening this long path \((\d+) characters\)\. If the game crashes, try a shorter path for the Kiln data folder\. (.+)$/.exec(note);
   if (long) return t("shell.notices.longModPath", { id: long[1], units: long[2], path: long[3] });
   const twice = /^kiln:(\S+) and shroudforge:\S+ are both on in this profile: /.exec(note);
   return twice ? t("shell.notices.shroudforgeTwice", { id: twice[1] }) : note;

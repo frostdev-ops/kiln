@@ -1236,7 +1236,7 @@ fn check_native_paths(mode: PathMode) {
     let path = &file.mods.native[1].path;
     let message = a.warnings.iter().find(|w| w.contains(path)).expect("the game-side path");
     let pad = 260 - path.encode_utf16().count() - "/shaders/🔥.spv".encode_utf16().count();
-    assert_eq!(message, &format!("deep may have trouble opening this long path (260 UTF-16 units). \
+    assert_eq!(message, &format!("deep may have trouble opening this long path (260 characters). \
         If the game crashes, try a shorter path for the Kiln data folder. {path}\\shaders\\{}🔥.spv", "a".repeat(pad)));
     assert_eq!(a.warnings.iter().filter(|w| w.contains(".spv")).count(), 1);
     let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id.clone()), skip_backup: true, unverified_build: None };

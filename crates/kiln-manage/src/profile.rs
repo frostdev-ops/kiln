@@ -1589,7 +1589,7 @@ fn native_path_warnings(dirs: &DataDirs, install: &GameInstall, file: &ProfileFi
         let path = format!("{}\\{below}", m.path);
         let units = path.encode_utf16().count();
         (units > crate::data_folder::WINDOWS_MAX_PATH).then(|| format!(
-            "{} may have trouble opening this long path ({units} UTF-16 units). If the game crashes, try a shorter path for the Kiln data folder. {}",
+            "{} may have trouble opening this long path ({units} characters). If the game crashes, try a shorter path for the Kiln data folder. {}",
             m.id, crate::sfi_launch::console_safe(&path)))
     }).collect()
 }
