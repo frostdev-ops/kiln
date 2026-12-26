@@ -104,4 +104,33 @@ public sealed class PackageStartReadsTests : ModsFixture
         mods.ModCodeRan();
         Assert.Equal("1.0.1", Assert.Single(mods.RegistryOrder()).Version);
     }
+
+    [Fact]
+    public void A_later_look_keeps_the_snapshot_only_while_the_whole_file_is_the_same()
+    {
+        var path = Path.Combine(Root, "large.kiln");
+        void Make(byte last)
+        {
+            File.Delete(path);
+            var content = new byte[2 * ModPackage.Block + 4096];  // three blocks, not all of them full
+            content[^1] = last;
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            using (var writer = new StreamWriter(zip.CreateEntry(Manifest.FileName).Open()))
+                writer.Write("""{"id":"large","version":"1.0.0","apiVersion":"0.2"}""");
+            using var entry = zip.CreateEntry("big.bin", CompressionLevel.NoCompression).Open();
+            entry.Write(content);
+        }
+        Make(1);
+        var first = ModPackage.Read(path);
+        Assert.Same(first, ModPackage.Read(path, first));
+        using (var copy = new MemoryStream(File.ReadAllBytes(path)))
+            Assert.Same(first, ModPackage.Read(copy, first));
+        var length = new FileInfo(path).Length;
+        Make(2);
+        Assert.Equal(length, new FileInfo(path).Length);
+        var second = ModPackage.Read(path, first);
+        Assert.NotSame(first, second);
+        Assert.NotEqual(first.Hash, second.Hash);
+        Assert.Equal(2, second.ReadBytes("big.bin")[^1]);
+    }
 }

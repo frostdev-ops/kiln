@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -16,6 +17,9 @@ internal sealed class ModPackage
     /// <summary>An unpacked file up to this size, and every DLL, is checked against its digest at each open; a bigger one
     /// by its size alone, or a mod with large models would read each of them twice.</summary>
     private const long SmallFile = 1024 * 1024;
+    /// <summary>A later look at the package's file compares it in blocks of this size (<see cref="Holds"/>).</summary>
+    internal const int Block = 4 << 20;
+    private byte[][] _blocks = [];          // SHA-256 of each block of the file, as it was read first
     private readonly object _gate = new();
     private readonly PackageMemory _bytes;  // disposed once unpacked
     private string? _unpacked;              // then the folder the entries are read from
@@ -51,7 +55,7 @@ internal sealed class ModPackage
     {
         if (previous != null && input.Length == previous._bytes.Length)
         {
-            if (Convert.ToHexStringLower(SHA256.HashData(input)) == previous.Hash) return previous;
+            if (previous.Holds(input)) return previous;
             input.Position = 0;
         }
         var length = input.Length;
@@ -64,6 +68,10 @@ internal sealed class ModPackage
             if (input.ReadByte() != -1) throw Bad("package changed while reading");
             var package = new ModPackage(bytes) { _source = (input as FileStream)?.Name };
             package.Validate();
+            var blocks = new byte[(int)((length + Block - 1) / Block)][];
+            OnCores.For(blocks.Length, _ => Block, i =>
+                blocks[i] = SHA256.HashData(bytes.Span.Slice(i * Block, (int)Math.Min(Block, length - (long)i * Block))));
+            package._blocks = blocks;
             return package;
         }
         catch
@@ -71,6 +79,44 @@ internal sealed class ModPackage
             bytes.Dispose();  // a file that broke off, changed or does not check leaves nothing behind
             throw;
         }
+    }
+
+    /// <summary>Whether <paramref name="input"/>, as long as the snapshot, still holds its bytes: the SHA-256 of each
+    /// block, those of a file on several cores (one SHA-256 over a large package took seconds, at every look).</summary>
+    private bool Holds(Stream input)
+    {
+        var length = (long)_bytes.Length;
+        var same = true;
+        void Compare(int i, Action<byte[], int, long> read)
+        {
+            if (!Volatile.Read(ref same)) return;
+            var at = (long)i * Block;
+            var size = (int)Math.Min(Block, length - at);
+            var buffer = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                read(buffer, size, at);
+                if (!SHA256.HashData(buffer.AsSpan(0, size)).AsSpan().SequenceEqual(_blocks[i])) Volatile.Write(ref same, false);
+            }
+            catch (EndOfStreamException) { Volatile.Write(ref same, false); }  // shorter by now
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
+        }
+        if (input is FileStream file)
+        {
+            var handle = file.SafeFileHandle;
+            OnCores.For(_blocks.Length, _ => Block, i => Compare(i, (buffer, size, at) =>
+            {
+                for (var done = 0; done < size;)
+                {
+                    var n = RandomAccess.Read(handle, buffer.AsSpan(done, size - done), at + done);
+                    if (n == 0) throw new EndOfStreamException();
+                    done += n;
+                }
+            }));
+        }
+        else
+            for (var i = 0; i < _blocks.Length; i++) Compare(i, (buffer, size, _) => input.ReadExactly(buffer.AsSpan(0, size)));
+        return same && input.Length == length;
     }
 
     internal bool Matches(string name, FileStream file) => _entries.TryGetValue(name, out var e) &&
