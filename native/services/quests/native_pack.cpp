@@ -1543,8 +1543,12 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             return kiln::boot::refuse(out, issue, first.mod, "knowledge", "", "kiln.knowledge: " + first.why);
         }
     }
-    KI("native: boot generation %llu prepared: %zu mod(s) with quests or NPCs%s", static_cast<unsigned long long>(input.generation),
-       plan->mods.size(), plan->built_early ? " (built at once: the resource service was up)" : "");
+    // the mods that bring quest or NPC files of their own (a mod with only Kiln's recipe record is in the plan too); none: no line
+    const auto with_files = std::count_if(plan->mods.begin(), plan->mods.end(), [](const qb::ModInput& m) { return !m.documents.empty(); });
+    if (with_files)
+        KI("native: boot generation %llu prepared: %zu mod(s) bring quest or NPC files of their own%s",
+           static_cast<unsigned long long>(input.generation), static_cast<size_t>(with_files),
+           plan->built_early ? " (built at once: the resource service was up)" : "");
     return kiln::boot::prepared(out, plan, &destroy_boot);
 }
 }  // namespace

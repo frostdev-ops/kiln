@@ -911,6 +911,31 @@ void recipe_records() {
     }
 }
 
+// A boot generation's log line counts what it names: the mods that bring quest or NPC files of their own (a mod with only Kiln's
+// recipe record is in the plan and brings none). With none there is nothing to say.
+void boot_prepared_line() {
+    const std::string env = R"({"owners":[{"id":"alpha","owner":11},{"id":"recipes-only","owner":12}]})";
+    const KilnBootPrepareInputV1 in{sizeof in, KILN_BOOT_VERSION, 1, KilnStr{env.data(), env.size()}};
+    for (const bool with_files : {true, false}) {
+        start(with_files ? "boot generation: the log counts the mods with quest files" : "boot generation with no quest files: no count line");
+        mod("recipes-only", "");
+        write(t_root / "data" / "kiln-quests" / "native" / "recipes-only.recipes.json", kiln::recipe_knowledge::serialize({0x10}));
+        if (with_files) mod("alpha", kGood);
+        t_boot = true;
+        native_pack_install();
+        native_pack_boot();
+        KilnBootPreparedV1 out{sizeof out};
+        KilnBootIssueV1 issue{sizeof issue};
+        CHECK(t_prepare && t_prepare(nullptr, &in, &out, &issue) == KILN_OK && out.ok == 1);
+        const auto* plan = static_cast<const BootPlan*>(out.plan);
+        CHECK(plan && plan->mods.size() == (with_files ? 2u : 1u));
+        CHECK(logged("prepared: 1 mod(s) bring quest or NPC files of their own") == with_files);
+        CHECK(logged(" prepared: ") == with_files);
+        if (out.ok && out.destroy) out.destroy(out.plan);
+        dump();
+    }
+}
+
 int main(int argc, char** argv) {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
     t_root = fs::path(argc > 1 ? argv[1] : "/tmp") / "native-pack-test";
@@ -927,6 +952,7 @@ int main(int argc, char** argv) {
     whole_hook();
     late();
     boot_generation();
+    boot_prepared_line();
     texts();
     recipe_records();
     std::error_code ec;
