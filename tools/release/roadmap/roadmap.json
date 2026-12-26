@@ -9681,12 +9681,12 @@
       "version": "0.2.0-dev.33.36",
       "status": "next",
       "title": "Bug fixes",
-      "summary": "The next patch: fixes from players' reports as each is reviewed.",
+      "summary": "A patch with fixes from players' reports.",
       "patch": true,
       "features": [
         {
-          "title": "Bug fixes from your reports",
-          "text": "Bugs players report are fixed and shipped as each fix is reviewed.",
+          "title": "A character's look from a mod stays saved",
+          "text": "A saved look should no longer get lost when a mod refuses or changes it while the character loads, or when Kiln can't read it.",
           "area": "core",
           "kind": "fix"
         }
