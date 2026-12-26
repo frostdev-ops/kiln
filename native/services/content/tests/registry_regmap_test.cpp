@@ -119,7 +119,8 @@ static void client_look_map(const std::string& dir, const std::string& registry,
     CHECK(m.registry == registry && m.entries.side == "client" && m.rows.size() == rows);
     for (const auto& [f, row] : m.rows) {
         const bool nr = std::find(never_read.begin(), never_read.end(), f) != never_read.end();
-        CHECK(row.backend == map::Backend::Boot && row.client_needs);
+        const bool rendered = registry == "fog" && (f.starts_with("cameraFade.") || f.starts_with("noise.") || f.ends_with(".noiseBlend"));
+        CHECK(row.backend == (rendered ? map::Backend::Live : map::Backend::Boot) && row.client_needs);
         CHECK(row.state == map::RowState::Mapped && row.reason.empty());
         CHECK(row.read == (nr ? map::Read::Never : map::Read::Now));
     }
@@ -828,7 +829,7 @@ int main(int argc, char** argv) {
     // ---- the client-looks registries' shipped mappings (0.2.0-dev.32.2)
     if (argc > 1) {
         client_look_map(argv[1], "difficultyUi", 29, {"durability", "worldRefreshTime"});
-        client_look_map(argv[1], "fog", 17, {"height.density", "height.extinction"});
+        client_look_map(argv[1], "fog", 33, {"height.density", "height.extinction"});
         client_look_map(argv[1], "mapZoom", 2, {});
         client_look_map(argv[1], "intro", 4, {});
         client_look_map(argv[1], "mapMarkerLooks", 1, {});

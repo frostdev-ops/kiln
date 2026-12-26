@@ -92,7 +92,8 @@
       "21": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/services/vfx.md": { "cover": "listed", "fences": {
-      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
+      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] },
+      "5": { "wrap": "method" }
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },

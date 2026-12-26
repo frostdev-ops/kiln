@@ -17356,9 +17356,11 @@
           "fields": {
             "bind_guid": 104,
             "build_status": 96,
+            "clear_culling": 184,
             "define_json": 88,
             "define_vfx_result": 120,
             "get_block": 152,
+            "get_culling": 168,
             "get_param": 144,
             "header": 0,
             "info": 48,
@@ -17367,6 +17369,7 @@
             "play": 16,
             "preload": 72,
             "resource_budget": 112,
+            "set_culling": 176,
             "set_param": 32,
             "state": 40,
             "status": 8,
@@ -17376,7 +17379,28 @@
             "usage": 160,
             "vfx_registration": 128
           },
-          "size": 168
+          "size": 192
+        },
+        "KilnVfxCullingInfo": {
+          "align": 4,
+          "fields": {
+            "game": 12,
+            "held": 4,
+            "mine": 36,
+            "own": 8,
+            "shown": 20,
+            "size": 0,
+            "wanted": 28
+          },
+          "size": 44
+        },
+        "KilnVfxDistance": {
+          "align": 4,
+          "fields": {
+            "max_m": 4,
+            "min_m": 0
+          },
+          "size": 8
         },
         "KilnVfxInfo": {
           "align": 8,
@@ -18949,7 +18973,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "7e832442e8a255bfd059dd9e2b089511d6f43c0d510ad99d129b4eb540cbac2c",
+    "src/layout.rs": "e67140072527cbfa9afa403328023e38b0bee875a57737f3b360b16e2742efec",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19099,7 +19123,7 @@
     "src/services/kiln_ui_tints.rs": "25f47ba11c95eaff66d0864f1b3c1024c77260e0188d8883d69a70267f6a1f6a",
     "src/services/kiln_ui_values.rs": "8380fd9257c33ea11d310ba2e1a6cc2ade83673b1b130393b5ff42b6f4fd3533",
     "src/services/kiln_ui_widgets.rs": "2cd58b35fa3da2648b85d8c004f500f9800736856c5aff40464ba67bb64761e1",
-    "src/services/kiln_vfx.rs": "8c18734bc25ecdd67216ea5ae871986c7ad67c2ebd5f6476d09d98b67fdbb705",
+    "src/services/kiln_vfx.rs": "fdebd2d3460a4f76767299d614f63e8db40bdcb84842a9dbf7dd8839b866b5be",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_visuals.rs": "77cdd80dfa9599409997f6cd046677e383d3bc51cd8b3f36b2a5e21108997520",
     "src/services/kiln_wind.rs": "ac935f7dbb261431300e67ac56d385b2d92a5de489f1ab066b3b2fe176749e8a",
