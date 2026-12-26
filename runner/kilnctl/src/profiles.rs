@@ -351,16 +351,19 @@ pub fn delete(profile: &str) -> Result<i32> {
     Ok(0)
 }
 
-/// `kind:id` (an `@version` is ignored) of mods the profile lists. The profile's own list, not the Library's: a mod
-/// whose Library copy is gone can still be switched off or dropped.
+/// `kind:id` of mods the profile lists (an `@version` must be the one it lists). The profile's own list, not the
+/// Library's: a mod whose Library copy is gone can still be switched off or dropped.
 fn in_profile(p: &Profile, specs: &[String]) -> Result<Vec<(ModKind, String)>> {
     let mut out = Vec::new();
     for spec in specs {
         let Some((kind, rest)) = spec.split_once(':') else { bail!("{spec:?}: use kind:id") };
         let kind = parse_kind(kind)?;
-        let id = rest.split_once('@').map_or(rest, |(i, _)| i);
-        if !p.mods.list(kind).iter().any(|m| m.id == id) {
-            bail!("{} {id} is not in the profile {} (kilnctl profile show {})", kind.as_str(), p.name, p.id);
+        let (id, version) = rest.split_once('@').map(|(i, v)| (i, Some(v))).unwrap_or((rest, None));
+        let Some(m) = p.mods.list(kind).iter().find(|m| m.id == id) else {
+            bail!("{} {id} is not in the profile {} (kilnctl profile show {})", kind.as_str(), p.name, p.id)
+        };
+        if let Some(w) = version.filter(|w| *w != m.version) {
+            bail!("the profile {} has {} {id} {}, not {w}", p.name, kind.as_str(), m.version);
         }
         if !out.contains(&(kind, id.to_owned())) {
             out.push((kind, id.to_owned()));

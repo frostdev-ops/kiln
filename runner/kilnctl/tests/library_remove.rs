@@ -298,6 +298,28 @@ fn profile_remove_forgets_the_companion_opt_out() {
     assert_eq!(p.companion_opt_outs, ["native/emberwick"], "only the dropped mod's");
 }
 
+/// An `@version` that is not the one the profile lists changes nothing; the right one is taken.
+#[test]
+fn profile_changes_check_a_named_version() {
+    let t = scratch("profile-version");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "pathlight", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "pathlight"]).0, 0);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    assert_eq!(run(&["profile", "add", "trail", "native:pathlight"]).0, 0);
+    let before = profile::get(&dirs, "trail").unwrap();
+    for verb in ["remove", "enable", "disable"] {
+        let (code, said) = run(&["profile", verb, "trail", "native:pathlight@2.0.0"]);
+        assert_eq!(code, 1, "{verb}: {said}");
+        assert!(said.contains("1.0.0") && said.contains("2.0.0"), "{verb}: {said}");
+    }
+    assert_eq!(profile::get(&dirs, "trail").unwrap(), before, "nothing was saved");
+    assert_eq!(run(&["profile", "remove", "trail", "native:pathlight@1.0.0"]).0, 0);
+    assert!(profile::get(&dirs, "trail").unwrap().mods.native.is_empty());
+}
+
 /// The profile a game has active stays: the game reads its mods' settings from the profile's folder. A pack's profile
 /// goes as `pack uninstall` takes it.
 #[test]
