@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3143,
-    "constants": 3095,
-    "features": 616
+    "symbols": 3144,
+    "constants": 3096,
+    "features": 617
   },
   "features": {
     "abilities.attributes": true,
@@ -312,6 +312,7 @@
     "items.lock_sources": true,
     "items.loot.filter": true,
     "items.loot.instant": true,
+    "items.loot.key": true,
     "items.loot.knowledge": true,
     "items.loot.reach": true,
     "items.move": true,
@@ -1241,6 +1242,7 @@
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x279188",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x2791f2",
     "items/AreaLootBoxSite": "0x2f4be7",
+    "items/AreaLootInput": "0x2f54a7",
     "items/AreaLootKnowledge": "0x2f55a2",
     "items/AreaLootPullSite": "0x2f5506",
     "items/AreaLootRadiusSite": "0x2f4ef1",
@@ -3715,6 +3717,7 @@
     "items/item.gem_override": "0x798",
     "items/item.max_stack": "0x14",
     "items/item.pid_entity": "0x550",
+    "items/loot.ctx_input": "0x2f8",
     "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
     "items/op.emptied": "0x30",
@@ -9804,16 +9807,19 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "items/AreaLootBoxSite": "static",
+        "items/AreaLootInput": "static",
         "items/AreaLootKnowledge": "static",
         "items/AreaLootPullSite": "static",
         "items/AreaLootRadiusSite": "static"
       },
       "constants": {
+        "items/loot.ctx_input": "static",
         "items/loot.ctx_knowledge": "static"
       },
       "features": {
         "items.loot.filter": "static",
         "items.loot.instant": "static",
+        "items.loot.key": "static",
         "items.loot.knowledge": "static",
         "items.loot.reach": "static",
         "items.salvage": "static"
