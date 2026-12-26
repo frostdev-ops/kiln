@@ -228,9 +228,8 @@ class BodyPlacesCatalog(unittest.TestCase):
                 have = {f["name"]: f for f in types[name]["fields"]}
                 for field, size in fields.items():
                     self.assertIn(field, have, f"client-{steam}: {name}.{field}")
-                    end = min([f["offset"] for f in have.values() if f["offset"] > have[field]["offset"]]
-                              + [types[name]["size"]])
-                    self.assertGreaterEqual(end - have[field]["offset"], size, f"client-{steam}: {name}.{field}")
+                    # exactly: resolve_layout turns the parts off for any other size
+                    self.assertEqual(types[have[field]["type"]]["size"], size, f"client-{steam}: {name}.{field}")
             flags = {v["name"]: v["value"] for v in types["keen::ecs::ClientPlayerFlags"]["values"]}
             self.assertIn("IsInFirstPerson", flags, f"client-{steam}")
             seen += 1
