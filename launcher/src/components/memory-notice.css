@@ -277,6 +277,10 @@
 }
 
 @media (forced-colors: active) {
+  /* Windows drops Hearth's gradient. Keep text behind the dialog out of view. */
+  :root[data-look="new"] .k-modal:has(.k-mem-help, .k-mem-commit) {
+    background: Canvas;
+  }
   .k-mem-note,
   .k-mem-deck-note {
     border: 1px solid CanvasText;

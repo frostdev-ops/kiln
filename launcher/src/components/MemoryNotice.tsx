@@ -357,7 +357,7 @@ export function MemoryCommitBody({ notice, dontShow, onDontShow, deck }: {
   const [expanded, setExpanded] = useState(false);
   const commit = notice.commit;
   return (
-    <div className="k-stack" style={{ gap: 12 }} data-testid="memory-commit-dialog">
+    <div className="k-stack k-mem-commit" style={{ gap: 12 }} data-testid="memory-commit-dialog">
       {commit && (
         <p style={{ margin: 0, lineHeight: 1.48 }} data-testid="memory-commit-text">
           {rich("memoryNotice.dialog.commitBody", {

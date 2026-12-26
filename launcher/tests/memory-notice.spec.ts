@@ -6,7 +6,7 @@
 // - Windows commit limit shortage: warns inline and asks to confirm before Play; Cancel stops start, Start anyway launches.
 // - Steam Deck Home: shows unified shared-memory note.
 // - Optional visual review captures when KILN_MEMORY_SHOTS_DIR is set (dark, light color-scheme, and longest languages).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -227,11 +227,11 @@ const SHOTS_DIR = process.env.KILN_MEMORY_SHOTS_DIR;
 test.describe("visual review screenshots", () => {
   test.skip(!SHOTS_DIR, "set KILN_MEMORY_SHOTS_DIR to capture visual review screenshots");
 
-  async function snap(page: Page, file: string) {
+  async function snap(page: Page, file: string, target: Page | Locator = page) {
     mkdirSync(SHOTS_DIR!, { recursive: true });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(350);
-    await page.screenshot({ path: join(SHOTS_DIR!, file), animations: "disabled", caret: "hide" });
+    await target.screenshot({ path: join(SHOTS_DIR!, file), animations: "disabled", caret: "hide" });
   }
 
   async function openFresh(page: Page, url: string) {
@@ -246,15 +246,26 @@ test.describe("visual review screenshots", () => {
         // Both Hearth layouts normally use dark colors. Exercise the system's light
         // contrast palette too, so the second capture really has a light background.
         await page.emulateMedia({ colorScheme: scheme, forcedColors: scheme === "light" ? "active" : "none" });
-        await openFresh(page, "/?look=new&memoryNotice=commit#/");
+        await openFresh(page, "/?look=new&memoryNotice=commit#/settings/game");
         await setLang(page, lang);
+        await page.evaluate(() => {
+          // The review pictures travel outside the launcher. Use numbered samples only.
+          const memory = (window as unknown as { __kilnMemoryMock: { set: (next: unknown) => void } }).__kilnMemoryMock;
+          memory.set({ mode: "commit", mods: [1180, 340, 86, 42, 18].map((mb, i) => ({
+            id: String(i), name: "Mod " + (i + 1), kind: "kiln", ramBytes: mb * 1024 ** 2, videoBytes: 0,
+          })) });
+          location.hash = "/";
+        });
         const note = page.getByTestId("play-memory-note");
         await note.getByTestId("memory-note-details").click();
         await expect(note.getByTestId("memory-scroll-more")).toBeVisible();
-        await snap(page, `list-${scheme}-${lang}.png`);
+        await expect(note.getByTestId("memory-row-mod").first()).toContainText("Mod 1");
+        await snap(page, `list-${scheme}-${lang}.png`, note);
         await note.getByTestId("memory-page-link").click();
         await expect(page.getByTestId("memory-page-help")).toBeVisible();
-        await snap(page, `page-file-${scheme}-${lang}.png`);
+        const panel = page.getByRole("dialog").filter({ has: page.getByTestId("memory-page-help") });
+        if (scheme === "light") await expect(panel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        await snap(page, `page-file-${scheme}-${lang}.png`, panel);
       });
     }
   }
