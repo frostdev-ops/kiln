@@ -87,6 +87,23 @@ public sealed class MemoryNoticeTests : IDisposable
     }
 
     [Fact]
+    public void A_working_set_is_not_a_commit_peak_and_missing_swap_is_not_zero()
+    {
+        var prev = new PreviousMemory { Side = "client", Process = 10 * GB, Dotnet = 150 * MB, Kiln = 0 };
+        var start = new MemoryReading { CommitFree = GB, RamFree = GB };
+        var now = new MemoryReading { Dotnet = 150 * MB, Packages = 0, Cooked = 0, Effects = 0 };
+        var win = MemoryNotice.Evaluate("client", false, false, prev, start, now)!.Value;
+        Assert.DoesNotContain("page file", win.Line);
+        var proton = MemoryNotice.Evaluate("client", true, false, prev, start, now)!.Value;
+        Assert.False(proton.Warn);
+        var deck = MemoryNotice.Evaluate("client", true, true, prev, start with { RamPlusSwapFree = GB }, now)!.Value;
+        Assert.False(deck.Warn);
+        var missing = MemoryNotice.Evaluate("client", false, false, prev with { Kiln = null }, start, now)!.Value;
+        Assert.False(missing.Warn);
+        Assert.Equal(0L, PreviousMemory.Parse("""{"format":1,"peaks":{"kiln":0}}""")!.Value.Kiln);
+    }
+
+    [Fact]
     public void Windows_client_warns_when_ram_commit_or_video_is_short_by_at_least_1_GB()
     {
         // Last session: 10 GB process (9 GB game + 1 GB Kiln/dotnet), 11 GB commit, 7.5 GB video

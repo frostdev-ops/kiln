@@ -44,7 +44,9 @@ internal readonly record struct PreviousMemory
                 proc = Num(peaks, "process");
                 commit = Num(peaks, "commit");
                 dotnet = Num(peaks, "dotnet");
-                kiln = Num(peaks, "kiln");
+                // Zero is a valid measurement for an empty set of files.
+                kiln = peaks.TryGetProperty("kiln", out var files) && files.ValueKind == JsonValueKind.Number
+                    && files.TryGetInt64(out var bytes) && bytes >= 0 ? bytes : null;
                 video = Num(peaks, "video");
                 gameVideo = Num(peaks, "gameVideo");
             }
@@ -94,17 +96,12 @@ internal static class MemoryNotice
         var prev = previous is { } p && (p.Side is null || string.Equals(p.Side, side, StringComparison.OrdinalIgnoreCase))
             ? p : (PreviousMemory?)null;
 
-        long? currentKiln = now.KilnHeld is not null || now.Dotnet is not null
-            ? (now.KilnHeld ?? 0) + (now.Dotnet ?? 0)
-            : null;
-        var prevKiln = prev is not null ? (prev.Value.Kiln ?? 0) + (prev.Value.Dotnet ?? 0) : 0;
-
-        var ramAvail = wine
-            ? start.RamPlusSwapFree ?? start.RamFree ?? now.RamPlusSwapFree ?? now.RamFree
-            : start.RamFree ?? now.RamFree;
-        var ramLabel = steamDeck && !isServer ? "shared memory free"
-            : wine && (start.RamPlusSwapFree ?? now.RamPlusSwapFree) is not null ? "RAM + swap free"
-            : "RAM free";
+        var currentKiln = now.KilnHeld + now.Dotnet;
+        var prevKiln = prev?.Kiln + prev?.Dotnet;
+        var ramAvail = wine ? start.RamPlusSwapFree ?? now.RamPlusSwapFree : start.RamFree ?? now.RamFree;
+        var shared = steamDeck && !isServer;
+        var ramLabel = shared ? "shared memory free" : wine ? "RAM + swap free" : "RAM free";
+        var sharedVideo = shared ? prev?.Video ?? prev?.GameVideo : 0;
 
         var parts = new List<string>(6);
         var hints = new List<string>(2);
@@ -112,14 +109,14 @@ internal static class MemoryNotice
 
         if (currentKiln is { } held)
             parts.Add($"Kiln and mods hold {MemoryLine.Amount(held)}");
+        else if (now.Dotnet is { } managed)
+            parts.Add($".NET holds {MemoryLine.Amount(managed)}");
 
         // 1. RAM (or RAM + swap on Proton, or unified RAM + video on Steam Deck)
-        if (prev?.Process is { } prevProc && ramAvail is { } freeRam)
+        if (prev?.Process is { } prevProc && ramAvail is { } freeRam && sharedVideo is { } extra
+            && prevKiln is >= 0 && prevProc >= prevKiln.Value && currentKiln is { } current)
         {
-            var gameOwn = Math.Max(0, prevProc - prevKiln);
-            var need = gameOwn + (currentKiln ?? 0);
-            if (steamDeck && !isServer && (prev.Value.Video ?? prev.Value.GameVideo) is { } prevVideo)
-                need += prevVideo;
+            var need = prevProc - prevKiln.Value + current + extra;
             var shortBy = need > freeRam ? need - freeRam : 0;
             if (shortBy >= WarnThresholdBytes)
             {
@@ -145,11 +142,11 @@ internal static class MemoryNotice
         if (!isServer && !wine)
         {
             var commitFree = start.CommitFree ?? now.CommitFree;
-            var prevCommit = prev?.Commit ?? prev?.Process;
-            if (prevCommit is { } pc && commitFree is { } cf)
+            var prevCommit = prev?.Commit;
+            if (prevCommit is { } pc && commitFree is { } cf && prevKiln is >= 0
+                && pc >= prevKiln.Value && currentKiln is { } currentCommit)
             {
-                var gameOwnCommit = Math.Max(0, pc - prevKiln);
-                var commitNeed = gameOwnCommit + (currentKiln ?? 0) + CommitHeadroomBytes;
+                var commitNeed = pc - prevKiln.Value + currentCommit + CommitHeadroomBytes;
                 var shortBy = commitNeed > cf ? commitNeed - cf : 0;
                 if (shortBy >= WarnThresholdBytes)
                 {

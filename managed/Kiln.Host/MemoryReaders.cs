@@ -53,7 +53,7 @@ internal static unsafe class MemoryReaders
             {
                 RamFree = (long)machine.AvailPhys,
                 RamTotal = (long)machine.TotalPhys,
-                CommitFree = wine ? null : (long)machine.AvailPageFile,
+                CommitFree = wine || machine.TotalPageFile == 0 ? null : (long)machine.AvailPageFile,
                 RamPlusSwapFree = wine && machine.AvailPageFile > 0 ? (long)Math.Max(machine.AvailPageFile, machine.AvailPhys) : null,
             };
         return r;
