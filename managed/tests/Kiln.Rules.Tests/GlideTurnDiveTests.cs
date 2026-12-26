@@ -293,6 +293,50 @@ public class GlideTurnDiveTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 4)]
+    [InlineData(false, 4)]
+    public void TurnMessageAcceptsOnlyTransportPadding(bool back, int badLength)
+    {
+        var part = Combine(Turn(2, back ? 3 : null, true)).Native;
+        var body = Body(part);
+        for (var padding = 0; padding <= 3; padding++)
+        {
+            var r = new NetReader([.. body, .. new byte[padding]]);
+            Assert.Equal(part, RulesNet.PartOf(RulesNet.ReadRules(ref r)));
+        }
+        byte[] bad = badLength == 1 ? [1] : new byte[4];
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var r = new NetReader([.. body, .. bad]);
+            RulesNet.ReadRules(ref r);
+        });
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void ClientHookConfirmationAcceptsOnlyTransportPadding(int badLength)
+    {
+        var hooks = new RulesNet.ClientHooks(0, RulesNet.FeatureGlideTurn | RulesNet.FeatureGlideDive);
+        var w = new NetWriter();
+        RulesNet.WriteClientHooks(hooks, w);
+        var body = w.ToArray();
+        for (var padding = 0; padding <= 3; padding++)
+        {
+            var r = new NetReader([.. body, .. new byte[padding]]);
+            Assert.Equal(hooks, RulesNet.ReadClientHooks(ref r));
+        }
+        byte[] bad = badLength == 1 ? [1] : new byte[4];
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var r = new NetReader([.. body, .. bad]);
+            RulesNet.ReadClientHooks(ref r);
+        });
+    }
+
     [Fact]
     public void AMessageWithATurnThatIsNoNumberCarriesNone()
     {

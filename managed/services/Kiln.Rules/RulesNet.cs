@@ -32,8 +32,9 @@
 // feature bit FeatureAirJumps to message 2 (this game has the jump's hooks). A server sends neither to a game that did not
 // confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts), then the glide's
 // shape: lowest speed, dive thrust, dive speed, pull-up factor (feature bit FeatureGlideShape). NoLandingRoll is a bit of
-// message 0's flags: a server sends it only to a game that confirmed FeatureLandingRoll. What comes next goes behind the
-// pull-up factor, and whoever writes it writes everything before it too.
+// message 0's flags sent only to a game that confirmed FeatureLandingRoll.
+// The turn factor and options follow the pull-up factor. Only GlideTurnBackSet adds a final Back
+// factor. A joined game confirms turning and held dive independently with FeatureGlideTurn and FeatureGlideDive.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -322,7 +323,12 @@ internal static unsafe class RulesNet
     }
 
     // kiln.net may pad a frame by up to 3 zero bytes: the features are read only when all 4 bytes are there
-    internal static ClientHooks ReadClientHooks(ref NetReader r) => new(r.UInt32(), r.Remaining >= 4 ? r.UInt32() : 0u);
+    internal static ClientHooks ReadClientHooks(ref NetReader r)
+    {
+        var hooks = new ClientHooks(r.UInt32(), r.Remaining >= 4 ? r.UInt32() : 0u);
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("trailing client hooks data");
+        return hooks;
+    }
 
     /// <summary>Message 2's features for this game's hooks: the flight speeds with the flight hook (the native flight and
     /// this Kiln.Rules ship together), and the jumps in the air, the updrafts and the landing roll with their hooks (hooks2).</summary>
@@ -466,7 +472,7 @@ internal static unsafe class RulesNet
         // since 1.0 the glide's lowest speed, dive speed and pull-up factor follow the updrafts
         // since 1.0 the glider's turn factor, options and back-held turn factor are last of all, after those
         var back = (m.GlideOptions & RulesNative.GlideTurnBackSet) != 0;
-        var feel = back || m.GlideOptions != 0;  // a set factor has its bit there, whatever the number
+        var feel = m.GlideOptions != 0;  // a set factor has its bit there, whatever the number
         var shape = feel || m.GlideMinSpeed > 0f || m.GlideDiveThrust > 0f || m.GlideDiveMax > 0f || m.GlidePullUp > 0f;
         var updrafts = shape || (m.Flags & RulesNative.Updrafts) != 0;
         var jumps = updrafts || (m.Flags & RulesNative.AirJumps) != 0 || m.AirJumpSpeed > 0f;
@@ -515,10 +521,13 @@ internal static unsafe class RulesNet
         var diveMax = r.Remaining >= 4 ? r.Single() : 0f;
         var pullUp = r.Remaining >= 4 ? r.Single() : 0f;
         var turn = r.Remaining >= 4 ? r.Single() : 0f;
-        var options = r.Remaining >= 4 ? r.UInt32() : 0u;
-        var hasTurnBack = r.Remaining >= 4;
+        var hasOptions = r.Remaining >= 4;
+        var options = hasOptions ? r.UInt32() : 0u;
+        var hasTurnBack = (options & RulesNative.GlideTurnBackSet) != 0 && r.Remaining >= 4;
         var turnBack = hasTurnBack ? r.Single() : 0f;
         if (!hasTurnBack) options &= ~RulesNative.GlideTurnBackSet;
+        // Before the options word, legacy readers tolerate incomplete fields such as view distances.
+        if (hasOptions && !TransportPadding.Is(r.Rest())) throw new NetFormatException("trailing glide rules data");
         return new(flags, buildCost, buildRefund, digDamage, shroudFloor, glideSink, glideThrust, glideMaxSpeed, glideLift,
             glideCoast, glideClimb, glideSteerLimit, skillCost, skillDiscount, compass, nameplate, near, fallSpeed, altar,
             landing, vSpeed, vSprint, airJumps, airJumpSpeed, updrafts, minSpeed, diveThrust, diveMax, pullUp, turn,
