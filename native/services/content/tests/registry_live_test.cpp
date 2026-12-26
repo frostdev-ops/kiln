@@ -5400,6 +5400,63 @@ void cfg_list_reaches_every_config() {
     check(made && header + static_cast<intptr_t>(list) + 4 + element == config, "a config far from the item's header is listed: " + why);
 }
 
+void unread_field_logged_once_live() {
+    world();
+    add_field(g_regs[KILN_CONTENT_ITEMS].schema, fld("fuelSetup.burnTime", 0xA0, 8, KILN_CV_TIME));
+    mem<int64_t>(WOOD_AT + 0xA0, 30'000'000'000ll);
+    mem<int64_t>(STONE_AT + 0xA0, 10'000'000'000ll);
+    auto rm_copy = std::make_shared<registry::map::RegMap>(*g_regmap);
+    auto& row = rm_copy->registries.at("items").rows.at("fuel.burnTime");
+    row.state = registry::map::RowState::Mapped;
+    row.read = registry::map::Read::Never;
+    row.reason.clear();
+    rm_copy->build.rows["items.fuel.burnTime"] = registry::map::BuildRow::Ok;
+    rm_copy->build.reasons.erase("items.fuel.burnTime");
+    auto saved_rm = g_regmap;
+    g_regmap = rm_copy;
+    g_stage_extra = [](RegistryLive& in) {
+        in.decoded.insert("items.fuel.burnTime");
+        for (auto& e : in.base.registries["items"]) e.fields["fuel.burnTime"] = registry::Value::number(30);
+    };
+    g_files.clear();
+    g_files["fuelmod/content/fuel.json"] = R"({"registry":{"alter":[
+        {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":120},
+        {"registry":"items","select":"game:material_stone","field":"fuel.burnTime","op":45}]}})";
+    const auto files = files_of({{"fuelmod", "fuelmod/content/fuel.json"}});
+    stage(files);
+    g_log_lines.clear();
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    check(at<int64_t>(WOOD_AT + 0xA0) == 120'000'000'000ll && at<int64_t>(STONE_AT + 0xA0) == 45'000'000'000ll,
+          "live writes land on both items' fuelSetup.burnTime");
+    // Second application via hot reload must not repeat the once-per-field notice.
+    g_files["fuelmod/content/fuel.json"] = R"({"registry":{"alter":[
+        {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":180}]}})";
+    apply_registry_files(files);
+    check(at<int64_t>(WOOD_AT + 0xA0) == 180'000'000'000ll, "hot reload updates fuelSetup.burnTime");
+    size_t notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "live backend logs items.fuel.burnTime exactly once across multiple items and reloads, got " + std::to_string(notices));
+    // When stage already logged the field and handed it off in in.not_read_logged, live logs zero duplicates.
+    g_stage_extra = [](RegistryLive& in) {
+        in.decoded.insert("items.fuel.burnTime");
+        in.not_read_logged.insert("items.fuel.burnTime");
+        for (auto& e : in.base.registries["items"]) e.fields["fuel.burnTime"] = registry::Value::number(30);
+    };
+    stage(files);
+    g_log_lines.clear();
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 0, "handoff suppresses duplicate live log for already-logged field, got " + std::to_string(notices));
+    g_regmap = saved_rm;
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -5487,6 +5544,7 @@ int main() {
         {"P2-1 live_row_added_parity_and_async_change_report", live_row_added_parity_and_async_change_report},
         {"KR-4VGP live_report_trigger_logging_and_coalescing", live_report_trigger_logging_and_coalescing},
         {"nearpair cfg_list_reaches_every_config", cfg_list_reaches_every_config},
+        {"unread_field_logged_once_live", unread_field_logged_once_live},
     };
     int failed = 0;
     const char* only = std::getenv("KILN_TEST_ONLY");  // one case by name (gate_writes_cost_test.sh)

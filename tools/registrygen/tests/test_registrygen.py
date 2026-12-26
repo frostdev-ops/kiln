@@ -1899,6 +1899,13 @@ class Aliases(unittest.TestCase):
         finally:
             t.close()
 
+    def test_mapping_text_names_never_read_fields(self):
+        self.assertEqual(
+            rg.mapping_text({"burnTime": {"read": "never", "backend": "live"}}, "burnTime"),
+            "mapped (this game version does not read it; edits are taken and logged once)",
+        )
+        self.assertEqual(rg.mapping_text({"power": {"read": "now", "backend": "live"}}, "power"), "mapped")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

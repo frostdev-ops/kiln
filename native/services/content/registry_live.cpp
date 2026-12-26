@@ -125,6 +125,7 @@ struct LiveState {
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
     std::set<std::string> refused_keys;
+    std::set<std::string> not_read_logged;         // "<registry>.<field>" already logged once for "read": "never"
     struct Pending {
         registry::FieldRef field;
         std::string guid;
@@ -6153,7 +6154,25 @@ void registry_live_install(RegistryLive in) {
     g.late_next = 0;
     g.late_rebuilds = 0;
     g.owner_names.clear();
+    g.not_read_logged = g.in->not_read_logged;
 }
+
+namespace {
+void log_not_read_fields() {
+    if (!g.in || !g.in->regmap) return;
+    for (const auto& [ref, fo] : g.in->result.fields) {
+        if (registry::is_raw_field(ref.field)) continue;
+        if (ref.registry == "fog" && fog_height_field(ref.field)) continue;  // live fog applies height fog every frame
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            continue;
+        const std::string gf = registry::generic_path(ref.field);
+        if (!g.in->regmap->field_never_read(ref.registry, gf)) continue;
+        const std::string q = ref.registry + "." + gf;
+        if (g.not_read_logged.insert(q).second)
+            LOGW("registry: %s: edit accepted, but this game version does not read this field", q.c_str());
+    }
+}
+}  // namespace
 
 std::shared_ptr<const registry::Schema> registry_live_schema() {
     std::lock_guard lock(store_mutex());
@@ -6214,6 +6233,7 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
     pump_retiring();
     const ApplyOutcome applied = apply_changes(0, true, true);
     if (!applied.error.empty()) LOGW("registry (live): writing: %s", applied.error.c_str());
+    log_not_read_fields();
 }
 
 namespace {
@@ -7395,6 +7415,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
     }
     take_out(&applied);
     fog_written();
+    log_not_read_fields();
     for (Candidate& c : cs) {
         RegistryLiveReply& reply = *c.admit.reply;
         const std::string& prefix = c.admit.prefix;
@@ -8025,6 +8046,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
         if (skipped) reply.skipped = skipped, reply.outcome = RegistryLiveOutcome::Skipped, reply.reason = "another writer's bytes were left unchanged during revert";
     }
     // registry.json: built off the world thread (registry_live_build_report), or by the tick's publish after kReportOwedMs
+    log_not_read_fields();
     g.report_owed = true, g.report_owed_at = g_registry_now_ms();
     free_later(std::make_tuple(std::move(p), std::move(was), std::move(released)));
     return KILN_OK;

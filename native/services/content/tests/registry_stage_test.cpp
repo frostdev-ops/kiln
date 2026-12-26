@@ -5369,6 +5369,48 @@ void review_declared_after_the_stage(const std::string& dir) {
     check(writers == 1 && !late, "registry.json drops the reverted live layer: " + std::to_string(writers) + " writer(s)");
 }
 
+void unread_field_logged_once(const std::string& dir) {
+    TreeView view = world();
+    // Give both items a fuelSetup.burnTime (seconds in TreeView JSON) so the model decodes them cleanly.
+    view.values[g(1)]["fuelSetup"] = {{"burnTime", 30.0}, {"isSet", true}};
+    view.values[g(2)]["fuelSetup"] = {{"burnTime", 15.0}, {"isSet", true}};
+    Files files;
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+        const bool ok = map::load_dir(dir, "server", kExe, rm, errors);
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Mapped;
+        row.read = map::Read::Never;
+        row.reason.clear();
+        rm->build.rows["items.fuel.burnTime"] = map::BuildRow::Ok;
+        rm->build.reasons.erase("items.fuel.burnTime");
+        return ok;
+    };
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("fuelmod", "1", {{"content/fuel.json", R"({"registry":{"alter":[
+            {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":60},
+            {"registry":"items","select":"game:plank","field":"fuel.burnTime","op":90}]}})"}}, schema);
+    };
+    stage::Runner runner(std::move(e));
+    runner.set_order(R"([{"mod":"fuelmod","version":"1"}])");
+    std::set<std::string> handed;
+    runner.set_live([&](const stage::LiveHandoff& h) {
+        if (h.not_read_logged) handed = *h.not_read_logged;
+    });
+    runner.run({});
+    runner.finish({});
+    const auto report = json::parse(files.report);
+    check(report.at("refused").empty(), "never-read mapped edits are accepted, not refused: " + report["refused"].dump());
+    check(report.at("fields").size() == 2, "both items compose their fuel.burnTime edits: " + report["fields"].dump());
+    size_t notices = 0;
+    for (const std::string& line : files.log)
+        if (line.rfind("1 ", 0) == 0 && line.find("items.fuel.burnTime") != std::string::npos &&
+            line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "items.fuel.burnTime logs once even across two edited entries, got " + std::to_string(notices));
+    check(handed.count("items.fuel.burnTime") == 1, "handoff records items.fuel.burnTime so live backend does not repeat it");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
@@ -5424,7 +5466,8 @@ int main(int argc, char** argv) {
         {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
-        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }}};
+        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }},
+        {"unread_field_logged_once", [&] { unread_field_logged_once(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");
     for (const auto& [name, fn] : groups) {

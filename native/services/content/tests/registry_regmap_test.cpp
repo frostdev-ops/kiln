@@ -153,6 +153,28 @@ int main(int argc, char** argv) {
         // fuel.burnTime's worldLoad; items.comfort applies now since its reader was traced, 31.x)
         CHECK(map::check_routing(m).empty());
     }
+    // ---- mapped fields the game never reads ("read": "never"): accepted by load_common and check_routing
+    {
+        std::vector<std::string> errs;
+        auto m = common(R"({"regmap": 1, "registry": "items",
+            "entries": {"kind": "resource", "resourceType": "keen::ItemInfo", "name": "debugName", "guid": "objectId", "id": "itemId", "unnamed": "item_%08x"},
+            "rows": {
+              "fuel.burnTime": {"paths": ["fuelSetup.burnTime"], "conv": "time", "read": "never", "backend": "live"}
+            }})", &errs);
+        CHECK(errs.empty());
+        CHECK(m.rows.count("fuel.burnTime") == 1 && m.rows.at("fuel.burnTime").state == map::RowState::Mapped &&
+              m.rows.at("fuel.burnTime").read == map::Read::Never);
+        CHECK(map::check_routing(m).empty());
+        map::RegMap rm;
+        rm.side = "server", rm.exe_sha256 = std::string(64, 'a');
+        rm.registries["items"] = m;
+        rm.has_build = true, rm.build.verified = true, rm.build.side = "server", rm.build.game_build = "1";
+        rm.build.regmap_digest = rm.common_digest = std::string(64, 'b');
+        rm.build.rows["items.fuel.burnTime"] = map::BuildRow::Ok;
+        std::string why;
+        CHECK(rm.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && why.empty());
+        CHECK(rm.field_never_read("items", "fuel.burnTime") && !rm.field_never_read("items", "maxStack"));
+    }
     // ---- 0.2.0-dev.33.3 J1: regmap/notread.json, exact rows of exes with evidence, never a pattern
     {
         const std::string exe(64, 'a');
