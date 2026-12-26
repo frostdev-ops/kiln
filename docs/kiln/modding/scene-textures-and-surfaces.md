@@ -78,6 +78,9 @@ public sealed class BillboardMod : Mod
   menus, loading, an anti-aliasing mode that does not upscale), the surface is not drawn. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
+- **Moving with the camera.** Surfaces project with the camera that drew the frame (including shake and aiming field of
+  view; not yet seen in a real game). Upscalers (DLSS, FSR) add no delay; with forced-on external frame generation,
+  interpolated frames can still be off by up to half a frame.
 - **World changes.** A surface ends when the client world it was made in stops (`Reason = WorldChanged`): leaving to the
   menu, joining another world. Call `Update` (or `DrawSurface`) again in the new world. Its render texture ends with the
   world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A

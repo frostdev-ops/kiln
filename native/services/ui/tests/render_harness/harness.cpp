@@ -83,6 +83,7 @@ void vk_extent(uint32_t* w, uint32_t* h) {
     *w = static_cast<uint32_t>(g_w);
     *h = static_cast<uint32_t>(g_h);
 }
+uint64_t vk_presents() { return 0; }
 // kiln.render's outlines are Windows glue (outline.cpp); the table's members are stand-ins here
 KilnResult KILN_CALL outline_add(KilnOwner, KilnEntity, const KilnRenderOutline*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_info(KilnHandle, KilnRenderOutlineInfo*) { return KILN_ERR_NOT_FOUND; }

@@ -90,10 +90,18 @@ depth`) is not drawn; in a frame without the scene depth the whole surface is om
 faces read (reverse Z, the camera's near and far planes); the sky covers nothing.
 
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
-windows, every overlay frame while live, in `Priority` then creation order. A surface whose texture is not Ready
+windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera
+from `camera/VisualFrameReady` (stamped to match the same present as the scene and depth copy; falling back to
+`ClientPlayerInput.camera` when unavailable — not yet seen in a real game). A surface whose texture is not Ready
 (`NoTexture`), which is behind the camera or wholly off one side of the screen (`OutOfView`), which has no camera this
 frame (`NoCamera`, a menu) or is `Hidden` is skipped for that frame and says so in `LastFrame`. `Frame` is the present
 count of the last frame that drew it.
+
+**Upscaling and frame generation.** Upscalers (DLSS, FSR) add no camera delay. The game has no built-in frame
+generation. Next to external frame-generation injectors (Streamline, OptiScaler), Kiln's overlay defaults to off; if
+forced on (`KILN_UI_OVERLAY=1`), an interpolated frame has no `VisualFrameReady` of its own and shows an intermediate
+viewpoint, so surfaces on generated frames can be off by up to half a frame. Driver-level frame generation runs on the
+already-presented picture after Kiln's overlay is drawn on it.
 
 **Overrides.** Each `OverrideSurface` edit gets the surface and the pass so far and returns the pass to use. Edits apply
 in registration order, in managed code on the thread that draws, updates or (un)registers, never in the overlay's frame.
