@@ -9697,6 +9697,12 @@
           "kind": "fix"
         },
         {
+          "title": "A clean stop for servers with ShroudForge mods",
+          "text": "A dedicated server with ShroudForge mods should no longer end with code 1 now and then when it is stopped.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
           "title": "Creatures that a mod takes over can turn again",
           "text": "A creature that a mod takes over in the middle of a fight should be able to turn again.",
           "area": "core",
