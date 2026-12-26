@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/sigport"))
 from peimg import Image  # noqa: E402
-from sides import compose  # noqa: E402
+from sides import merged  # noqa: E402
 from sigdb_check import HOLE, Resolver  # noqa: E402
 
 KNOWN = {
@@ -49,11 +49,12 @@ def check_shape(doc: dict) -> None:
 
 
 def build_minimal_doc() -> dict:
-    """Slice composed client definitions down to ui.native_pass, ui.native_pass.option and their transitive deps."""
-    full = {"symbols": {}, "constants": {}, "features": {}}
-    for _, d, _ in compose("client"):
-        for k in ("symbols", "constants", "features"):
-            full[k].update(copy.deepcopy(d.get(k, {})))
+    """Slice merged client definitions down to ui.native_pass, ui.native_pass.option and their transitive deps."""
+    full = merged(ROOT / "sigdb/symbols/client.json")
+    # Match sigdb_check.py: move descriptor-only entries ("sig" without "find") out of "symbols" so captured names
+    # are resolved by their capturing patterns instead of marked failed by an empty find list.
+    for name in [n for n, d in full.get("symbols", {}).items() if isinstance(d, dict) and "sig" in d and "find" not in d]:
+        full.setdefault("sigs", {})[name] = full["symbols"].pop(name)["sig"]
 
     need_feats = ("ui.native_pass", "ui.native_pass.option")
     need_syms = set()
@@ -134,8 +135,8 @@ def run_exe(exe: str, minimal_doc: dict) -> None:
     if not ok_pass or not ok_opt:
         for fn in ("ui.native_pass", "ui.native_pass.option"):
             f = minimal_doc["features"][fn]
-            ms = [s for s in f.get("symbols", []) if s not in found]
-            mc = [c for c in f.get("constants", []) if c not in consts]
+            ms = [s for s in f.get("symbols", []) if not found.get(s, {}).get("ok")]
+            mc = [c for c in f.get("constants", []) if not consts.get(c, {}).get("ok")]
             if ms or mc:
                 print(f"  DETAIL {label} {fn}: missing syms={ms} consts={mc}", flush=True)
     if ok_pass:
