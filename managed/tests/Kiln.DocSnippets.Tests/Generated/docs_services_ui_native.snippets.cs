@@ -14,7 +14,6 @@ public sealed class NativePanelExample
     private float _radius = 8f;
     private int _sliderState;
     private bool _enabled = true;
-    private string _filter = "";
     private float _scrollOffset;
 
     public void Start()
@@ -58,7 +57,7 @@ public sealed class NativePanelExample
 namespace DocSnippets.docs_services_ui_native_2
 {
     using Kiln;
-#line 122 "docs/kiln/services/ui-native.md"
+#line 121 "docs/kiln/services/ui-native.md"
 
 
 public static class RecordedBadgeExample

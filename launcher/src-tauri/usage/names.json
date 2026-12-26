@@ -1449,6 +1449,7 @@
 "ui/MenuWindow",
 "ui/MeshAllocate",
 "ui/MeshSubmit",
+"ui/NativeScreenBegin",
 "ui/NativeTextDraw",
 "ui/NativeTextLine",
 "ui/NativeTextLineBody",
