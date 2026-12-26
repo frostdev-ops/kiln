@@ -537,6 +537,12 @@ void camera_mapper() {
               r.endpoint == KILN_CAMERA_LOCAL_VISUAL && r.player_entity == 0 && r.lens_source == KILN_CAMERA_LENS_CONSTANT &&
               r.fov_y_degrees == 40 && r.duration_ms == 3000 && r.priority == 5 && r.input_policy == KILN_CAMERA_VISUAL_ONLY,
           "camera: a lens lease for the local player (player 0: LOCAL_VISUAL's local player)");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActClip, R"({"near":2,"far":500,"durationMs":350})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) && r.parts == KILN_CAMERA_CLIP &&
+              r.near_plane == 2 && r.far_plane == 500 &&
+              !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why), "camera: clip pair alone and local only");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActClip, R"({"near":2,"far":2,"durationMs":350})", &a, &why) &&
+              !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: coincident planes refused");
     check(args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActVisual, R"({"durationMs": 800, "shakeAmplitude": 0.2, "shakeFalloffMs": 300})", &a, &why) &&
               kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why) && r.parts == KILN_CAMERA_SHAKE && r.player_entity == 9 &&
               r.shake.amplitude_metres == 0.2f && r.shake.frequency_hz == 8.0f && r.shake.falloff_ms == 300 && r.lens_source == 0,

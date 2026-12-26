@@ -292,6 +292,7 @@
       "7": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
     "docs/kiln/services/gamedata.md": {"cover": "listed", "fences": {"1": {"wrap": "method"}}},
+    "docs/kiln/services/camera.md": { "cover": "listed", "fences": { "6": { "wrap": "method" } } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] },
       "2": { "wrap": "method", "stubs": ["PlayerRef player"] },
