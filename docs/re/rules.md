@@ -590,10 +590,10 @@ xmm7 is the step in radians and xmm15 the old yaw. Kiln's mid hook multiplies xm
 or `GlideTurn.FactorWhileBack`. It is the same frame as `rules/GlideSteer` (context at `rbp + rot.ctx`, PlayerInput at
 `rbp + (int8)rot.player_input`). For `FactorWhileBack`, it reads the same replicated `PlayerInput`'s movement stick
 forward axis (`PlayerInput + rules/input.stick + 4`, W = +1, S = -1) and stick input mode (`PlayerInput +
-rules/input.stick_mode`, `0` = `YawSpeedPitchSpeed`, `1` = `YawSpeedPitchTargetAngle`): Back is held when mode is `0`
-and `stick.y < -0.2` (`glide_steer_math.h` `glide_back_held`). Both server and client prediction run the same check on
-the same replicated input. The yaw speed is read twice (the target and the clamp): one place behind both scales them
-together.
+rules/input.stick_mode`, `0` = `YawSpeedPitchSpeed`, `1` = `YawSpeedPitchTargetAngle`). Both the server and client
+prediction use Air Time's Back range `-1.01 <= stick.y < -0.24` in mode 0 (`glide_steer_math.h` `glide_back_held`).
+Mode 1 carries a target pitch angle. Kiln skips both input reads when Back cannot change this player's rate.
+The game reads yaw speed twice, for the target and for the clamp. Scaling the final step covers both.
 
 **Dive.** `player_control_locomotion` asks `combat.actorStateTest` whether the actor is gliding
 (`players.controlLocomotion#glidingCheck`). While it is, and until `DynamicLocomotion`'s byte at

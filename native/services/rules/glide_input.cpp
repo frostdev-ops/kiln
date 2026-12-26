@@ -98,13 +98,17 @@ void turn_body(KilnRegisters& r) {
     if (!pi) return;  // players only
     KilnRulesPlayer rules;
     if (!rules_for(*reinterpret_cast<void* const*>(r.rbp + O.ctx), &rules)) return;
+    const bool plain = (rules.glide_options & KILN_RULES_GLIDE_TURN_SET) != 0;
+    const bool back_changes_turn = (rules.glide_options & KILN_RULES_GLIDE_TURN_BACK_SET) != 0 &&
+                                   rules.glide_turn_back != (plain ? rules.glide_turn : 1.0f);
     float stick_y = 0.0f;
-    std::memcpy(&stick_y, pi + O.stick + sizeof(float), sizeof stick_y);
-    const uint8_t mode = pi[O.stick_mode];
+    uint8_t mode = 0;
+    if (back_changes_turn) {
+        mode = pi[O.stick_mode];
+        std::memcpy(&stick_y, pi + O.stick + sizeof(float), sizeof stick_y);
+    }
     float factor = 1.0f;
-    if (!kiln_glide::glide_turn_factor((rules.glide_options & KILN_RULES_GLIDE_TURN_SET) != 0, rules.glide_turn,
-                                       (rules.glide_options & KILN_RULES_GLIDE_TURN_BACK_SET) != 0, rules.glide_turn_back,
-                                       stick_y, mode, &factor))
+    if (!kiln_glide::glide_turn_factor(plain, rules.glide_turn, back_changes_turn, rules.glide_turn_back, stick_y, mode, &factor))
         return;
     float step = 0.0f;
     std::memcpy(&step, r.xmm7.bytes, sizeof step);

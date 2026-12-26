@@ -9,6 +9,10 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#ifdef __linux__
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 namespace {
 int failures = 0;
@@ -69,7 +73,8 @@ KilnRulesPlayer back_rule(float back_factor, bool set_back = true, float factor 
 }
 
 // actor_rotation at the held yaw step: the frame's context and player input slots (with stick y and stick mode)
-float turn(uint32_t entity, float step, bool player = true, float stick_y = 0.0f, uint8_t stick_mode = 0) {
+float turn(uint32_t entity, float step, bool player = true, float stick_y = 0.0f, uint8_t stick_mode = 0,
+           const void* player_input = nullptr) {
     alignas(16) static uint8_t input[0x300];
     std::memset(input, 0, sizeof input);
     std::memcpy(input + kStickOffset + sizeof(float), &stick_y, sizeof stick_y);
@@ -78,7 +83,7 @@ float turn(uint32_t entity, float step, bool player = true, float stick_y = 0.0f
     std::memset(frame, 0, sizeof frame);
     uint8_t* rbp = frame + 0x100;
     void* ctx = &entity;
-    const void* pi = player ? input : nullptr;
+    const void* pi = player_input ? player_input : (player ? input : nullptr);
     std::memcpy(rbp + kCtxSlot, &ctx, sizeof ctx);
     std::memcpy(rbp + kPlayerInputSlot, &pi, sizeof pi);
     KilnRegisters r{};
@@ -260,19 +265,42 @@ int main() {
     // ---- turning: FactorWhileBack at the threshold, stick mode, and with plain Factor ----
     {
         set_rule(4, &back_only);
+#ifdef __linux__
+        // A fresh anonymous page only becomes resident on first access. The same hook serves players with
+        // unrelated rules, a plain Factor, and FactorWhileBack. Only the last should read PlayerInput.
+        const auto bytes = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+        auto reads_stick = [&](uint32_t entity, float expected, bool reads) {
+            void* page = mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (page == MAP_FAILED) return false;
+            unsigned char resident = 0;
+            const bool ok = mincore(page, bytes, &resident) == 0 && !(resident & 1) &&
+                            turn(entity, 0.02f, true, 0, 0, page) == expected &&
+                            mincore(page, bytes, &resident) == 0 && bool(resident & 1) == reads;
+            munmap(page, bytes);
+            return ok;
+        };
+        check(reads_stick(5, 0.02f, false), "dive alone never reads the movement stick");
+        check(reads_stick(3, 0.04f, false), "plain Factor never reads the movement stick");
+        check(reads_stick(4, 0.02f, true), "FactorWhileBack reads the movement stick");
+        auto same = back_rule(2.0f, true, 2.0f, true);
+        set_rule(6, &same);
+        check(reads_stick(6, 0.04f, false), "equal factors never read the movement stick");
+        set_rule(6, nullptr);
+#endif
         check(turn(4, 0.02f, true, 0.0f, 0) == 0.02f && turn(4, 0.02f, true, 1.0f, 0) == 0.02f &&
-                  turn(4, 0.02f, true, -0.20f, 0) == 0.02f,
-              "FactorWhileBack alone: off when centred, forward, or at -0.20");
-        check(turn(4, 0.02f, true, -0.21f, 0) == 0.06f && turn(4, 0.02f, true, -1.0f, 0) == 0.06f,
-              "FactorWhileBack alone: on past -0.20 (-0.21 and -1.0)");
+                  turn(4, 0.02f, true, -0.24f, 0) == 0.02f,
+              "FactorWhileBack alone: off when centred, forward, or at -0.24");
+        check(turn(4, 0.02f, true, -0.241f, 0) == 0.06f && turn(4, 0.02f, true, -1.01f, 0) == 0.06f,
+              "FactorWhileBack alone: on inside the Back range including -1.01");
+        check(turn(4, 0.02f, true, -1.011f, 0) == 0.02f, "out-of-range stick is not Back");
         check(turn(4, 0.02f, true, -1.0f, 1) == 0.02f && turn(4, 0.02f, true, NAN, 0) == 0.02f,
               "FactorWhileBack alone: off in stick mode 1 and for non-finite stick");
 
         auto both = back_rule(4.0f, true, 2.0f, true);
         set_rule(4, &both);
-        check(turn(4, 0.02f, true, 0.0f, 0) == 0.04f && turn(4, 0.02f, true, -0.20f, 0) == 0.04f,
+        check(turn(4, 0.02f, true, 0.0f, 0) == 0.04f && turn(4, 0.02f, true, -0.21f, 0) == 0.04f,
               "both set: Factor counts while Back is not held");
-        check(turn(4, 0.02f, true, -0.21f, 0) == 0.08f && turn(4, 0.02f, true, -1.0f, 0) == 0.08f,
+        check(turn(4, 0.02f, true, -0.25f, 0) == 0.08f && turn(4, 0.02f, true, -1.0f, 0) == 0.08f,
               "both set: FactorWhileBack takes the place of Factor while Back is held");
         check(turn(4, 0.02f, true, -1.0f, 1) == 0.04f,
               "both set: stick mode 1 keeps plain Factor");
@@ -324,8 +352,8 @@ int main() {
         s.entity = 3;
         auto run_seq = [&](uint32_t ent, Character& ch, std::vector<float>& out) {
             for (int i = 0; i < 64; ++i) {
-                const float y = (i % 4 == 0) ? -1.0f : (i % 4 == 1) ? -0.21f : (i % 4 == 2) ? -0.20f : 0.5f;
-                const uint8_t mode = (i % 8 == 7) ? 1 : 0;
+                const float y = (i % 4 == 0) ? -1.0f : (i % 4 == 1) ? -0.241f : (i % 4 == 2) ? -0.24f : 0.5f;
+                const uint8_t mode = (i % 8 == 4) ? 1 : 0;
                 out.push_back(turn(ent, 0.001f * static_cast<float>(i - 32), true, y, mode));
             }
             for (float v : flight(ch)) out.push_back(v);
@@ -336,7 +364,8 @@ int main() {
         store(g_local, &both);
         p.entity = 9;
         run_seq(9, p, player);
-        check(server == player && server[0] == 0.001f * -32.0f * 3.0f && server[2] == 0.001f * -30.0f * 1.5f,
+        check(server == player && server[0] == 0.001f * -32.0f * 3.0f && server[1] == 0.001f * -31.0f * 3.0f &&
+                  server[2] == 0.001f * -30.0f * 1.5f && server[4] == 0.001f * -28.0f * 1.5f,
               "server and prediction decide the same across plain, back-threshold, mode 1, and held dive");
         store(g_local, nullptr);
         local = 0;

@@ -1324,7 +1324,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/rules-glide-input.json:1",
-        "native/services/rules/glide_input.cpp:94-118",
+        "native/services/rules/glide_input.cpp:94-122",
         "native/services/rules/glide_input.cpp:162-193"
       ],
       "note": "Installed lazily on the tick thread while a rule set asks for a GlideTurn factor other than 1 and taken out again when none does (glide_input.cpp tick())."

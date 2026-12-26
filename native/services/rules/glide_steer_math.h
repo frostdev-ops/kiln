@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Back input range from Air Time's TurnMultiplier, Copyright (c) 2026 Greeneye0 (MIT).
 // The steered glider (GLIDE_STEER; docs/kiln/services/rules.md, "Gliding"; docs/re/rules.md 7). Plain math: no Windows,
 // no game memory, so glide_steer_test.cpp runs it on the build machine (native/services/rules/test-glide-math.sh).
 //
@@ -51,11 +52,10 @@ constexpr float kSteerCentre = 0.1f;          // |stick forward axis| up to this
 // server and in the player's prediction alike.
 constexpr bool steers_mode(uint8_t mode) { return mode == 0; }
 
-// Whether Back (S, or back on the movement stick) is held for GlideTurn.FactorWhileBack:
-// PlayerInput.fromClient.movementStick.y (W +1, S -1) past the stick dead zone, in stick mode 0
-// (YawSpeedPitchSpeed; in mode 1 y is a target pitch angle, not a held Back).
+// Air Time's Back range applies to the replicated movement stick (W +1, S -1) in mode 0.
+// In mode 1 the same field carries a target pitch angle.
 inline bool glide_back_held(float stick_y, uint8_t mode) {
-    return steers_mode(mode) && std::isfinite(stick_y) && stick_y < -kStickDeadZone;
+    return steers_mode(mode) && stick_y >= -1.01f && stick_y < -0.24f;
 }
 
 // Effective yaw turn factor for one step: FactorWhileBack takes the place of Factor while Back is held

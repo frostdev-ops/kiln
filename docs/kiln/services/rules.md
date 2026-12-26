@@ -748,7 +748,7 @@ after the placement. `tools/kfc` reads the placed template's model and collider 
 | Tool radii and `MineAnyMaterial` (since 0.2.0-dev.32.16) | the server's hooks; the player's game sees the edited terrain the server replicates (not sent over `kiln:rules`) |
 | "Near a building zone" (the hammer's altar hint, the cursor, the fly gate) | the server's hook; the player's game gets the result through the game's own replicated cursor |
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |
-| Gliding (stamina, sink, boost, steering) | the server's hooks **and** the player's game: the glide is predicted, and the same rules on both sides give the same motion |
+| Gliding (stamina, sink, boost, steering, turning and held dive) | the server and the player's game apply the same rules so the player's game can predict the glide |
 | `NoGlider`, `FallSpeed` (since 0.2.0-dev.32.12) | the server's hooks **and** the player's game (both programs run in its prediction); `FallSpeed` only once that game confirmed its hook, `NoGlider` for everyone |
 | The build cursor and removal inhibitors | the server's hooks **and** the player's game (its cursor tells the player what is allowed and starts the action) |
 
@@ -764,9 +764,10 @@ game (an older Kiln, a game build without `rules.glide_steer`) keeps the legacy 
 server and in its prediction alike. kiln.log on the server says which, once per change: `kiln.rules: player <id>: glider steering
 on (their game steers too)` or `… held back until their game confirms its steering hook …`; for such a player
 `/creative` (its chat line and its reply) and the creative menu add `(glider steering held back: … game has no steering
-hook, so the glide flies as before)` to the rules they list. The rules message carries the
-steering limit at its end: an older client reads the fields it knows (Kiln's channels ignore trailing bytes), a newer client
-reads 0 from an older server; an older server drops message 2 unread. The channel version stays 4.
+hook, so the glide flies as before)` to the rules they list. A missing steering limit reads as 0.
+Since 1.0, message 2 confirms turn and held dive separately. A 33.x client confirms neither, so a 1.0 server
+leaves both changes out for that player. A 33.x server ignores the new bits and sends no turn or dive settings
+to a 1.0 client. Both combinations keep the game's turning and dive controls. The channel version stays 4.
 
 ## Fast travel
 The game refuses a fast travel while the character is in the Shroud, falling, under water, or gliding. Since 1.0 four
@@ -1024,11 +1025,11 @@ kiln.log: `kiln-rules.dll] glider steering: actor_rotation's pitch step at rva 0
 `hooks: … gliding on, glider steering on`, and once a glider is steered `glider steering: first steered step (pitch …)`.
 `Rules.Status().GlideSteered` counts the steered steps.
 
-### Turning the glider and diving on held Forward: `GlideTurn`
-Since 1.0 (`native/services/rules/glide_input.cpp`, math in `glide_steer_math.h`; docs/re/rules.md 7.7). `GlideTurn`
-stands beside `GlideSteer`, not inside it: a mod can make turning faster or let a held Forward dive while the glider's
-pitch stays the game's, or use both together. Its three fields are also `kiln:playerRules` fields for presets and data
-packs (`glideTurn.factor`, `glideTurn.factorWhileBack`, `glideTurn.diveOnHeldForward`).
+### Turning and diving with `GlideTurn`
+Since 1.0 a mod can change the turn rate or let a player dive by holding Forward through take-off.
+Leave `GlideSteer` unset to keep the game's pitch controls, or set both rules together. Presets and data packs
+can use the same three fields in `kiln:playerRules` (`glideTurn.factor`, `glideTurn.factorWhileBack`,
+`glideTurn.diveOnHeldForward`).
 
 ```csharp
 Rules.Apply(player.Entity.Id, new PlayerRules
@@ -1044,12 +1045,10 @@ Rules.Apply(player.Entity.Id, new PlayerRules
 - **`Factor`** (unset or 1: the game's) multiplies how fast this player's glider turns: 2 twice as fast, 0.5 half as
   fast, the stick's proportion unchanged. The glider item, which every player shares, is not touched; only this player's
   turn step is (`rules.glide_turn`). It applies in both stick modes.
-- **`FactorWhileBack`** (unset: `Factor` counts) multiplies how fast this player's glider turns while Back is held
-  (S, or movement stick `y < -0.2` in normal stick mode 0); while Back is held it takes the place of `Factor`. In stick
-  mode 1 (gyro pitch-target aiming), where `y` is a target angle rather than a held Back key, `Factor` counts instead.
-  Server and prediction read the same replicated `PlayerInput` stick and mode in the same step so both agree.
-- A mod with its own brake key needs nothing extra from Kiln: update its `RuleSet` (`RuleSet.Update`) with the faster
-  `Factor` while that key is held, and take it off when the key goes up.
+- **`FactorWhileBack`** replaces `Factor` while the player holds Back (S, or `-1.01 <= y < -0.24` on the movement
+  stick in mode 0). Leave it unset to use `Factor` throughout. In mode 1, `y` is a target pitch angle and `Factor`
+  still applies. The server and the player's game check the same replicated input on the same step.
+- For a separate brake key, use `RuleSet.Update` to change `Factor` when the key goes down and restore it on release.
 - Any finite number is taken for `Factor` and `FactorWhileBack`: 0 does not turn, a number below 0 turns the other way,
   and past 10 the glider turns faster than a stick can follow; for these Kiln logs one line. Only NaN and infinity are
   refused. Among rule sets, the largest `Factor` and the largest `FactorWhileBack` win separately.
@@ -1057,10 +1056,10 @@ Rules.Apply(player.Entity.Id, new PlayerRules
   until the player lets go and presses again, so a running take-off does not dive. True: it dives as soon as the glider
   is open (`rules.glide_dive`). Kiln sets what the game itself sets when the stick is let go, nothing else; the dive
   that follows is the game's.
-- Each has a hook of its own, placed only while some rule set asks for that value (no rule set, no hook). A server build
-  without one leaves that value out for its players' games too (`EffectiveRules.Denied`: `glideTurnUnavailable`,
-  `glideDiveUnavailable`); `Rules.Status().GlideTurn` and `.GlideDive` say which this build has. A joined player whose
-  game has not confirmed the hook keeps the game's way on both sides. Not seen in a running game yet.
+- The two factors share one hook. Held dive has its own. Kiln installs each hook only while a rule needs it.
+  `Rules.Status().GlideTurn`, `.GlideDive` and `.Detail` report which hooks are available. If the server lacks a hook,
+  `EffectiveRules.Denied` lists `glideTurnUnavailable` or `glideDiveUnavailable`. A joined player keeps the game's
+  controls on both sides until their game confirms the matching hook. Not seen in a running game yet.
 
 Channel versions must match exactly: a v2 or v3 peer still joins, but receives no v4 rules messages and gets no server-side
 predicted movement changes. Character flight also waits for that connection to confirm its flight hooks are available;

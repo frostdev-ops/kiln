@@ -152,7 +152,7 @@
     "native/services/rules/game_bits.h:37-42": "// Reads both tables",
     "native/services/rules/game_bits.h:37-76": "// Reads both tables",
     "native/services/rules/game_bits.h:44-72": "auto flag = [&](std::",
-    "native/services/rules/glide_input.cpp:94-118": "// actor_rotation, the",
+    "native/services/rules/glide_input.cpp:94-122": "// actor_rotation, the",
     "native/services/rules/glide_input.cpp:114": "S.turns.fetch_add(1,",
     "native/services/rules/glide_input.cpp:121-131": "if (!kiln_rules_bridge::any_glide_dive",
     "native/services/rules/glide_input.cpp:127": "S.dives.fetch_add(1,",
