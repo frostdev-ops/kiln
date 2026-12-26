@@ -3,6 +3,7 @@
 // FX pool that follows the FxController's rules (a start for an unknown GUID finishes the entry; an entry lives until its end
 // time, its handles are generation-checked) and two entities. It proves the queue, the guard's logic and the C# to C layouts;
 // nothing about the real game. Used by tests/ and by a lab with kiln/config/vfx.json {"sim": true}.
+// gate: exempt lab tier (writes only into the memory of this simulated game, records_ below)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
