@@ -43,12 +43,16 @@ internal sealed class ModPackage
 
     /// <summary>Tests: a package file was opened to be read or compared, by its path.</summary>
     internal static Action<string>? Looked;
+    /// <summary>Tests: a package file was read whole and checked, not just compared.</summary>
+    internal static Action<string>? Taken;
 
     public static ModPackage Read(string path, ModPackage? previous = null)
     {
         Looked?.Invoke(path);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Read(input, previous);
+        var package = Read(input, previous);
+        if (package != previous) Taken?.Invoke(path);
+        return package;
     }
 
     /// <summary>The snapshot of an open, seekable stream (tests hand their own, and watch the memory).</summary>
@@ -134,6 +138,7 @@ internal sealed class ModPackage
     /// <summary>This version is not loaded any more and its folder goes: a file asked of it afterwards is an error that says
     /// so.</summary>
     internal void Retire() => _retired = true;
+    internal bool Retired => _retired;
 
     /// <summary>The bytes of an unpacked package, read again from its file: to unpack it once more.</summary>
     internal ModPackage Reread()

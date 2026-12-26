@@ -1451,6 +1451,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// process is refused before the unload.</summary>
     public ModOperationResult ReloadCore(string id)
     {
+        using var step = KeepPackagesRead();
         var record = RecordById(id);
         if (PendingLibraryUpdate(id, record?.Directory) is { } pending) return new(false, pending, []);
         var mod = Find(id);
