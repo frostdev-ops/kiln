@@ -1129,11 +1129,12 @@ fn kilns_own_line_to_a_loader_beside_the_game_is_looked_at() {
     fx.write("sub/a.txt", b"");
     fx.write("kiln/chain/a.txt", b"");
     fx.write("x.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    std::fs::remove_file(fx.game.join("dbghelp.dll")).unwrap();  // it is found without a line too
     for above in ["..\\..\\x.dll", "..\\sub\\..\\..\\x.dll", "chain\\..\\..\\x.dll", "..\\sub\\..\\x.dll", ".\\..\\x.dll", "../../x.dll",
         "..\\x.dll:s.dll", "..\\C:\\x.dll", "..\\NUL.dll", "..\\sub.\\x.dll"] {
         fx.write("kiln/chain.ini", format!("[chain]\n{above}\n").as_bytes());
         let q = fx.quick();
-        assert!(q.findings.is_empty() && q.skipped.iter().any(|s| s.contains("cannot check this file name safely")), "{above}: {:?}", q.skipped);
+        assert!(q.findings.is_empty() && q.skipped.iter().any(|s| s.contains("cannot check this file name safely")), "{above}: {:?} {:?}", ids(&q), q.skipped);
     }
     #[cfg(unix)]
     {
