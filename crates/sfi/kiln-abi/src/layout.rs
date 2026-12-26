@@ -7138,7 +7138,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaNumber, id) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaNumber, reserved) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaNumber, value) == 8);
-    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 208);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, state) == 8);
@@ -7166,6 +7166,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, clock) == 184);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, graph_info) == 192);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, graph_enters) == 200);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, villager_legacy_hash) == 208);
     assert!(core::mem::size_of::<crate::services::kiln_players::KilnPlayer>() == 224);
     assert!(core::mem::align_of::<crate::services::kiln_players::KilnPlayer>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayer, size) == 0);

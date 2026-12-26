@@ -1248,7 +1248,8 @@ Kiln supplies `Grounded` for the axe's first two chops and asks the animation se
 for the pickaxe. It releases what it added on completion, interruption, death, removal or a dropped trigger.
 These are animation calls. Use `Harvest` separately for the blow. The new swings still need a client viewing test.
 
-A 1.0 server sends the game's usual states. A 33.x client needs the merged graph to show the swings.
+A 1.0 server sends the game's usual states. A [33.x client with the matching merge](villager-moves.md#playing-across-versions)
+can show those swings. It lacks the moving pickaxe overlay.
 Joining a 33.x server with a 1.0 client leaves the old server's trigger rules in force.
 
 In 0.2.0-dev.33.2, and in a start without combat bodies, his graph has none of these states and nothing animates. To play a
