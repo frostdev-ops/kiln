@@ -1567,8 +1567,9 @@ class Repository(unittest.TestCase):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
         heights, the fall damage distances and the map discovery range are read from the template at use (live, now); the slope
-        angles are copied when a character is made (boot, restart, in the join's comparison); the steep floor angle and the slide
-        values are read by no game code (cautious, unproven). Ranges are the storage's own (a 32-bit float), no caps of Kiln's."""
+        angles (including steepFloor) are copied when a character is made (boot, restart, in the join's comparison); the slide
+        values are mapped with read "never" (no game code reads them on this build; Kiln takes edits and logs once). Ranges are
+        the storage's own (a 32-bit float), no caps of Kiln's."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         mv = m.registries["movement"]
@@ -1585,20 +1586,19 @@ class Repository(unittest.TestCase):
             self.assertEqual((r.kind, r.read_only, r.spec["min"], r.spec["max"]), ("float", False, -flt, flt), f)
         for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
             self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("now", "now", "m"), f)
-        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+        for f in ("slope.steepFloor", "slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
             self.assertEqual((rows[f].applies, rows[f].spec["joinedClient"], rows[f].spec["unit"]), ("restart", "restart", "degrees"), f)
-        self.assertEqual((rows["slope.steepFloor"].applies, rows["slope.steepFloor"].spec["joinedClient"]), ("restart", "unknown"))
         for f in ("downhillFactor", "downhillAcceleration", "lateralAcceleration", "uphillAcceleration", "maxUphillSpeed"):
             self.assertEqual((rows["slide." + f].applies, rows["slide." + f].spec["joinedClient"]), ("worldLoad", "unknown"), f)
         self.assertIn("diameter", rows["discoveryRange"].spec["doc"])
         regmap = json.loads((REPO / "regmap" / "common" / "movement.json").read_text(encoding="utf-8"))
         self.assertEqual((regmap["entries"]["key"], regmap["entries"]["withComponent"]), ("templates", ["PlayerLocomotion"]))
-        for f in ("slope.steepFloor",) + tuple("slide." + x for x in ("downhillFactor", "downhillAcceleration", "lateralAcceleration",
-                                                                        "uphillAcceleration", "maxUphillSpeed")):
-            self.assertEqual((regmap["rows"][f]["state"], regmap["rows"][f]["read"]), ("unproven", "unknown"), f)
-            self.assertIn("no game code reads", regmap["rows"][f]["reason"])
-        for f in ("slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
-            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f].get("clientNeeds")), ("boot", True), f)
+        for f in tuple("slide." + x for x in ("downhillFactor", "downhillAcceleration", "lateralAcceleration",
+                                              "uphillAcceleration", "maxUphillSpeed")):
+            self.assertEqual((regmap["rows"][f].get("state", "mapped"), regmap["rows"][f]["read"]), ("mapped", "never"), f)
+            self.assertNotIn("reason", regmap["rows"][f])
+        for f in ("slope.steepFloor", "slope.sliding", "slope.fallDamage", "slope.slidingMaterial"):
+            self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("boot", "restart", True), f)
         for f in ("stepHeight.voxels", "stepHeight.props", "fallDamage.start", "fallDamage.lethal", "discoveryRange"):
             self.assertEqual((regmap["rows"][f]["backend"], regmap["rows"][f]["read"], regmap["rows"][f].get("clientNeeds")), ("live", "now", True), f)
 

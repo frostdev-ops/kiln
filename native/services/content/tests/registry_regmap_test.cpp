@@ -817,11 +817,14 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            // the movement rows no game code reads on this build stay off with that reason (the five slide values and the steep floor angle)
-            CHECK(one.mapping("movement", "slide.downhillFactor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
-            CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
-            // unproven: items.fuel.burnTime, the five perks.damage rows the game never reads from a perk (G11: the other nine traced),
-            // and the six movement rows no game code reads (five slide values, slope.steepFloor); review-loot: storage has no
+            // 0.2.0-dev.33.36: slope.steepFloor is read by grounded movement (plainly mapped); the five slide.* rows are mapped with
+            // read "never" (edits taken, logged once in kiln.log)
+            CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Mapped && !one.field_never_read("movement", "slope.steepFloor"));
+            for (const char* sf : {"slide.downhillFactor", "slide.downhillAcceleration", "slide.lateralAcceleration",
+                                   "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
+                CHECK(one.mapping("movement", sf, &why) == Mapping::Mapped && one.field_never_read("movement", sf));
+            }
+            // unproven: items.fuel.burnTime and the five perks.damage rows (next commits); review-loot: storage has no
             // loot.disabled row (dropped: the fill an opened container runs never reads the flag)
             CHECK(one.mapping("storage", "loot.disabled", &why) == Mapping::Unmapped);
             // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
@@ -853,8 +856,8 @@ int main(int argc, char** argv) {
             bool spells_ok = true;
             const int spells_unproven = spells_rows_unproven(one, side, &spells_ok);
             CHECK(spells_ok);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
-                  unproven == 12 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 6 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
+                  unproven == 6 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
@@ -1046,6 +1049,11 @@ int main(int argc, char** argv) {
                     const bool ok = cur.mapping("abilities", field, &why) == Mapping::Mapped;
                     if (!ok) std::printf("  newest %s: abilities.%s: %s\n", side, field, why.c_str());
                     CHECK(ok);
+                }
+                CHECK(cur.mapping("movement", "slope.steepFloor", &why) == Mapping::Mapped && !cur.field_never_read("movement", "slope.steepFloor"));
+                for (const char* sf : {"slide.downhillFactor", "slide.downhillAcceleration", "slide.lateralAcceleration",
+                                       "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
+                    CHECK(cur.mapping("movement", sf, &why) == Mapping::Mapped && cur.field_never_read("movement", sf));
                 }
             }
         }

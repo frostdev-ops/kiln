@@ -135,6 +135,8 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.balance.levelCap", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.inputs.count", KILN_CAP_REASON_NONE, "applies: now");
     expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    expect(server, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
+    expect(server, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NONE, "not read by this game build");
     expect(server, "registry.recipes.unlock", KILN_CAP_REASON_WRONG_SIDE, "client");
     // dev.32: the skills and stations registries' rows, and recipes.station now that it names a stations id
     expect(server, "registry.skills", KILN_CAP_REASON_NONE, "verified");
@@ -183,10 +185,21 @@ void registry_caps(const std::string& dir) {
           "the committed notread.json lists exact rows of this fixture's exes, never a perks.damage family");
     auto unproven_on_build = [](std::initializer_list<const char*> rows) {
         return [rows](map::RegMap& rm) {
-            for (const char* q : rows) rm.build.rows[q] = map::BuildRow::Unproven;
+            for (const char* q : rows) {
+                rm.build.rows[q] = map::BuildRow::Unproven;
+                const std::string s(q);
+                const size_t dot = s.find('.');
+                if (dot != std::string::npos)
+                    if (auto r = rm.registries.find(s.substr(0, dot)); r != rm.registries.end())
+                        if (auto f = r->second.rows.find(s.substr(dot + 1)); f != r->second.rows.end())
+                            f->second.state = map::RowState::Unproven;
+            }
         };
     };
-    const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
+    const auto unread = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"})(rm);
+        rm.registries.at("movement").rows.at("slide.lateralAcceleration").state = map::RowState::Unproven;
+    });
     expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
     const auto& detail = unread.at("registry.items.fuel.burnTime").detail;
     check(detail.find("docs/re/") == std::string::npos && detail.find("0x") == std::string::npos,

@@ -42,7 +42,7 @@ public sealed partial class MovementEntry : IRegistryEntry
     /// <summary>Which ground is too steep to stand on, in degrees. A character takes these when it is made (each time a player joins a world), so they apply from the next start, and every player needs the same ones.</summary>
     public MovementSlope Slope => new(_c, _i);
 
-    /// <summary>Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.</summary>
+    /// <summary>Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own); Kiln accepts edits of them and logs a notice once per field in kiln.log.</summary>
     public MovementSlide Slide => new(_c, _i);
 }
 
@@ -88,8 +88,8 @@ public sealed partial class MovementSlope
     private readonly int _i;
     internal MovementSlope(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
-    /// <summary>An angle the template carries for steep floor. No game code reads it on this game build (the game's own steep checks use a fixed 45 degrees), so edits of it stay refused.</summary>
-    [RegistryField("movement.slope.steepFloor", RegistryApplies.Restart, JoinedClient = "unknown")]
+    /// <summary>Steep-floor angle in degrees; the grounded movement step averages this angle with sliding. The game's own is 45 degrees.</summary>
+    [RegistryField("movement.slope.steepFloor", RegistryApplies.Restart, JoinedClient = "restart")]
     public double SteepFloor { get => RegistryCells.Double(_c, MovementFields.SlopeSteepFloor, _i); set => RegistryCells.Set(_c, MovementFields.SlopeSteepFloor, _i, value); }
 
     /// <summary>Ground at least this steep (and below fallDamage) makes the character slide. The game's own is 55 degrees; a character out of stamina slides from 45 degrees whatever this is.</summary>
@@ -105,7 +105,7 @@ public sealed partial class MovementSlope
     public double SlidingMaterial { get => RegistryCells.Double(_c, MovementFields.SlopeSlidingMaterial, _i); set => RegistryCells.Set(_c, MovementFields.SlopeSlidingMaterial, _i, value); }
 }
 
-/// <summary>Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.</summary>
+/// <summary>Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own); Kiln accepts edits of them and logs a notice once per field in kiln.log.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementSlide
 {
