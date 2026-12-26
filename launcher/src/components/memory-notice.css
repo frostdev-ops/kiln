@@ -74,6 +74,13 @@
   flex: none;
 }
 
+.k-mem-note-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
 .k-mem-note-lines {
   display: flex;
   flex-direction: column;
@@ -188,13 +195,33 @@
 
 .k-d6-command .k-mem-note {
   margin-top: 8px;
-  flex-shrink: 0;
-  max-height: 230px;
+  padding: 9px 11px;
+  gap: 6px;
+  flex-shrink: 1;
+  min-height: 0;
+  max-height: min(300px, 50cqh);
+  overflow: hidden;
+}
+
+.k-d6-command .k-mem-note-head,
+.k-d6-command .k-mem-actions {
+  flex: none;
+}
+
+.k-d6-command .k-mem-note-body {
+  flex: 1 1 auto;
   overflow-y: auto;
+  padding-right: 2px;
+}
+
+.k-d6-command .k-mem-note-line {
+  font-size: 13px;
+  line-height: 1.38;
 }
 
 .k-d6-command .k-mem-list {
-  max-height: 120px;
+  max-height: none;
+  overflow-y: visible;
 }
 
 .k-mem-classic-line {

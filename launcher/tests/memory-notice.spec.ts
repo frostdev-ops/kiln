@@ -187,15 +187,18 @@ test.describe("visual review screenshots", () => {
       await snap(page, label);
     }
 
-    // 2. Play page (Hearth Dusk) memory note: dark en (all lines + breakdown), light en, dark de, dark ru
-    for (const [label, scheme, lang, expand] of [
-      ["play-note-dark-en.png", "dark", "en", true],
-      ["play-note-light-en.png", "light", "en", false],
-      ["play-note-dark-de.png", "dark", "de", false],
-      ["play-note-dark-ru.png", "dark", "ru", false],
+    // 2. Play page (Hearth Dusk) memory note:
+    //    - Typical RAM shortage with breakdown expanded (dark en), light en, dark de, dark ru
+    //    - Multi-pool stress view (?memoryNotice=all, dark en) verifying header + actions stay pinned
+    for (const [label, scheme, lang, mode, expand] of [
+      ["play-note-dark-en.png", "dark", "en", "ram", true],
+      ["play-note-light-en.png", "light", "en", "ram", false],
+      ["play-note-dark-de.png", "dark", "de", "ram", false],
+      ["play-note-dark-ru.png", "dark", "ru", "ram", false],
+      ["play-note-all-dark-en.png", "dark", "en", "all", false],
     ] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      await openFresh(page, "/?look=new&memoryNotice=all#/");
+      await openFresh(page, `/?look=new&memoryNotice=${mode}#/`);
       await setLang(page, lang);
       await expect(page.getByTestId("play-memory-note")).toBeVisible();
       if (expand) {

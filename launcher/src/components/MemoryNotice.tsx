@@ -163,12 +163,15 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
           : <Info size={16} className="k-mem-note-icon" aria-hidden />}
         <span>{isWarn ? t("memoryNotice.note.commitTitle") : t("memoryNotice.note.title")}</span>
       </div>
-      <div className="k-mem-note-lines">
-        {lines.map((l) => (
-          <p key={l.kind} className={`k-mem-note-line ${l.severity === "warn" ? "is-warn" : ""}`} data-testid={`memory-note-${l.kind}`}>
-            {l.text}
-          </p>
-        ))}
+      <div className="k-mem-note-body">
+        <div className="k-mem-note-lines">
+          {lines.map((l) => (
+            <p key={l.kind} className={`k-mem-note-line ${l.severity === "warn" ? "is-warn" : ""}`} data-testid={`memory-note-${l.kind}`}>
+              {l.text}
+            </p>
+          ))}
+        </div>
+        {expanded && <MemoryBreakdownList profile={data.profile} />}
       </div>
       <div className="k-mem-actions">
         <div className="k-mem-actions-left">
@@ -207,7 +210,6 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
           </label>
         </div>
       </div>
-      {expanded && <MemoryBreakdownList profile={data.profile} />}
     </aside>
   );
 }
