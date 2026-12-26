@@ -10032,6 +10032,12 @@
           "gamePending": true
         },
         {
+          "title": "Fishing and creature visibility",
+          "text": "Mods can change the wait for a bite, catch size, fishing spots, rods and bait. They can also set how far away a server sends creatures to players. Fishing changes and drawing creatures beyond 200 metres still need a game check.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
           "title": "The Gate from a mod's own tasks",
           "text": "Holds on game values work from a mod's own tasks and threads, say what they hold and can keep a value between two limits.",
           "area": "api",
