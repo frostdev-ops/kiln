@@ -318,7 +318,8 @@
     "docs/kiln/services/time.md": { "cover": "listed", "fences": {
       "5": { "wrap": "method", "stubs": ["WorldPosition place"] },
       "6": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition flame", "void PutOut() { }"] },
-      "8": { "wrap": "members" }
+      "8": { "wrap": "members" },
+      "9": { "wrap": "method" }
     } },
     "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
