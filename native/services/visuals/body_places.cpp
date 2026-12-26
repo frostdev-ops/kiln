@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (parts in mods' places: one client stage after render_equipment_models_ag2 that reads the character it just wrote, and makes, moves and removes Kiln's own render instances)
-// gate: raw-function visuals/CreateInstance, RemoveInstances, AcquireModel, ReleaseModel, SelectEquipmentModel and body/Instance* (called from the render_equipment_models_ag2 AFTER stage on the client world's thread, where RenderScene is exclusively writable)
+// gate: raw-function visuals/CreateInstance, RemoveInstances, AcquireModel, ReleaseModel, SelectEquipmentModel and body/Instance* (called from the render_equipment_models_ag2 AFTER stage on the client world's thread, where RenderScene is exclusively writable); preview/SubjectResolveReturn is a return address, and a call that faulted is looked up for the log
 // Parts in mods' places (KilnVisualsApi.placed_part_defs / placed_parts / placed_part_state; the rules are in
 // body_places_core.h). The game draws a character from 24 slots; Kiln draws up to one more model per mod's place beside
 // them, with the same calls the game's equipment worker makes for its own (docs/re/character-editor-body.md):
