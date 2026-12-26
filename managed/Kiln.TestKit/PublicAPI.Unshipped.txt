@@ -4,3 +4,4 @@ Kiln.TestKit.KilnHarness.AddKnownMod(Kiln.KnownModInfo! mod) -> Kiln.TestKit.Kil
 Kiln.TestKit.KilnHarness.ClearKnownMods() -> Kiln.TestKit.KilnHarness!
 Kiln.TestKit.KilnHarness.KnownMods.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnownModInfo!>!
 Kiln.TestKit.HarnessInput.EndShares(Kiln.GameInputShareEnd why) -> void
+Kiln.TestKit.HarnessInput.SetGameTrigger(Kiln.GameTriggerEffect effect, bool enabled = true) -> void

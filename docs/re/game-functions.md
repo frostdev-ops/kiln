@@ -906,6 +906,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 | `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
 | `world.teleportLanding` | World: Teleport Landing | both | jobWorker | internal | taps only | `world.teleport_wait` | `world/TeleportApply` | hold |
+| `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | `triggers/AdaptiveTriggers` | picked |
 
 ## Signatures and taps
 
@@ -10807,4 +10808,18 @@ Scope anchor for the place in the game's teleport apply system where a traveller
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
+
+### `ui.adaptiveTriggers`
+
+The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.
+
+- Stable id: `0x00360441`
+- Symbol: `triggers/AdaptiveTriggers` (client, clientMain, win64)
+- Stability: service; capability: `ui.pad_triggers.game`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `picked` | `triggers/AdaptiveTriggersPicked` | observe | no | `ui.pad_triggers.game` | effect:u64 (rbx), settings:opaquePtr (rdi) | - |
 
