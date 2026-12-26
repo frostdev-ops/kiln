@@ -34,7 +34,7 @@ void arm_world(bool hooks);
 // are the player's own chain DLLs). A dllmain native mod whose DLL is late finishes loading here; a DLL whose native mod
 // is disabled, on the wrong side or refused by the policy is not loaded, and one that another loader started first is
 // reported as such ([late] had no effect). Reported in state/native.json "chain.late" and boot.json chain[] (the final
-// status, "late": true). Once; a no-op without late entries.
+// status, "late": true). Once; a no-op without late entries. Its name is in kiln.log and progress.json before a DLL starts.
 void run_late();
 
 struct LateRow {

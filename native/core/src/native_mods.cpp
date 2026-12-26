@@ -30,6 +30,7 @@
 #include "native_unsupported.h"
 #include "nlohmann/json.hpp"
 #include "profile.h"
+#include "progress_state.h"
 #include "registry.h"
 #include "services/gate_host.h"
 #include "tick.h"
@@ -1207,10 +1208,15 @@ void run_late() {
             KLOG_W("late: %s was already loaded when the late phase ran: %s", l.row.path.c_str(), l.row.note.c_str());
             continue;
         }
+        // its name in kiln.log and progress.json first: a DLL that ends the game in its start leaves nothing else behind
+        KLOG_I("late: loading %s (if the log ends here, the game ended while this DLL started)", l.row.path.c_str());
+        progress_state::late_dll(u8(path.filename()));
+        log::settle(1000);
         const double t0 = now_ms();
         DWORD error = 0;
         HMODULE h = guarded_load(path.c_str(), &error);
         l.row.ms = now_ms() - t0;
+        progress_state::late_dll({});
         if (!h) {
             l.row.status = "failed";
             l.row.error = static_cast<int32_t>(error);
