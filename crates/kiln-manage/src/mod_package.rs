@@ -190,6 +190,20 @@ fn check_one_entry(
     Ok((sha_size, manifest_bytes))
 }
 
+/// Whether the directory alone already shows entries that lie over each other or over the directory, as a small package that
+/// unpacks to a huge one does. A local header can only add an extra field (at most 64 KiB) to what is counted here.
+#[cfg(feature = "zip")]
+fn directory_overlaps(zip: &zip::ZipArchive<fast_read::AtReader>) -> bool {
+    let mut ranges = Vec::with_capacity(zip.len());
+    for i in 0..zip.len() {
+        let Ok(e) = zip.by_index_data(i) else { return true };
+        let Some(end) = e.header_start().checked_add(30 + e.name_raw().len() as u64).and_then(|at| at.checked_add(e.compressed_size())) else { return true };
+        ranges.push((e.header_start(), end));
+    }
+    ranges.sort_unstable();
+    ranges.iter().any(|r| r.1 > zip.central_directory_start()) || ranges.windows(2).any(|w| w[0].1 > w[1].0)
+}
+
 /// Validates (and optionally hashes) every entry of a `.kiln` package in one pass via `fast_read::run_indexed_with`.
 /// Returns entries in package order and preserves the exact first-in-order error of serial `archive_checked`.
 #[cfg(feature = "zip")]
@@ -209,9 +223,19 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
     let io = Arc::new(fast_read::IoLimiter::new(fast_read::io_concurrency(workers)));
     let reader = fast_read::AtReader::open(path, io)?;
     let mut zip = zip::ZipArchive::new(reader.clone()).map_err(zip_error)?;
-    if zip.has_duplicate_names() || zip.has_overlapping_entries().map_err(zip_error)? {
+    // The exact answer needs every entry's local header, which is one place in the file per entry: a hard disk would go
+    // through the whole package once for that alone. What the directory alone shows is refused here, before anything is
+    // unpacked; the rest is asked below, when all headers were read.
+    let overlap_later = inflate && !directory_overlaps(&zip);
+    let overlaps = |zip: &mut zip::ZipArchive<fast_read::AtReader>| match zip.has_overlapping_entries().map_err(zip_error) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(Error::invalid("duplicate or overlapping .kiln entries")),
+        Err(e) => Err(e),
+    };
+    if zip.has_duplicate_names() {
         return Err(Error::invalid("duplicate or overlapping .kiln entries"));
     }
+    if !overlap_later { overlaps(&mut zip)?; }
 
     // Phase 1: central directory metadata checks in package order (no entry payload I/O).
     // On error at `k`, still check `0..=k` in Phase 2 so earlier entry errors (or `by_index(k)`) win in order.
@@ -319,13 +343,11 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
             Ok(())
         },
     );
-    if let Err(e) = run {
-        return Err(if e.code == ErrorCode::Canceled {
-            Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")
-        } else {
-            e
-        });
+    if run.as_ref().is_err_and(|e| e.code == ErrorCode::Canceled) {
+        return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
     }
+    if overlap_later { overlaps(&mut zip)?; } // comes before every other fault of the package
+    run?;
     if let Some((_, err)) = first_meta_err {
         return Err(err);
     }
@@ -1477,6 +1499,27 @@ mod reader_tests {
         raw.truncate(raw.len() - 40);
         std::fs::write(&p_trunc, &raw).unwrap();
 
+        // Entries that lie over each other: where only the local header shows it (its extra field reaches into the next
+        // entry), and where the directory does (two entries at the same place). The second is refused unread.
+        let p_extra = make("extra.kiln", items, stored);
+        let mut raw = std::fs::read(&p_extra).unwrap();
+        let lo = raw.windows(5).position(|w| w == b"b.bin").unwrap() - 30;
+        raw[lo + 28..lo + 30].copy_from_slice(&60u16.to_le_bytes());
+        std::fs::write(&p_extra, &raw).unwrap();
+        let p_over = make("over.kiln", items, stored);
+        let mut raw = std::fs::read(&p_over).unwrap();
+        let (b_at, c_at) = (raw.windows(5).rposition(|w| w == b"b.bin").unwrap() - 46, raw.windows(5).rposition(|w| w == b"c.bin").unwrap() - 46);
+        let place: [u8; 4] = raw[b_at + 42..b_at + 46].try_into().unwrap();
+        raw[c_at + 42..c_at + 46].copy_from_slice(&place);
+        std::fs::write(&p_over, &raw).unwrap();
+        for (path, inflated) in [(&p_extra, true), (&p_over, false)] {
+            for workers in [1usize, 8] {
+                let (e, n) = fast_read::with_test_workers(workers, || fast_read::counters::measure(|| content(path).unwrap_err()));
+                assert_eq!((e.code, e.message.as_str()), (ErrorCode::InvalidArgument, "duplicate or overlapping .kiln entries"), "{path:?}, {workers}");
+                assert_eq!(n.zip_entries_inflated > 0, inflated, "{path:?}, {workers}");
+            }
+        }
+
         for (label, path) in [
             ("crc_then_hdr", &p_crc_hdr), ("hdr_then_crc", &p_hdr_crc), ("crc_then_unsafe", &p_crc_unsafe),
             ("wrong_size", &p_size), ("duplicate", &p_dup), ("dir_end", &p_end), ("truncated", &p_trunc),
@@ -1509,12 +1552,14 @@ mod reader_tests {
         use std::sync::Arc;
         let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-stream").unwrap();
         let at = dir.path().join("big.kiln");
-        for method in [zip::CompressionMethod::Stored, zip::CompressionMethod::Deflated] {
+        for (method, workers) in [
+            (zip::CompressionMethod::Stored, 8), (zip::CompressionMethod::Deflated, 8), (zip::CompressionMethod::Stored, 1), (zip::CompressionMethod::Deflated, 1),
+        ] {
             big_package(&at, 40, method);
             let directory = zip::ZipArchive::new(std::fs::File::open(&at).unwrap()).unwrap().central_directory_start();
             for (what, read) in [("content", (&|| { content(&at).unwrap(); }) as &dyn Fn()), ("manifest", &|| { manifest(&at).unwrap(); })] {
                 let bag = Arc::new(fast_read::counters::Bag::default());
-                fast_read::with_test_workers(8, || fast_read::counters::with_bag(Some(bag.clone()), read));
+                fast_read::with_test_workers(workers, || fast_read::counters::with_bag(Some(bag.clone()), read));
                 let (mut front, mut jumps) = (0, Vec::new());
                 let reads = bag.reads.lock().unwrap();
                 for &(from, to) in reads.iter().filter(|(from, _)| *from < directory) { // the directory is read first, and kept
@@ -1524,7 +1569,7 @@ mod reader_tests {
                     }
                 }
                 assert!(front >= directory && reads.len() > 40, "{what}: {} reads to {front}", reads.len());
-                assert_eq!(jumps, [], "{what}, {method:?}");
+                assert_eq!(jumps, [], "{what}, {method:?}, {workers} threads");
             }
         }
     }

@@ -384,7 +384,32 @@ fn damaged_packages_match_old_reference_errors() {
     b.truncate(b.len() - 40);
     std::fs::write(&p_trunc, &b).unwrap();
 
+    // 7. Entries over each other: only the local header shows it (its extra field reaches into the next entry), or the
+    // directory does (two entries at the same place).
+    let p_extra = make_base("extra.kiln");
+    let mut b = std::fs::read(&p_extra).unwrap();
+    let local = b.windows(6).position(|w| w == b"f2.bin").unwrap() - 30;
+    b[local + 28..local + 30].copy_from_slice(&60u16.to_le_bytes());
+    std::fs::write(&p_extra, &b).unwrap();
+    let p_over = make_base("over.kiln");
+    let mut b = std::fs::read(&p_over).unwrap();
+    let (f2, f3) = (b.windows(6).rposition(|w| w == b"f2.bin").unwrap() - 46, b.windows(6).rposition(|w| w == b"f3.bin").unwrap() - 46);
+    let place: [u8; 4] = b[f2 + 42..f2 + 46].try_into().unwrap();
+    b[f3 + 42..f3 + 46].copy_from_slice(&place);
+    std::fs::write(&p_over, &b).unwrap();
+    // 8. Both a header that is none and a wrong CRC in front of it: the header comes first
+    let p_sig = make_base("no-header.kiln");
+    let mut b = std::fs::read(&p_sig).unwrap();
+    let at = b.windows(16).position(|w| w == [b'Q'; 16]).unwrap();
+    b[at] ^= 0x55;
+    let local = b.windows(6).position(|w| w == b"f4.bin").unwrap() - 30;
+    b[local] = 0;
+    std::fs::write(&p_sig, &b).unwrap();
+
     for (label, path) in [
+        ("extra field into the next entry", &p_extra),
+        ("two entries at one place", &p_over),
+        ("no local header", &p_sig),
         ("wrong CRC", &p_crc),
         ("wrong size", &p_size),
         ("bad local header", &p_hdr),
