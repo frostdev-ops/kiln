@@ -3871,6 +3871,42 @@ public sealed class PresetPartsTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void A_barber_preset_stays_with_the_player_whose_character_becomes_known_meanwhile(bool finished)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _host.Visit = 1;
+        _host.Setups[P.Value] = Component(game);
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);   // in game, and the world's data isn't read yet
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, Visit = 1, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(game.WithPreset(new(Tiefling)));
+            if (finished)
+            {
+                editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+                CharacterEditorRuntime.Pump();
+            }
+            _host.Keys[P.Value] = editor.LocalCharacter = Key;
+            if (!finished) editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            CharacterEditorRuntime.OnServiceTick(default);
+            Assert.Equal(game.WithPreset(new(Tiefling)), Appearance.Of(P));
+            SameParts(TieflingParts, _host.Store[Key]);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void An_edited_hosted_draft_cannot_replay_its_discarded_base_after_a_failed_write(bool submitted)
     {
         RegisterRaces();

@@ -20,7 +20,11 @@ public sealed class SavedLookTests : IDisposable
     private readonly InstanceHarness _h = new();
     private readonly LiveAppearanceHost _looks = LiveAppearanceHost.Instance;
 
-    public void Dispose() => _h.Dispose();
+    public void Dispose()
+    {
+        AppearanceRuntime.Reset();
+        _h.Dispose();
+    }
 
     private static void Put(string json) => CharacterStore.WriteOwned(CharacterData.CarriedPrefix, Hero, Owner, "look", json);
 
@@ -47,8 +51,6 @@ public sealed class SavedLookTests : IDisposable
         Assert.Null(_looks.LoadOverlay(Hero));
         Assert.Equal(json, Raw());                       // reading changes nothing
         Assert.Null(Raw(Aside));
-        Assert.Throws<InvalidDataException>(() => AppearanceRuntime.ReadProfileLayer(Hero));   // a profile edit builds on nothing
-        Assert.Equal(json, Raw());
 
         _looks.SaveOverlay(Hero, new LookOverlayValue { Skin = 5 });
         Assert.Equal(5u, _looks.LoadOverlay(Hero)!.Skin);
@@ -85,6 +87,28 @@ public sealed class SavedLookTests : IDisposable
         _looks.SaveOverlay(Hero, null);
         Assert.Null(Raw());
         Assert.Equal(Newer, Raw(Aside));
+    }
+
+    [Fact]
+    public void A_server_profile_builds_on_nothing_and_keeps_it_too()
+    {
+        // a failed commit refuses the player's login, at every try
+        Put(Newer);
+        AppearanceRuntime.SaveCarriedShape(Hero, new BodyShape { Height = 1.2f });
+        Assert.Equal(1.2f, _looks.LoadOverlay(Hero)!.Shape!.Height);
+        Assert.Equal(Newer, Raw(Aside));
+
+        Put(Newer2);
+        new ProfileLooks().Apply(Hero, new AppearanceNames(Parts: new Dictionary<string, string> { ["feet"] = "none" }),
+            new CharacterLook().Encode(), out var commit);
+        commit!();
+        Assert.Equal(0u, _looks.LoadOverlay(Hero)!.Parts!["Feet"]);
+        Assert.Equal(Newer2, Raw(Aside + "-2"));
+
+        Put("[]");
+        new ProfileLooks().ClearOverlay(Hero, keepShape: true)!();
+        Assert.Null(Raw());
+        Assert.Equal("[]", Raw(Aside + "-3"));
     }
 
     [Fact]
@@ -155,6 +179,24 @@ public sealed partial class PlayerStorageStoreTests
         try { Assert.Equal(CharacterData.KeyOf(player), looks.IdentityOf(player).Key); }
         finally { Ticking.Ids = true; }
 
+        // server characters by account: the record is the account's, and until the id came its number can be the Steam one
+        var (status, options) = (Field("_status"), Field("_options"));
+        var (oldStatus, oldOptions) = (status.GetValue(null), options.GetValue(null));
+        try
+        {
+            options.SetValue(null, new ServerCharacterOptions { Key = "account" });
+            status.SetValue(null, new ServerCharactersStatus(true, true, null));
+            Assert.True(ServerCharacters.ByAccount);
+            Assert.Equal(CharacterKey.None, looks.IdentityOf(player).Key);
+            t.Join(1, who, peer: 7);
+            Assert.Equal(new CharacterKey(1, who), looks.IdentityOf(player).Key);
+        }
+        finally
+        {
+            status.SetValue(null, oldStatus);
+            options.SetValue(null, oldOptions);
+        }
+
         t.Join(1, who, peer: 7);
         Assert.Equal(new CharacterKey(1, who), looks.IdentityOf(player).Key);
 
@@ -169,4 +211,6 @@ public sealed partial class PlayerStorageStoreTests
         Assert.True(InstanceHarness.Store.RetryLoad());
         Assert.Equal(new CharacterKey(1, who), looks.IdentityOf(player).Key);
     }
+
+    private static System.Reflection.FieldInfo Field(string name) => typeof(ServerCharacters).GetField(name, Hidden)!;
 }
