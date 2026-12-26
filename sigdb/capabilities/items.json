@@ -6031,7 +6031,13 @@
           "gameplay/pi.item.slot",
           "gameplay/pi.item.version",
           "gameplay/pi.item.type",
-          "gameplay/scpi.item"
+          "gameplay/scpi.item",
+          "gameplay/pi.transfer.version",
+          "gameplay/scpi.transfer",
+          "gameplay/pi.sort.version",
+          "gameplay/scpi.sort",
+          "world/job.entity_list",
+          "world/job.entity_count"
         ],
         "literals": [
           "native/services/items/salvage.cpp:43 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots); the item action is 24 bytes with its version at 0x10 and type at 0x14"

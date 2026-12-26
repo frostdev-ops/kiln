@@ -129,6 +129,7 @@ public sealed class SalvageTests : IDisposable
     [Theory]
     [InlineData(3, SalvageOutcome.Gone)]
     [InlineData(4, SalvageOutcome.NotRun)]
+    [InlineData(5, SalvageOutcome.Worn)]
     public async Task The_game_s_other_answers_come_through(int state, SalvageOutcome outcome)
     {
         var asked = Items.Salvage(Player, Slot);

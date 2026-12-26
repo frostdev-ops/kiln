@@ -187,6 +187,7 @@ Kiln.SalvageResult
 Kiln.SalvageResult.<Clone>$() -> Kiln.SalvageResult!
 Kiln.SalvageResult.Deconstruct(out Kiln.SalvageOutcome Outcome, out Kiln.ItemId Item, out System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>! Got) -> void
 Kiln.SalvageResult.DisplayName.get -> string!
+Kiln.SalvageOutcome.Worn = 5 -> Kiln.SalvageOutcome
 Kiln.SalvageResult.Equals(Kiln.SalvageResult? other) -> bool
 Kiln.SalvageResult.Got.get -> System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>!
 Kiln.SalvageResult.Got.init -> void

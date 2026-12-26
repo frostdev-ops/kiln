@@ -2082,12 +2082,15 @@ if (result.Outcome == SalvageOutcome.Salvaged)
 |---|---|
 | `Salvaged` | the piece is gone; `Got` is what came into the player's bags |
 | `Refused` | the game kept the piece: no room for what would come out, or it cannot be salvaged |
-| `Gone` | the piece was no longer in that slot, or the player had left |
+| `Gone` | the piece was no longer in that slot, or the player had left; nothing was done |
+| `Worn` | the player wears the piece or holds it; nothing was done |
 | `NotRun` | the player's own item actions were in the way for two seconds, or the world closed |
 
 How: around one run of the game's `inventory_actions` system Kiln puts the game's Trash request into the player's input
-and takes it out again. It does that only while the player has no item action of their own waiting, and puts their last
-one back, so theirs is never lost. Nothing is hooked until something is salvaged. One piece waits once; at most 32
+and takes it out again. It does that only while the player has no item action, move or sort of their own waiting, and
+puts their last action back, so theirs is never lost and what came out is not mixed up with what they moved. The game
+swaps the piece for what comes out in one transaction inside that run, or leaves it; `Got` is the player's bags after the
+run less what was in them right before. Nothing is hooked until something is salvaged. One piece waits once; at most 32
 salvages wait. A player without Kiln sees the inventory change like any other server change.
 
 Offline test: `native/services/items/tests/salvage_runtime_test.cpp`.

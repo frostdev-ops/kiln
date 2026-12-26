@@ -15,10 +15,13 @@ public enum SalvageOutcome
     Salvaged = 1,
     /// <summary>The game kept the piece: there is no room for what would come out, or it cannot be salvaged.</summary>
     Refused = 2,
-    /// <summary>The piece was no longer in that slot, or the player had left.</summary>
+    /// <summary>The piece was no longer in that slot when its turn came, or the player had left. Kiln did nothing.</summary>
     Gone = 3,
     /// <summary>It did not run: the player's own item actions were in the way for two seconds, or the world closed.</summary>
     NotRun = 4,
+    /// <summary>The player wears the piece or holds it in their hands. Kiln did nothing: only what is put away is
+    /// salvaged.</summary>
+    Worn = 5,
 }
 
 /// <summary>One thing a salvage gave. Since 1.0.0.</summary>
@@ -62,11 +65,12 @@ public static unsafe partial class Items
 
     /// <summary>Salvages the piece of gear in <paramref name="slot"/> of <paramref name="player"/>, as the game's own
     /// salvage action does: the game works out what comes out, swaps the piece for it and keeps the piece when there is no
-    /// room. The player's own item actions go first, so the answer may take a few steps; the task completes on the tick
-    /// thread.</summary>
+    /// room. The player's own item actions, moves and sorts go first, so the answer may take a few steps; the task completes
+    /// on the tick thread.</summary>
     /// <param name="player">The player who carries the piece.</param>
     /// <param name="slot">A slot of one of that player's inventories that holds a piece of gear.</param>
-    /// <exception cref="ArgumentException">No player or slot, an empty slot, or a slot with a plain stack.</exception>
+    /// <exception cref="ArgumentException">No player or slot, a slot that is not this player's, an empty slot, or a slot with
+    /// a plain stack.</exception>
     /// <exception cref="KilnUnavailableException"><c>items.salvage</c> is off here, that piece already waits to be
     /// salvaged, or too many salvages wait.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(SalvageCapability)]
@@ -83,7 +87,7 @@ public static unsafe partial class Items
         if (mod is not null && ModContext.LateCall("Items.Salvage", mod)) return NothingSalvaged();  // the retired instance's own call
         var rc = table.Salvage(mod?.Owner ?? 0, player.Value, slot.Value, out var ticket);
         if (rc == ItemsNative.InvalidArgument) throw new ArgumentException($"slot {slot} holds no piece of gear", nameof(slot));
-        if (rc == ItemsNative.NotFound) throw new ArgumentException($"{player} is no player, or slot {slot} is empty", nameof(slot));
+        if (rc == ItemsNative.NotFound) throw new ArgumentException($"{player} is no player, or slot {slot} is empty or not theirs", nameof(slot));
         if (rc != ItemsNative.Ok)
             throw ServiceCaps.Unavailable(SalvageCapability,
                 $"Items.Salvage: kiln.items cannot salvage here, that piece already waits, or too many salvages wait ({rc})");
