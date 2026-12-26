@@ -11676,6 +11676,34 @@
           "joinedClient": "localOnly",
           "save": "session",
           "replicates": "none"
+        },
+        "lights.reach.min": {
+          "id": 3,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 10000000,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
+        },
+        "lights.reach.max": {
+          "id": 4,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 10000000,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11689,7 +11717,10 @@
         "key": "world",
         "worldKind": "client",
         "names": {
-          "types": {},
+          "types": {
+            "lights": "Lights",
+            "lights.reach": "Reach"
+          },
           "enums": {},
           "properties": {}
         }
@@ -11737,6 +11768,33 @@
         "gameUi": {
           "arguments": {},
           "receipt": {},
+          "pending": false
+        },
+        "setLightReach": {
+          "arguments": {
+            "min": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 10000000
+            },
+            "max": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 10000000
+            }
+          },
+          "receipt": {
+            "queued": "bool"
+          },
+          "pending": false
+        },
+        "clearLightReach": {
+          "arguments": {},
+          "receipt": {
+            "cleared": "bool"
+          },
           "pending": false
         }
       }

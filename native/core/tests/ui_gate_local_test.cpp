@@ -24,6 +24,7 @@
 #include "../src/services/gate_actions_store.h"
 #include "../src/services/ui_gate_actions.h"
 #include "../../services/ui/gate_game_ui.h"
+#include "../../services/ui/gate_light_reach.h"
 
 namespace {
 using namespace gt;
@@ -136,6 +137,24 @@ ga::Service g_service{&fake_sockets_set, &fake_sockets_effective, &fake_remove};
 
 KilnResult KILN_CALL no_read(void*, uint32_t, const KilnGateKey&, KilnContentValue* out) { return *out = cg::vint(0), KILN_OK; }
 
+KilnVfxApi g_vfx{};
+KilnOwner g_last_light = 0;
+KilnResult KILN_CALL set_light(KilnOwner owner, const uint8_t* id, float lo, float hi) {
+    const uint8_t light[] = {0xd6,0xa0,0x6e,0x82,0x81,0x21,0xea,0x4f,0x8a,0xba,0x34,0x91,0xcd,0x40,0xc3,0x9d};
+    g_last_light = owner;
+    return !std::memcmp(id, light, 16) && lo == 42 && hi == 64 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+}
+KilnResult KILN_CALL clear_light(KilnOwner owner, const uint8_t*) {
+    if (g_last_light != owner) return KILN_ERR_NOT_FOUND;
+    g_last_light = 0;
+    return KILN_OK;
+}
+KilnResult KILN_CALL get_light(KilnOwner, const uint8_t*, KilnVfxCullingInfo* s) {
+    if (s->size != sizeof *s) return KILN_ERR_INVALID_ARGUMENT;
+    s->shown = {42,64};
+    return KILN_OK;
+}
+
 struct Fixture {
     Side c;
     std::unique_ptr<cg::Kind> ui, render;
@@ -153,6 +172,8 @@ struct Fixture {
         ui->table().on(gs::kLocalUiActGemForge, &ga::gem_forge, &g_service);
         ui->table().on(gs::kLocalUiActProvider, &ga::remove_provider, &g_service);
         render->table().on(gs::kLocalRenderActGameUi, &kui::gate_game_ui_request, nullptr);
+        render->table().on(gs::kLocalRenderActSetLightReach, &kui::gate_set_light, &g_vfx);
+        render->table().on(gs::kLocalRenderActClearLightReach, &kui::gate_clear_light, &g_vfx);
         check(ui->attach(&g_internal, &kActionsInternal, c.svc) && render->attach(&g_internal, &kActionsInternal, c.svc),
               "fixture: localUi and localRender register with their handlers");
         if (activate) {
@@ -282,6 +303,26 @@ void gem_forge_requests() {
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:range: gemForge:"), "gemForge: the service's own refusal: range");
 }
 
+void light_requests() {
+    Fixture f(false);
+    g_vfx.header.size = offsetof(KilnVfxApi, get_culling);
+    g_vfx.set_culling = &set_light;
+    g_vfx.get_culling = &get_light;
+    g_vfx.clear_culling = &clear_light;
+    const auto reach = [&](const char* args) { return f.c.act(f.c.mod, "localRender[world].setLightReach", args); };
+    KilnContentValue out{};
+    check(reach(R"({"min":42,"max":64})").outcome == KILN_GATE_REFUSED && !g_last_light &&
+          kui::gate_light_read(&g_vfx, 2, &out) == KILN_ERR_UNAVAILABLE, "light: short vfx table");
+    g_vfx.header.size = sizeof g_vfx;
+    check(reach(R"({"min":64,"max":42})").outcome == KILN_GATE_REFUSED && !g_last_light, "light: reversed");
+    check(reach(R"({"min":42,"max":64})").outcome == KILN_GATE_APPLIED && g_last_light == f.c.mod,
+          "light: forwards owner and light id");
+    check(kui::gate_light_read(&g_vfx, 2, &out) == KILN_OK && out.f == 42 &&
+          kui::gate_light_read(&g_vfx, 3, &out) == KILN_OK && out.f == 64, "light: renderer pair");
+    check(f.c.act(f.c.mod, "localRender[world].clearLightReach", "{}").outcome == KILN_GATE_APPLIED && !g_last_light,
+          "light: caller gives back reach");
+}
+
 void game_ui_request() {
     Fixture f(true);
     f.render->noted(0, gs::kLocalRenderActGameUi, cg::world_key(), "kiln.ui popup panels");
@@ -303,5 +344,6 @@ int main() {
     provider_requests();
     gem_forge_requests();
     game_ui_request();
+    light_requests();
     return finish("ui_gate_local_test");
 }
