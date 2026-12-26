@@ -133,4 +133,51 @@ public sealed class PackageStartReadsTests : ModsFixture
         Assert.NotEqual(first.Hash, second.Hash);
         Assert.Equal(2, second.ReadBytes("big.bin")[^1]);
     }
+
+    [Fact]
+    public void Of_two_damaged_entries_the_first_in_the_archive_is_named()
+    {
+        var path = Path.Combine(Root, "damaged.kiln");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            void Add(string name, byte[] content)
+            {
+                using var entry = zip.CreateEntry(name, CompressionLevel.NoCompression).Open();
+                entry.Write(content);
+            }
+            Add(Manifest.FileName, """{"id":"damaged","version":"1.0.0","apiVersion":"0.2"}"""u8.ToArray());
+            // the later one is the larger: it is checked first when the checks run beside each other
+            Add("a.bin", [.. "first-damaged"u8, .. new byte[1000]]);
+            Add("b.bin", [.. "later-damaged"u8, .. new byte[3_000_000]]);
+            for (var i = 0; i < 40; i++) Add($"fine-{i}.bin", new byte[2000 + i]);
+        }
+        var bytes = File.ReadAllBytes(path);
+        bytes[bytes.AsSpan().IndexOf("first-damaged"u8)] ^= 1;
+        bytes[bytes.AsSpan().IndexOf("later-damaged"u8)] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        for (var run = 0; run < 20; run++)
+            Assert.Equal("invalid .kiln zip: CRC mismatch: a.bin",
+                Assert.Throws<InvalidDataException>(() => ModPackage.Read(path)).Message);
+    }
+
+    [Fact]
+    public void The_crc_eight_bytes_a_round_is_the_crc_a_byte_at_a_time()
+    {
+        static uint Slow(uint crc, ReadOnlySpan<byte> data)
+        {
+            foreach (var b in data)
+            {
+                crc ^= b;
+                for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xedb88320 ^ (crc >> 1) : crc >> 1;
+            }
+            return crc;
+        }
+        var random = new Random(7);
+        var data = new byte[4096];
+        random.NextBytes(data);
+        for (var length = 0; length < 40; length++)
+            Assert.Equal(Slow(uint.MaxValue, data.AsSpan(3, length)), ModPackage.Crc32(uint.MaxValue, data.AsSpan(3, length)));
+        Assert.Equal(Slow(123u, data), ModPackage.Crc32(123u, data));
+        Assert.Equal(0xCBF43926u, ~ModPackage.Crc32(uint.MaxValue, "123456789"u8));
+    }
 }

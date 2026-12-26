@@ -2,6 +2,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Kiln.Host;
@@ -34,10 +35,10 @@ internal sealed class ModPackage
         public byte[] Digest { get; set; } = [];
     }
     public IEnumerable<string> Names => _entries.Keys;
-    public string Hash { get; }
+    public string Hash { get; private set; } = "";
     /// <summary>The snapshot's bytes still held, for the memory line.</summary>
     internal long HeldBytes => _bytes.IsClosed ? 0 : _bytes.Length;
-    private ModPackage(PackageMemory bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(SHA256.HashData(bytes.Span)); }
+    private ModPackage(PackageMemory bytes) => _bytes = bytes;
     public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Tests: a package file was opened to be read or compared, by its path.</summary>
@@ -67,11 +68,7 @@ internal sealed class ModPackage
             input.ReadExactly(bytes.Span);  // into the native memory: no second copy on the way
             if (input.ReadByte() != -1) throw Bad("package changed while reading");
             var package = new ModPackage(bytes) { _source = (input as FileStream)?.Name };
-            package.Validate();
-            var blocks = new byte[(int)((length + Block - 1) / Block)][];
-            OnCores.For(blocks.Length, _ => Block, i =>
-                blocks[i] = SHA256.HashData(bytes.Span.Slice(i * Block, (int)Math.Min(Block, length - (long)i * Block))));
-            package._blocks = blocks;
+            package.Validate();  // and the hashes of the whole file and of its blocks
             return package;
         }
         catch
@@ -312,7 +309,6 @@ internal sealed class ModPackage
         var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ranges = new List<(long Start, long End)>();
         long declaredTotal = 0, actualTotal = 0;
-        var buffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
             if (U32(at) != 0x02014b50) throw Bad("missing central header");
@@ -392,10 +388,36 @@ internal sealed class ModPackage
             previous = range.End;
         }
         // Establish all ranges first. An overlapping archive must not multiply the work of inflating one range.
-        foreach (var (name, e) in _entries)
+        // On several cores: each entry, then the whole file's SHA-256 and each block's (Holds). The error is that of the
+        // first bad entry in the archive's order.
+        var entries = _entries.ToArray();
+        var length = (long)_bytes.Length;
+        var sizes = new long[entries.Length];
+        var blocks = new byte[(int)((length + Block - 1) / Block)][];
+        var whole = entries.Length + blocks.Length;
+        OnCores.For(whole + 1, i => i < entries.Length ? entries[i].Value.Size : i < whole ? Block : long.MaxValue, i =>
+        {
+            if (i < entries.Length) sizes[i] = Check(entries[i].Key, entries[i].Value);
+            else if (i == whole) Hash = Convert.ToHexStringLower(SHA256.HashData(_bytes.Span));
+            else
+            {
+                var at = (i - entries.Length) * (long)Block;
+                blocks[i - entries.Length] = SHA256.HashData(_bytes.Span.Slice((int)at, (int)Math.Min(Block, length - at)));
+            }
+        });
+        _blocks = blocks;
+        actualTotal += sizes.Sum();
+        if (actualTotal != declaredTotal) throw Bad("total size mismatch");
+        if (!Exists(Manifest.FileName)) throw Bad("missing root " + Manifest.FileName);
+    }
+
+    /// <summary>Reads one entry to its end: its size and CRC are the archive's, and its SHA-256 is kept. Its size.</summary>
+    private long Check(string name, Entry e)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
         {
             var unpacked = e.Size;
-            var crc = e.Crc;
             using var stream = Open(name);
             using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long actual = 0; uint checksum = uint.MaxValue;
@@ -406,15 +428,14 @@ internal sealed class ModPackage
                 if (read > unpacked - actual) throw Bad("expanded size exceeds declared size: " + name);
                 actual += read;
                 digest.AppendData(buffer, 0, read);
-                foreach (var b in buffer.AsSpan(0, read)) checksum = CrcTable[(checksum ^ b) & 255] ^ (checksum >> 8);
+                checksum = Crc32(checksum, buffer.AsSpan(0, read));
             }
             if (actual != unpacked) throw Bad("expanded size differs from declared size: " + name);
-            if (~checksum != crc) throw Bad("CRC mismatch: " + name);
+            if (~checksum != e.Crc) throw Bad("CRC mismatch: " + name);
             e.Digest = digest.GetHashAndReset();
-            actualTotal += actual;
+            return actual;
         }
-        if (actualTotal != declaredTotal) throw Bad("total size mismatch");
-        if (!Exists(Manifest.FileName)) throw Bad("missing root " + Manifest.FileName);
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     private void Zip64(long at, int length, ref long unpacked, ref long compressed, ref long offset)
@@ -439,10 +460,36 @@ internal sealed class ModPackage
         if (unpacked == uint.MaxValue || compressed == uint.MaxValue || offset == uint.MaxValue) throw Bad("missing ZIP64 sizes");
     }
 
-    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
+    // CRC-32 eight bytes a round (slicing-by-8): a byte at a time it was a large part of reading a large package.
+    private static readonly uint[] CrcTable = MakeCrcTable();
+    private static uint[] MakeCrcTable()
     {
-        var crc = (uint)i;
-        for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xedb88320 ^ (crc >> 1) : crc >> 1;
+        var table = new uint[8 * 256];
+        for (var i = 0; i < 256; i++)
+        {
+            var crc = (uint)i;
+            for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xedb88320 ^ (crc >> 1) : crc >> 1;
+            table[i] = crc;
+        }
+        for (var i = 256; i < table.Length; i++) table[i] = (table[i - 256] >> 8) ^ table[table[i - 256] & 255];
+        return table;
+    }
+
+    /// <summary>The CRC-32 of <paramref name="data"/> after <paramref name="crc"/> (no inversion before or after).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal static uint Crc32(uint crc, ReadOnlySpan<byte> data)
+    {
+        var table = CrcTable;
+        for (; data.Length >= 8; data = data[8..])
+        {
+            var low = BinaryPrimitives.ReadUInt32LittleEndian(data) ^ crc;
+            var high = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+            crc = table[0x700 + (int)(low & 255)] ^ table[0x600 + (int)((low >> 8) & 255)] ^
+                table[0x500 + (int)((low >> 16) & 255)] ^ table[0x400 + (int)(low >> 24)] ^
+                table[0x300 + (int)(high & 255)] ^ table[0x200 + (int)((high >> 8) & 255)] ^
+                table[0x100 + (int)((high >> 16) & 255)] ^ table[(int)(high >> 24)];
+        }
+        foreach (var b in data) crc = table[(int)((crc ^ b) & 255)] ^ (crc >> 8);
         return crc;
-    }).ToArray();
+    }
 }
