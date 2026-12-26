@@ -355,7 +355,9 @@ void test_clip_planes() {
     g.frame();
     CHECK(g.mem.writes.empty());
     auto q = g.lens(50);
-    q.parts |= KILN_CAMERA_CLIP;
+    q.parts = KILN_CAMERA_CLIP;
+    q.lens_source = KILN_CAMERA_LENS_NONE;
+    q.fov_y_degrees = 0;
     q.near_plane = 3;
     q.far_plane = 240;
     Result r;

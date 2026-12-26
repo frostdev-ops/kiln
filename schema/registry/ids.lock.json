@@ -11041,7 +11041,7 @@
           "readOnly": true,
           "joinedClient": "localOnly",
           "min": 0,
-          "max": 10000000,
+          "max": 3.4028234663852886e+38,
           "unit": "m",
           "save": "session",
           "replicates": "none"
@@ -11055,7 +11055,7 @@
           "readOnly": true,
           "joinedClient": "localOnly",
           "min": 0,
-          "max": 10000000,
+          "max": 3.4028234663852886e+38,
           "unit": "m",
           "save": "session",
           "replicates": "none"
@@ -11156,13 +11156,13 @@
               "type": "number",
               "required": true,
               "min": 0,
-              "max": 10000000
+              "max": 3.4028234663852886e+38
             },
             "far": {
               "type": "number",
               "required": true,
               "min": 0,
-              "max": 10000000
+              "max": 3.4028234663852886e+38
             },
             "durationMs": {
               "type": "int",
@@ -11753,7 +11753,7 @@
           "readOnly": true,
           "joinedClient": "localOnly",
           "min": 0,
-          "max": 10000000,
+          "max": 3.4028234663852886e+38,
           "unit": "m",
           "save": "session",
           "replicates": "none"
@@ -11767,7 +11767,7 @@
           "readOnly": true,
           "joinedClient": "localOnly",
           "min": 0,
-          "max": 10000000,
+          "max": 3.4028234663852886e+38,
           "unit": "m",
           "save": "session",
           "replicates": "none"
@@ -11843,13 +11843,13 @@
               "type": "number",
               "required": true,
               "min": 0,
-              "max": 10000000
+              "max": 3.4028234663852886e+38
             },
             "max": {
               "type": "number",
               "required": true,
               "min": 0,
-              "max": 10000000
+              "max": 3.4028234663852886e+38
             }
           },
           "receipt": {
