@@ -1,0 +1,627 @@
+//! Parallel, memory-bounded reading and hashing for `.kiln` packages and mod folders.
+//!
+//! Caps CPU workers (Play: at most 8 and cores - 1; background: at most half), bounds concurrent disk reads
+//! (`IoLimiter`, 2-3 permits in 128 KiB pieces), relays non-`Sync` `stop` closures from the calling thread
+//! (`StopWatch`), and runs inline with zero threads on 1-thread PCs or small workloads.
+
+use crate::{Error, ErrorCode, Result};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::Read;
+#[cfg(not(feature = "cooktools"))]
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(feature = "zip")]
+use std::sync::Arc;
+use std::sync::{Condvar, Mutex};
+
+/// Per-thread streaming buffer (<= 1 MiB; big pieces for spinning disks, low peak RSS).
+pub(crate) const PIECE_BYTES: usize = 128 * 1024;
+/// Per-worker random-access read buffer for ZIP entries (bounds overshoot and RSS).
+#[cfg(feature = "zip")]
+pub(crate) const ZIP_BUF_BYTES: usize = 32 * 1024;
+/// Cadence for polling `stop()` inside long streaming loops (matches `mod_package` 4 MiB).
+pub(crate) const STOP_EVERY_BYTES: u64 = 4 << 20;
+/// Below these thresholds we stay inline so 30 small mods pay no thread-spawn overhead.
+pub(crate) const PARALLEL_MIN_BYTES: u64 = 512 * 1024;
+pub(crate) const PARALLEL_MIN_FILES: usize = 8;
+#[cfg(feature = "zip")]
+pub(crate) const PARALLEL_MIN_ENTRIES: usize = 4;
+
+#[cfg(test)]
+std::thread_local! {
+    static TEST_WORKERS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_workers<T>(workers: usize, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<usize>);
+    impl Drop for Reset { fn drop(&mut self) { TEST_WORKERS.with(|c| c.set(self.0)); } }
+    let _reset = Reset(TEST_WORKERS.with(|c| c.replace(Some(workers.max(1)))));
+    f()
+}
+
+/// Per-test scoped read/inflate counters (isolated from concurrent unit tests in the same process).
+#[cfg(test)]
+pub(crate) mod counters {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    pub(crate) struct Bag {
+        file_hashes: AtomicU64,
+        zip_entries_inflated: AtomicU64,
+        zip_whole_hashes: AtomicU64,
+    }
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct Counts {
+        pub file_hashes: u64,
+        pub zip_entries_inflated: u64,
+        pub zip_whole_hashes: u64,
+    }
+
+    std::thread_local! {
+        static ACTIVE: std::cell::RefCell<Option<Arc<Bag>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(crate) fn current() -> Option<Arc<Bag>> { ACTIVE.with(|c| c.borrow().clone()) }
+
+    pub(crate) fn with_bag<T>(bag: Option<Arc<Bag>>, f: impl FnOnce() -> T) -> T {
+        struct Reset(Option<Arc<Bag>>);
+        impl Drop for Reset { fn drop(&mut self) { ACTIVE.with(|c| *c.borrow_mut() = self.0.take()); } }
+        let _r = Reset(ACTIVE.with(|c| std::mem::replace(&mut *c.borrow_mut(), bag)));
+        f()
+    }
+
+    pub(crate) fn measure<T>(f: impl FnOnce() -> T) -> (T, Counts) {
+        let bag = Arc::new(Bag::default());
+        let out = with_bag(Some(bag.clone()), f);
+        let counts = Counts {
+            file_hashes: bag.file_hashes.load(Ordering::Relaxed),
+            zip_entries_inflated: bag.zip_entries_inflated.load(Ordering::Relaxed),
+            zip_whole_hashes: bag.zip_whole_hashes.load(Ordering::Relaxed),
+        };
+        (out, counts)
+    }
+
+    pub(crate) fn inc_file_hash() { ACTIVE.with(|c| if let Some(b) = &*c.borrow() { b.file_hashes.fetch_add(1, Ordering::Relaxed); }); }
+    #[cfg(feature = "zip")]
+    pub(crate) fn inc_zip_entry_inflated() { ACTIVE.with(|c| if let Some(b) = &*c.borrow() { b.zip_entries_inflated.fetch_add(1, Ordering::Relaxed); }); }
+    #[cfg(feature = "zip")]
+    pub(crate) fn inc_zip_whole_hash() { ACTIVE.with(|c| if let Some(b) = &*c.borrow() { b.zip_whole_hashes.fetch_add(1, Ordering::Relaxed); }); }
+}
+
+fn host_threads() -> usize {
+    #[cfg(feature = "cooktools")]
+    { crate::cook_pool::host_threads() }
+    #[cfg(not(feature = "cooktools"))]
+    { std::thread::available_parallelism().map(NonZeroUsize::get).unwrap_or(1) }
+}
+
+/// Play / foreground worker cap: at most 8 and at most all logical cores but one.
+pub(crate) fn play_workers() -> usize {
+    #[cfg(test)]
+    if let Some(n) = TEST_WORKERS.with(|c| c.get()) { return n; }
+    host_threads().saturating_sub(1).clamp(1, 8)
+}
+
+/// Background worker cap: at most half the cores (matching `cook_pool`), stepping up if Play joined.
+#[cfg(feature = "cooktools")]
+pub(crate) fn background_workers() -> usize {
+    #[cfg(test)]
+    if let Some(n) = TEST_WORKERS.with(|c| c.get()) { return n; }
+    if crate::cook_pool::is_play() { return play_workers(); }
+    (host_threads() / 2).clamp(1, 8)
+}
+
+/// Concurrent disk reads allowed at once (2-3 so HDDs do not thrash while CPU cores stay busy).
+pub(crate) fn io_concurrency(workers: usize) -> usize { workers.clamp(1, 3) }
+
+/// Semaphore limiting simultaneous blocking disk reads.
+pub(crate) struct IoLimiter {
+    free: Mutex<usize>,
+    cv: Condvar,
+}
+
+pub(crate) struct IoPermit<'a>(&'a IoLimiter);
+
+impl Drop for IoPermit<'_> {
+    fn drop(&mut self) {
+        *self.0.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.0.cv.notify_one();
+    }
+}
+
+impl IoLimiter {
+    pub(crate) fn new(permits: usize) -> IoLimiter {
+        IoLimiter { free: Mutex::new(permits.max(1)), cv: Condvar::new() }
+    }
+    pub(crate) fn acquire(&self) -> IoPermit<'_> {
+        let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        while *free == 0 { free = self.cv.wait(free).unwrap_or_else(|e| e.into_inner()); }
+        *free -= 1;
+        IoPermit(self)
+    }
+}
+
+/// Relays a non-`Sync` `stop: &dyn Fn() -> bool` into scoped workers by polling `stop` on the calling thread.
+struct StopWatch {
+    stopped: AtomicBool,
+    state: Mutex<(usize, u64)>,
+    cv: Condvar,
+}
+
+struct WorkerGuard<'a>(&'a StopWatch);
+
+impl Drop for WorkerGuard<'_> {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.0 = s.0.saturating_sub(1);
+        if s.0 == 0 { self.0.cv.notify_one(); }
+    }
+}
+
+impl StopWatch {
+    fn new(workers: usize) -> StopWatch {
+        StopWatch { stopped: AtomicBool::new(false), state: Mutex::new((workers, 0)), cv: Condvar::new() }
+    }
+    fn guard(&self) -> WorkerGuard<'_> { WorkerGuard(self) }
+    fn is_stopped(&self) -> bool { self.stopped.load(Ordering::Acquire) }
+    fn poke(&self) {
+        if !self.stopped.load(Ordering::Relaxed)
+            && let Ok(mut s) = self.state.try_lock()
+        {
+            s.1 = s.1.wrapping_add(1);
+            self.cv.notify_one();
+        }
+    }
+    fn wait(&self, stop: &dyn Fn() -> bool) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = s.1;
+        while s.0 > 0 {
+            drop(s);
+            if stop() {
+                self.stopped.store(true, Ordering::Release);
+                return;
+            }
+            s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if s.0 == 0 { break; }
+            if s.1 != seen { seen = s.1; continue; }
+            let (g, _) = self.cv.wait_timeout(s, std::time::Duration::from_millis(10)).unwrap_or_else(|e| e.into_inner());
+            s = g;
+            seen = s.1;
+        }
+    }
+}
+
+/// Streams `path` into SHA-256 using `buf`, holding `io` only during disk reads.
+pub(crate) fn sha256_file_with(
+    path: &Path,
+    io: Option<&IoLimiter>,
+    buf: &mut [u8],
+    stop: &dyn Fn() -> bool,
+) -> Result<(String, u64)> {
+    #[cfg(test)]
+    counters::inc_file_hash();
+    let mut f = { let _p = io.map(IoLimiter::acquire); File::open(path)? };
+    let (mut h, mut total, mut since_stop) = (Sha256::new(), 0u64, 0u64);
+    loop {
+        let n = {
+            let _p = io.map(IoLimiter::acquire);
+            loop {
+                match f.read(buf) {
+                    Ok(n) => break n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        };
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+        total += n as u64;
+        since_stop += n as u64;
+        if since_stop >= STOP_EVERY_BYTES {
+            since_stop = 0;
+            if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while reading mod files.")); }
+        }
+    }
+    Ok((crate::hash::hex(h.finalize().as_slice()), total))
+}
+
+/// Runs `work(idx, state, io_opt, buf, check_stop)` over `0..count`, inline when small/1-thread or across `workers`.
+/// `make_state` builds per-worker state once per thread; returns the lowest-index error (or `Canceled`).
+pub(crate) fn run_indexed_with<S, M, F>(
+    count: usize,
+    total_bytes: u64,
+    min_items: usize,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+    make_state: M,
+    work: F,
+) -> Result<()>
+where
+    M: Fn() -> S + Sync,
+    F: Fn(usize, &mut S, Option<&IoLimiter>, &mut [u8], &dyn Fn() -> bool) -> Result<()> + Sync,
+{
+    if count == 0 { return Ok(()); }
+    let workers = workers.max(1).min(count);
+    if workers <= 1 || count < min_items || total_bytes < PARALLEL_MIN_BYTES {
+        let mut state = make_state();
+        let mut buf = vec![0u8; if total_bytes >= PIECE_BYTES as u64 { PIECE_BYTES } else { 64 * 1024 }];
+        for i in 0..count {
+            if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while reading mod files.")); }
+            work(i, &mut state, None, &mut buf, stop)?;
+        }
+        return Ok(());
+    }
+
+    let io = IoLimiter::new(io_concurrency(workers));
+    let next = AtomicUsize::new(0);
+    let first_err_idx = AtomicUsize::new(usize::MAX);
+    let first_err: Mutex<Option<(usize, Error)>> = Mutex::new(None);
+    let canceled = AtomicBool::new(false);
+    let watch = StopWatch::new(workers);
+    #[cfg(test)]
+    let bag = counters::current();
+
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let (w_io, w_next, w_err_idx, w_err, w_canceled, w_watch, w_make, w_work) =
+                (&io, &next, &first_err_idx, &first_err, &canceled, &watch, &make_state, &work);
+            #[cfg(test)]
+            let w_bag = bag.clone();
+            scope.spawn(move || {
+                let run = || {
+                    let _guard = w_watch.guard();
+                    let mut state = w_make();
+                    let mut buf = vec![0u8; PIECE_BYTES];
+                    loop {
+                        if w_watch.is_stopped() || w_canceled.load(Ordering::Acquire) {
+                            w_canceled.store(true, Ordering::Release);
+                            break;
+                        }
+                        let i = w_next.fetch_add(1, Ordering::Relaxed);
+                        if i >= count || i >= w_err_idx.load(Ordering::Acquire) { break; }
+                        w_watch.poke();
+                        let check = || {
+                            w_watch.poke();
+                            w_watch.is_stopped() || w_canceled.load(Ordering::Relaxed) || i >= w_err_idx.load(Ordering::Relaxed)
+                        };
+                        if let Err(e) = w_work(i, &mut state, Some(w_io), &mut buf, &check) {
+                            if w_watch.is_stopped() || w_canceled.load(Ordering::Relaxed) {
+                                w_canceled.store(true, Ordering::Release);
+                                break;
+                            }
+                            if e.code == ErrorCode::Canceled { continue; }
+                            if i < w_err_idx.load(Ordering::Acquire) {
+                                w_err_idx.fetch_min(i, Ordering::AcqRel);
+                                let mut g = w_err.lock().unwrap_or_else(|x| x.into_inner());
+                                if g.as_ref().is_none_or(|(prev, _)| i < *prev) { *g = Some((i, e)); }
+                            }
+                        }
+                    }
+                };
+                #[cfg(test)]
+                counters::with_bag(w_bag, run);
+                #[cfg(not(test))]
+                run();
+            });
+        }
+        watch.wait(stop);
+    });
+
+    if watch.is_stopped() || canceled.load(Ordering::Acquire) || stop() {
+        return Err(Error::new(ErrorCode::Canceled, "Canceled while reading mod files."));
+    }
+    if let Some((_, err)) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// [`run_indexed_with`] for stateless workers.
+pub(crate) fn run_indexed<F>(
+    count: usize,
+    total_bytes: u64,
+    min_items: usize,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+    work: F,
+) -> Result<()>
+where
+    F: Fn(usize, Option<&IoLimiter>, &mut [u8], &dyn Fn() -> bool) -> Result<()> + Sync,
+{
+    run_indexed_with(count, total_bytes, min_items, workers, stop, || (), |i, _, io, buf, check| work(i, io, buf, check))
+}
+
+/// Hashes `files` (`(abs_path, rel_path, size_hint)`) in directory order across up to `workers` threads.
+pub(crate) fn hash_file_list(
+    files: &[(PathBuf, String, u64)],
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<crate::hash::Record>> {
+    let total_bytes: u64 = files.iter().map(|(_, _, sz)| *sz).fold(0u64, u64::saturating_add);
+    let slots: Vec<Mutex<Option<crate::hash::Record>>> = (0..files.len()).map(|_| Mutex::new(None)).collect();
+    run_indexed(files.len(), total_bytes, PARALLEL_MIN_FILES, workers, stop, |i, io, buf, check| {
+        let (path, rel, _) = &files[i];
+        let (sha256, size) = sha256_file_with(path, io, buf, check)?;
+        *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::hash::Record { path: rel.clone(), size, sha256 });
+        Ok(())
+    })?;
+    Ok(slots.into_iter().map(|s| s.into_inner().unwrap_or_else(|e| e.into_inner()).expect("hashed")).collect())
+}
+
+/// Verifies every `(path, expected_sha256_hex, expected_size, size_hint)` across up to `workers` threads.
+/// Returns `None` on `stop()`, `Some(true)` if all matched, `Some(false)` on first mismatch or I/O error.
+pub(crate) fn verify_files_sha256(
+    files: &[(PathBuf, &str, Option<u64>, u64)],
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Option<bool> {
+    let total_bytes: u64 = files.iter().map(|(_, _, _, sz)| *sz).fold(0u64, u64::saturating_add);
+    match run_indexed(files.len(), total_bytes, PARALLEL_MIN_FILES, workers, stop, |i, io, buf, check| {
+        let (path, want, expected_size, _) = &files[i];
+        let (have, actual_size) = sha256_file_with(path, io, buf, check)?;
+        if !have.eq_ignore_ascii_case(want) || expected_size.is_some_and(|s| s != actual_size) {
+            return Err(Error::new(ErrorCode::HashMismatch, "file mismatch"));
+        }
+        Ok(())
+    }) {
+        Ok(()) => Some(true),
+        Err(e) if e.code == ErrorCode::Canceled => None,
+        Err(_) => Some(false),
+    }
+}
+
+// ------------------------------------------------------------------------------- random-access ZIP reader ----
+
+#[cfg(feature = "zip")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileIdentity {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    key: Option<crate::filecache::FileKey>,
+}
+
+#[cfg(feature = "zip")]
+impl FileIdentity {
+    pub(crate) fn of_file(file: &File, _path: &Path) -> std::io::Result<FileIdentity> {
+        let md = file.metadata()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Ok(FileIdentity { len: md.len(), modified: md.modified().ok(), dev: md.dev(), key: crate::filecache::FileKey::from_metadata(&md) })
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(FileIdentity { len: md.len(), modified: md.modified().ok(), key: crate::filecache::FileKey::of(_path) })
+        }
+    }
+
+    pub(crate) fn of_path(path: &Path) -> Option<FileIdentity> {
+        let md = std::fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some(FileIdentity { len: md.len(), modified: md.modified().ok(), dev: md.dev(), key: crate::filecache::FileKey::from_metadata(&md) })
+        }
+        #[cfg(not(unix))]
+        {
+            Some(FileIdentity { len: md.len(), modified: md.modified().ok(), key: crate::filecache::FileKey::of(path) })
+        }
+    }
+}
+
+/// Cloneable `Read + Seek` over one `.kiln` file for `zip::ZipArchive::clone()`.
+/// Unix shares one `Arc<File>` via stateless `read_at`; Windows opens per worker and verifies `FileIdentity`.
+#[cfg(feature = "zip")]
+pub(crate) struct AtReader {
+    path: Arc<PathBuf>,
+    #[cfg(unix)]
+    file: Arc<File>,
+    #[cfg(not(unix))]
+    file: Option<File>,
+    #[cfg(not(unix))]
+    file_pos: u64,
+    identity: FileIdentity,
+    len: u64,
+    pos: u64,
+    io: Arc<IoLimiter>,
+    buf: Vec<u8>,
+    buf_start: u64,
+    buf_len: usize,
+}
+
+#[cfg(feature = "zip")]
+impl Clone for AtReader {
+    fn clone(&self) -> Self {
+        AtReader {
+            path: self.path.clone(),
+            #[cfg(unix)]
+            file: self.file.clone(),
+            #[cfg(not(unix))]
+            file: None,
+            #[cfg(not(unix))]
+            file_pos: 0,
+            identity: self.identity,
+            len: self.len,
+            pos: 0,
+            io: self.io.clone(),
+            buf: Vec::new(),
+            buf_start: 0,
+            buf_len: 0,
+        }
+    }
+}
+
+#[cfg(feature = "zip")]
+impl AtReader {
+    pub(crate) fn open(path: &Path, io: Arc<IoLimiter>) -> std::io::Result<AtReader> {
+        let file = File::open(path)?;
+        let identity = FileIdentity::of_file(&file, path)?;
+        let len = identity.len;
+        Ok(AtReader {
+            path: Arc::new(path.to_path_buf()),
+            #[cfg(unix)]
+            file: Arc::new(file),
+            #[cfg(not(unix))]
+            file: Some(file),
+            #[cfg(not(unix))]
+            file_pos: 0,
+            identity,
+            len,
+            pos: 0,
+            io,
+            buf: Vec::new(),
+            buf_start: 0,
+            buf_len: 0,
+        })
+    }
+
+    pub(crate) fn len(&self) -> u64 { self.len }
+
+    /// Checks BOTH the open handle (in-place writes) and the path on disk (atomic replace/delete).
+    pub(crate) fn unchanged(&self) -> bool {
+        let path_ok = FileIdentity::of_path(&self.path).is_some_and(|now| now == self.identity);
+        if !path_ok { return false; }
+        #[cfg(unix)]
+        { FileIdentity::of_file(&self.file, &self.path).is_ok_and(|now| now == self.identity) }
+        #[cfg(not(unix))]
+        {
+            match &self.file {
+                Some(f) => FileIdentity::of_file(f, &self.path).is_ok_and(|now| now == self.identity),
+                None => true,
+            }
+        }
+    }
+
+    fn read_at_raw(&mut self, offset: u64, dst: &mut [u8]) -> std::io::Result<usize> {
+        if dst.is_empty() || offset >= self.len { return Ok(0); }
+        let _p = self.io.acquire();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            loop {
+                match self.file.read_at(dst, offset) {
+                    Ok(n) => return Ok(n),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            use std::io::{Seek, SeekFrom};
+            if self.file.is_none() {
+                let f = File::open(&*self.path)?;
+                if FileIdentity::of_file(&f, &self.path)? != self.identity {
+                    return Err(std::io::Error::other("the package changed while it was read"));
+                }
+                self.file = Some(f);
+                self.file_pos = 0;
+            }
+            let f = self.file.as_mut().expect("opened above");
+            if self.file_pos != offset {
+                f.seek(SeekFrom::Start(offset))?;
+                self.file_pos = offset;
+            }
+            let n = loop {
+                match f.read(dst) {
+                    Ok(n) => break n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            };
+            self.file_pos += n as u64;
+            Ok(n)
+        }
+    }
+
+    pub(crate) fn read_exact_at(&mut self, mut offset: u64, mut out: &mut [u8]) -> std::io::Result<()> {
+        while !out.is_empty() {
+            let n = self.read_at_raw(offset, out)?;
+            if n == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "unexpected end of .kiln"));
+            }
+            offset += n as u64;
+            out = &mut out[n..];
+        }
+        Ok(())
+    }
+
+    pub(crate) fn hash_whole_file(&self, buf: &mut [u8], stop: &dyn Fn() -> bool, abort: Option<&AtomicBool>) -> Result<String> {
+        #[cfg(test)]
+        counters::inc_zip_whole_hash();
+        let mut reader = self.clone();
+        let (mut h, mut offset, mut since_stop) = (Sha256::new(), 0u64, 0u64);
+        loop {
+            let n = reader.read_at_raw(offset, buf)?;
+            if n == 0 { break; }
+            h.update(&buf[..n]);
+            offset += n as u64;
+            since_stop += n as u64;
+            if since_stop >= STOP_EVERY_BYTES {
+                since_stop = 0;
+                if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
+                if abort.is_some_and(|a| a.load(Ordering::Relaxed)) {
+                    return Err(Error::new(ErrorCode::Canceled, "Aborted after earlier .kiln error."));
+                }
+            }
+        }
+        if offset != self.len || !reader.unchanged() {
+            return Err(Error::new(ErrorCode::HashMismatch, "the package changed while it was read"));
+        }
+        Ok(crate::hash::hex(h.finalize().as_slice()))
+    }
+}
+
+#[cfg(feature = "zip")]
+impl std::io::Read for AtReader {
+    fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
+        if dst.is_empty() || self.pos >= self.len { return Ok(0); }
+        if self.buf_len > 0 && self.pos >= self.buf_start && self.pos < self.buf_start + self.buf_len as u64 {
+            let off = (self.pos - self.buf_start) as usize;
+            let take = (self.buf_len - off).min(dst.len());
+            dst[..take].copy_from_slice(&self.buf[off..off + take]);
+            self.pos += take as u64;
+            return Ok(take);
+        }
+        if dst.len() >= ZIP_BUF_BYTES {
+            let n = self.read_at_raw(self.pos, dst)?;
+            self.pos += n as u64;
+            return Ok(n);
+        }
+        self.buf_len = 0;
+        if self.buf.len() < ZIP_BUF_BYTES { self.buf.resize(ZIP_BUF_BYTES, 0); }
+        let mut tmp = std::mem::take(&mut self.buf);
+        let res = self.read_at_raw(self.pos, &mut tmp);
+        self.buf = tmp;
+        let n = res?;
+        self.buf_start = self.pos;
+        self.buf_len = n;
+        let take = n.min(dst.len());
+        dst[..take].copy_from_slice(&self.buf[..take]);
+        self.pos += take as u64;
+        Ok(take)
+    }
+}
+
+#[cfg(feature = "zip")]
+impl std::io::Seek for AtReader {
+    fn seek(&mut self, from: std::io::SeekFrom) -> std::io::Result<u64> {
+        let next = match from {
+            std::io::SeekFrom::Start(o) => o as i128,
+            std::io::SeekFrom::End(d) => self.len as i128 + d as i128,
+            std::io::SeekFrom::Current(d) => self.pos as i128 + d as i128,
+        };
+        if next < 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid seek to negative position"));
+        }
+        self.pos = next as u64;
+        Ok(self.pos)
+    }
+}

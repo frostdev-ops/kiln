@@ -1449,13 +1449,44 @@ pub fn receipts_of(game_dir: &Path, folder: &Path) -> Vec<(PathBuf, Receipt)> {
 /// What the receipts of `folder` in `game_dir` say of its cooked files now: (how many files they list, whether every
 /// one of them is there with the bytes the cook made). A listed path that leaves the folder counts as changed.
 pub fn check_receipts(game_dir: &Path, folder: &Path) -> (usize, bool) {
-    let mut listed = 0;
-    let mut intact = true;
-    for (_, r) in receipts_of(game_dir, folder) {
-        listed += r.files.len();
-        intact = intact && as_made(folder, &r);
+    check_receipts_until(game_dir, folder, crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or((0, false))
+}
+
+/// [`check_receipts`], hashing cooked files across up to `workers` threads and asking `stop` between pieces.
+/// Returns `None` if `stop()` fired.
+pub(crate) fn check_receipts_until(game_dir: &Path, folder: &Path, workers: usize, stop: &dyn Fn() -> bool) -> Option<(usize, bool)> {
+    let receipts = receipts_of(game_dir, folder);
+    let listed: usize = receipts.iter().map(|(_, r)| r.files.len()).sum();
+    if listed == 0 {
+        return Some((0, true));
     }
-    (listed, intact)
+    let mut checked_dirs = std::collections::HashSet::<PathBuf>::new();
+    let mut to_hash: Vec<(PathBuf, &str, Option<u64>, u64)> = Vec::with_capacity(listed);
+    for (_, r) in &receipts {
+        for (rel, want) in &r.files {
+            if (to_hash.len() & 255) == 0 && stop() {
+                return None;
+            }
+            if !safe_listed(rel) {
+                return Some((listed, false));
+            }
+            let file = folder.join("assets").join(rel);
+            if let Some(parent) = file.parent()
+                && !checked_dirs.contains(parent)
+            {
+                if crate::engine_mods::refuse_symlink_path(folder, parent).is_err() {
+                    return Some((listed, false));
+                }
+                checked_dirs.insert(parent.to_path_buf());
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&file) else { return Some((listed, false)) };
+            if crate::util::is_link_path(&file, &meta) || !meta.is_file() {
+                return Some((listed, false));
+            }
+            to_hash.push((file, want.as_str(), None, meta.len()));
+        }
+    }
+    crate::mod_package::fast_read::verify_files_sha256(&to_hash, workers, stop).map(|intact| (listed, intact))
 }
 
 /// Whether every file a receipt of `folder` lists is there with the bytes that cook made ([`check_receipts`]).
@@ -1711,16 +1742,30 @@ pub(crate) fn data_dir(install: &GameInstall, file: Option<&crate::profile::Prof
 }
 
 /// A `.kiln` package of `install` ([`crate::mod_package::is_package`]) with something to cook: what is in it, and the
-/// folder Kiln.Host of that game unpacks it into (the cook's folder). None for a package with nothing to cook, or one
-/// that ships `assets/cooked` itself (the host keeps those files exactly: it is left as it is).
-fn cookable_package(install: &GameInstall, file: &crate::profile::ProfileFile, package: &Path) -> Option<(crate::mod_package::Content, PathBuf)> {
+/// folder Kiln.Host of that game unpacks it into (the cook's folder). Outer `None` means `stop()` canceled the read;
+/// `Some(None)` means nothing to cook or ships `assets/cooked` itself.
+fn cookable_package_until(
+    install: &GameInstall,
+    file: &crate::profile::ProfileFile,
+    package: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<(crate::mod_package::Content, PathBuf)>> {
     // the names in its central directory first: a package with no recipe or blocks is not hashed (every Play asks)
     if !crate::mod_package::may_cook(package) {
-        return None;
+        return Some(None);
     }
-    let c = crate::mod_package::content(package).ok().filter(|c| c.cookable() && !c.ships_cooked())?;
-    let folder = c.folder(&data_dir(install, Some(file))?);
-    Some((c, folder))
+    let c = match crate::mod_package::content_until(package, workers, stop) {
+        Ok(c) => c,
+        Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
+        Err(_) => return Some(None),
+    };
+    if !c.cookable() || c.ships_cooked() {
+        return Some(None);
+    }
+    let Some(data) = data_dir(install, Some(file)) else { return Some(None) };
+    let folder = c.folder(&data);
+    Some(Some((c, folder)))
 }
 
 /// The folder a `.kiln` package of `install` is cooked in (`kiln cook <package> --game <folder>`, a dedicated server's
@@ -1763,13 +1808,15 @@ pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
 /// receipts. A mod whose folder is not there (not activated yet) is left out. Nothing is written.
 pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Vec::new()) };
-    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false, &|| false).unwrap_or_default())
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
+        crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or_default())
 }
 
-/// [`plan`] that `stop()` ends between two mods (it hashes every file of each): None then.
+/// [`plan`] that `stop()` ends between two mods or pieces (it hashes every file of each): None then.
 pub(crate) fn plan_until(install: &GameInstall, stop: &dyn Fn() -> bool) -> Result<Option<Vec<CookJob>>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Some(Vec::new())) };
-    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false, stop))
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false,
+        crate::mod_package::fast_read::background_workers(), stop))
 }
 
 /// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
@@ -1791,15 +1838,15 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
         return Vec::new();
     }
     let installed = installed_kiln(install);
-    profile_jobs(install, file, &state, &build, true, &|| false).unwrap_or_default().into_iter()
+    profile_jobs(install, file, &state, &build, true, crate::mod_package::fast_read::play_workers(), &|| false).unwrap_or_default().into_iter()
         .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
         .filter(|job| waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).is_none())
         .map(|job| job.id.trim_end().to_owned()).collect()
 }
 
-/// None: `stop()` said stop (asked before each mod).
+/// None: `stop()` said stop (asked before each mod and between pieces).
 fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool,
-                stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
+                workers: usize, stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
     let mut jobs = Vec::new();
     for (m, folder) in crate::launch::kiln_folders(install, file) {
         if stop() {
@@ -1809,13 +1856,17 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             continue;
         }
         let (folder, identity, name, kiln, package) = if folder.is_file() && crate::mod_package::is_package(&folder) {
-            let Some((c, content)) = cookable_package(install, file, &folder) else { continue };
+            let Some((c, content)) = cookable_package_until(install, file, &folder, workers, stop)? else { continue };
             (content, c.identity.clone(), Some(c.name.clone()), c.kiln.clone(), Some((folder, c)))
         } else {
             if !folder.join(crate::hash::MOD_MANIFEST).is_file() || !has_recipe(&folder) {
                 continue;
             }
-            let Ok(identity) = crate::hash::mod_identity(&folder) else { continue };
+            let identity = match crate::hash::mod_identity_until(&folder, workers, stop) {
+                Ok(id) => id,
+                Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
+                Err(_) => continue,
+            };
             let manifest = crate::manifest::read_kiln(&folder).ok();
             let kiln = manifest.as_ref().and_then(|m| m.kiln_range()).map(str::to_owned);
             (folder, identity, manifest.map(|m| m.name), kiln, None)
@@ -1828,10 +1879,17 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             Some(l) if l.ok && l.identity == identity && l.game_build == build => {
                 // what the receipts list must be there as made, whatever the record says; with no receipt, the record
                 // must say the cook made nothing, and no cooked file may be there (none would load where the rule is on)
-                let (listed, as_made) = check_receipts(&install.path, &folder);
+                let (listed, as_made) = check_receipts_until(&install.path, &folder, workers, stop)?;
+                let receipts_ok = if listed > 0 { as_made } else { !l.files && !has_cooked_files(&folder) };
                 // a package's folder that is not as its host unpacks it is unpacked again at the start, its cooked files gone
-                (if listed > 0 { as_made } else { !l.files && !has_cooked_files(&folder) })
-                    && package.as_ref().is_none_or(|(_, c)| c.complete(&folder))
+                if !receipts_ok {
+                    false
+                } else {
+                    match &package {
+                        Some((_, c)) => c.holds_until(&folder, false, workers, stop)?,
+                        None => true,
+                    }
+                }
             }
             _ => true,
         };
