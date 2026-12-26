@@ -2,7 +2,7 @@ schema   = 1
 version  = "0.2.0-dev.33.36"
 api      = "0.2.79"
 channels = ["dev", "beta"]
-headline = "Bug fixes: a character's look from a mod should no longer get lost."
+headline = "Bug fixes: large mods should start much sooner, and body parts from mods should show up."
 summary  = "Bug fixes for Kiln, the framework for Enshrouded mods."
 hold     = ""
 
