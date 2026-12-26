@@ -1325,7 +1325,7 @@ class AskedQualifications(unittest.TestCase):
                     "native/services/tools/tools.cpp": (
                         '// comment mentioning "qualified/comment.only"\n'
                         'bool a = api->feature("qualified/tools.presentation");\n'
-                        'bool b = api->feature("qualified/set.hit");\n'
+                        'bool b = api->feature("qualified/dllmod.binding");\n'
                     ),
                 },
             )
@@ -1338,7 +1338,7 @@ class AskedQualifications(unittest.TestCase):
             self.assertIn("render.night_light", text)
             self.assertIn("tools.presentation", text)
             self.assertNotIn("comment.only", text)
-            self.assertNotIn("set.hit", text)
+            self.assertNotIn("dllmod.binding", text)
 
 
 class RepositoryRecords(unittest.TestCase):

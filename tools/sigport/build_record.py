@@ -1182,8 +1182,6 @@ def production_allowlist_problems(side, record, symbols_dir=SYMBOLS, repo=REPO):
 # Each entry names why it stays off; adding a new guard without qualifying it on the verified build fails check().
 UNQUALIFIED_GUARDS = {
     "dllmod.binding": "its one binding is compiled for client 26430625's addresses, which no other build has",
-    "queries.collider_registration": "an empty answer can be a body that is not registered yet (docs/re/collider-registration.md)",
-    "set.hit": "the instruction its third anchor names is gone since client 27054636 (sigdb set/Hit.health_copy)",
 }
 _NATIVE_QUAL_SKIP = {"tests", "test", "third_party", "spikes", "build"}
 _NATIVE_QUAL_EXTS = {".cpp", ".h", ".hpp", ".c", ".inl", ".inc"}
