@@ -13,7 +13,7 @@ internal static unsafe class CameraAbi
     public const string Service = "kiln.camera";
     public const uint Version = 1;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
-    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
+    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
     public const uint Applied = 1, Updated = 2, Ended = 3;
     public const uint EndReleased = 1, EndExpired = 2, EndWorldStopped = 5, EndSuperseded = 6, EndOwnerRetired = 8, EndCancelledBeforeApply = 13;
     public const uint StaleWorld = 12;
@@ -99,6 +99,7 @@ internal static unsafe class CameraAbi
         public Closer Closer;
         public Motion Motion;
         public Tilt Tilt;
+        public float NearPlane, FarPlane;
     }
 
     /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
@@ -378,7 +379,7 @@ internal sealed unsafe class CameraFake : IKitFake
         {
             if (policy == CameraAbi.AimToo) yield return AimRow;
             if ((parts & CameraAbi.PartPath) != 0) yield return LocalRows[0];
-            if ((parts & CameraAbi.PartLens) != 0) yield return LocalRows[1];
+            if ((parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) yield return LocalRows[1];
             if ((parts & CameraAbi.PartProfile) != 0) yield return LocalRows[2];
             if ((parts & CameraAbi.PartShake) != 0) yield return LocalRows[3];
         }
@@ -395,7 +396,7 @@ internal sealed unsafe class CameraFake : IKitFake
             return harness.PlayersFake?.Present.Any(p => p.Entity.Value == req->Player) == true ? CameraAbi.RequiresKilnClient : CameraAbi.PeerUnavailable;
         ulong need = 0;
         if ((req->Parts & CameraAbi.PartPath) != 0) need |= 1ul << 1;
-        if ((req->Parts & CameraAbi.PartLens) != 0) need |= 1ul << 2;
+        if ((req->Parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) need |= 1ul << 2;
         if ((req->Parts & CameraAbi.PartProfile) != 0) need |= 1ul << 3;
         if ((req->Parts & CameraAbi.PartShake) != 0) need |= 1ul << 4;
         if (req->InputPolicy == CameraAbi.AimToo) need |= CameraAbi.CapLocalAim;

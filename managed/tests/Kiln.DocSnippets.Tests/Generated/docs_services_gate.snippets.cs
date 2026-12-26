@@ -104,6 +104,7 @@ var key = GateKey.World;
 var start = Gate.Read(LocalRender.Lights.Reach.Min, key);
 var end = Gate.Read(LocalRender.Lights.Reach.Max, key);
 var change = await Gate.Act(LocalRender.SetLightReach(key, start, end + 100)).ResultWithReceipt();
+if (!change.Ok) Log.Info($"Could not set light reach. {change.Reason}");
 // When your view ends, release your hold with LocalRender.ClearLightReach(key).
 #line default
         }

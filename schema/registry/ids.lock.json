@@ -11032,6 +11032,34 @@
           "max": 65536,
           "save": "session",
           "replicates": "none"
+        },
+        "near": {
+          "id": 6,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 10000000,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
+        },
+        "far": {
+          "id": 7,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 10000000,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11120,6 +11148,44 @@
           },
           "receipt": {
             "ended": "bool"
+          },
+          "pending": false
+        },
+        "clip": {
+          "arguments": {
+            "near": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 10000000
+            },
+            "far": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 10000000
+            },
+            "durationMs": {
+              "type": "int",
+              "required": true,
+              "min": 1,
+              "max": 120000
+            },
+            "fov": {
+              "type": "number",
+              "required": false,
+              "min": 1,
+              "max": 179
+            },
+            "priority": {
+              "type": "int",
+              "required": false,
+              "min": -1000,
+              "max": 1000
+            }
+          },
+          "receipt": {
+            "lease": "int"
           },
           "pending": false
         }

@@ -1150,16 +1150,25 @@ inline constexpr KilnGateFieldDesc kLocalCameraFields[] = {
     {{"leases", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162693u,
      0.0, 65536.0, {"", 0}, {"", 0}},
+    {{"near", 4}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162694u,
+     0.0, 10000000.0, {"", 0}, {"", 0}},
+    {{"far", 3}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162695u,
+     0.0, 10000000.0, {"", 0}, {"", 0}},
     {{"apply", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"end", 3}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
+    {{"clip", 4}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalCameraFieldCount = sizeof(kLocalCameraFields) / sizeof(kLocalCameraFields[0]);
 // localCamera's actions (kiln::gate::actions::Table; field kLocalCameraField<Name>, table index kLocalCameraAct<Name>)
-inline constexpr uint32_t kLocalCameraFieldApply = 5;
+inline constexpr uint32_t kLocalCameraFieldApply = 7;
 inline constexpr uint32_t kLocalCameraActApply = 0;
 inline constexpr KilnGateActionArg kLocalCameraApplyArgs[] = {
     {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Vertical field of view, degrees (a lens); absent: the game's.", 61}},
@@ -1171,15 +1180,26 @@ inline constexpr KilnGateActionArg kLocalCameraApplyArgs[] = {
     {{"blendInMs", 9}, KILN_GATE_ARG_INT, 0u, 0.0, 120000.0, {nullptr, 0}, {"Milliseconds to blend in.", 25}},
     {{"blendOutMs", 10}, KILN_GATE_ARG_INT, 0u, 0.0, 120000.0, {nullptr, 0}, {"Milliseconds to blend out.", 26}},
 };
-inline constexpr uint32_t kLocalCameraFieldEnd = 6;
+inline constexpr uint32_t kLocalCameraFieldEnd = 8;
 inline constexpr uint32_t kLocalCameraActEnd = 1;
 inline constexpr KilnGateActionArg kLocalCameraEndArgs[] = {
     {{"lease", 5}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 9007199254740991.0, {nullptr, 0}, {"The lease id apply (or Kiln.Camera) gave.", 41}},
 };
+inline constexpr uint32_t kLocalCameraFieldClip = 9;
+inline constexpr uint32_t kLocalCameraActClip = 2;
+inline constexpr KilnGateActionArg kLocalCameraClipArgs[] = {
+    {{"near", 4}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 10000000.0, {nullptr, 0}, {"Near plane in metres. Must be positive.", 39}},
+    {{"far", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 10000000.0, {nullptr, 0}, {"Far plane in metres. Must exceed the near distance.", 51}},
+    {{"durationMs", 10}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 120000.0, {nullptr, 0}, {"How long the lease lasts, in milliseconds.", 42}},
+    {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Optional vertical field of view in degrees.", 43}},
+    {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease must have a higher priority to take over.", 59}},
+};
 inline constexpr KilnGateActionDesc kLocalCameraActions[] = {
-    {sizeof(KilnGateActionDesc), 5, {"apply", 5}, {"A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).", 214}, {"{\"lease\":\"int\"}", 15}, kLocalCameraApplyArgs, 8u,
+    {sizeof(KilnGateActionDesc), 7, {"apply", 5}, {"A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).", 214}, {"{\"lease\":\"int\"}", 15}, kLocalCameraApplyArgs, 8u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 6, {"end", 3}, {"Ends a camera lease of the calling mod.", 39}, {"{\"ended\":\"bool\"}", 16}, kLocalCameraEndArgs, 1u,
+    {sizeof(KilnGateActionDesc), 8, {"end", 3}, {"Ends a camera lease of the calling mod.", 39}, {"{\"ended\":\"bool\"}", 16}, kLocalCameraEndArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 9, {"clip", 4}, {"Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.", 159}, {"{\"lease\":\"int\"}", 15}, kLocalCameraClipArgs, 5u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalCameraActionCount = sizeof(kLocalCameraActions) / sizeof(kLocalCameraActions[0]);
