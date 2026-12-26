@@ -36,8 +36,12 @@ internal sealed class ModPackage
     private ModPackage(PackageMemory bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(SHA256.HashData(bytes.Span)); }
     public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Tests: a package file was opened to be read or compared, by its path.</summary>
+    internal static Action<string>? Looked;
+
     public static ModPackage Read(string path, ModPackage? previous = null)
     {
+        Looked?.Invoke(path);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return Read(input, previous);
     }

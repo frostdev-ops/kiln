@@ -734,6 +734,7 @@ internal sealed partial class ModManager
         finally
         {
             alc.Unload();
+            ModCodeRan();
         }
     }
 

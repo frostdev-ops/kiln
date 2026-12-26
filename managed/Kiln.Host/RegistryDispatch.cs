@@ -1207,5 +1207,6 @@ internal sealed partial class ModManager
             return (instance, context, alc);
         }
         catch { if (owner != 0) _host.OwnerRevoke(owner); alc.Unload(); throw; }
+        finally { ModCodeRan(); }
     }
 }

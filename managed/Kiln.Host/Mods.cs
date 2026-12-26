@@ -363,6 +363,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// manifest id is not the profile's id fails; a drop-in whose id the profile lists is skipped (the profile wins).</summary>
     public void LoadAll()
     {
+        using var step = ReadPackagesOnce();  // up to the load itself: the lists below look at the same files
         var candidates = new List<ModCandidate>();
         var profile = _options.Profile;
         if (profile.LoadsNothing)
@@ -437,6 +438,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         PublishContentSources();
+        step.Dispose();  // from here the mods' code runs
         _reportStart = true;
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
