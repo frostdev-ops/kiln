@@ -37,9 +37,11 @@ constexpr uint32_t kAllHidden = 0xffffffffu;  // RenderEquipment's hide mask: th
 constexpr uint32_t kSlots = 24;
 // kiln-game-value: not a game value: Kiln's own table bounds (owners together)
 constexpr size_t kMaxEntities = 1024, kMaxParts = 255, kMaxRegions = 255, kMaxDefs = 1 << 20, kMaxModels = 256;
-// kiln-game-value: not a game value: how many program steps a model may take to load, and how often a full scene is tried
-// again, in steps in which the stage ran
-constexpr uint64_t kLoadSteps = 600, kRetrySteps = 60;
+// kiln-game-value: not a game value: after how many program steps a model that is still loading is said to be missing (it is
+// waited for all the same: a far teleport can keep the game's loader busy for longer), how soon a full scene or a model that
+// did not load is tried again, and the longest wait between two tries of a model (doubled each time). In steps in which the
+// stage ran
+constexpr uint64_t kLoadSteps = 600, kRetrySteps = 60, kMaxRetrySteps = 3840;
 
 // The numbers of kiln_visuals.h (KilnVisualsPlacedPartState.state): Kiln.PlacedPartState.
 enum State : uint32_t { kDrawn = 0, kHidden = 1, kNotLoaded = 2, kNoPose = 3, kSceneFull = 4, kUnavailable = 5 };
@@ -299,7 +301,7 @@ struct Seen {
     uint32_t place = 0, item = 0, state = kNotLoaded, bone_set = 0;
     Guid model;
     bool there = false;   // it has an instance and nothing worn covers it: the slots it hides are hidden
-    bool failed = false;  // its model is not in this game or did not load
+    bool failed = false;  // its model is not in this game, did not load, or is taking long
 };
 
 class Runner {
@@ -325,9 +327,10 @@ public:
         Guid wanted;
         const void* held = nullptr;
         uint64_t waiting = 0;  // the step the load began
-        uint64_t again = 0;    // not before this step (the scene was full)
+        uint64_t again = 0;    // not before this step (the scene was full, or the model did not load)
+        uint64_t retry = 0;    // steps between the last two tries of a model that did not load
         bool full = false;     // why `again`
-        bool failed = false;   // the model did not load: not tried again until another one is asked for
+        bool failed = false;   // the model did not load or is taking long: Kiln keeps trying
     };
 
     // A step of the program has begun (`step`: its number). Removes what a character not met in the step before still has,
@@ -386,10 +389,10 @@ public:
         return s.rows;
     }
 
-    // The defs changed (a mod loaded again): a model that did not load is tried once more.
+    // The defs changed (a mod loaded again): a model that did not load is tried at once.
     void try_again() {
         for (auto& [entity, s] : entities_)
-            for (Drawn& d : s.drawn) d.failed = false;
+            for (Drawn& d : s.drawn) loads_anew(d);
     }
 
     // The world is gone: forget everything, call nothing. The references on models are still to be given back (they are
@@ -476,6 +479,18 @@ private:
         d.held = nullptr;
         d.waiting = 0;
     }
+    static void loads_anew(Drawn& d) {
+        d.again = d.retry = 0;
+        d.failed = false;
+    }
+    // The model did not load now. That can pass (the game's loader is busy after a far teleport), and whoever asked for the
+    // part asked once: it is tried again, less and less often.
+    void try_later(Drawn& d) {
+        d.retry = d.retry ? std::min(d.retry * 2, kMaxRetrySteps) : kRetrySteps;
+        d.again = count_ + d.retry;
+        d.full = false;
+        d.failed = true;
+    }
     template <class Game>
     static void drop(Drawn& d, Game& game) {
         remove_instance(d, game);
@@ -516,8 +531,7 @@ private:
         if (d.wanted != model) {  // another model is asked for: what was loading is not needed any more
             release(d, game);
             d.wanted = model;
-            d.failed = false;
-            d.again = 0;
+            loads_anew(d);
         }
         if (d.handle && d.pose != pose) {
             // An instance is never bound to a second pose. A pose the game tears down leaves its instances linked to each
@@ -575,24 +589,26 @@ private:
     // Loads the model and makes its instance, swapping it for the old one. kDrawn: d.handle is the new one.
     template <class Game>
     uint32_t make(Drawn& d, const Guid& model, const Character& c, Game& game) {
-        if (d.failed) return kNotLoaded;
         if (d.again && count_ < d.again) return d.full ? kSceneFull : kNotLoaded;
         if (!d.held) {
             d.held = game.acquire(model);
             d.waiting = count_;
             if (!d.held) {  // a model this game does not have
-                d.failed = true;
+                try_later(d);
                 return kNotLoaded;
             }
         }
         bool failed = false;
         if (!game.ready(d.held, &failed)) {
-            if (failed || count_ - d.waiting > kLoadSteps) {
+            if (failed) {
                 release(d, game);
+                try_later(d);
+            } else if (count_ - d.waiting > kLoadSteps) {
                 d.failed = true;
             }
             return kNotLoaded;
         }
+        loads_anew(d);
         if (!game.may_make()) return kNotLoaded;  // next step
         const uint32_t handle = game.create(model, c.transform);
         if (!handle) {
