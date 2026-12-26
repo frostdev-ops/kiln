@@ -342,6 +342,25 @@ public sealed class BodyPlacesTests : IDisposable
     }
 
     [Fact]
+    public void A_region_hidden_by_a_handler_that_sees_the_key_come_keeps_the_saved_look()
+    {
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        _host.Store[Key] = Saved();
+        _handler = _ =>
+        {
+            _host.Keys[P.Value] = Key;   // known now, and its saved look isn't read yet
+            BodyRegions.Hide(P, "m:human-ears");
+        };
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        SavedLookIsStillThere();
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+    }
+
+    [Fact]
     public void A_region_hidden_by_a_handler_as_the_saved_look_arrives_keeps_it()
     {
         KeyJustKnown();

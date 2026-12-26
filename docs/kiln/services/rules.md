@@ -882,7 +882,8 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   (SF Unlimited Flight's "Upward Gliding") resolves only while actor_rotation holds no foreign jump. `Hooks` still
   says `GlideSteer` (steering is available), and a game reports the steering hook to the server as before. kiln.log:
   `glider steering: actor_rotation's pitch step at rva 0x... hooked (a rule set asked for GlideSteer)`; a hook that
-  fails then turns `GlideSteer` off in `Hooks` and `Detail`.
+  fails then turns `GlideSteer` off in `Hooks` and `Detail`. In a game that joined a server it goes in on that game's own
+  world's step, once the server's rules carry the steering (not yet seen in a real game).
 - The game's own glide follows the real pitch: its thrust along the nose and its drag. With a sink above 0 a steep
   climb costs speed and a dive gives it, as in the game. Creative mode keeps `GlideSink` 0 (no gravity while gliding):
   level flight then holds its altitude with the nose at level, and the game's thrust keeps the glider at its own speed

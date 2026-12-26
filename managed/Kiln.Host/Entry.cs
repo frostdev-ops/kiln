@@ -411,8 +411,8 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         RegistryHost.CompareWithOnBoot(host._mods, onBoot, host.Log);
         oneReading.Dispose();
         // the files the first mod load and the first service tick read on the game's thread, read now on another one (a
-        // hard disk the game loads from made them slow there: ModPrefetch.cs)
-        ModPrefetch.Start(host._mods.PrefetchFiles, host.Log);
+        // hard disk the game loads from made them slow there: ModPrefetch.cs); after the DLLs of chain.ini [late] when there are any
+        LatePhase.Run(host.Service("kiln.internal.boot", 1), () => ModPrefetch.Start(host._mods.PrefetchFiles, host.Log), host.Log);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => host.Unhandled(e.ExceptionObject as Exception, e.IsTerminating);
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {

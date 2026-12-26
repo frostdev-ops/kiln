@@ -1173,7 +1173,7 @@
       "menu_line": "{owner} · Domyślnie: {default}. Na kontrolerze menu Kiln otwiera się z menu pauzy.",
       "emf_line": "{owner} · Domyślnie: {default}. Jeden klawisz klawiatury, zapisany w ustawieniach moda.",
       "shared": "Wspólne przypisania",
-      "shared_text": "Akcje z tym samym klawiszem uruchamiają się razem. Wybierz jedną, aby ją zmienić.",
+      "shared_text": "Akcje z tym samym klawiszem uruchamiają się razem. Aby zmienić klawisz, wybierz go na liście.",
       "conflict": "Konflikt"
     },
     "no_clash": "Brak konfliktów",

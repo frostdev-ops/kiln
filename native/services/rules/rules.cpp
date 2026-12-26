@@ -1722,14 +1722,25 @@ void place_falls() {
     }
 }
 
-void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+// GlideSteer's hook (steer.cpp), the same way
+void place_steer() {
     if (kiln_rules_steer::tick() < 0) {
         g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
                                                       : g_detail + ", glider steering (hook failed)";
     }
+}
+
+// Every hook that waits for a rule set: one list for the server world's tick and a joined game's, whose prediction needs
+// each of them as well.
+void place_late_hooks() {
+    place_steer();
     place_falls();
+}
+
+void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+    place_late_hooks();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
@@ -1740,7 +1751,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     KilnSessionInfo session{};
     session.size = sizeof session;
-    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_falls();
+    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_late_hooks();
 }
 
 void clear_all() {
