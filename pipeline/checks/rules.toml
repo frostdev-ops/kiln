@@ -29,7 +29,8 @@ why      = "no rule script opens a file that its entry does not name"
 
 [check.api-record]
 run      = "pipeline/run/rule.py --find '^  ' tools/release/api-gate.sh record --worktree"
-src      = ["managed/**", "tools/release/api-gate.sh", "tools/release/lib/*.py"]
+src      = ["managed/**", "tools/release/api-gate.sh", "tools/release/lib/*.py", "crates/kiln-manage/src/profile.rs",
+            "crates/kiln-manage/src/semver.rs", "schema/fixtures/semver/api-requirement.json"]
 tier     = "edit"
 class    = "pure"
 est_s    = 1
@@ -49,7 +50,7 @@ protects = "that a feature is not called good on a game build nobody checked"
 why      = "every build record lists each declared name with a level"
 
 [check.registry-schemas]
-run      = "pipeline/run/rule.py tools/registrygen/registrygen.py --check"
+run      = "pipeline/run/registry-check.sh"
 fix      = "pipeline/run/generate.py tools/registrygen/registrygen.py"
 fixes    = ["docs/kiln/modding/registries/*.md", "docs/re/game-functions.md", "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs",
             "managed/services/Kiln.Gate/Generated/*.gen.cs", "managed/services/Kiln.Hooks/Generated/*.gen.cs",
@@ -58,13 +59,14 @@ fixes    = ["docs/kiln/modding/registries/*.md", "docs/re/game-functions.md", "m
 src      = ["schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
             "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
             "docs/kiln/modding/**",
-            "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json"]
+            "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json", "pipeline/run/registry-check.sh"]
+deps     = ["fetch-last-source"]
 tier     = "edit"
 class    = "pure"
-est_s    = 2
+est_s    = 4
 owner    = "game data"
 protects = "the registry API and its pages"
-why      = "the registry schemas are sound, and the files made from them are current"
+why      = "the registry schemas are sound, keep what the last release promised, and the files made from them are current"
 
 [check.registry-regmap]
 run      = "pipeline/run/rule.py --message '^regmap_check: (?!.* rows resolved, )' --find '^regmap_check: (?!.* rows resolved, )' tools/registrygen/regmap_check.py"
