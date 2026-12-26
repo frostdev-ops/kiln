@@ -82,6 +82,7 @@ internal sealed class BootInputs
             {
                 walk.Own = OwnAssemblies(Path.Combine(directory, Manifest.FileName));
                 walk.Folder(root, "", 0);
+                walk.Hash();
             }
         }
         catch (Exception e)
@@ -124,6 +125,8 @@ internal sealed class BootInputs
         public HashSet<string> Own = new(StringComparer.OrdinalIgnoreCase);
         public long Bytes;
         public int Hashed;
+        // the files the digest cache does not answer, hashed after the walk, several at a time
+        private readonly List<(string Key, string Path, long Length, long Ticks)> _unknown = [];
 
         public void Folder(DirectoryInfo dir, string path, int depth)
         {
@@ -192,6 +195,26 @@ internal sealed class BootInputs
                     files[path] = known.Digest;
                     return;
                 }
+            _unknown.Add((key, path, length, ticks));
+        }
+
+        /// <summary>The digests the walk left open. Several files at a time: a large mod has thousands.</summary>
+        public void Hash()
+        {
+            var digests = new string?[_unknown.Count];  // null: it could not be read
+            OnCores.For(_unknown.Count, i => _unknown[i].Length, i => digests[i] = Read(_unknown[i]));
+            for (var i = 0; i < digests.Length; i++)
+            {
+                if (digests[i] is { } digest) Hashed++;
+                // readable later: a change (fail closed)
+                else digest = Digest(Encoding.UTF8.GetBytes("unreadable"));
+                files[_unknown[i].Path] = digest;
+            }
+        }
+
+        private static string? Read((string Key, string Path, long Length, long Ticks) file)
+        {
+            var (key, path, length, ticks) = file;
             string digest;
             long read;
             try
@@ -212,17 +235,15 @@ internal sealed class BootInputs
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
-                files[path] = Digest(Encoding.UTF8.GetBytes("unreadable"));  // readable later: a change (fail closed)
-                return;
+                return null;
             }
-            Hashed++;
-            files[path] = digest;
             // kept only when the file did not change while it was read, and not when it was written in the last two seconds: a file system
             // stamps times coarsely (milliseconds on Linux), so a quick second edit of the same size could carry the same time (as git's
             // index, a racily clean entry is hashed again)
             if (read == length && DateTime.UtcNow.Ticks - ticks > 2 * TimeSpan.TicksPerSecond &&
                 new FileInfo(key) is { Exists: true } after && after.Length == length && after.LastWriteTimeUtc.Ticks == ticks)
                 lock (Digests) Digests[key] = (length, ticks, digest);
+            return digest;
         }
     }
 

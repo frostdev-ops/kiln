@@ -209,4 +209,26 @@ public sealed class PackageStartReadsTests : ModsFixture
             Assert.Equal(held, File.ReadAllText(file));
         }
     }
+
+    [Fact]
+    public void A_mods_inputs_hashed_on_several_cores_are_the_same_inputs()
+    {
+        var folder = WriteManifest("inputs", """{"id":"inputs","version":"1.0.0","apiVersion":"0.2"}""");
+        var expected = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < 300; i++)
+        {
+            var name = $"data/{i % 5}/file-{i}.bin";
+            var content = new byte[10 + i * 101 % 7000];
+            new Random(i).NextBytes(content);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, name))!);
+            File.WriteAllBytes(Path.Combine(folder, name), content);
+            expected[name] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
+        }
+        BootInputs.ForgetDigests();
+        var read = BootInputs.Read(folder);
+        Assert.Null(read.Error);
+        Assert.Equal(301, read.Cost.Hashed);  // and the manifest
+        foreach (var (name, digest) in expected) Assert.Equal(digest, read.Files[name]);
+        Assert.Equal(read.Hash, BootInputs.Read(folder).Hash);
+    }
 }
